@@ -1,0 +1,745 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>环境因素参与调节 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG094 环境因素参与调节植物的生命活动（高中生物学 · 选择性必修 1《稳态与调节》）
+ * 结构：问题引入（暗处的莴苣种子、春播冬小麦、总向下长的根）→ 光是信号、光敏色素 → 红光 / 远红光实验（模拟萌发）
+ *       → 光敏色素的作用过程（结构变化 → 信息传递 → 细胞核内基因表达 → 效应）→ 温度与年轮 → 春化作用
+ *       → 重力：淀粉—平衡石假说（淀粉体沉降真模拟）→ 根向地（衔接 SWG120）→ 例子检验 → 常见错误 → 小结（整体调控）
+ * 衔接 SWG120（生长素的浓度效应、根向地性已讲，这里只用结论）；横放幼苗、浓度—作用模型沿用 90-SWG120.js / 90-SWG015.js。
+ * 萌发模型（假设）：最后一次闪光为红光时萌发概率 0.805，最后为远红光或一直黑暗时 0.067；每皿 30 粒用 rng 真抽。 */
+
+/* ---------- 字幕自动排时 ---------- */
+function e94Caps(list, t0 = 0.6) {
+  let t = t0; const out = [];
+  list.forEach(it => {
+    const s = Array.isArray(it) ? it[0] : it, extra = Array.isArray(it) ? it[1] : 0;
+    const d = Math.max(1.9, capPlain(s).length / 4.9 + 0.6) + extra;
+    out.push([+t.toFixed(1), +(t + d).toFixed(1), s]); t += d + 0.2;
+  });
+  return out;
+}
+const e94End = caps => +(caps[caps.length - 1][1] + 0.7).toFixed(1);
+const e94T0 = (caps, i) => caps[i][0];
+const e94T1 = (caps, i) => caps[i][1];
+
+/* ---------- 预计算：萌发模拟 ---------- */
+// 光敏色素「活化程度」（示意）：最后一次红光 0.85，最后一次远红光或从未照光 0.03；萌发概率 = 0.04 + 0.9 × 活化程度
+const e94Act = seq => seq.length && seq[seq.length - 1] === 'R' ? .85 : .03;
+const e94Prob = seq => .04 + .9 * e94Act(seq);
+function e94Germ(seq, seed, n = 30) { const r = rng(seed); const g = []; for (let i = 0; i < n; i++) g.push(r() < e94Prob(seq)); return g; }
+const e94Cnt = g => g.filter(Boolean).length;
+const E94_DISH = [
+  { id: 'A', seq: [] }, { id: 'B', seq: ['R'] }, { id: 'C', seq: ['R', 'FR'] },
+  { id: 'D', seq: ['R', 'FR', 'R'] }, { id: 'E', seq: ['R', 'FR', 'R', 'FR'] },
+].map((d, i) => Object.assign(d, { germ: e94Germ(d.seq, 941 + i) }));
+E94_DISH.forEach(d => { d.n = e94Cnt(d.germ); });
+const E94_TEST = { seq: ['R', 'FR', 'R', 'FR', 'R'] };
+E94_TEST.germ = e94Germ(E94_TEST.seq, 949); E94_TEST.n = e94Cnt(E94_TEST.germ);
+
+/* ---------- 预计算：生长素（沿用 SWG120 的定性模型） ---------- */
+const E94_G = (() => {
+  const rb = -9.5, sb = -6.0, d = .9;
+  const eRN = auxEffect('root', rb + d), eRF = auxEffect('root', rb - d), eSN = auxEffect('stem', sb + d), eSF = auxEffect('stem', sb - d);
+  return { bendR: clamp(1.3 * (eRF - eRN), -1.5, 1.5), bendS: clamp(1.3 * (eSN - eSF), -1.5, 1.5) };
+})();
+
+/* ---------- 字幕 ---------- */
+const CAP1 = e94Caps([
+  '莴苣种子放在湿润的滤纸上，置于暗处，迟迟不萌发',
+  '给它们照一下光，不少种子就萌发了',
+  '冬小麦如果春天才播种，往往不能抽穗开花',
+  '根呢？不管种子怎么放，根总是向下长',
+  '今天看{环境因素}怎样参与调节植物生命活动',
+]);
+const CAP2 = e94Caps([
+  '光为植物的光合作用提供{能量}',
+  '光还作为一种{信号}，调控生长发育的全过程',
+  '同样的种子，在暗处长成细长的黄化苗',
+  '植物靠什么接收光信号？其中一类受体叫{光敏色素}',
+  '它是一类蛋白质（色素—蛋白复合体）',
+  '分布在植物各个部位，分生组织细胞内较丰富',
+  '主要吸收{红光}和{远红光}',
+]);
+const CAP3 = e94Caps([
+  '五皿莴苣种子各 30 粒，吸水后在暗处闪光处理',
+  'A 皿一直黑暗，B 皿只照一次红光',
+  'C 皿：红光后再照远红光',
+  'D 皿：红光 → 远红光 → 红光',
+  'E 皿：红光 → 远红光 → 红光 → 远红光',
+  '处理后放回暗处，几天后数萌发的种子',
+  '最后一次照红光萌发多，照远红光萌发少',
+  '远红光能{逆转}红光的效果，{最后一次}照的光起决定作用',
+]);
+const CAP4 = e94Caps([
+  '光敏色素受到光照射时',
+  '自身的{结构}会发生变化',
+  '这一变化的信息经过信息传递系统',
+  '传导到{细胞核}内',
+  '影响{特定基因的表达}',
+  '从而表现出生物学效应，如种子萌发、开花',
+  '植物体内还有感受{蓝光}的受体',
+]);
+const CAP5 = e94Caps([
+  '温度影响种子萌发、植株生长、开花结果、叶的衰老等',
+  '树干横切面上，春夏季细胞分裂快、体积大',
+  '形成颜色{较浅}的带',
+  '秋冬季细胞分裂慢、体积较小，形成{较深}的带',
+  '一浅一深，就是一圈{年轮}',
+  '数一数深色带：这段树干长了 6 年',
+]);
+const CAP6 = e94Caps([
+  '有些植物要经历一段时期{低温}才能开花',
+  '这叫{春化作用}，如冬小麦、冬大麦、蕙兰',
+  '冬小麦秋播，经历冬季低温，第二年抽穗开花',
+  '改在春季播种，没经历低温，不能抽穗开花',
+  '植物分布的{地域性}，很大程度上由温度决定',
+]);
+const CAP7 = e94Caps([
+  '重力是调节植物生长发育和形态建成的重要因素',
+  '根、茎中有感受重力的物质和细胞',
+  '一种解释是「淀粉—平衡石假说」',
+  '根冠中有一类富含{淀粉体}的细胞',
+  '叫{平衡石细胞}，淀粉体沉在细胞下侧',
+  '把根横放，重力方向相对改变了',
+  '淀粉体沿重力方向沉降到{新的下侧}',
+  '引起信号分子改变，转换成运输生长素的信号',
+  '生长素在{近地侧}分布较多',
+  '根对生长素敏感，近地侧生长受抑制',
+  '于是根{向地}弯曲生长',
+]);
+const CAP8 = e94Caps([
+  '检验一：一皿种子依次照光',
+  '红光 → 远红光 → 红光 → 远红光 → 红光',
+  '放回暗处，萌发多还是少？先想一想',
+  '最后一次是红光，应该萌发多',
+  `模拟 30 粒：萌发 ${E94_TEST.n} 粒`,
+  '检验二：太空站里横放的根，会向地弯吗？',
+  '失重时淀粉体不沉降，生长素不因重力分布不均',
+  '所以根不会向地弯曲',
+]);
+const CAP9 = e94Caps([
+  '错误一：光敏色素为光合作用吸收光能',
+  '它是接收光信号的受体，不提供能量',
+  '错误二：年轮的深色带是春夏形成的',
+  '深色带在秋冬形成，细胞分裂慢、体积小',
+  '错误三：失重时根不向地，是极性运输停了',
+  '极性运输照常，缺的是重力引起的不均匀分布',
+]);
+const CAP10 = e94Caps([
+  '光：光敏色素接收红光、远红光等信号',
+  '温度：影响萌发、开花等；年轮、春化作用',
+  '重力：平衡石细胞感受，影响生长素分布',
+  '基因表达调控、激素调节、环境因素调节',
+  '共同完成植物生长发育的{整体调控}',
+]);
+
+/* ---------- 预计算：平衡石细胞里淀粉体的沉降 ---------- */
+// 先在局部重力 (0,1) 下沉降 10 秒（不显示）；第 7 段第 6 句开始的 1.5 秒内细胞转 90°，之后继续模拟
+const E94_ROT0 = e94T0(CAP7, 5) + .4, E94_ROT1 = E94_ROT0 + 1.5;
+const E94_AMY = (() => {
+  const P = sw94AmyloInit(7, 94), dt = 1 / 60;
+  for (let i = 0; i < 600; i++) sw94AmyloStep(P, [0, 1], dt);
+  const frames = [], end = e94End(CAP7);
+  for (let f = 0; f <= Math.ceil(end * 30); f++) {
+    const t = f / 30;
+    if (t > E94_ROT0) for (let s = 0; s < 2; s++) {
+      const th = Math.PI / 2 * seg(t - (1 - s) / 60, E94_ROT0, E94_ROT1);
+      sw94AmyloStep(P, [Math.sin(th), Math.cos(th)], dt);
+    }
+    frames.push(P.map(p => p.slice()));
+  }
+  return frames;
+})();
+const e94AmyAt = t => E94_AMY[clamp(Math.round(t * 30), 0, E94_AMY.length - 1)];
+// 失重：淀粉体分散（初始随机位置，只消除重叠，不沉降）
+const E94_AMY_FREE = (() => { const P = sw94AmyloInit(7, 97, { full: true }); for (let i = 0; i < 30; i++) sw94AmyloStep(P, [0, 0], 0); return P; })();
+// 年轮宽度（示意）
+const E94_RINGS = [34, 28, 38, 24, 30, 26];
+
+/* ---------- 本集小部件 ---------- */
+function e94ErrRow(ctx, y, t, t0, t1, tg, wrong, right) {
+  const a = seg(t, t0, t0 + .6); if (a <= 0) return;
+  tag(ctx, tg, 200, y + 40, { color: C.red, size: 30, alpha: a });
+  txt(ctx, '✗ ' + wrong, 310, y + 40, { size: 34, bold: true, align: 'left', color: C.red, alpha: a });
+  const b = seg(t, t1, t1 + .6); if (b <= 0) return;
+  txt(ctx, '✓ ' + right, 310, y + 108, { size: 34, bold: true, align: 'left', color: C.green, alpha: b });
+}
+// 一排闪光小方块（居中），k：已出现个数（可小数）。返回最后一个的中心
+function e94Chips(ctx, seq, x, y, k = 99, o = {}) {
+  const gap = o.gap || 74, x0 = x - (seq.length - 1) * gap / 2;
+  let last = null;
+  seq.forEach((s, i) => {
+    const a = clamp(k - i); if (a <= 0) return;
+    const cx = x0 + i * gap; sw94Flash(ctx, s, cx, y, { alpha: a, hl: o.hlLast && i === seq.length - 1 });
+    if (i < seq.length - 1 && clamp(k - i - 1) > 0) { /* 次序靠位置表示 */ }
+    last = [cx, y];
+  });
+  if (!seq.length && o.empty) txt(ctx, o.empty, x, y, { size: 28, bold: true, color: C.sub, alpha: clamp(k) });
+  return last;
+}
+// 竖排流程：items [[出现时刻, 文字, 颜色]]
+function e94Flow(ctx, t, items, x, y0, gap, o = {}) {
+  items.forEach(([t0, s, col], i) => {
+    const a = seg(t, t0, t0 + .6) * (o.alpha == null ? 1 : o.alpha); if (a <= 0) return;
+    const y = y0 + i * gap;
+    if (i > 0) arrow(ctx, x, y - gap + 34, x, y - 34, { color: C.gray, w: 4, head: 14, alpha: a });
+    tag(ctx, s, x, y, { color: col, size: o.size || 32, alpha: a });
+  });
+}
+// 温度计（几何示意）
+function e94Thermo(ctx, x, y, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  rect(ctx, x - 18, y - 200, 36, 200, { fill: '#FFFFFF', color: C.ink, w: 4, r: 18 });
+  rect(ctx, x - 8, y - 120, 16, 130, { fill: C.red, color: null });
+  circle(ctx, x, y + 20, 34, { fill: C.red, color: C.ink, w: 4 });
+  for (let i = 0; i < 5; i++) line(ctx, x + 18, y - 170 + i * 34, x + 34, y - 170 + i * 34, { color: C.ink, w: 3 });
+  ctx.restore();
+}
+
+const EPISODE = {
+  id: 'SWG094', title: '环境因素参与调节', subtitle: '光、温度、重力与植物的生命活动',
+  subject: '生物学', stage: '高中', grade: '高二·选择性必修1', outline: 'SWG-17.5',
+  std: '《普通高中生物学课程标准（2017 年版 2025 年修订）》选择性必修 1「稳态与调节」1.6 植物生命活动的调节：概述其他因素参与植物生命活动的调节，如光、重力和温度等（按通行表述摘要，原文措辞待核）',
+  music: { seed: 94 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '三个现象', dur: e94End(CAP1), caps: CAP1,
+      ev: [[e94T0(CAP1, 1) + .3, 'zap', .5], [e94T0(CAP1, 2) + .2, 'pop'], [e94T0(CAP1, 3) + .2, 'pop'], [e94T0(CAP1, 4) + .2, 'chime']],
+      draw(ctx, u, t) {
+        const c = CAP1; note(ctx, '（示意）');
+        const a0 = seg(t, .3, 1), lit = t > e94T0(c, 1) + .3;
+        // 面板 1：莴苣种子
+        card(ctx, 90, 130, 540, 660, { alpha: a0 });
+        if (lit) {
+          const a = seg(t, e94T0(c, 1) + .3, e94T0(c, 1) + 1);
+          for (let i = 0; i < 5; i++) line(ctx, 160 + i * 25, 160 + i * 6, 220 + i * 25, 250 + i * 6, { color: C.gold, w: 4, alpha: a * vis(t, e94T0(c, 1), e94T1(c, 1) + .5) });
+        }
+        sw94Dish(ctx, 360, 470, { R: 150, dark: !lit, germ: E94_DISH[1].germ, k: seg(t, e94T0(c, 1) + .8, e94T1(c, 1) + .4), alpha: a0 });
+        txt(ctx, lit ? '照光后，再放回暗处' : '暗处', 360, 690, { size: 32, bold: true, color: lit ? C.orange : C.sub, alpha: a0 });
+        // 面板 2：春播冬小麦
+        const a2 = seg(t, e94T0(c, 2), e94T0(c, 2) + .6);
+        card(ctx, 690, 130, 540, 660, { alpha: a2 });
+        sw94Wheat(ctx, 960, 620, { h: 300, ear: 0, alpha: a2 });
+        txt(ctx, '春季播种的冬小麦', 960, 690, { size: 32, bold: true, alpha: a2 });
+        txt(ctx, '只长茎叶，不抽穗', 960, 740, { size: 30, bold: true, color: C.red, alpha: a2 });
+        // 面板 3：根向下
+        const a3 = seg(t, e94T0(c, 3), e94T0(c, 3) + .6);
+        card(ctx, 1290, 130, 540, 660, { alpha: a3 });
+        if (a3 > 0) {
+          const tau = seg(t, e94T0(c, 3) + .4, e94T1(c, 3) + .8);
+          sw120HzSeedling(ctx, 1590, 420, { shootLen: 120, rootLen: 180, ws: 34, wr: 28, bendR: E94_G.bendR * tau, bendS: E94_G.bendS * tau, alpha: a3 });
+          arrow(ctx, 1760, 560, 1760, 700, { color: C.ink, w: 5, head: 18, alpha: a3 });
+          txt(ctx, '重力', 1760, 530, { size: 30, bold: true, alpha: a3 });
+          txt(ctx, '横放：根向下弯', 1560, 740, { size: 30, bold: true, color: C.brown, alpha: a3 });
+        }
+        // 三个因素
+        const tk = seg(t, e94T0(c, 4), e94T0(c, 4) + .6);
+        if (tk > 0) [['光', C.gold, 360], ['温度', C.red, 960], ['重力', C.blue, 1560]].forEach(([s, col, x]) => tag(ctx, s, x, 190, { color: col, size: 36, alpha: tk }));
+        if (t > e94T0(c, 4)) title(ctx, '环境因素参与调节植物的生命活动', 960, 860, { size: 56, color: C.green, alpha: seg(t, e94T0(c, 4) + .4, e94T0(c, 4) + 1.2) });
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '光是一种信号', dur: e94End(CAP2), caps: CAP2,
+      ev: [[e94T0(CAP2, 1) + .2, 'pop'], [e94T0(CAP2, 2) + .2, 'tick'], [e94T0(CAP2, 3) + 1.5, 'ding'], [e94T0(CAP2, 6) + .2, 'pop']],
+      draw(ctx, u, t) {
+        const c = CAP2; note(ctx, '（示意）');
+        const a0 = seg(t, .3, 1);
+        tag(ctx, '光', 170, 220, { color: C.gold, size: 40, alpha: a0 });
+        arrow(ctx, 220, 200, 330, 160, { color: C.gray, w: 4, head: 14, alpha: a0 });
+        tag(ctx, '能量：用于光合作用', 350, 160, { color: C.green, size: 32, align: 'left', alpha: a0 });
+        const a1 = seg(t, e94T0(c, 1), e94T0(c, 1) + .6);
+        arrow(ctx, 220, 240, 330, 280, { color: C.gray, w: 4, head: 14, alpha: a1 });
+        tag(ctx, '信号：调控生长发育', 350, 280, { color: C.purple, size: 32, align: 'left', alpha: a1 });
+        if (t > e94T0(c, 1) + 1.5) txt(ctx, '种子萌发、植株生长、开花、衰老……', 350, 360, { size: 30, align: 'left', color: C.sub, alpha: seg(t, e94T0(c, 1) + 1.5, e94T0(c, 1) + 2.1) });
+        const a3 = seg(t, e94T0(c, 2), e94T0(c, 2) + .6);
+        if (a3 > 0) {
+          sw94Sprout(ctx, 260, 800, { label: '光下', alpha: a3 });
+          sw94Sprout(ctx, 620, 800, { dark: true, h: 340 * seg(t, e94T0(c, 2), e94T1(c, 2) + .3) + 1, label: '暗处：黄化苗', alpha: a3 });
+        }
+        if (t > e94T0(c, 3) && t < e94T0(c, 3) + 2.2) bubble(ctx, '靠什么接收光信号？', 1300, 300, 1000, 420, { size: 34, alpha: vis(t, e94T0(c, 3), e94T0(c, 3) + 2.2) });
+        const a5 = seg(t, e94T0(c, 3) + 1.9, e94T0(c, 3) + 2.5);
+        if (a5 > 0) {
+          card(ctx, 980, 150, 860, 660, { title: '光敏色素', titleFill: C.redL, alpha: a5 });
+          const rows = [[4, '一类蛋白质（色素—蛋白复合体）', C.ink], [5, '分布在植物的各个部位', C.ink], [5.5, '分生组织的细胞内比较丰富', C.ink]];
+          rows.forEach(([i, s, col], k) => {
+            const t0 = i % 1 ? e94T0(c, Math.floor(i)) + 1.6 : e94T0(c, i);
+            const a = seg(t, t0, t0 + .6); if (a > 0) txt(ctx, s, 1030, 260 + k * 70, { size: 34, bold: true, align: 'left', color: col, alpha: a });
+          });
+          const a8 = seg(t, e94T0(c, 6), e94T0(c, 6) + .6);
+          if (a8 > 0) {
+            txt(ctx, '主要吸收：', 1030, 520, { size: 34, bold: true, align: 'left', alpha: a8 });
+            sw94Flash(ctx, 'R', 1270, 610, { w: 110, size: 34, alpha: a8 });
+            sw94Flash(ctx, 'FR', 1520, 610, { w: 130, size: 34, alpha: a8 });
+            txt(ctx, '红光', 1270, 690, { size: 30, bold: true, color: C.red, alpha: a8 });
+            txt(ctx, '远红光（虚线框）', 1520, 690, { size: 30, bold: true, color: C.brown, alpha: a8 });
+            txt(ctx, '方块颜色仅示意', 1400, 760, { size: 26, color: C.sub, alpha: a8 });
+          }
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '红光与远红光', dur: e94End(CAP3), caps: CAP3,
+      ev: [[e94T0(CAP3, 1) + .3, 'pop'], [e94T0(CAP3, 2) + .3, 'pop'], [e94T0(CAP3, 3) + .3, 'pop'], [e94T0(CAP3, 4) + .3, 'pop'], [e94T0(CAP3, 5) + 1.2, 'bubble', .5], [e94T0(CAP3, 7) + .2, 'chime']],
+      draw(ctx, u, t) {
+        const c = CAP3; note(ctx, '（示意）萌发为模拟');
+        const a0 = seg(t, .3, 1);
+        const gk = seg(t, e94T0(c, 5) + .6, e94T1(c, 5) + .2);
+        E94_DISH.forEach((d, i) => {
+          const x = 220 + i * 370;
+          sw94Dish(ctx, x, 400, { R: 140, dark: true, germ: d.germ, k: gk, label: d.id + ' 皿', size: 36, alpha: a0 });
+          // 闪光
+          const tc = i < 2 ? e94T0(c, 1) + (i === 1 ? 1.6 : 0) : e94T0(c, i);
+          const k = i === 0 ? 0 : segL(t, tc, tc + .4) + Math.max(0, Math.floor((t - tc) / .7));
+          if (d.seq.length) e94Chips(ctx, d.seq, x, 620, k, { hlLast: t > e94T0(c, 6) });
+          else if (t > e94T0(c, 1)) txt(ctx, '不照光', x, 620, { size: 30, bold: true, color: C.sub, alpha: seg(t, e94T0(c, 1), e94T0(c, 1) + .5) });
+          if (gk > .9) {
+            const a = seg(t, e94T1(c, 5) - .2, e94T1(c, 5) + .4), lastR = d.seq.length && d.seq[d.seq.length - 1] === 'R';
+            const col = lastR ? C.green : C.red;
+            txt(ctx, d.n + ' / 30', x, 720, { size: 42, bold: true, color: col, alpha: a });
+            txt(ctx, '萌发 ' + Math.round(d.n / 30 * 100) + '%', x, 775, { size: 30, bold: true, color: col, alpha: a });
+          }
+        });
+        if (t > e94T0(c, 0) && t < e94T1(c, 5)) txt(ctx, '闪光处理顺序：从左到右', 960, 700, { size: 28, color: C.sub, alpha: seg(t, e94T0(c, 1), e94T0(c, 1) + .5) * vis(t, 0, e94T0(c, 5) + .8) });
+        if (t > e94T0(c, 6) && t < e94T0(c, 7)) {
+          const a = seg(t, e94T0(c, 6), e94T0(c, 6) + .5) * vis(t, 0, e94T0(c, 7));
+          txt(ctx, '最后一次红光 → 萌发多', 640, 860, { size: 36, bold: true, color: C.green, alpha: a });
+          txt(ctx, '最后一次远红光 → 萌发少', 1300, 860, { size: 36, bold: true, color: C.red, alpha: seg(t, e94T0(c, 6) + 1.5, e94T0(c, 6) + 2) * vis(t, 0, e94T0(c, 7)) });
+        }
+        if (t > e94T0(c, 7)) {
+          const a = seg(t, e94T0(c, 7), e94T0(c, 7) + .6);
+          fmlCard(ctx, '\\text{远红光能逆转红光的效果；最后一次照的光起决定作用}', 960, 860, { size: 36, color: C.purple, fill: C.purpleL, alpha: a });
+        }
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '光敏色素怎样起作用', dur: e94End(CAP4), caps: CAP4,
+      ev: [[e94T0(CAP4, 0) + .3, 'zap', .5], [e94T0(CAP4, 1) + .3, 'click'], [e94T0(CAP4, 3) + .2, 'whoosh', .5], [e94T0(CAP4, 4) + .2, 'ding'], [e94T0(CAP4, 6) + .2, 'pop']],
+      draw(ctx, u, t) {
+        const c = CAP4; note(ctx, '（示意）');
+        const a0 = seg(t, .3, 1);
+        // 细胞
+        rect(ctx, 120, 190, 760, 620, { fill: C.greenL, color: C.green, w: 6, r: 40, alpha: a0 });
+        rect(ctx, 136, 206, 728, 588, { fill: '#FFFFFF', color: C.green, w: 2, r: 30, alpha: a0 });
+        txt(ctx, '植物细胞', 500, 845, { size: 30, bold: true, color: C.green, alpha: a0 });
+        circle(ctx, 680, 520, 160, { fill: C.purpleL, color: C.purple, w: 5, alpha: a0 });
+        txt(ctx, '细胞核', 680, 400, { size: 30, bold: true, color: C.purple, alpha: a0 });
+        // DNA 与特定基因
+        const gk = seg(t, e94T0(c, 4), e94T0(c, 4) + .8);
+        line(ctx, 560, 510, 800, 510, { color: C.ink, w: 4, alpha: a0 });
+        line(ctx, 560, 530, 800, 530, { color: C.ink, w: 4, alpha: a0 });
+        rect(ctx, 640, 498, 80, 44, { fill: gk > 0 ? C.orangeL : '#FFFFFF', color: C.orange, w: gk > 0 ? 5 : 3, alpha: a0 });
+        txt(ctx, '特定基因', 680, 580, { size: 28, bold: true, color: C.orange, alpha: a0 });
+        if (gk > 0) txt(ctx, '表达', 680, 625, { size: 30, bold: true, color: C.orange, alpha: gk });
+        // 红光照射
+        const lk = vis(t, e94T0(c, 0), e94T1(c, 1) + .4);
+        for (let i = 0; i < 4; i++) {
+          const x0 = 60 + i * 60, y0 = 90;
+          arrow(ctx, x0, y0, x0 + 150, y0 + 200, { color: C.red, w: 5, head: 16, alpha: lk * a0 });
+        }
+        if (lk > 0) txt(ctx, '光', 110, 72, { size: 32, bold: true, color: C.red, alpha: lk });
+        // 光敏色素分子：变构前圆形，变构后方形（色弱靠形状区分）
+        const ck = seg(t, e94T0(c, 1), e94T0(c, 1) + 1);
+        const mols = [[250, 330], [380, 300], [230, 500], [360, 470], [280, 660]];
+        mols.forEach(([x, y]) => {
+          if (ck < .5) circle(ctx, x, y, 26, { fill: C.blueL, color: C.blue, w: 5, alpha: a0 });
+          else rect(ctx, x - 24, y - 24, 48, 48, { fill: C.blueL, color: C.blue, w: 5, r: 6, alpha: a0 });
+        });
+        leaderLabel(ctx, ck < .5 ? '光敏色素' : '光敏色素（结构改变）', 280, 686, 400, 750, { size: 28, bold: true, color: C.blue, align: 'left', alpha: a0 });
+        // 信息传递
+        const sk = seg(t, e94T0(c, 2), e94T1(c, 3));
+        if (sk > 0) {
+          [[400, 320], [390, 480], [310, 650]].forEach(([x, y], i) => {
+            const q = [560, 470 + i * 40];
+            line(ctx, x, y, q[0], q[1], { color: C.teal, w: 4, dash: [10, 8], alpha: Math.min(1, sk * 3) });
+            const p = lerp2([x, y], q, (sk * 2 + i * .3) % 1);
+            dot(ctx, p[0], p[1], 9, { fill: C.teal });
+          });
+        }
+        // 右侧流程
+        const items = [
+          [e94T0(c, 0), '光照（红光、远红光等）', C.red],
+          [e94T0(c, 1), '光敏色素结构发生变化', C.blue],
+          [e94T0(c, 2), '经信息传递系统传导', C.teal],
+          [e94T0(c, 3), '到达细胞核内', C.purple],
+          [e94T0(c, 4), '影响特定基因的表达', C.orange],
+          [e94T0(c, 5), '生物学效应：种子萌发、开花', C.green],
+        ];
+        e94Flow(ctx, t, items, 1380, 200, 108);
+        if (t > e94T0(c, 6)) tag(ctx, '另有：感受蓝光的受体', 1380, 860, { color: C.blue, size: 32, alpha: seg(t, e94T0(c, 6), e94T0(c, 6) + .6) });
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '温度与年轮', dur: e94End(CAP5), caps: CAP5,
+      ev: [[e94T0(CAP5, 0) + .8, 'pop'], [e94T0(CAP5, 1) + .2, 'swish'], [e94T0(CAP5, 2) + .2, 'tick'], [e94T0(CAP5, 3) + .2, 'tick'], [e94T0(CAP5, 4) + .2, 'ding'], [e94T0(CAP5, 5) + .6, 'chime', .6]],
+      draw(ctx, u, t) {
+        const c = CAP5;
+        const sw = e94T0(c, 1);
+        if (t < sw) {
+          const out = 1 - seg(t, sw - .5, sw);
+          const a0 = seg(t, .3, 1) * out;
+          e94Thermo(ctx, 420, 600, { alpha: a0 });
+          txt(ctx, '温度', 420, 700, { size: 34, bold: true, color: C.red, alpha: a0 });
+          const tg = [[.2, '种子萌发', 0], [.4, '植株生长', 1], [.6, '开花结果', 2], [.8, '叶的衰老、脱落', 3]];
+          tg.forEach(([i, s, k]) => {
+            const t0 = e94T0(c, 0) + i * 5;
+            const a = seg(t, t0, t0 + .5) * out; if (a <= 0) return;
+            arrow(ctx, 480, 480, 700, 250 + k * 130, { color: C.gray, w: 4, head: 14, alpha: a });
+            tag(ctx, s, 730, 250 + k * 130, { color: C.green, size: 36, align: 'left', alpha: a });
+          });
+          return;
+        }
+        note(ctx, '（示意）');
+        const a0 = seg(t, sw, sw + .6);
+        const R = sw94Rings(ctx, 460, 500, { widths: E94_RINGS, alpha: a0, hlYear: t > e94T0(c, 4) && t < e94T0(c, 5) ? 3 : null });
+        txt(ctx, '树干横切面', 460, 810, { size: 30, bold: true, alpha: a0 });
+        // 放大框：取右侧第 4、5 年
+        let r3 = 16; for (let i = 0; i < 3; i++) r3 += E94_RINGS[i] * 1.28;
+        const r5 = r3 + (E94_RINGS[3] + E94_RINGS[4]) * 1.28;
+        const bx0 = 460 + r3 - 4, bx1 = 460 + r5 + 4;
+        rect(ctx, bx0, 470, bx1 - bx0, 60, { color: C.orange, w: 4, alpha: a0 });
+        const SX = 990, SY = 400, SH = 200;
+        line(ctx, bx1, 470, SX, SY - SH / 2, { color: C.orange, w: 3, dash: [8, 8], alpha: a0 });
+        line(ctx, bx1, 530, SX, SY + SH / 2, { color: C.orange, w: 3, dash: [8, 8], alpha: a0 });
+        const ck = seg(t, sw + .4, sw + 1.8);
+        const segs = sw94RingCells(ctx, SX, SY, { years: 2, h: SH, big: 70, small: 26, nBig: 5, nSmall: 4, k: ck, alpha: a0 });
+        txt(ctx, '放大（示意）：细胞', SX + 424, 260, { size: 28, bold: true, color: C.sub, alpha: a0 });
+        const brace = (s0, s1, y, str, col, a) => {
+          poly(ctx, [[s0, y - 12], [s0, y], [s1, y], [s1, y - 12]], { color: col, w: 4, alpha: a });
+          txt(ctx, str, (s0 + s1) / 2, y + 30, { size: 28, bold: true, color: col, alpha: a });
+        };
+        const aE = seg(t, sw + 1.4, sw + 2), aL = seg(t, e94T0(c, 3), e94T0(c, 3) + .6);
+        segs.forEach(sg => {
+          if (!sg.late && aE > 0) brace(sg.x0 + 2, sg.x1 - 2, 530, '春夏', C.orange, aE);
+          if (sg.late && aL > 0) brace(sg.x0 + 2, sg.x1 - 2, 530, '秋冬', C.brown, aL);
+        });
+        if (aE > 0) {
+          txt(ctx, '春夏：细胞分裂快、体积大', 1000, 640, { size: 32, bold: true, align: 'left', color: C.orange, alpha: aE });
+          if (t > e94T0(c, 2)) txt(ctx, '→ 颜色较浅的带', 1450, 640, { size: 32, bold: true, align: 'left', color: C.orange, alpha: seg(t, e94T0(c, 2), e94T0(c, 2) + .5) });
+        }
+        if (aL > 0) {
+          txt(ctx, '秋冬：细胞分裂慢、体积较小', 1000, 700, { size: 32, bold: true, align: 'left', color: C.brown, alpha: aL });
+          if (t > e94T0(c, 3) + 2.2) txt(ctx, '→ 颜色较深的带', 1450, 700, { size: 32, bold: true, align: 'left', color: C.brown, alpha: seg(t, e94T0(c, 3) + 2.2, e94T0(c, 3) + 2.7) });
+        }
+        if (t > e94T0(c, 4)) {
+          const a = seg(t, e94T0(c, 4), e94T0(c, 4) + .6);
+          tag(ctx, '一浅一深 = 一圈年轮（约一年）', 1380, 840, { color: C.green, size: 32, alpha: a });
+        }
+        if (t > e94T0(c, 5)) {
+          const a = seg(t, e94T0(c, 5), e94T0(c, 5) + .5);
+          let r = 16;
+          E94_RINGS.forEach((w, i) => {
+            r += w * 1.28; const rr = r - w * .14;
+            const k = seg(t, e94T0(c, 5) + i * .3, e94T0(c, 5) + i * .3 + .3), sd = i % 2 ? 1 : -1;
+            if (k > 0) {
+              dot(ctx, 460 - rr, 500, 7, { fill: C.orange, alpha: a * k });
+              line(ctx, 460 - rr, 500, 460 - rr, 500 + sd * 40, { color: C.orange, w: 3, alpha: a * k });
+              label(ctx, String(i + 1), 460 - rr, 500 + sd * 62, { size: 28, bold: true, color: C.ink, border: C.orange, pad: 4, alpha: a * k });
+            }
+          });
+        }
+        void R;
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '春化作用', dur: e94End(CAP6), caps: CAP6,
+      ev: [[e94T0(CAP6, 1) + .2, 'ding'], [e94T0(CAP6, 2) + .2, 'pop'], [e94T0(CAP6, 2) + 4, 'success', .5], [e94T0(CAP6, 3) + .2, 'pop'], [e94T0(CAP6, 3) + 3, 'thud', .5]],
+      draw(ctx, u, t) {
+        const c = CAP6;
+        const sw = e94T0(c, 2);
+        if (t < sw) {
+          const out = 1 - seg(t, sw - .5, sw);
+          const a0 = seg(t, .3, 1) * out;
+          sw94Snow(ctx, 960, 300, 70, { alpha: a0 });
+          txt(ctx, '一段时期的低温', 960, 420, { size: 36, bold: true, color: C.blue, alpha: a0 });
+          const a1 = seg(t, e94T0(c, 1), e94T0(c, 1) + .6) * out;
+          if (a1 > 0) { arrow(ctx, 960, 460, 960, 540, { color: C.gray, w: 5, head: 16, alpha: a1 }); fmlCard(ctx, '\\text{才能开花：春化作用}', 960, 600, { size: 44, color: C.blue, fill: C.blueL, alpha: a1 }); }
+          const a2 = seg(t, e94T0(c, 1) + 1.5, e94T0(c, 1) + 2.1) * out;
+          if (a2 > 0) ['冬小麦', '冬大麦', '蕙兰'].forEach((s, i) => tag(ctx, s, 700 + i * 260, 760, { color: C.green, size: 34, alpha: a2 }));
+          return;
+        }
+        note(ctx, '（示意）');
+        const dimK = t > e94T0(c, 4) ? .3 : 1;
+        const xs = [500, 840, 1180, 1520];
+        // 秋播
+        const aT = seg(t, sw, sw + .6) * dimK;
+        tag(ctx, '秋播', 200, 330, { color: C.orange, size: 36, alpha: aT });
+        const topStages = [['秋', 130, 0, false], ['冬', 130, 0, true], ['春', 180, .35, false], ['夏', 220, 1, false]];
+        topStages.forEach(([s, h, ear, cold], i) => {
+          const t0 = sw + i * 1.0;
+          const a = seg(t, t0, t0 + .5) * dimK; if (a <= 0) return;
+          sw94Wheat(ctx, xs[i], 450, { h, ear, leafLen: 80, alpha: a });
+          if (cold) sw94Snow(ctx, xs[i] + 100, 230, 30, { alpha: a });
+          txt(ctx, s, xs[i], 490, { size: 30, bold: true, color: cold ? C.blue : C.ink, alpha: a });
+          if (i > 0) arrow(ctx, xs[i - 1] + 120, 490, xs[i] - 40, 490, { color: C.gray, w: 3, head: 12, alpha: a });
+        });
+        if (t > sw + 3.6) tag(ctx, '✓ 抽穗开花', 1730, 330, { color: C.green, size: 32, alpha: seg(t, sw + 3.6, sw + 4.2) * dimK });
+        // 春播
+        const aB = seg(t, e94T0(c, 3), e94T0(c, 3) + .6) * dimK;
+        if (aB > 0) {
+          tag(ctx, '春播', 200, 710, { color: C.purple, size: 36, alpha: aB });
+          const st = [['春', 130, 2], ['夏', 300, 3]];
+          st.forEach(([s, h, j], i) => {
+            const t0 = e94T0(c, 3) + i * 1.2;
+            const a = seg(t, t0, t0 + .5) * dimK; if (a <= 0) return;
+            sw94Wheat(ctx, xs[j], 830, { h, ear: 0, leafLen: h * .42, alpha: a });
+            txt(ctx, s, xs[j], 868, { size: 30, bold: true, alpha: a });
+            if (i > 0) arrow(ctx, xs[j - 1] + 120, 868, xs[j] - 40, 868, { color: C.gray, w: 3, head: 12, alpha: a });
+          });
+          txt(ctx, '没有经历低温', 670, 760, { size: 30, bold: true, color: C.sub, alpha: aB });
+          if (t > e94T0(c, 3) + 2.8) tag(ctx, '✗ 不抽穗开花', 1730, 710, { color: C.red, size: 32, alpha: seg(t, e94T0(c, 3) + 2.8, e94T0(c, 3) + 3.4) * dimK });
+        }
+        if (t > e94T0(c, 4)) fmlCard(ctx, '\\text{植物分布的地域性，很大程度上由温度决定}', 960, 560, { size: 40, color: C.red, fill: C.redL, alpha: seg(t, e94T0(c, 4), e94T0(c, 4) + .6) });
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '重力与平衡石', dur: e94End(CAP7), caps: CAP7,
+      ev: [[e94T0(CAP7, 2) + .2, 'pop'], [e94T0(CAP7, 4) + .2, 'tick'], [E94_ROT0, 'swish'], [e94T0(CAP7, 6) + .6, 'bubble', .5], [e94T0(CAP7, 8) + .2, 'pop'], [e94T0(CAP7, 10) + .4, 'ding']],
+      draw(ctx, u, t) {
+        const c = CAP7; note(ctx, '（示意，时间已压缩）');
+        const a0 = seg(t, .3, 1);
+        // 左：根尖 → 横放的幼苗
+        const out = 1 - seg(t, e94T0(c, 5) - .2, e94T0(c, 5) + .4);
+        if (out > 0) {
+          rootTip(ctx, 330, 160, 150, 620, { hl: t > e94T0(c, 3) ? 'cap' : null, alpha: a0 * out });
+          if (t > e94T0(c, 3)) {
+            const a = seg(t, e94T0(c, 3), e94T0(c, 3) + .5) * out;
+            leaderLabel(ctx, '根冠', 285, 740, 150, 800, { size: 30, bold: true, color: C.brown, alpha: a });
+            line(ctx, 372, 735, 840, 320, { color: C.orange, w: 3, dash: [8, 8], alpha: a });
+            line(ctx, 372, 770, 840, 640, { color: C.orange, w: 3, dash: [8, 8], alpha: a });
+            circle(ctx, 345, 752, 26, { color: C.orange, w: 4, alpha: a });
+          }
+        }
+        const aS = seg(t, e94T0(c, 5), e94T0(c, 5) + .6);
+        if (aS > 0) {
+          const tau = seg(t, e94T0(c, 9), e94T1(c, 10) + .3);
+          const dk = seg(t, e94T0(c, 8), e94T0(c, 8) + .8);
+          const SD = sw120HzSeedling(ctx, 340, 420, { shootLen: 150, rootLen: 220, ws: 34, wr: 28, bendR: E94_G.bendR * tau, bendS: E94_G.bendS * tau, alpha: aS,
+            aux: dk > 0 ? { sNear: 1.4 * dk, sFar: .6 * dk, rNear: 2 * dk, rFar: .6 * dk } : null });
+          const lk = dk * (1 - seg(t, e94T0(c, 9) + .2, e94T0(c, 9) + .8));
+          if (lk > 0) {
+            txt(ctx, '远地侧', SD.rFar[0] + 10, SD.rFar[1] - 16, { size: 28, bold: true, color: C.purple, alpha: lk });
+            txt(ctx, '近地侧', SD.rNear[0] - 30, SD.rNear[1] + 24, { size: 28, bold: true, color: C.teal, alpha: lk });
+          }
+          void SD;
+          txt(ctx, '根横放', 250, 230, { size: 30, bold: true, color: C.brown, alpha: aS * (1 - dk) });
+          if (dk > 0) txt(ctx, '● 生长素（示意）', 110, 130, { size: 28, color: C.red, bold: true, align: 'left', alpha: dk });
+          if (t > e94T0(c, 10) + .8) txt(ctx, '茎背地（见上一集）', 520, 230, { size: 26, color: C.sub, alpha: seg(t, e94T0(c, 10) + .8, e94T0(c, 10) + 1.4) });
+          arrow(ctx, 110, 640, 110, 780, { color: C.ink, w: 5, head: 18, alpha: aS });
+          txt(ctx, '重力', 110, 610, { size: 30, bold: true, alpha: aS });
+        }
+        // 中：平衡石细胞
+        const sA = seg(t, e94T0(c, 3), e94T0(c, 3) + .8);
+        if (sA > 0) {
+          const rot = Math.PI / 2 * seg(t, E94_ROT0, E94_ROT1);
+          sw94Statocyte(ctx, 1000, 480, { hs: 160, rot, amy: e94AmyAt(t).map(p => [p[0] * 160 / 170, p[1] * 160 / 170]), labels: t > e94T0(c, 4) && t < e94T0(c, 8), hlAmy: t > e94T0(c, 6) && t < e94T0(c, 7) + 1, alpha: sA });
+          txt(ctx, '平衡石细胞', 1000, 245, { size: 32, bold: true, color: C.green, alpha: seg(t, e94T0(c, 4), e94T0(c, 4) + .6) });
+        }
+        // 右：流程
+        const items = [
+          [e94T0(c, 4), '平衡石细胞感受重力', C.green],
+          [e94T0(c, 6), '淀粉体沉降到新的下侧', C.brown],
+          [e94T0(c, 7), '信号分子改变', C.teal],
+          [e94T0(c, 7) + 2, '影响生长素运输', C.purple],
+          [e94T0(c, 8), '近地侧生长素多', C.red],
+          [e94T0(c, 9), '根：近地侧受抑制 → 向地', C.blue],
+        ];
+        e94Flow(ctx, t, items, 1560, 200, 112, { size: 30 });
+        if (t > e94T0(c, 2) && t < e94T0(c, 4)) tag(ctx, '淀粉—平衡石假说', 1560, 200, { color: C.purple, size: 34, alpha: vis(t, e94T0(c, 2), e94T0(c, 4)) });
+        if (t < e94T0(c, 2) && t > e94T0(c, 0)) {
+          const a = vis(t, e94T0(c, 0) + .2, e94T0(c, 2));
+          lines(ctx, ['重力：调节植物生长发育', '和形态建成的重要环境因素'], 1500, 330, { size: 34, bold: true, align: 'center', alpha: a, lh: 56 });
+          if (t > e94T0(c, 1)) txt(ctx, '根、茎中有感受重力的物质和细胞', 1500, 500, { size: 30, bold: true, color: C.green, alpha: seg(t, e94T0(c, 1), e94T0(c, 1) + .5) * a });
+        }
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '检验', dur: e94End(CAP8), caps: CAP8,
+      ev: [[e94T0(CAP8, 1) + .2, 'pop'], [e94T0(CAP8, 3) + .2, 'tick'], [e94T0(CAP8, 4) + .2, 'ding'], [e94T0(CAP8, 5) + .2, 'pop'], [e94T0(CAP8, 7) + .2, 'ding']],
+      draw(ctx, u, t) {
+        const c = CAP8;
+        const sw = e94T0(c, 5);
+        if (t < sw) {
+          note(ctx, '（示意）萌发为模拟');
+          const out = 1 - seg(t, sw - .5, sw);
+          const a0 = seg(t, .3, 1) * out;
+          const gk = seg(t, e94T0(c, 4) - .3, e94T0(c, 4) + .8);
+          sw94Dish(ctx, 420, 430, { R: 150, dark: true, germ: E94_TEST.germ, k: gk, alpha: a0 });
+          e94Chips(ctx, E94_TEST.seq, 420, 680, segL(t, e94T0(c, 1), e94T1(c, 1)) * 5.2, { hlLast: t > e94T0(c, 3) });
+          if (out < 1) { /* 淡出 */ }
+          card(ctx, 900, 200, 940, 560, { title: '推理', titleFill: C.tealL, alpha: a0 });
+          const steps = [[2, '萌发多还是少？', C.purple], [3, '最后一次是红光 → 萌发多', C.green], [4, `模拟 30 粒：萌发 ${E94_TEST.n} 粒（${Math.round(E94_TEST.n / 30 * 100)}%）`, C.green]];
+          steps.forEach(([i, s, col], k) => { const a = seg(t, e94T0(c, i), e94T0(c, i) + .6) * out; if (a > 0) txt(ctx, s, 950, 320 + k * 110, { size: 38, bold: true, align: 'left', color: col, alpha: a }); });
+          if (t > e94T0(c, 4)) txt(ctx, '与上面 B、D 皿结果相近', 950, 650, { size: 30, color: C.sub, align: 'left', alpha: seg(t, e94T0(c, 4) + .5, e94T0(c, 4) + 1) * out });
+          return;
+        }
+        note(ctx, '（示意）');
+        const a0 = seg(t, sw, sw + .6);
+        tag(ctx, '太空站：失重', 520, 200, { color: C.purple, size: 34, alpha: a0 });
+        sw94Statocyte(ctx, 520, 500, { hs: 160, rot: Math.PI / 2, amy: E94_AMY_FREE.map(p => [p[0] * 160 / 170, p[1] * 160 / 170]), alpha: a0 });
+        txt(ctx, '淀粉体分散，不沉降', 520, 760, { size: 30, bold: true, color: C.brown, alpha: seg(t, e94T0(c, 6), e94T0(c, 6) + .6) });
+        card(ctx, 900, 200, 940, 560, { title: '推理', titleFill: C.tealL, alpha: a0 });
+        const steps = [[5, '横放的根会向地弯吗？', C.purple], [6, '淀粉体不沉降：感受不到重力方向', C.brown], [6.5, '生长素不因重力而分布不均', C.red], [7, '根不向地弯曲', C.green]];
+        steps.forEach(([i, s, col], k) => { const t0 = i % 1 ? e94T0(c, Math.floor(i)) + 2.4 : e94T0(c, i); const a = seg(t, t0, t0 + .6); if (a > 0) txt(ctx, s, 950, 320 + k * 100, { size: 36, bold: true, align: 'left', color: col, alpha: a }); });
+        if (t > e94T0(c, 7)) txt(ctx, '（生长素的极性运输照常进行）', 950, 690, { size: 30, color: C.sub, align: 'left', alpha: seg(t, e94T0(c, 7) + .4, e94T0(c, 7) + 1) });
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: e94End(CAP9), caps: CAP9,
+      ev: [[e94T0(CAP9, 0) + .2, 'pop'], [e94T0(CAP9, 1) + .2, 'tick'], [e94T0(CAP9, 2) + .1, 'pop'], [e94T0(CAP9, 3) + .2, 'tick'], [e94T0(CAP9, 4) + .1, 'pop'], [e94T0(CAP9, 5) + .2, 'tick']],
+      draw(ctx, u, t) {
+        const c = CAP9;
+        e94ErrRow(ctx, 140, t, e94T0(c, 0), e94T0(c, 1), '错误一', '光敏色素为光合作用吸收光能', '光敏色素是接收光信号的受体（蛋白质），不为光合作用提供能量');
+        e94ErrRow(ctx, 390, t, e94T0(c, 2), e94T0(c, 3), '错误二', '年轮的深色带是春夏形成的', '深色带在秋冬形成：细胞分裂慢、细胞体积较小');
+        e94ErrRow(ctx, 640, t, e94T0(c, 4), e94T0(c, 5), '错误三', '失重时根不向地，是因为极性运输停了', '极性运输照常；缺的是重力引起的生长素不均匀分布');
+      },
+    },
+    /* 10 ----------------------------------------------------------- */
+    {
+      name: '小结', dur: e94End(CAP10), caps: CAP10,
+      ev: [[0.8, 'chime'], [e94T0(CAP10, 3) + .2, 'ding']],
+      draw(ctx, u, t) {
+        const c = CAP10;
+        title(ctx, '环境因素参与调节植物的生命活动', 960, 130, { size: 56, alpha: seg(t, .3, 1) });
+        const rows = [
+          [0, '光', '光敏色素（蛋白质）接收红光、远红光 → 影响特定基因表达', C.gold],
+          [1, '温度', '影响萌发、生长、开花、衰老；年轮；春化作用', C.red],
+          [2, '重力', '平衡石细胞感受 → 生长素分布不均 → 根向地、茎背地', C.blue],
+        ];
+        rows.forEach(([i, h, s, col], k) => {
+          const a = seg(t, e94T0(c, i), e94T0(c, i) + .6); if (a <= 0) return;
+          tag(ctx, h, 260, 270 + k * 120, { color: col, size: 34, alpha: a });
+          txt(ctx, s, 360, 270 + k * 120, { size: 34, bold: true, align: 'left', alpha: a });
+        });
+        if (t > e94T0(c, 3)) {
+          const a = seg(t, e94T0(c, 3), e94T0(c, 3) + .6);
+          ['基因表达调控', '激素调节', '环境因素调节'].forEach((s, i) => tag(ctx, s, 560 + i * 400, 690, { color: [C.purple, C.red, C.green][i], size: 34, alpha: a }));
+          if (t > e94T0(c, 4)) {
+            const b = seg(t, e94T0(c, 4), e94T0(c, 4) + .6);
+            [560, 960, 1360].forEach(x => arrow(ctx, x, 725, 960, 790, { color: C.gray, w: 4, head: 14, alpha: b }));
+            fmlCard(ctx, '\\text{共同完成植物生长发育的整体调控}', 960, 840, { size: 40, color: C.green, fill: C.greenL, alpha: b });
+          }
+        }
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: '光敏色素与重力感受', hint: '「红光 / 远红光」：按顺序点闪光按钮，再点「放回暗处」数萌发（30 粒，模拟）；「平衡石细胞」：拖动角度把根横过来，看淀粉体沉向哪侧；勾「失重」看太空中会怎样',
+    controls: [
+      { key: 'mode', label: '模式', type: 'select', reset: true, options: [['light', '红光 / 远红光'], ['grav', '平衡石细胞']], value: 'light' },
+      { key: 'ang', label: '根转过的角度（°）', min: 0, max: 150, step: 5, value: 90, hidden: P => P.mode !== 'grav' },
+      { key: 'zero', label: '失重（太空站）', type: 'toggle', value: false, hidden: P => P.mode !== 'grav' },
+    ],
+    buttons: [
+      { label: '照红光', action(P, S) { if (S.seq.length < 8) S.seq.push('R'); S.res = null; return S; }, hidden: P => P.mode !== 'light' },
+      { label: '照远红光', action(P, S) { if (S.seq.length < 8) S.seq.push('FR'); S.res = null; return S; }, hidden: P => P.mode !== 'light' },
+      { label: '放回暗处，数萌发', action(P, S) { S.trial++; S.res = e94Germ(S.seq, 9400 + S.trial * 7 + S.seq.length); S.gk = 0; return S; }, hidden: P => P.mode !== 'light' },
+      { label: '换一皿重来', action(P, S) { S.seq = []; S.res = null; return S; }, hidden: P => P.mode !== 'light' },
+    ],
+    init(P) {
+      const amy = sw94AmyloInit(7, 94), th0 = (P.ang || 0) * Math.PI / 180;
+      for (let i = 0; i < 600; i++) sw94AmyloStep(amy, P.zero ? [0, 0] : [Math.sin(th0), Math.cos(th0)], 1 / 60);
+      return { seq: [], res: null, trial: 0, gk: 0, amy, home: E94_AMY_FREE.map(p => p.slice()) };
+    },
+    update(P, S, dt) {
+      const h = Math.min(dt, .05);
+      if (S.res && S.gk < 1) S.gk = Math.min(1, S.gk + h / 1.2);
+      if (String(P.mode) === 'grav') {
+        if (P.zero) {
+          S.amy.forEach((p, i) => { const q = S.home[i], dx = q[0] - p[0], dy = q[1] - p[1], d = Math.hypot(dx, dy); if (d > 1) { const s = Math.min(d, 25 * h); p[0] += dx / d * s; p[1] += dy / d * s; } });
+          sw94AmyloStep(S.amy, [0, 0], h);
+        } else {
+          const th = P.ang * Math.PI / 180;
+          for (let k = 0; k < 2; k++) sw94AmyloStep(S.amy, [Math.sin(th), Math.cos(th)], h / 2);
+        }
+      }
+      return S;
+    },
+    draw(ctx, P, S) {
+      note(ctx, '（示意）');
+      if (String(P.mode) === 'grav') {
+        const th = P.ang * Math.PI / 180;
+        txt(ctx, '平衡石细胞（根冠中）', 600, 150, { size: 32, bold: true, color: C.green });
+        sw94Statocyte(ctx, 600, 480, { hs: 170, rot: th, amy: S.amy, labels: true });
+        if (!P.zero) { arrow(ctx, 160, 600, 160, 760, { color: C.ink, w: 5, head: 18 }); txt(ctx, '重力', 160, 570, { size: 30, bold: true }); }
+        // 淀粉体偏向：局部 x 方向（与根轴垂直）的平均偏移
+        const mx = S.amy.reduce((s, p) => s + p[0], 0) / S.amy.length, my = S.amy.reduce((s, p) => s + p[1], 0) / S.amy.length;
+        const spread = Math.hypot(mx, my);
+        card(ctx, 1150, 180, 700, 620, { title: '推断', titleFill: C.tealL });
+        let rows;
+        if (P.zero && spread < 50) rows = [['淀粉体分散，不沉降', C.brown], ['感受不到重力方向', C.ink], ['生长素不因重力而分布不均', C.red], ['根不向地弯曲', C.green]];
+        else if (Math.abs(mx) < 30) rows = [['淀粉体沉在根尖一侧', C.brown], ['两侧对称', C.ink], ['生长素两侧分布均匀', C.red], ['根直着向下长', C.green]];
+        else rows = [['淀粉体沉向近地侧', C.brown], ['信号分子改变', C.ink], ['近地侧生长素多', C.red], ['近地侧受抑制 → 根向地弯曲', C.green]];
+        rows.forEach(([s, col], i) => txt(ctx, s, 1190, 290 + i * 90, { size: 34, bold: true, align: 'left', color: col }));
+        txt(ctx, '根尖朝向：竖直向下转过 ' + P.ang + '°', 1190, 680, { size: 28, align: 'left', color: C.sub });
+        txt(ctx, '沉降速度已加快（示意）', 1190, 740, { size: 28, align: 'left', color: C.sub });
+        return;
+      }
+      sw94Dish(ctx, 460, 420, { R: 150, dark: true, germ: S.res || [], k: S.res ? S.gk : 0, label: '一皿莴苣种子（30 粒）', size: 32 });
+      txt(ctx, '闪光顺序（从左到右）', 460, 640, { size: 28, bold: true, color: C.sub });
+      e94Chips(ctx, S.seq, 460, 710, 99, { gap: 70, empty: '还没照光（黑暗）' });
+      if (S.seq.length >= 8) txt(ctx, '最多 8 次', 460, 780, { size: 28, color: C.red });
+      card(ctx, 960, 170, 880, 640, { title: '光敏色素与萌发（示意）', titleFill: C.redL });
+      const last = S.seq.length ? S.seq[S.seq.length - 1] : null;
+      txt(ctx, '最后一次：' + (last === 'R' ? '红光' : last === 'FR' ? '远红光' : '没有照光'), 1000, 280, { size: 36, bold: true, align: 'left', color: last === 'R' ? C.red : last === 'FR' ? C.brown : C.sub });
+      const act = e94Act(S.seq);
+      txt(ctx, '光敏色素被激活的程度（示意）', 1000, 360, { size: 28, align: 'left', color: C.sub });
+      rect(ctx, 1000, 390, 760, 44, { color: C.gray, w: 3, r: 8 });
+      rect(ctx, 1000, 390, 760 * act, 44, { fill: C.blueL, color: C.blue, w: 3, r: 8 });
+      txt(ctx, '预计：' + (last === 'R' ? '萌发多' : '萌发少'), 1000, 500, { size: 36, bold: true, align: 'left', color: last === 'R' ? C.green : C.red });
+      if (S.res) {
+        const n = e94Cnt(S.res);
+        txt(ctx, '模拟结果：萌发 ' + n + ' / 30（' + Math.round(n / 30 * 100) + '%）', 1000, 590, { size: 38, bold: true, align: 'left', color: C.ink });
+        txt(ctx, '第 ' + S.trial + ' 次计数；每次抽样不同', 1000, 660, { size: 28, align: 'left', color: C.sub });
+      } else txt(ctx, '点「放回暗处，数萌发」看结果', 1000, 590, { size: 30, align: 'left', color: C.sub });
+      txt(ctx, '模型假设：萌发率 红光约 80%，远红光 / 黑暗约 7%', 1000, 740, { size: 26, align: 'left', color: C.sub });
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

@@ -1,0 +1,778 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>菊花的组织培养 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG067 菊花的组织培养（高中生物学 · 选择性必修 3 · 探究·实践）
+ * 结构：问题引入（瓶里长「毛」）→ 选材与消毒 → 无菌接种（形态学上端朝上）→ 培养与转接（光照条件）
+ *       → 移栽（蛭石、珍珠岩过渡）→ 算一算（污染率、诱导率）→ 常见错误 → 小结
+ * 原理（全能性、脱分化、再分化、激素比例）见 SWG046，本集只一句带过。
+ * 图库：90-SWG046.js（ptcJar 培养瓶、ptcCallus、ptcShoots、ptcRoots、ptcStemSeg），50-chem（alcoholLamp、beaker），90-HXG017（hxTweezers），70-earth（sun）。
+ * 只讲教材原理层面的流程；不给消毒剂浓度、时间、温度、培养基配方等操作参数。 */
+
+/* ---------- 共用小部件（本集用） ---------- */
+// 一株菊花（示意）：(x,y) 为地面处茎基部，s 为株高
+function sw67Mum(ctx, x, y, s, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  line(ctx, x - s * 0.4, y, x + s * 0.4, y, { color: C.brown, w: 4 });
+  ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo(x + s * 0.05, y - s * 0.5, x, y - s * 0.84);
+  ctx.strokeStyle = C.green; ctx.lineWidth = 7; ctx.lineCap = 'round'; ctx.stroke();
+  [[0.22, -1], [0.38, 1], [0.54, -1], [0.68, 1]].forEach(([f, d]) => {
+    const bx = x + s * 0.02, by = y - s * f, L = s * 0.24 * (1 - f * 0.4);
+    ctx.save(); ctx.translate(bx, by); ctx.rotate(d * 1.05);
+    // 有缺刻的叶（三对浅裂，示意）
+    ctx.beginPath(); ctx.moveTo(0, 0);
+    const pts = [[0.22, 0.2], [0.18, 0.36], [0.3, 0.5], [0.2, 0.66], [0.26, 0.8], [0, 1]];
+    pts.forEach(([u, v]) => ctx.lineTo(u * L, -v * L));
+    for (let i = pts.length - 2; i >= 0; i--) ctx.lineTo(-pts[i][0] * L, -pts[i][1] * L);
+    ctx.closePath(); ctx.fillStyle = C.greenL; ctx.fill(); ctx.strokeStyle = C.green; ctx.lineWidth = 3; ctx.lineJoin = 'round'; ctx.stroke();
+    line(ctx, 0, 0, 0, -L * 0.9, { color: C.green, w: 2 });
+    ctx.restore();
+  });
+  sw67Flower(ctx, x, y - s * 0.88, s * 0.13);
+  ctx.restore();
+  return { stem: [x + s * 0.03, y - s * 0.62], flower: [x, y - s * 0.88] };
+}
+// 菊花花序（俯视的舌状花一圈 + 中心）
+function sw67Flower(ctx, x, y, r, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  for (let i = 0; i < 18; i++) {
+    const a = i / 18 * Math.PI * 2;
+    ctx.save(); ctx.translate(x + Math.cos(a) * r * 0.62, y + Math.sin(a) * r * 0.62); ctx.rotate(a);
+    ctx.beginPath(); ctx.ellipse(0, 0, r * 0.55, r * 0.15, 0, 0, Math.PI * 2);
+    ctx.fillStyle = C.goldL; ctx.fill(); ctx.strokeStyle = C.gold; ctx.lineWidth = 2.5; ctx.stroke();
+    ctx.restore();
+  }
+  circle(ctx, x, y, r * 0.36, { fill: C.orangeL, color: C.orange, w: 3 });
+  ctx.restore();
+}
+// 杂菌（霉菌）长在培养基表面（侧视，示意）：(x,y) 为底边中点，r 半宽，k 0~1 长大
+function sw67Mold(ctx, x, y, r, o = {}) {
+  const k = o.k == null ? 1 : o.k; if (k <= 0) return;
+  const R = rng(o.seed || 3), rr = r * k;
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  // 菌丝（短线，向外辐射）
+  for (let i = 0; i < 26; i++) {
+    const a = Math.PI + i / 25 * Math.PI, l = rr * (0.25 + R() * 0.35);
+    const bx = x + Math.cos(a) * rr * 0.82, by = y + Math.sin(a) * rr * 0.62;
+    line(ctx, bx, by, bx + Math.cos(a) * l, by + Math.sin(a) * l, { color: C.gray, w: 2.5 });
+  }
+  ctx.beginPath(); ctx.ellipse(x, y, rr * 0.86, rr * 0.66, 0, Math.PI, 0); ctx.closePath();
+  ctx.fillStyle = C.grayL; ctx.fill(); ctx.strokeStyle = C.gray; ctx.lineWidth = 3; ctx.stroke();
+  for (let i = 0; i < 9; i++) {
+    const a = Math.PI + (0.15 + R() * 0.7) * Math.PI, d = R() * 0.6;
+    dot(ctx, x + Math.cos(a) * rr * 0.8 * d, y + Math.sin(a) * rr * 0.6 * d - rr * 0.08, Math.max(2.5, rr * 0.07), { fill: C.green });
+  }
+  ctx.restore();
+}
+// 茎段表面的微生物（紫色小杆，示意）：沿水平茎段 (x,y) 长 L 粗 d 的表面分布，n 个
+function sw67Microbes(ctx, x, y, L, d, n, o = {}) {
+  const R = rng(o.seed || 21);
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  for (let i = 0; i < 14; i++) {
+    const u = (R() - .5) * L * 0.9, side = i % 2 ? 1 : -1, a = (R() - .5) * 1.4;
+    if (i >= n) continue;
+    const px = x + u, py = y + side * (d / 2 + 7);
+    ctx.save(); ctx.translate(px, py); ctx.rotate(a);
+    rect(ctx, -9, -4.5, 18, 9, { fill: C.purple, color: C.purple, w: 1, r: 4.5 });
+    ctx.restore();
+  }
+  ctx.restore();
+}
+// 竖直的茎段（外植体），看得出上下：节上的腋芽斜向上（芽尖指向形态学上端）。
+// (x,y) 为茎段中心，L 长，d 粗；up=false 为倒插（整体转 180°）；brown=true 画成变褐
+function sw67VStem(ctx, x, y, L, d, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  ctx.translate(x, y); if (o.up === false) ctx.rotate(Math.PI);
+  const fill = o.brown ? C.brownL : C.greenL, col = o.brown ? C.brown : C.green;
+  rect(ctx, -d / 2, -L / 2, d, L, { fill, color: col, w: 4, r: 5 });
+  const ny = -L * 0.12;
+  line(ctx, -d / 2, ny, d / 2, ny, { color: col, w: 3 });
+  // 腋芽：从节的右侧斜向上长出
+  ctx.beginPath(); ctx.moveTo(d / 2 - 1, ny - 2); ctx.quadraticCurveTo(d / 2 + d * 0.9, ny - d * 0.3, d / 2 + d * 0.95, ny - d * 1.25);
+  ctx.quadraticCurveTo(d / 2 + d * 0.25, ny - d * 0.85, d / 2 - 1, ny - d * 0.6); ctx.closePath();
+  ctx.fillStyle = fill; ctx.fill(); ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.stroke();
+  ctx.restore();
+}
+// 托盘里的蛭石或珍珠岩（颗粒，示意）。(x,y) 为盘底中点
+function sw67Tray(ctx, x, y, w, o = {}) {
+  const h = o.h || 90, R = rng(o.seed || 8);
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  poly(ctx, [[x - w / 2, y - h], [x - w / 2 + 16, y], [x + w / 2 - 16, y], [x + w / 2, y - h]], { close: true, fill: C.bg, color: C.gray, w: 4 });
+  ctx.save(); ctx.beginPath(); ctx.moveTo(x - w / 2 + 4, y - h + 14); ctx.lineTo(x - w / 2 + 18, y - 4); ctx.lineTo(x + w / 2 - 18, y - 4); ctx.lineTo(x + w / 2 - 4, y - h + 14); ctx.closePath(); ctx.clip();
+  for (let i = 0; i < 90; i++) circle(ctx, x - w / 2 + R() * w, y - h + 16 + R() * (h - 16), 5 + R() * 4, { fill: i % 3 ? C.grayL : C.bg, color: C.gray, w: 2 });
+  ctx.restore();
+  ctx.restore();
+  return { surf: y - h + 14 };
+}
+// 花盆（土）。(x,y) 为盆底中点；返回土面 y
+function sw67Pot(ctx, x, y, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  const w = o.w || 220, h = o.h || 130;
+  poly(ctx, [[x - w / 2, y - h], [x + w / 2, y - h], [x + w * 0.36, y], [x - w * 0.36, y]], { close: true, fill: C.brownL, color: C.brown, w: 4 });
+  rect(ctx, x - w / 2 - 10, y - h - 20, w + 20, 26, { fill: C.orangeL, color: C.brown, w: 4, r: 4 });
+  ctx.restore();
+  return { surf: y - h - 20 };
+}
+// 一株试管苗 / 幼苗（芽 + 根）：(x,y) 为根颈处
+function sw67Seedling(ctx, x, y, s, o = {}) {
+  const k = o.k == null ? 1 : o.k;
+  ptcShoots(ctx, x, y, s, { n: 3, seed: o.seed || 5, k, alpha: o.alpha });
+  ptcRoots(ctx, x, y, s * 0.5, { n: 4, seed: (o.seed || 5) + 1, k, alpha: o.alpha });
+}
+// 萎蔫的幼苗（直接入土失败，示意）
+function sw67Wilt(ctx, x, y, s, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo(x + s * 0.1, y - s * 0.7, x + s * 0.45, y - s * 0.55);
+  ctx.strokeStyle = C.brown; ctx.lineWidth = 5; ctx.lineCap = 'round'; ctx.stroke();
+  [[0.5, 1], [0.8, -1]].forEach(([f, d]) => {
+    const px = x + s * 0.45 * f * f, py = y - s * 0.62 * f;
+    ctx.save(); ctx.translate(px, py); ctx.rotate(2.3 * d);
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(s * 0.08, -s * 0.12, 0, -s * 0.22); ctx.quadraticCurveTo(-s * 0.08, -s * 0.12, 0, 0);
+    ctx.fillStyle = C.brownL; ctx.fill(); ctx.strokeStyle = C.brown; ctx.lineWidth = 3; ctx.stroke(); ctx.restore();
+  });
+  ctx.restore();
+}
+function sw67Cross(ctx, x, y, s, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  line(ctx, x - s, y - s, x + s, y + s, { color: C.red, w: 7 }); line(ctx, x - s, y + s, x + s, y - s, { color: C.red, w: 7 });
+  ctx.restore();
+}
+function sw67Check(ctx, x, y, s, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  poly(ctx, [[x - s, y], [x - s * 0.3, y + s * 0.7], [x + s, y - s * 0.8]], { color: C.green, w: 7 });
+  ctx.restore();
+}
+// 「不需要光照」：太阳 + 斜杠
+function sw67NoSun(ctx, x, y, r, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  ctx.globalAlpha *= .45; sun(ctx, x, y, r, {}); ctx.globalAlpha /= .45;
+  line(ctx, x - r * 1.5, y + r * 1.5, x + r * 1.5, y - r * 1.5, { color: C.ink, w: 6 });
+  ctx.restore();
+}
+// 一个小培养瓶：结果 kind = 'callus' | 'mold' | 'brown' | 'none'（外植体还在、没长出愈伤组织）
+function sw67MiniJar(ctx, x, y, w, h, kind, k, o = {}) {
+  ptcJar(ctx, x, y, { w, h, alpha: o.alpha, inside: (c, I) => {
+    const sh = h * 0.34;
+    sw67VStem(c, x, I.surf - sh * 0.22, sh, w * 0.12, { up: o.up !== false, brown: kind === 'brown' && k > .3 });
+    c.save(); c.globalAlpha *= .6; c.fillStyle = C.grayL; c.fillRect(x - w / 2, I.surf + 2, w, y - I.surf); c.restore();
+    if (kind === 'callus') ptcCallus(c, x, I.surf + 3, w * 0.3, { k: k, seed: 7, cells: w > 120 });
+    if (kind === 'mold') sw67Mold(c, x - w * 0.18, I.surf + 2, w * 0.24, { k, seed: 4 });
+    if (kind === 'mold') sw67Mold(c, x + w * 0.22, I.surf + 2, w * 0.16, { k: clamp(k * 1.3 - .3), seed: 9 });
+  } });
+}
+
+/* ---------- 第 6 段数据（虚构的小组记录） ---------- */
+const SW67_N = 24, SW67_MOLD = 4, SW67_BROWN = 2, SW67_CALLUS = SW67_N - SW67_MOLD - SW67_BROWN; // 18
+const SW67_PC = SW67_MOLD / SW67_N, SW67_PI = SW67_CALLUS / SW67_N;   // 0.1667、0.75
+const SW67_KINDS = (() => {               // 用固定种子把结果打乱到 24 个位置（只决定排列，不决定数目）
+  const a = []; for (let i = 0; i < SW67_N; i++) a.push(i < SW67_MOLD ? 'mold' : i < SW67_MOLD + SW67_BROWN ? 'brown' : 'callus');
+  const R = rng(67); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+})();
+
+/* ---------- 沙盒模型（示意，概率为假设） ---------- */
+const sw67Pc = (dis, flame) => clamp((0.6 * Math.exp(-0.45 * (dis - 1)) + 0.04) * (flame ? 1 : 2.5), 0, .95);
+const sw67Pb = dis => 0.03 + 0.6 / (1 + Math.exp(-(dis - 7.5) * 1.2));
+const sw67Pg = up => up ? 0.92 : 0.3;
+function sw67Sim(P, seed) {
+  const n = Number(P.n), up = P.dir === 'up', R = rng(1000 + seed * 7);
+  const res = [], cnt = { mold: 0, brown: 0, none: 0, callus: 0 };
+  for (let i = 0; i < n; i++) {
+    const r1 = R(), r2 = R(), r3 = R();     // 每瓶固定三个随机数：只改参数时，同一瓶的「运气」不变
+    const kind = r1 < sw67Pc(P.dis, P.flame) ? 'mold' : r2 < sw67Pb(P.dis) ? 'brown' : r3 < sw67Pg(up) ? 'callus' : 'none';
+    res.push(kind); cnt[kind]++;
+  }
+  return { res, cnt, n };
+}
+const sw67Key = P => [P.dis, P.flame, P.dir, P.n].join('|');
+
+const EPISODE = {
+  id: 'SWG067', title: '菊花的组织培养', subtitle: '消毒、接种、培养、转接与移栽',
+  subject: '生物学', stage: '高中', grade: '高二·选择性必修3', outline: 'SWG-E30',
+  std: '《普通高中生物学课程标准（2017 年版 2025 年修订）》选择性必修 3「生物技术与工程」概念 4.1 植物细胞工程；教学提示所列学生活动：菊花的组织培养（按通行表述摘要，修订版原文措辞待核）',
+  music: { seed: 67 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '瓶里长了「毛」', dur: 22,
+      caps: [
+        [0.6, 4.6, '上节课学了植物组织培养的原理'],
+        [4.8, 9.2, '这节课用菊花的茎段，亲手走一遍流程'],
+        [9.4, 13.8, '一个小组接种了一批瓶子，一周后'],
+        [14.0, 18.2, '有的瓶里长出了一团团「毛」'],
+        [18.4, 21.4, '问题出在哪一步？'],
+      ],
+      ev: [[1.0, 'pop'], [9.6, 'whoosh', .5], [14.4, 'tick'], [18.6, 'ding']],
+      draw(ctx, u, t) {
+        const P = sw67Mum(ctx, 330, 800, 560, { alpha: seg(t, .3, 1.2) });
+        if (t > 4.8) {
+          const a = seg(t, 4.8, 5.6);
+          hlBox(ctx, P.stem[0] - 36, P.stem[1] - 50, 72, 100, { color: C.orange, dash: [12, 8], alpha: a });
+          label(ctx, '幼嫩的茎段', P.stem[0] + 140, P.stem[1] - 10, { size: 30, bold: true, color: C.orange, alpha: a });
+        }
+        const XS = [820, 1100, 1380, 1660], JY = 760;
+        XS.forEach((x, i) => {
+          const a = stagger(t, 9.4, i, .25, .5); if (a <= 0) return;
+          const kind = i === 2 ? 'mold' : 'callus';
+          sw67MiniJar(ctx, x, JY, 200, 290, kind, i === 2 ? seg(t, 14.0, 17.0) : seg(t, 11.2, 14.0), { alpha: a });
+        });
+        if (t > 14.0) {
+          const a = seg(t, 14.0, 14.8);
+          leaderLabel(ctx, '一团团「毛」', XS[2] - 30, JY - 92, XS[2] - 60, 330, { size: 30, bold: true, color: C.gray, alpha: a, align: 'center' });
+        }
+        if (t > 18.4) {
+          const a = seg(t, 18.4, 19.2);
+          hlBox(ctx, XS[2] - 120, JY - 320, 240, 380, { color: C.red, alpha: a });
+          txt(ctx, '？', XS[2] + 92, 410, { size: 64, bold: true, color: C.red, alpha: a });
+        }
+        schematic(ctx);
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '选材与消毒', dur: 44,
+      caps: [
+        [0.6, 4.8, '第一步：取{外植体}'],
+        [5.0, 9.6, '选幼嫩的茎段，细胞分裂能力强，易诱导'],
+        [9.8, 14.2, '植物表面带着大量微生物'],
+        [14.4, 18.8, '培养基营养丰富，杂菌一进去就会疯长'],
+        [19.0, 23.2, '所以先用流水充分冲洗'],
+        [23.4, 28.0, '再用{酒精}短时间消毒，立即用无菌水清洗'],
+        [28.2, 33.0, '再用{次氯酸钠溶液}消毒，再用无菌水清洗'],
+        [33.2, 38.0, '消毒既要杀死表面的微生物'],
+        [38.2, 43.4, '又要尽量减少对植物细胞的伤害'],
+      ],
+      ev: [[1, 'pop'], [9.9, 'tick'], [14.6, 'bubble', .5], [19.2, 'swish', .5], [23.6, 'swish', .5], [28.4, 'swish', .5], [33.4, 'ding']],
+      draw(ctx, u, t) {
+        // 前半：大茎段 + 表面微生物 + 污染的瓶
+        if (t < 19.4) {
+          const a = vis(t, .4, 19.4);
+          ctx.save(); ctx.globalAlpha *= a;
+          ptcStemSeg(ctx, 620, 440, { len: 420, d: 90 });
+          label(ctx, '幼嫩的茎段（外植体）', 620, 290, { size: 34, bold: true, color: C.green });
+          if (t > 5.0) lines(ctx, ['· 细胞分裂能力强', '· 容易诱导形成愈伤组织'], 380, 600, { size: 32, align: 'left', lh: 56, alpha: seg(t, 5, 5.8) });
+          if (t > 9.8) {
+            const R = rng(5), b = seg(t, 9.8, 11.0);
+            for (let i = 0; i < 26; i++) {
+              const px = 430 + R() * 380, side = i % 2 ? 1 : -1, py = 440 + side * (52 + R() * 6);
+              if (stagger(t, 9.8, i, .04, .3) <= 0) continue;
+              ctx.save(); ctx.translate(px, py); ctx.rotate((R() - .5) * 1.4);
+              rect(ctx, -12, -6, 24, 12, { fill: C.purple, color: C.purple, w: 1, r: 6 }); ctx.restore();
+            }
+            leaderLabel(ctx, '表面的微生物（示意）', 760, 390, 900, 300, { size: 28, color: C.purple, alpha: b, align: 'left' });
+          }
+          if (t > 14.4) {
+            const b = seg(t, 14.4, 15.2);
+            arrow(ctx, 1020, 470, 1160, 470, { color: C.gray, w: 5, alpha: b });
+            sw67MiniJar(ctx, 1400, 640, 260, 360, 'mold', seg(t, 15.0, 18.0), { alpha: b });
+            label(ctx, '杂菌比植物细胞长得快得多', 1400, 720, { size: 30, bold: true, color: C.red, alpha: seg(t, 15.4, 16.2) });
+          }
+          ctx.restore();
+        }
+        // 后半：消毒流程（五个烧杯）
+        if (t > 18.6) {
+          const a = seg(t, 18.6, 19.6);
+          const XS = [250, 605, 960, 1315, 1670], BY = 560;
+          const ST = [['流水冲洗', C.blue], ['酒精', C.teal], ['无菌水清洗', C.blue], ['次氯酸钠溶液', C.purple], ['无菌水清洗', C.blue]];
+          const T0 = [19.0, 23.4, 25.8, 28.2, 30.8];      // 依次到达每个烧杯的时刻
+          const dim = t > 33.2 ? lerp(1, .55, seg(t, 33.2, 34.2)) : 1;
+          ctx.save(); ctx.globalAlpha *= a * dim;
+          XS.forEach((x, i) => {
+            const on = t >= T0[i] && (i === 4 ? t < 33.2 : t < T0[i + 1]);
+            beaker(ctx, x, BY, { w: 170, h: 180, level: .62, liquid: i === 3 ? C.purpleL : i === 1 ? C.tealL : C.water });
+            txt(ctx, ST[i][0], x, BY + 38, { size: 30, bold: true, color: ST[i][1] });
+            if (on) hlBox(ctx, x - 105, BY - 210, 210, 270, { color: ST[i][1] });
+            if (i < 4) arrow(ctx, x + 100, BY - 90, XS[i + 1] - 100, BY - 90, { color: C.gray, w: 4, head: 16 });
+            if (i === 0) for (let j = 0; j < 3; j++) line(ctx, x - 20 + j * 20, BY - 330, x - 20 + j * 20, BY - 120, { color: C.blue, w: 3, dash: [14, 10], alpha: on ? 1 : .35 });
+          });
+          // 茎段在烧杯之间移动、浸入
+          let idx = 0; for (let i = 0; i < 5; i++) if (t >= T0[i]) idx = i;
+          const tN = idx < 4 ? T0[idx + 1] : 33.2, tA = T0[idx];
+          const mv = idx > 0 ? seg(t, tA - .1, tA + .7) : 1;
+          const xS = idx > 0 ? lerp(XS[idx - 1], XS[idx], mv) : XS[0];
+          const dip = Math.min(seg(t, tA + .7, tA + 1.3), 1 - seg(t, tN - .9, tN - .2));
+          const yS = lerp(250, 480, idx === 0 ? 0.3 * dip : dip) - (idx > 0 ? Math.sin(Math.PI * mv) * 40 : 0);
+          // 表面微生物数：冲洗后减少，酒精、次氯酸钠后再减少（示意）
+          const nm = t < 21 ? 12 : t < 25 ? 7 : t < 30 ? 3 : 0;
+          ptcStemSeg(ctx, xS, yS, { len: 130, d: 30 });
+          sw67Microbes(ctx, xS, yS, 130, 30, nm, { seed: 21 });
+          if (t > 23.4 && t < 33.2) { const b = vis(t, 23.4, 33.2); readout(ctx, '表面微生物（示意）', String(nm), 1450, 140, { size: 30, alpha: b }); }
+          ctx.restore();
+        }
+        // 平衡：消毒的两难
+        if (t > 33.2) {
+          const a = seg(t, 33.2, 34.2);
+          ctx.save(); ctx.globalAlpha *= a;
+          card(ctx, 120, 660, 1680, 240, { color: C.purple });
+          txt(ctx, '消毒不足', 380, 720, { size: 34, bold: true, color: C.red });
+          txt(ctx, '杂菌残留 → 污染', 380, 790, { size: 30, color: C.ink });
+          sw67Mold(ctx, 380, 870, 46, { seed: 3 });
+          txt(ctx, '适度', 960, 730, { size: 40, bold: true, color: C.green });
+          arrow(ctx, 860, 730, 640, 730, { color: C.gray, w: 4 });
+          arrow(ctx, 1060, 730, 1280, 730, { color: C.gray, w: 4 });
+          txt(ctx, '既杀菌，又保护细胞', 960, 810, { size: 30, color: C.ink });
+          if (t > 38.2) {
+            const b = seg(t, 38.2, 39.0);
+            txt(ctx, '消毒过度', 1540, 720, { size: 34, bold: true, color: C.red, alpha: b });
+            txt(ctx, '植物细胞受伤害，甚至死亡', 1540, 790, { size: 30, color: C.ink, alpha: b });
+            sw67VStem(ctx, 1540, 858, 56, 20, { brown: true, alpha: b, up: true });
+          }
+          ctx.restore();
+        }
+        schematic(ctx);
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '无菌接种', dur: 38,
+      caps: [
+        [0.6, 4.6, '第二步：{接种}，全程无菌操作'],
+        [4.8, 9.2, '用酒精擦拭双手和超净工作台台面'],
+        [9.4, 13.8, '在{酒精灯火焰}旁操作，用具都要灭菌'],
+        [14.0, 18.4, '吸去茎段表面的水，切成小段'],
+        [18.6, 23.2, '把小段的一部分插入诱导愈伤组织的培养基'],
+        [23.4, 28.0, '注意{形态学上端}朝上，不要倒插'],
+        [28.2, 32.6, '插好后封住瓶口，防止杂菌进入'],
+        [32.8, 37.2, '贴上标签：日期、材料、组别'],
+      ],
+      ev: [[1, 'pop'], [9.6, 'whoosh', .4], [14.4, 'click'], [19.0, 'swish', .5], [23.6, 'ding'], [28.4, 'pop']],
+      draw(ctx, u, t) {
+        const BY = 820, LX = 520, DX = 230, JX = 800;
+        line(ctx, 60, BY, 1080, BY, { color: C.gray, w: 4 });
+        const lamp = alcoholLamp(ctx, LX, BY, { w: 150, flame: 110, t, alpha: seg(t, .3, 1) });
+        if (t > 9.4) label(ctx, '火焰旁', LX, BY - 260, { size: 28, bold: true, color: C.orange, alpha: seg(t, 9.4, 10.2) });
+        // 培养皿（切茎段）
+        rect(ctx, DX - 120, BY - 26, 240, 26, { fill: C.bg, color: C.gray, w: 4, r: 6 });
+        const cut = seg(t, 15.0, 17.2);
+        const pick = seg(t, 18.6, 20.4), ins = seg(t, 20.4, 22.6);
+        if (t < 14.0) ptcStemSeg(ctx, DX, BY - 42, { len: 190, d: 28, bud: false });
+        else {
+          [-1, 0, 1].forEach(i => {
+            if (i === 0 && pick > 0) return;
+            ptcStemSeg(ctx, DX + i * (62 + 10 * cut), BY - 42, { len: 56, d: 28, bud: i === 0 });
+          });
+          if (cut < 1) [-1, 1].forEach(s => line(ctx, DX + s * 31, BY - 70, DX + s * 31, BY - 14, { color: C.red, w: 3, alpha: 1 - cut }));
+        }
+        // 培养瓶
+        const capK = seg(t, 28.2, 29.4);
+        const J = ptcJar(ctx, JX, BY, { w: 220, h: 330, cap: false, alpha: seg(t, .3, 1), inside: (c, I) => {
+          if (pick >= 1) {
+            const sh = 80, y1 = lerp(I.top - 70, I.surf - sh * 0.22, ins);
+            sw67VStem(c, JX, y1, sh, 26, { up: true });
+            c.save(); c.globalAlpha *= .6; c.fillStyle = C.grayL; c.fillRect(JX - 110, I.surf + 2, 220, BY - I.surf); c.restore();
+          }
+        } });
+        if (capK > 0) rect(ctx, JX - 76, J.top - 18 - (1 - capK) * 80, 152, 22, { fill: C.grayL, color: C.gray, w: 3, r: 5, alpha: capK });
+        if (t > 14.0 && t < 18.6) label(ctx, '切成小段', DX, BY - 140, { size: 28, bold: true, alpha: vis(t, 14.0, 18.6) });
+        // 镊子夹茎段：从皿里夹起 → 移到瓶口 → 插入
+        if (t > 18.4 && t < 23.6) {
+          const a = vis(t, 18.4, 23.6);
+          const p0 = [DX, BY - 42], p1 = [JX, J.top - 70], p2 = [JX, J.surf - 50];
+          const pt = pick < 1 ? [lerp(p0[0], p1[0], pick), lerp(p0[1], p1[1], pick) - Math.sin(Math.PI * pick) * 150] : [p1[0], lerp(p1[1], p2[1], ins)];
+          if (pick > 0 && pick < 1) sw67VStem(ctx, pt[0], pt[1] + 10, 80, 26, { up: true, alpha: a });
+          hxTweezers(ctx, pt[0] + 4, pt[1] - 30, { ang: 70, len: 230, alpha: a });
+        }
+        if (t > 32.8) {
+          const a = seg(t, 32.8, 33.6);
+          rect(ctx, JX - 95, BY - 62, 190, 48, { fill: C.bg, color: C.ink, w: 3, r: 6, alpha: a });
+          txt(ctx, '日期·菊花·2组', JX, BY - 38, { size: 26, alpha: a });
+        }
+        // 右侧：操作要点 → 插法对比
+        if (t > 4.8 && t < 18.8) {
+          const a = vis(t, 4.8, 18.8);
+          card(ctx, 1160, 160, 700, 520, { title: '无菌操作要点', titleFill: C.tealL, alpha: a });
+          const items = [[4.8, '① 酒精擦拭双手和工作台面'], [9.4, '② 在酒精灯火焰旁操作'], [11.4, '③ 镊子等用具使用前灭菌'], [14.0, '④ 吸去表面的水，切成小段']];
+          items.forEach(([t0, s], i) => txt(ctx, s, 1210, 300 + i * 90, { size: 32, align: 'left', alpha: Math.min(a, seg(t, t0, t0 + .8)) }));
+        }
+        if (t > 18.6) {
+          const a = seg(t, 18.6, 19.6);
+          ctx.save(); ctx.globalAlpha *= a;
+          card(ctx, 1160, 110, 700, 790, { title: '插入培养基（放大，示意）', titleFill: C.greenL });
+          const xs = [1340, 1680];
+          xs.forEach((x, i) => {
+            const up = i === 0, ka = i === 0 ? 1 : seg(t, 23.4, 24.2);
+            if (ka <= 0) return;
+            ctx.save(); ctx.globalAlpha *= ka;
+            const sy = 560;
+            rect(ctx, x - 130, sy, 260, 170, { fill: C.grayL, color: C.gray, w: 3 });
+            ctx.save(); ctx.beginPath(); ctx.rect(x - 140, 200, 280, sy - 200); ctx.clip();
+            sw67VStem(ctx, x, sy - 50, 260, 60, { up });
+            ctx.restore();
+            ctx.save(); ctx.beginPath(); ctx.rect(x - 140, sy, 280, 170); ctx.clip(); ctx.globalAlpha *= .55;
+            sw67VStem(ctx, x, sy - 50, 260, 60, { up }); ctx.restore();
+            line(ctx, x - 130, sy, x + 130, sy, { color: C.gray, w: 3 });
+            if (t > 23.4) {
+              const b = seg(t, 23.4, 24.2);
+              txt(ctx, up ? '形态学上端' : '形态学下端', x, 230, { size: 28, bold: true, color: up ? C.green : C.red, alpha: b });
+              txt(ctx, up ? '芽尖朝上' : '芽尖朝下', x, 770, { size: 28, color: C.sub, alpha: b });
+              (up ? sw67Check : sw67Cross)(ctx, x, 830, 26, { alpha: b });
+            }
+            ctx.restore();
+          });
+          ctx.restore();
+        }
+        schematic(ctx);
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '培养与转接', dur: 44,
+      caps: [
+        [0.6, 4.8, '第三步：放在适宜的温度下{培养}'],
+        [5.0, 9.6, '诱导愈伤组织期间，一般不需要光照'],
+        [9.8, 14.2, '定期观察、记录愈伤组织的生长情况'],
+        [14.4, 19.0, '第四步：愈伤组织{转接}到诱导生芽的培养基'],
+        [19.2, 23.6, '长出芽后，再转接到诱导生根的培养基'],
+        [23.8, 28.4, '两种培养基中，激素的比例不同'],
+        [28.6, 33.2, '转接时同样要在火焰旁无菌操作'],
+        [33.4, 38.0, '这时每天要给予适当时间和强度的光照'],
+        [38.2, 42.8, '见光才能形成叶绿素，进行光合作用'],
+      ],
+      ev: [[1, 'pop'], [5.2, 'tick'], [14.6, 'whoosh', .5], [19.4, 'whoosh', .5], [33.6, 'chime']],
+      draw(ctx, u, t) {
+        const J = [290, 760, 1230], JY = 760, JW = 230, JH = 330;
+        const SY = 190;
+        // 瓶 1：诱导愈伤组织
+        ptcJar(ctx, J[0], JY, { w: JW, h: JH, alpha: seg(t, .3, 1), label: '诱导愈伤组织', inside: (c, I) => {
+          sw67VStem(c, J[0], I.surf - 18, 80, 26, { up: true });
+          c.save(); c.globalAlpha *= .6; c.fillStyle = C.grayL; c.fillRect(J[0] - JW / 2, I.surf + 2, JW, JY - I.surf); c.restore();
+          ptcCallus(c, J[0], I.surf + 4, 70, { k: lerp(.25, 1, seg(t, 1.0, 13.0)), seed: 7 });
+        } });
+        if (t > 5.0) { const a = seg(t, 5.0, 5.8); sw67NoSun(ctx, J[0], SY, 34, { alpha: a }); txt(ctx, '一般不需要光照', J[0], SY + 82, { size: 28, bold: true, color: C.ink, alpha: a }); }
+        // 瓶 2：诱导生芽
+        const a2 = seg(t, 14.4, 15.4);
+        if (a2 > 0) {
+          arrow(ctx, J[0] + 135, 560, J[1] - 135, 560, { color: C.gray, w: 4, alpha: a2 });
+          label(ctx, '转接', (J[0] + J[1]) / 2, 520, { size: 28, color: C.gray, alpha: a2 });
+          ptcJar(ctx, J[1], JY, { w: JW, h: JH, alpha: a2, label: '诱导生芽', labelColor: C.green, inside: (c, I) => {
+            ptcCallus(c, J[1], I.surf + 4, 70, { seed: 7 });
+            ptcShoots(c, J[1], I.surf - 44, 120, { n: 3, seed: 5, k: seg(t, 15.4, 19.0) });
+          } });
+        }
+        // 瓶 3：诱导生根
+        const a3 = seg(t, 19.2, 20.2);
+        if (a3 > 0) {
+          arrow(ctx, J[1] + 135, 560, J[2] - 135, 560, { color: C.gray, w: 4, alpha: a3 });
+          label(ctx, '转接', (J[1] + J[2]) / 2, 520, { size: 28, color: C.gray, alpha: a3 });
+          ptcJar(ctx, J[2], JY, { w: JW, h: JH, alpha: a3, label: t > 22 ? '诱导生根 → 试管苗' : '诱导生根', labelColor: C.orange, inside: (c, I) => {
+            ptcRoots(c, J[2], I.surf - 8, 80, { n: 5, seed: 6, k: seg(t, 20.2, 23.4) });
+            ptcCallus(c, J[2], I.surf + 2, 40, { seed: 9 });
+            ptcShoots(c, J[2], I.surf - 24, 130, { n: 3, seed: 5 });
+          } });
+        }
+        if (t > 28.6 && t < 33.4) {
+          const a = vis(t, 28.6, 33.4);
+          tag(ctx, '火焰旁 · 无菌操作', (J[0] + J[1]) / 2, 460, { color: C.teal, size: 28, alpha: a });
+          tag(ctx, '火焰旁 · 无菌操作', (J[1] + J[2]) / 2, 400, { color: C.teal, size: 28, alpha: a });
+        }
+        if (t > 33.4) {
+          const a = seg(t, 33.4, 34.2);
+          [J[1], J[2]].forEach(x => { sun(ctx, x, SY, 34, { alpha: a }); txt(ctx, '每天适当光照', x, SY + 82, { size: 28, bold: true, color: C.orange, alpha: a }); });
+        }
+        // 右侧面板
+        const PX = 1440, PW = 440;
+        if (t > 9.8 && t < 14.6) {
+          const a = vis(t, 9.8, 14.6);
+          card(ctx, PX, 330, PW, 360, { title: '观察记录', titleFill: C.goldL, alpha: a });
+          lines(ctx, ['· 愈伤组织有多大', '· 颜色、质地', '· 有没有杂菌污染'], PX + 30, 450, { size: 30, align: 'left', lh: 64, alpha: a });
+        }
+        if (t > 23.8 && t < 33.4) {
+          const a = vis(t, 23.8, 33.4);
+          card(ctx, PX, 330, PW, 360, { title: '为什么要换培养基', titleFill: C.purpleL, alpha: a });
+          lines(ctx, ['生芽、生根两种培养基中', '生长素与细胞分裂素的', '比例不同'], PX + 30, 450, { size: 30, align: 'left', lh: 56, alpha: a });
+          txt(ctx, '（原理见「植物组织培养」）', PX + PW / 2, 640, { size: 24, color: C.sub, alpha: a });
+        }
+        if (t > 38.2) {
+          const a = seg(t, 38.2, 39.0);
+          card(ctx, PX, 330, PW, 360, { title: '见光的作用', titleFill: C.greenL, alpha: a });
+          lines(ctx, ['见光 → 形成叶绿素', '→ 叶片变绿', '→ 进行光合作用'], PX + 30, 450, { size: 30, align: 'left', lh: 64, alpha: a, color: C.green });
+        }
+        schematic(ctx);
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '移栽', dur: 26,
+      caps: [
+        [0.6, 4.8, '第五步：{移栽}'],
+        [5.0, 9.6, '瓶里湿度大、没有杂菌，营养是现成的'],
+        [9.8, 14.4, '试管苗娇嫩，直接种进土里容易死亡'],
+        [14.6, 19.2, '先移植到消过毒的蛭石或珍珠岩中'],
+        [19.4, 24.0, '待其长壮后，再移栽入土'],
+      ],
+      ev: [[1, 'pop'], [10.0, 'thud', .4], [14.8, 'whoosh', .5], [19.6, 'success', .6]],
+      draw(ctx, u, t) {
+        const JX = 260, JY = 760;
+        ptcJar(ctx, JX, JY, { w: 230, h: 330, alpha: seg(t, .3, 1), label: '试管苗', labelColor: C.green, inside: (c, I) => {
+          ptcCallus(c, JX, I.surf + 2, 40, { seed: 9 });
+          sw67Seedling(c, JX, I.surf - 24, 130, { seed: 5 });
+        } });
+        if (t > 5.0 && t < 14.6) {
+          const a = vis(t, 5.0, 14.6);
+          tag(ctx, '湿度大', JX, 290, { color: C.blue, size: 28, alpha: a });
+          tag(ctx, '无杂菌', JX, 220, { color: C.teal, size: 28, alpha: a });
+          tag(ctx, '营养现成', JX, 150, { color: C.gold, size: 28, alpha: a });
+        }
+        if (t > 9.8 && t < 14.6) {
+          const a = vis(t, 9.8, 14.6);
+          arrow(ctx, JX + 150, 560, 1180, 560, { color: C.red, w: 5, dash: [16, 10], alpha: a });
+          label(ctx, '直接入土', 780, 520, { size: 30, bold: true, color: C.red, alpha: a });
+          const s = sw67Pot(ctx, 1400, JY, { alpha: a });
+          sw67Wilt(ctx, 1400, s.surf, 170, { alpha: a });
+          sw67Cross(ctx, 1600, 380, 34, { alpha: a });
+          txt(ctx, '湿度骤降、有杂菌 → 容易死亡', 1400, JY + 50, { size: 30, bold: true, color: C.red, alpha: a });
+        }
+        if (t > 14.6) {
+          const a = seg(t, 14.6, 15.6);
+          arrow(ctx, JX + 150, 560, 590, 560, { color: C.gray, w: 5, alpha: a });
+          const TX = 840;
+          const tr = sw67Tray(ctx, TX, JY, 420, { alpha: a });
+          sw67Seedling(ctx, TX, tr.surf + 10, 120, { seed: 5, alpha: a });
+          txt(ctx, '消过毒的蛭石或珍珠岩', TX, JY + 40, { size: 30, bold: true, alpha: a });
+          txt(ctx, '（过渡，逐渐适应）', TX, JY + 82, { size: 28, color: C.sub, alpha: a });
+        }
+        if (t > 19.4) {
+          const a = seg(t, 19.4, 20.4), g = seg(t, 20.0, 23.0);
+          arrow(ctx, 1080, 560, 1240, 560, { color: C.gray, w: 5, alpha: a });
+          const PX = 1520, s = sw67Pot(ctx, PX, JY, { alpha: a });
+          ctx.save(); ctx.globalAlpha *= a;
+          ctx.beginPath(); ctx.moveTo(PX, s.surf); ctx.lineTo(PX, s.surf - lerp(140, 300, g)); ctx.strokeStyle = C.green; ctx.lineWidth = 6; ctx.stroke();
+          ptcShoots(ctx, PX, s.surf - lerp(60, 140, g), lerp(110, 170, g), { n: 3, seed: 8, spread: 1.4 });
+          if (g > .6) sw67Flower(ctx, PX, s.surf - lerp(140, 300, g) - 10, 40, { alpha: seg(t, 21.8, 23.0) });
+          ctx.restore();
+          txt(ctx, '长壮后移栽入土', PX, JY + 40, { size: 30, bold: true, color: C.green, alpha: a });
+        }
+        schematic(ctx);
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '算一算', dur: 30,
+      caps: [
+        [0.6, 5.0, '某小组接种了 24 瓶，两周后统计'],
+        [5.2, 9.6, '4 瓶长出霉菌等杂菌，属于{污染}'],
+        [9.8, 14.2, '2 瓶外植体变褐，没长出愈伤组织'],
+        [14.4, 19.0, '其余 18 瓶长出了愈伤组织'],
+        [19.2, 23.8, '污染率 4÷24≈17%，诱导率 18÷24＝75%'],
+        [24.0, 29.0, '污染偏多，先查消毒和无菌操作'],
+      ],
+      ev: [[1, 'pop'], [5.4, 'tick'], [10.0, 'tick'], [14.6, 'ding'], [19.4, 'chime']],
+      draw(ctx, u, t) {
+        const grow = seg(t, 1.0, 4.4);
+        const hl = t >= 5.2 && t < 9.8 ? 'mold' : t >= 9.8 && t < 14.4 ? 'brown' : t >= 14.4 && t < 19.2 ? 'callus' : null;
+        SW67_KINDS.forEach((kind, i) => {
+          const c = i % 6, r = Math.floor(i / 6), x = 170 + c * 140, y = 300 + r * 180;
+          const a = stagger(t, .4, i, .03, .4); if (a <= 0) return;
+          const off = hl && hl !== kind ? .3 : 1;
+          sw67MiniJar(ctx, x, y, 110, 150, kind, grow, { alpha: a * off });
+        });
+        if (hl) {
+          SW67_KINDS.forEach((kind, i) => {
+            if (kind !== hl) return;
+            const c = i % 6, r = Math.floor(i / 6), x = 170 + c * 140, y = 300 + r * 180;
+            hlBox(ctx, x - 64, y - 168, 128, 180, { color: hl === 'callus' ? C.gold : hl === 'mold' ? C.red : C.brown, w: 4 });
+          });
+        }
+        note(ctx, '（虚构的小组记录）');
+        const RX = 1080;
+        const rows = [[5.2, '污染（长出杂菌）', SW67_MOLD, C.red], [9.8, '变褐，未长出愈伤组织', SW67_BROWN, C.brown], [14.4, '长出愈伤组织', SW67_CALLUS, C.gold]];
+        txt(ctx, '接种 ' + SW67_N + ' 瓶', RX, 140, { size: 36, bold: true, align: 'left', alpha: seg(t, .6, 1.4) });
+        rows.forEach(([t0, s, n, col], i) => {
+          const a = seg(t, t0, t0 + .8); if (a <= 0) return;
+          const y = 230 + i * 80;
+          txt(ctx, s, RX, y, { size: 32, align: 'left', color: col, bold: true, alpha: a });
+          txt(ctx, n + ' 瓶', 1800, y, { size: 32, align: 'right', bold: true, alpha: a });
+        });
+        if (t > 19.2) {
+          const k = seg(t, 19.2, 21.6);
+          fml(ctx, '\\text{污染率}=\\frac{' + SW67_MOLD + '}{' + SW67_N + '}\\approx ' + fmt(SW67_PC * 100, 1) + '\\%', RX, 540, { size: 46, align: 'left', show: lerp(0, 6, k) });
+          const k2 = seg(t, 20.8, 23.2);
+          fml(ctx, '\\text{诱导率}=\\frac{' + SW67_CALLUS + '}{' + SW67_N + '}=' + Math.round(SW67_PI * 100) + '\\%', RX, 670, { size: 46, align: 'left', show: lerp(0, 6, k2) });
+          txt(ctx, '诱导率＝长出愈伤组织的瓶数 ÷ 接种瓶数', RX, 760, { size: 26, align: 'left', color: C.sub, alpha: seg(t, 21.0, 22.0) });
+        }
+        if (t > 24.0) {
+          const a = seg(t, 24.0, 24.8);
+          card(ctx, RX - 20, 800, 800, 100, { color: C.red, alpha: a });
+          txt(ctx, '消毒够不够？是否在火焰旁操作？', RX + 380, 850, { size: 30, bold: true, color: C.red, alpha: a });
+        }
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 30,
+      caps: [
+        [0.6, 5.0, '错误一：消毒时间越长越好'],
+        [5.2, 9.8, '过度消毒会伤害甚至杀死外植体细胞'],
+        [10.0, 14.4, '错误二：茎段怎么插都行，倒插也可以'],
+        [14.6, 19.0, '应形态学上端朝上，不要倒插'],
+        [19.2, 23.6, '错误三：试管苗出瓶直接种进土里'],
+        [23.8, 28.6, '应先在蛭石、珍珠岩中过渡，长壮再入土'],
+      ],
+      ev: [[1, 'thud', .4], [5.4, 'ding'], [10.2, 'thud', .4], [14.8, 'ding'], [19.4, 'thud', .4], [24.0, 'ding']],
+      draw(ctx, u, t) {
+        const CW = 560, CX = [60, 680, 1300], T0 = [0.6, 10.0, 19.2], T1 = [5.2, 14.6, 23.8];
+        const WR = ['消毒时间越长越好', '倒插也可以', '出瓶直接种进土里'];
+        const RT = [['适度消毒：既杀菌，', '又少伤害植物细胞'], ['形态学上端朝上，', '不要倒插'], ['先在蛭石、珍珠岩中', '过渡，长壮再入土']];
+        for (let i = 0; i < 3; i++) {
+          const a = seg(t, T0[i], T0[i] + .8); if (a <= 0) continue;
+          const x = CX[i], cx = x + CW / 2;
+          ctx.save(); ctx.globalAlpha *= a;
+          card(ctx, x, 110, CW, 790, { title: '错误' + '一二三'[i], titleFill: C.redL });
+          txt(ctx, WR[i], cx, 230, { size: 34, bold: true, color: C.red });
+          sw67Cross(ctx, cx + 220, 230, 18);
+          // 小图
+          if (i === 0) {
+            sw67VStem(ctx, cx - 110, 420, 150, 46, { up: true });
+            arrow(ctx, cx - 50, 420, cx + 50, 420, { color: C.gray, w: 4 });
+            sw67VStem(ctx, cx + 110, 420, 150, 46, { up: true, brown: true });
+            txt(ctx, '泡得太久', cx, 330, { size: 26, color: C.sub });
+            txt(ctx, '变褐、死亡', cx + 110, 530, { size: 28, color: C.brown, bold: true });
+          } else if (i === 1) {
+            [-1, 1].forEach(s => {
+              const xx = cx + s * 120, up = s < 0;
+              sw67VStem(ctx, xx, 430, 130, 40, { up });
+              ctx.save(); ctx.globalAlpha *= .6; rect(ctx, xx - 70, 450, 140, 80, { fill: C.grayL }); ctx.restore();
+              rect(ctx, xx - 70, 450, 140, 80, { color: C.gray, w: 3 });
+              (up ? sw67Check : sw67Cross)(ctx, xx, 310, 20);
+            });
+            txt(ctx, '正插', cx - 120, 560, { size: 28, bold: true, color: C.green });
+            txt(ctx, '倒插', cx + 120, 560, { size: 28, bold: true, color: C.red });
+          } else {
+            const s = sw67Pot(ctx, cx, 540, { w: 200, h: 110 });
+            sw67Wilt(ctx, cx, s.surf, 150);
+          }
+          if (t > T1[i]) {
+            const b = seg(t, T1[i], T1[i] + .8);
+            line(ctx, x + 40, 640, x + CW - 40, 640, { color: C.grid, w: 2, alpha: b });
+            sw67Check(ctx, x + 70, 720, 22, { alpha: b });
+            lines(ctx, RT[i], x + 110, 700, { size: 30, align: 'left', lh: 52, color: C.green, alpha: b });
+          }
+          ctx.restore();
+        }
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 21,
+      caps: [
+        [0.6, 5.0, '菊花组织培养：消毒、接种、培养'],
+        [5.2, 9.6, '再转接生芽、生根，最后移栽'],
+        [9.8, 14.4, '全程的关键：{无菌}，防止杂菌污染'],
+        [14.6, 19.6, '诱导愈伤组织一般不需光照，之后要光照'],
+      ],
+      ev: [[1, 'chime'], [5.4, 'pop'], [10.0, 'ding'], [14.8, 'ding']],
+      draw(ctx, u, t) {
+        title(ctx, '菊花的组织培养', 960, 160, { size: 68, color: C.green, alpha: seg(t, .3, 1) });
+        const ST = [['外植体消毒', C.teal, .6], ['接种', C.teal, 2.2], ['诱导愈伤组织', C.gold, 3.6], ['转接：生芽→生根', C.green, 5.2], ['移栽', C.brown, 7.4]];
+        const xs = [190, 520, 870, 1270, 1700];
+        ST.forEach(([s, c, t0], i) => {
+          const a = seg(t, t0, t0 + .7); if (a <= 0) return;
+          tag(ctx, s, xs[i], 360, { color: c, size: 32, alpha: a });
+          if (i < 4) arrow(ctx, xs[i] + (i === 3 ? 165 : i === 2 ? 125 : 95), 360, xs[i + 1] - (i === 2 ? 165 : i === 3 ? 60 : 125), 360, { color: C.gray, w: 4, head: 16, alpha: seg(t, ST[i + 1][2], ST[i + 1][2] + .5) });
+        });
+        if (t > 9.8) {
+          const a = seg(t, 9.8, 10.6);
+          card(ctx, 260, 470, 1400, 160, { color: C.teal, alpha: a });
+          txt(ctx, '关键：全程无菌（消毒、火焰旁操作、封口）', 960, 550, { size: 38, bold: true, color: C.teal, alpha: a });
+        }
+        if (t > 14.6) {
+          const a = seg(t, 14.6, 15.4);
+          sw67NoSun(ctx, 520, 760, 30, { alpha: a });
+          txt(ctx, '诱导愈伤组织：一般不需光照', 520, 850, { size: 30, bold: true, alpha: a });
+          sun(ctx, 1400, 760, 30, { alpha: a });
+          txt(ctx, '生芽、生根以后：每天适当光照', 1400, 850, { size: 30, bold: true, alpha: a });
+        }
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: '接种一批瓶子（示意模型）',
+    hint: '调消毒程度、是否在火焰旁操作、正插还是倒插，看一批瓶子里有多少污染、多少外植体受损、多少长出愈伤组织；点「换一批」重抽随机数',
+    controls: [
+      { key: 'dis', label: '消毒程度（相对）', min: 1, max: 10, step: 1, value: 5 },
+      { key: 'flame', label: '在酒精灯火焰旁操作', type: 'toggle', value: true },
+      { key: 'dir', label: '插法', type: 'select', options: [['up', '形态学上端朝上'], ['down', '倒插']], value: 'up' },
+      { key: 'n', label: '接种瓶数', type: 'select', options: [['16', '16 瓶'], ['24', '24 瓶'], ['48', '48 瓶']], value: '24' },
+    ],
+    buttons: [
+      { label: '换一批（重新接种）', action(P, S) { S.seed += 1; S.sim = sw67Sim(P, S.seed); S.key = sw67Key(P); S.k = 0; return S; } },
+      { label: '恰当做法', action(P, S) { P.dis = 5; P.flame = true; P.dir = 'up'; return S; } },
+    ],
+    init(P) { return { seed: 1, sim: sw67Sim(P, 1), key: sw67Key(P), k: 0 }; },
+    update(P, S, dt) {
+      const key = sw67Key(P);
+      if (key !== S.key) { S.sim = sw67Sim(P, S.seed); S.key = key; S.k = Math.min(S.k, .6); }
+      S.k = Math.min(1, S.k + Math.min(dt, .1) * 0.6);
+      return S;
+    },
+    draw(ctx, P, S) {
+      const sim = S.sim, n = sim.n, cols = 8, rows = Math.ceil(n / cols);
+      const jw = n > 24 ? 80 : 104, jh = n > 24 ? 104 : 140, gx = 112, gy = n > 24 ? 132 : 180;
+      const x0 = 120, y0 = 130 + jh;
+      sim.res.forEach((kind, i) => {
+        const c = i % cols, r = Math.floor(i / cols);
+        sw67MiniJar(ctx, x0 + c * gx, y0 + r * gy, jw, jh, kind, S.k, { up: P.dir === 'up' });
+      });
+      // 右：两条概率曲线（假设）
+      const AX = 1110, AY = 470, AW = 640, AH = 300;
+      const X = d => AX + (d - 1) / 9 * AW, Y = p => AY - p * AH;
+      line(ctx, AX, AY, AX + AW + 20, AY, { color: C.axis, w: 3 }); line(ctx, AX, AY, AX, AY - AH - 20, { color: C.axis, w: 3 });
+      txt(ctx, '消毒程度 →', AX + AW, AY + 34, { size: 26, align: 'right', color: C.sub });
+      txt(ctx, '每瓶的概率（假设）', AX, AY - AH - 44, { size: 26, align: 'left', color: C.sub });
+      const pc = [], pb = [];
+      for (let d = 1; d <= 10.001; d += .1) { pc.push([X(d), Y(sw67Pc(d, P.flame))]); pb.push([X(d), Y(sw67Pb(d))]); }
+      poly(ctx, pc, { color: C.red, w: 4 }); poly(ctx, pb, { color: C.brown, w: 4, dash: [14, 9] });
+      txt(ctx, '污染', X(1.5), Y(sw67Pc(1.5, P.flame)) - 26, { size: 26, bold: true, color: C.red, align: 'left' });
+      txt(ctx, '外植体受损', X(9.8), Y(sw67Pb(9.8)) - 28, { size: 26, bold: true, color: C.brown, align: 'right' });
+      line(ctx, X(P.dis), AY, X(P.dis), AY - AH, { color: C.ink, w: 3, dash: [8, 6] });
+      // 统计
+      const items = [['污染', 'mold', C.red], ['外植体受损（变褐）', 'brown', C.brown], ['未长出愈伤组织', 'none', C.gray], ['长出愈伤组织', 'callus', C.gold]];
+      items.forEach(([s, key, col], i) => {
+        const y = 560 + i * 62, v = sim.cnt[key];
+        txt(ctx, s, AX - 20, y, { size: 28, bold: true, color: col, align: 'left' });
+        txt(ctx, v + ' 瓶  ' + fmt(v / n * 100, 0) + '%', AX + AW + 60, y, { size: 28, bold: true, align: 'right' });
+      });
+      txt(ctx, '诱导率 = 长出愈伤组织的瓶数 ÷ 接种瓶数', AX - 20, 830, { size: 24, align: 'left', color: C.sub });
+      txt(ctx, '（第 ' + S.seed + ' 批）', AX + AW + 60, 830, { size: 24, align: 'right', color: C.sub });
+      note(ctx, '（示意模型，概率为假设）');
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

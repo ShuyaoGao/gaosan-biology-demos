@@ -1,0 +1,592 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>环境因素对光合作用的影响 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG114 环境因素对光合作用强度的影响及其应用；化能合成作用（高中生物学 · 必修 1《分子与细胞》）
+ * 衔接：SWG008 讲了光反应、暗反应的过程；SWG053 做了「圆形小叶片上浮」的探究实验，得出「一定范围内光越强光合越强」。
+ * 本集讲：净光合与总光合 → 光照强度曲线（光补偿点、光饱和点）→ 规范表述与计算 → CO₂ 浓度、温度曲线
+ *       → 生产应用 → 化能合成作用（硝化细菌）→ 常见错误 → 小结。
+ * 曲线全部来自 swg114PsModel（90-SWG114.js）的定性模型：阳生植物，25 ℃、大气 CO₂ 下
+ * 最大总光合 25、呼吸 9（相对值），光饱和点 10 klx，光补偿点 2 klx（数值为示意，画面标注）。 */
+
+const S114_M = swg114PsModel();
+const S114_T0 = 25, S114_C0 = 1;                                    // 光照曲线的条件：25 ℃、大气 CO₂
+const S114_NET = I => S114_M.net(I, S114_C0, S114_T0);
+const S114_R = S114_M.resp(S114_T0);                                // 9
+const S114_IC = S114_M.lightComp(S114_C0, S114_T0);                 // 2 klx
+const S114_IS = S114_M.lightSat(S114_C0, S114_T0);                  // 10 klx
+const S114_NMAX = S114_NET(S114_IS);                                // 16
+const S114_GMAX = S114_NMAX + S114_R;                               // 25
+// 一天的账：强光 10 h（净 16），黑暗 14 h（呼吸 9）
+const S114_DAY = { hL: 10, hD: 14 };
+S114_DAY.gain = S114_NMAX * S114_DAY.hL; S114_DAY.loss = S114_R * S114_DAY.hD; S114_DAY.bal = S114_DAY.gain - S114_DAY.loss;   // 160、126、34
+// CO₂ 曲线：强光 15 klx、弱光 4 klx
+const S114_IH = 15, S114_IL = 4;
+const S114_CC = S114_M.co2Comp(S114_IH, S114_T0);                   // ≈0.31
+const S114_CS = S114_M.co2Sat;                                      // 2.5
+// 温度曲线：15 klx、大气 CO₂
+const S114_GT = T => S114_M.gross(S114_IH, S114_C0, T);
+const S114_RT = T => S114_M.resp(T);
+const S114_TX = (() => { let p = null; for (let T = 0; T <= 45; T += .05) { const v = S114_GT(T) - S114_RT(T); if (p != null && p > 0 && v <= 0) return T; p = v; } return NaN; })();   // ≈31.4 ℃
+
+// 光照前沿：时间 → 光照强度（第 3 段）
+const S114_FRONT = [[9.2, 0], [13.8, 0], [18.2, S114_IC], [27.6, S114_IC], [32.0, S114_IS], [36.4, 20]];
+function s114Front(t) {
+  const F = S114_FRONT; if (t <= F[0][0]) return 0;
+  for (let i = 1; i < F.length; i++) if (t <= F[i][0]) { const [t0, v0] = F[i - 1], [t1, v1] = F[i]; return lerp(v0, v1, easeIO((t - t0) / (t1 - t0))); }
+  return F[F.length - 1][1];
+}
+const s114F1 = x => (Math.abs(x - Math.round(x)) < 1e-6 ? String(Math.round(x)) : x.toFixed(1)).replace('-', '−');
+
+/* ---------- 本集小部件 ---------- */
+// 光照强度曲线（第 3、4 段共用）
+function s114LightChart(ctx, o) {
+  return swg114RateChart(ctx, Object.assign({
+    xr: [0, 20], yr: [-10, 20], xstep: 2, ystep: 5, xlabel: '光照强度 / klx', ylabel: 'CO₂ 吸收速率（相对值）',
+  }, o));
+}
+// 叶肉细胞里的 CO₂ 去向示意。mode: 'light' | 'dark'
+function s114Cell(ctx, x, y, mode, t, o = {}) {
+  const a = o.alpha == null ? 1 : o.alpha;
+  ctx.save(); ctx.globalAlpha *= a;
+  rect(ctx, x - 340, y - 200, 680, 400, { fill: C.greenL, color: C.green, w: 6, r: 60 });
+  rect(ctx, x - 322, y - 182, 644, 364, { fill: '#FFFFFF', color: C.green, w: 2, r: 46 });
+  const dk = mode === 'dark';
+  mitochondrion(ctx, x - 170, y + 60, 200, 96, { detail: true });
+  chloroplast(ctx, x + 150, y - 30, 250, 120, { detail: true, alpha: dk ? .35 : 1 });
+  ctx.restore();
+  txt(ctx, '线粒体', x - 170, y + 140, { size: 28, bold: true, color: C.purple, alpha: a });
+  txt(ctx, '叶绿体', x + 150, y + 60, { size: 28, bold: true, color: C.green, alpha: a * (dk ? .5 : 1) });
+  const ph = (t * .8) % 1;
+  if (!dk) {
+    // 呼吸放出的 CO₂ → 叶绿体
+    curveArrow(ctx, [x - 80, y + 20], [x - 20, y - 80], [x + 20, y - 40], { color: C.purple, w: 5, alpha: a * (o.k1 == null ? 1 : o.k1) });
+    if ((o.k1 == null ? 1 : o.k1) > .5) label(ctx, 'CO₂', x - 70, y - 70, { size: 28, bold: true, color: C.purple, alpha: a });
+    // 从外界吸收的 CO₂ → 叶绿体（这就是测到的）
+    const k2 = o.k2 == null ? 1 : o.k2;
+    if (k2 > 0) {
+      arrow(ctx, x + 470, y - 250, x + 250, y - 90, { color: C.green, w: 6, head: 24, alpha: a * k2 });
+      label(ctx, '从外界吸收 CO₂', x + 480, y - 290, { size: 28, bold: true, color: C.green, border: C.green, alpha: a * k2 });
+    }
+    dot(ctx, lerp(x + 470, x + 250, ph), lerp(y - 250, y - 90, ph), 7, { color: C.green, alpha: a * k2 });
+  } else {
+    arrow(ctx, x - 160, y + 0, x - 360, y - 240, { color: C.purple, w: 6, head: 24, alpha: a });
+    label(ctx, '向外界释放 CO₂', x - 300, y - 280, { size: 28, bold: true, color: C.purple, border: C.purple, alpha: a });
+    dot(ctx, lerp(x - 160, x - 360, ph), lerp(y, y - 240, ph), 7, { color: C.purple, alpha: a });
+  }
+}
+// 总 = 净 + 呼吸 的叠放柱
+function s114Stack(ctx, x, y, k, o = {}) {
+  const sc = o.sc || 17, bw = o.bw || 150, a = o.alpha == null ? 1 : o.alpha;
+  const hN = S114_NMAX * sc * k, hR = S114_R * sc * clamp(o.kr == null ? 1 : o.kr);
+  ctx.save(); ctx.globalAlpha *= a;
+  rect(ctx, x, y - hR, bw, hR, { fill: C.purpleL, color: C.purple, w: 4 });
+  if (hN > 1) { rect(ctx, x, y - hR - hN, bw, hN, { fill: C.greenL, color: C.green, w: 4 }); ctx.save(); ctx.beginPath(); ctx.rect(x, y - hR - hN, bw, hN); hatchPath(ctx, C.green, 18, 2.5); ctx.restore(); }
+  ctx.restore();
+  if (hR > 30) txt(ctx, '呼吸 ' + S114_R, x + bw + 20, y - hR / 2, { size: 30, bold: true, color: C.purple, align: 'left', alpha: a });
+  if (k > .9) txt(ctx, '净光合 ' + S114_NMAX, x + bw + 20, y - hR - hN / 2, { size: 30, bold: true, color: C.green, align: 'left', alpha: a });
+  if (o.total) {
+    const yt = y - hR - hN;
+    line(ctx, x - 30, yt, x - 30, y, { color: C.orange, w: 4, alpha: a * o.total });
+    line(ctx, x - 42, yt, x - 18, yt, { color: C.orange, w: 4, alpha: a * o.total });
+    line(ctx, x - 42, y, x - 18, y, { color: C.orange, w: 4, alpha: a * o.total });
+    txt(ctx, '总光合 ' + S114_GMAX, x - 50, (yt + y) / 2, { size: 30, bold: true, color: C.orange, align: 'right', alpha: a * o.total });
+  }
+}
+// 常见错误行
+function s114ErrRow(ctx, y, tg, bad, good, a, b) {
+  if (a <= 0) return;
+  ctx.save(); ctx.globalAlpha *= a; card(ctx, 100, y, 1720, 210, {}); ctx.restore();
+  tag(ctx, tg, 200, y + 55, { color: C.red, size: 30, alpha: a });
+  txt(ctx, bad, 300, y + 55, { size: 36, bold: true, align: 'left', alpha: a });
+  crossMark(ctx, 1740, y + 55, 40, { alpha: a });
+  if (b <= 0) return;
+  checkMark(ctx, 210, y + 150, 44, { alpha: b, k: b });
+  txt(ctx, good, 300, y + 150, { size: 34, color: C.green, bold: true, align: 'left', alpha: b });
+}
+
+const EPISODE = {
+  id: 'SWG114', title: '环境因素对光合作用的影响', subtitle: '光补偿点、光饱和点与化能合成作用',
+  subject: '生物学', stage: '高中', grade: '高一·必修1', outline: 'SWG-5.9',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）必修 1「分子与细胞」概念 2（2.2 光合作用）：说明植物细胞的叶绿体从太阳光中捕获能量，转换并储存为糖分子中的化学能；关注光合作用原理在生产中的应用（按大纲文件摘要，原文措辞待核）',
+  music: { seed: 114 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '大棚里该怎么调', dur: 19,
+      caps: [
+        [0.6, 4.6, '大棚里的光照、CO₂、温度都能人为调节'],
+        [4.8, 8.8, '是不是光越强、CO₂ 越多，长得越好？'],
+        [9.0, 13.4, '上次实验看到：{在一定范围内}光越强越好'],
+        [13.6, 18.4, '今天用曲线，看清这个「范围」在哪里'],
+      ],
+      ev: [[0.8, 'pop'], [5.0, 'tick'], [9.2, 'ding', .5], [13.8, 'whoosh', .5]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        swcGreenhouse(ctx, 120, 800, 820, 480, { crops: 5, lamps: seg(t, 1.2, 2), co2: seg(t, 2, 3), sun: 1, t, alpha: seg(t, .3, 1) });
+        const items = [['光照强度', C.gold, 1.2], ['CO₂ 浓度', C.teal, 2.0], ['温度', C.red, 2.8]];
+        items.forEach(([s, c, t0], i) => tag(ctx, s, 1300, 230 + i * 110, { size: 38, color: c, alpha: seg(t, t0, t0 + .6) }));
+        if (t > 4.8) txt(ctx, '越大越好？', 1300, 590, { size: 48, bold: true, color: C.orange, alpha: seg(t, 4.8, 5.4) });
+        if (t > 9.0) label(ctx, '在一定范围内……', 1300, 690, { size: 36, bold: true, color: C.green, border: C.green, alpha: seg(t, 9, 9.6) });
+        if (t > 13.6) {
+          const A = axes({ x: 1090, y: 740, w: 420, h: 120, xr: [0, 20], yr: [-10, 20], grid: false, ticks: false, xlabel: '', ylabel: '' });
+          A.draw(ctx, { alpha: seg(t, 13.6, 14.2) });
+          A.plot(ctx, S114_NET, { k: segL(t, 13.8, 16.5), color: C.green, w: 5 });
+        }
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '净光合与总光合', dur: 28,
+      caps: [
+        [0.6, 4.8, '光合作用强度，常用 CO₂ 的吸收速率表示'],
+        [5.0, 9.4, '但叶片在光下也同时进行着{呼吸作用}'],
+        [9.6, 14.2, '呼吸放出的 CO₂，可以直接被叶绿体利用'],
+        [14.4, 19.0, '从外界吸收的 CO₂，反映的是{净光合速率}'],
+        [19.2, 23.4, '黑暗中测 CO₂ 释放速率，得到{呼吸速率}'],
+        [23.6, 27.4, '总光合速率 = 净光合速率 + 呼吸速率'],
+      ],
+      ev: [[1.0, 'pop'], [9.8, 'tick'], [14.6, 'ding', .5], [19.4, 'thud', .5], [23.8, 'chime', .6]],
+      draw(ctx, u, t) {
+        note(ctx, '（示意：相对值）');
+        const dark = t > 19.2 && t < 23.6;
+        const a1 = seg(t, .3, 1);
+        s114Cell(ctx, 560, 520, dark ? 'dark' : 'light', t, { alpha: a1, k1: seg(t, 9.6, 10.4), k2: seg(t, 14.4, 15.2) });
+        if (t < 5) txt(ctx, '叶肉细胞（示意）', 560, 790, { size: 30, color: C.sub, alpha: a1 });
+        if (t > 5.0) tag(ctx, dark ? '黑暗：只有呼吸作用' : '光下：光合作用 + 呼吸作用', 560, 790, { size: 32, color: dark ? C.purple : C.green, alpha: seg(t, 5, 5.6) });
+        // 右：测定量
+        const X = 1300;
+        if (t > 14.4) {
+          const b = seg(t, 14.4, 15.2);
+          readout(ctx, '光下测得 CO₂ 吸收', String(S114_NMAX), X, 200, { size: 32, alpha: b, color: C.green, vcolor: C.green, minW: 480 });
+        }
+        if (t > 19.2) readout(ctx, '黑暗测得 CO₂ 释放', String(S114_R), X, 290, { size: 32, alpha: seg(t, 19.2, 19.9), color: C.purple, vcolor: C.purple, minW: 480 });
+        if (t > 14.4) s114Stack(ctx, 1480, 840, seg(t, 14.8, 16), { kr: seg(t, 19.4, 20.4), total: seg(t, 23.8, 24.6), alpha: seg(t, 14.4, 15) });
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '光照强度的影响', dur: 46,
+      caps: [
+        [0.6, 4.6, '保持 CO₂ 浓度、温度不变，只改变光照'],
+        [4.8, 9.0, '横轴是光照强度，纵轴是净吸收 CO₂ 的速率'],
+        [9.2, 13.6, '光照为 0：只有呼吸作用，释放 CO₂（A 点）'],
+        [13.8, 18.2, '光照增强，光合作用逐渐加快'],
+        [18.4, 23.0, '到 B 点，光合速率{等于}呼吸速率'],
+        [23.2, 27.4, 'B 点对应的光照强度叫{光补偿点}'],
+        [27.6, 32.0, '过了 B 点，光合大于呼吸，有机物才有积累'],
+        [32.2, 36.6, '到 C 点后，光再强，速率也不再增加'],
+        [36.8, 41.0, 'C 点对应的光照强度叫{光饱和点}'],
+        [41.2, 45.4, 'C 点以后，限制因素是 CO₂ 浓度、温度等'],
+      ],
+      ev: [[1.0, 'pop'], [9.4, 'tick'], [18.6, 'ding', .6], [23.4, 'tick'], [32.4, 'ding', .6], [37.0, 'tick']],
+      draw(ctx, u, t) {
+        note(ctx, '（示意：相对值）');
+        const I = s114Front(t);
+        const marks = [];
+        if (t > 9.2) marks.push({ x: 0, y: -S114_R, name: 'A', dir: [34, 30], color: C.purple, alpha: seg(t, 9.2, 9.8) });
+        if (t > 18.4) marks.push({ x: S114_IC, y: 0, name: 'B', dir: [-8, -36], color: C.blue, alpha: seg(t, 18.4, 19) });
+        if (t > 23.2) marks[marks.length - 1].xtext = '光补偿点';
+        if (t > 32.2) marks.push({ x: S114_IS, y: S114_NMAX, name: 'C', dir: [0, -40], color: C.orange, drop: true, xtext: t > 36.8 ? '光饱和点' : '', alpha: seg(t, 32.2, 32.8) });
+        const A = s114LightChart(ctx, {
+          x: 220, y: 190, w: 1000, h: 620, axK: seg(t, .6, 2.2), xnumEvery: 1,
+          curves: [{ f: S114_NET, color: C.green, w: 6, from: 0, to: Math.max(.001, I), k: t > 9.2 ? 1 : 0 }], marks,
+        });
+        if (t > 4.8 && t < 9.2) { const b = vis(t, 4.8, 9.2); hlBox(ctx, 1000, 830, 340, 56, { alpha: b, color: C.gold }); hlBox(ctx, 200, 110, 400, 56, { alpha: b, color: C.gold }); }
+        if (t > 9.2) {
+          dot(ctx, A.X(I), A.Y(S114_NET(I)), 14, { color: C.ink });
+          if (t > 9.2 && t < 18.4) label(ctx, '释放 CO₂', A.X(0) + 130, A.Y(-S114_R) + 4, { size: 28, bold: true, color: C.purple, alpha: seg(t, 9.6, 10.2) });
+        }
+        if (t > 41.2) {
+          const b = seg(t, 41.2, 42);
+          line(ctx, A.X(S114_IS), A.Y(S114_NMAX) - 90, A.X(20), A.Y(S114_NMAX) - 90, { color: C.orange, w: 3, dash: [10, 8], alpha: b });
+          txt(ctx, '受 CO₂ 浓度、温度等限制', A.X(15), A.Y(S114_NMAX) - 120, { size: 28, bold: true, color: C.orange, alpha: b });
+        }
+        // 右侧读数与状态
+        const X = 1370;
+        if (t > 9.2) {
+          const b = seg(t, 9.2, 9.8), n = S114_NET(I), g = n + S114_R;
+          readout(ctx, '光照强度', s114F1(I) + ' klx', X, 240, { size: 32, minW: 450, alpha: b });
+          readout(ctx, '总光合速率', s114F1(g), X, 330, { size: 32, minW: 450, alpha: b, vcolor: C.orange });
+          readout(ctx, '呼吸速率', s114F1(S114_R), X, 420, { size: 32, minW: 450, alpha: b, vcolor: C.purple });
+          readout(ctx, '净光合速率', s114F1(n), X, 510, { size: 32, minW: 450, alpha: b, vcolor: C.green, color: C.green });
+          const st = Math.abs(n) < .05 ? ['光合 = 呼吸', C.blue] : n < 0 ? ['光合 < 呼吸：消耗', C.purple] : ['光合 > 呼吸：积累', C.green];
+          tag(ctx, st[0], X + 225, 650, { size: 32, color: st[1], alpha: b });
+        }
+        if (t > 23.2) label(ctx, '光补偿点：光合 = 呼吸', X + 225, 750, { size: 30, bold: true, color: C.blue, border: C.blue, alpha: seg(t, 23.2, 23.8) });
+        if (t > 36.8) label(ctx, '光饱和点：刚达到最大', X + 225, 830, { size: 30, bold: true, color: C.orange, border: C.orange, alpha: seg(t, 36.8, 37.4) });
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '规范表述与计算', dur: 40,
+      caps: [
+        [0.6, 4.8, '曲线上每一点：总光合 = 净光合 + 呼吸'],
+        [5.0, 9.0, '用数字检验：C 点以后，净光合速率是 16'],
+        [9.2, 13.2, '呼吸速率是 9，就是 A 点纵坐标的绝对值'],
+        [13.4, 17.2, '所以总光合速率 = 16 + 9 = 25'],
+        [17.4, 21.8, '再算一天：强光 10 小时，黑暗 14 小时'],
+        [22.0, 26.8, '白天净吸收 CO₂：16 × 10 = 160'],
+        [27.0, 31.4, '夜间释放 CO₂：9 × 14 = 126'],
+        [31.6, 35.6, '160 − 126 = 34，大于 0，有机物有积累'],
+        [35.8, 39.6, '一昼夜净积累大于 0，植物才能正常生长'],
+      ],
+      ev: [[1.0, 'pop'], [5.2, 'tick'], [13.6, 'ding', .6], [22.2, 'tick'], [27.2, 'tick'], [31.8, 'success', .6]],
+      draw(ctx, u, t) {
+        note(ctx, '（示意：相对值，设昼夜温度相同）');
+        fml(ctx, '\\text{总光合速率}=\\text{净光合速率}+\\text{呼吸速率}', 960, 130, { size: 48, align: 'center', show: 1 + 4 * seg(t, .6, 3.6, x => x) });
+        const marks = [{ x: 0, y: -S114_R, name: 'A', dir: [34, 30], color: C.purple }, { x: S114_IC, y: 0, name: 'B', dir: [-8, -36], color: C.blue },
+          { x: S114_IS, y: S114_NMAX, name: 'C', dir: [0, -40], color: C.orange, hline: t > 5 && t < 17.4 }];
+        const A = s114LightChart(ctx, { x: 170, y: 270, w: 600, h: 520, xnumEvery: 2, curves: [{ f: S114_NET, color: C.green, w: 6 }], marks });
+        if (t > 9.2 && t < 17.4) {
+          const b = vis(t, 9.2, 17.4);
+          arrow(ctx, A.X(0) - 40, A.Y(0), A.X(0) - 40, A.Y(-S114_R), { color: C.purple, w: 4, head: 16, both: true, alpha: b });
+          txt(ctx, '9', A.X(0) - 66, A.Y(-S114_R / 2), { size: 30, bold: true, color: C.purple, alpha: b, font: 'math' });
+        }
+        // 右：计算卡
+        const X = 1070, W = 790;
+        if (t > 5.0) {
+          const b = seg(t, 5, 5.6);
+          card(ctx, X, 230, W, 260, { title: '强光下（C 点以后）', titleFill: C.greenL, alpha: b });
+          fml(ctx, '\\text{净光合}=16', X + 40, 330, { size: 42, color: C.green, alpha: b });
+          if (t > 9.2) fml(ctx, '\\text{呼吸}=9', X + 460, 330, { size: 42, color: C.purple, alpha: seg(t, 9.2, 9.8) });
+          if (t > 13.4) fml(ctx, '\\text{总光合}=16+9=25', X + 40, 420, { size: 42, color: C.orange, alpha: seg(t, 13.4, 14) });
+        }
+        if (t > 17.4) {
+          const b = seg(t, 17.4, 18);
+          card(ctx, X, 530, W, 340, { title: '一昼夜：强光 10 h + 黑暗 14 h', titleFill: C.goldL, alpha: b });
+          if (t > 22.0) fml(ctx, '\\text{白天净吸收}\\,16 \\times 10=160', X + 40, 630, { size: 40, color: C.green, alpha: seg(t, 22, 22.6) });
+          if (t > 27.0) fml(ctx, '\\text{夜间释放}\\,9 \\times 14=126', X + 40, 710, { size: 40, color: C.purple, alpha: seg(t, 27, 27.6) });
+          if (t > 31.6) {
+            fml(ctx, '160-126=34>0', X + 40, 800, { size: 42, color: C.ink, alpha: seg(t, 31.6, 32.2) });
+            tag(ctx, '有积累', X + 620, 800, { size: 32, color: C.green, alpha: seg(t, 32, 32.6) });
+          }
+          if (t > 35.8) hlBox(ctx, X + 20, 765, W - 40, 72, { color: C.green, alpha: seg(t, 35.8, 36.4) });
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: 'CO₂ 浓度与温度', dur: 44,
+      caps: [
+        [0.6, 4.6, '再看 CO₂ 浓度：光照强度保持不变'],
+        [4.8, 9.4, 'CO₂ 也有{补偿点}和{饱和点}'],
+        [9.6, 14.0, '在一定范围内，CO₂ 越多，光合作用越强'],
+        [14.2, 18.8, '光弱时整条曲线低：光照成了限制因素'],
+        [19.8, 24.0, '温度通过影响{酶的活性}影响光合作用'],
+        [24.2, 28.8, '图中总光合约 25 ℃ 最强，再高就迅速下降'],
+        [29.0, 33.4, '这种植物呼吸作用的最适温度更高'],
+        [33.6, 38.0, '两线之差是净光合，温度太高反而亏损'],
+        [38.2, 43.0, '所以温度也不是越高越好'],
+      ],
+      ev: [[1.0, 'pop'], [5.0, 'tick'], [14.4, 'tick'], [19.4, 'whoosh', .5], [24.4, 'tick'], [33.8, 'ding', .6]],
+      draw(ctx, u, t) {
+        note(ctx, '（示意：相对值）');
+        if (t < 19.4) {
+          const al = 1 - seg(t, 18.9, 19.4);
+          ctx.save(); ctx.globalAlpha *= al;
+          const marks = [];
+          if (t > 4.8) marks.push({ x: S114_CC, y: 0, name: '', color: C.blue, alpha: seg(t, 4.8, 5.4) });
+          if (t > 4.8) marks.push({ x: S114_CS, y: S114_M.net(S114_IH, S114_CS, S114_T0), color: C.orange, drop: true, xtext: 'CO₂ 饱和点', xtextDy: 50, alpha: seg(t, 6.2, 6.8) });
+          const A = swg114RateChart(ctx, {
+            x: 220, y: 190, w: 1000, h: 620, xr: [0, 4], yr: [-10, 35], xstep: .5, ystep: 5, xnumEvery: 2, ynumEvery: 2,
+            xlabel: 'CO₂ 浓度（相对值）', ylabel: 'CO₂ 吸收速率（相对值）', axK: seg(t, .3, 1.6),
+            curves: [
+              { f: c => S114_M.net(S114_IH, c, S114_T0), color: C.green, w: 6, k: segL(t, 1.2, 4.6), label: '强光', labelAt: 3.6, labelDy: -40 },
+              { f: c => S114_M.net(S114_IL, c, S114_T0), color: C.blue, dash: [16, 10], w: 6, k: segL(t, 14.2, 16.6), label: '弱光', labelAt: 3.6, labelDy: 44 },
+            ], marks,
+          });
+          if (t > 4.8) label(ctx, 'CO₂ 补偿点', A.X(S114_CC) + 24, A.Y(0) + 95, { size: 26, bold: true, color: C.blue, align: 'left', alpha: seg(t, 4.8, 5.4) });
+          if (t > 1.6) { line(ctx, A.X(1), A.Y(-10), A.X(1), A.Y(35), { color: C.gray, w: 3, dash: [4, 8] }); txt(ctx, '大气水平', A.X(1) + 10, A.y + 24, { size: 26, color: C.sub, align: 'left', alpha: seg(t, 1.6, 2.2) }); }
+          if (t > 9.6) {
+            const b = seg(t, 9.6, 10.4);
+            label(ctx, '一定范围内上升', A.X(1.0), A.Y(26), { size: 28, bold: true, color: C.gold, border: C.gold, alpha: b, align: 'right' });
+          }
+          if (t > 14.2) {
+            label(ctx, '限制因素：光照', 1520, 560, { size: 32, bold: true, color: C.blue, border: C.blue, alpha: seg(t, 15.6, 16.2) });
+            label(ctx, '强光 15 klx　弱光 4 klx', 1520, 300, { size: 28, color: C.sub, alpha: seg(t, 14.2, 14.8) });
+          }
+          ctx.restore();
+        } else {
+          const al = seg(t, 19.4, 20);
+          ctx.save(); ctx.globalAlpha *= al;
+          const A = swg114RateChart(ctx, {
+            x: 220, y: 190, w: 1000, h: 620, xr: [0, 45], yr: [0, 30], xstep: 5, ystep: 5, xnumEvery: 1, ynumEvery: 2,
+            xlabel: '温度 / ℃', ylabel: '速率（相对值）', axK: seg(t, 19.6, 20.6), origin: true,
+            curves: [
+              { f: S114_GT, color: C.green, w: 6, k: segL(t, 24.2, 27.4), label: '总光合', labelAt: 25, labelDy: -40 },
+              { f: S114_RT, color: C.purple, dash: [16, 10], w: 6, k: segL(t, 29.0, 31.6), label: '呼吸', labelAt: 40, labelDy: -46 },
+            ],
+            marks: [
+              { x: 25, y: S114_GT(25), color: C.green, drop: true, alpha: seg(t, 27, 27.6) },
+              { x: 35, y: S114_RT(35), color: C.purple, drop: true, alpha: seg(t, 31.6, 32.2) },
+            ],
+          });
+          if (t > 33.6) {
+            const b = seg(t, 33.6, 34.6);
+            A.clip(ctx, () => {
+              ctx.save(); ctx.globalAlpha *= b * .55;
+              const up = [], dn = [];
+              for (let T = 0; T <= S114_TX; T += .25) { up.push(A.P([T, S114_GT(T)])); dn.unshift(A.P([T, S114_RT(T)])); }
+              poly(ctx, up.concat(dn), { fill: C.greenL, color: null, close: true });
+              const up2 = [], dn2 = [];
+              for (let T = S114_TX; T <= 45; T += .25) { up2.push(A.P([T, S114_RT(T)])); dn2.unshift(A.P([T, S114_GT(T)])); }
+              poly(ctx, up2.concat(dn2), { fill: C.redL, color: null, close: true });
+              ctx.restore();
+            });
+            A.plot(ctx, S114_GT, { color: C.green, w: 6 });
+            A.plot(ctx, S114_RT, { color: C.purple, w: 6, dash: [16, 10] });
+            label(ctx, '净光合 > 0', A.X(17), A.Y(9), { size: 28, bold: true, color: C.green, alpha: b });
+            label(ctx, '亏损', A.X(37.5), A.Y(4), { size: 28, bold: true, color: C.red, alpha: b });
+            dot(ctx, A.X(S114_TX), A.Y(S114_GT(S114_TX)), 10, { color: C.red, alpha: b });
+          }
+          // 右侧说明
+          const X = 1300;
+          if (t > 19.8) label(ctx, '温度 → 酶的活性', X + 260, 260, { size: 34, bold: true, color: C.red, border: C.red, alpha: seg(t, 19.8, 20.4) });
+          if (t > 24.2) txt(ctx, '总光合：约 25 ℃ 最强', X + 20, 400, { size: 32, bold: true, color: C.green, align: 'left', alpha: seg(t, 24.2, 24.8) });
+          if (t > 29.0) txt(ctx, '呼吸：约 35 ℃ 最强', X + 20, 470, { size: 32, bold: true, color: C.purple, align: 'left', alpha: seg(t, 29, 29.6) });
+          if (t > 33.6) txt(ctx, '高于约 ' + Math.round(S114_TX) + ' ℃：净光合 < 0', X + 20, 560, { size: 32, bold: true, color: C.red, align: 'left', alpha: seg(t, 33.6, 34.2) });
+          if (t > 38.2) label(ctx, '不是越高越好', X + 260, 680, { size: 40, bold: true, color: C.orange, border: C.orange, alpha: seg(t, 38.2, 38.8) });
+          ctx.restore();
+        }
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '生产上的应用', dur: 36,
+      caps: [
+        [0.6, 4.6, '把这些规律用到农业生产中'],
+        [4.8, 9.0, '光：合理密植、阴天补光、延长光照时间'],
+        [9.2, 13.8, 'CO₂：大棚适时通风，增施农家肥'],
+        [14.0, 18.4, '农家肥被微生物分解，会放出 CO₂'],
+        [18.6, 23.2, '温度：白天适当升温，促进光合作用'],
+        [23.4, 27.8, '夜间适当降温，减少呼吸消耗'],
+        [28.0, 32.2, '还要合理灌溉、施肥，提供水和矿质元素'],
+        [32.4, 35.6, '几个因素都适宜，产量才会高'],
+      ],
+      ev: [[1.0, 'pop'], [5.0, 'tick'], [9.4, 'tick'], [18.8, 'tick'], [23.6, 'tick'], [28.2, 'tick'], [32.6, 'chime', .6]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const night = seg(t, 23.4, 24.2) * (1 - seg(t, 28, 28.8));
+        swcGreenhouse(ctx, 100, 800, 800, 470, { crops: 5, lamps: vis(t, 4.8, 9.2) > 0 ? vis(t, 4.8, 9.2) : 0, co2: seg(t, 9.2, 10.4), sun: 1 - night, night, t, alpha: seg(t, .3, 1) });
+        if (t > 14.0 && t < 18.6) {
+          const b = vis(t, 14.0, 18.6);
+          rect(ctx, 560, 750, 200, 46, { fill: C.brownL, color: C.brown, w: 3, r: 10, alpha: b });
+          txt(ctx, '农家肥', 660, 773, { size: 28, bold: true, color: C.brown, alpha: b });
+          arrow(ctx, 660, 740, 660, 640, { color: C.teal, w: 5, head: 20, alpha: b });
+          label(ctx, '微生物分解 → CO₂', 660, 610, { size: 28, bold: true, color: C.teal, border: C.teal, alpha: b });
+        }
+        const rows = [
+          [4.8, '光', C.gold, '合理密植、补光、延长光照时间'],
+          [9.2, 'CO₂', C.teal, '通风；增施农家肥'],
+          [18.6, '温度', C.red, '白天适当升温'],
+          [23.4, '', C.red, '夜间适当降温：减少呼吸消耗'],
+          [28.0, '水、肥', C.blue, '合理灌溉、合理施肥'],
+        ];
+        rows.forEach(([t0, k, c, s], i) => {
+          const a = seg(t, t0, t0 + .6); if (a <= 0) return;
+          const y = 220 + i * 120;
+          if (k) tag(ctx, k, 1080, y, { size: 32, color: c, alpha: a });
+          txt(ctx, s, 1170, y, { size: 34, align: 'left', alpha: a });
+        });
+        if (t > 18.6 && t < 28) {
+          const b = vis(t, 18.6, 28);
+          txt(ctx, night > .5 ? '夜' : '昼', 840, 140, { size: 40, bold: true, color: night > .5 ? C.blue : C.gold, alpha: b });
+        }
+        if (t > 32.4) label(ctx, '多因素综合调控', 1400, 840, { size: 40, bold: true, color: C.green, border: C.green, alpha: seg(t, 32.4, 33) });
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '化能合成作用', dur: 36,
+      caps: [
+        [0.6, 4.8, '没有光，有的生物也能自己制造有机物'],
+        [5.0, 9.2, '例如土壤里的{硝化细菌}'],
+        [9.4, 13.8, '它把氨（NH₃）氧化成亚硝酸（HNO₂）'],
+        [14.0, 18.2, '再把亚硝酸氧化成硝酸（HNO₃）'],
+        [18.4, 23.2, '利用释放的{化学能}，把 CO₂ 和水合成糖类'],
+        [23.4, 27.8, '这种合成方式叫{化能合成作用}'],
+        [28.0, 32.4, '能把无机物合成有机物的生物：{自养生物}'],
+        [32.6, 35.6, '人、动物、真菌和大多数细菌：异养生物'],
+      ],
+      ev: [[1.0, 'pop'], [5.2, 'pop'], [9.6, 'tick'], [14.2, 'tick'], [18.6, 'ding', .6], [23.6, 'chime', .6], [28.2, 'tick']],
+      draw(ctx, u, t) {
+        note(ctx, '（细菌为示意）');
+        const a0 = seg(t, 5, 5.8);
+        if (t < 5) {
+          txt(ctx, '无光', 960, 400, { size: 64, bold: true, color: C.gray, alpha: seg(t, .6, 1.2) });
+          txt(ctx, '也能 CO₂ + H₂O → 有机物？', 960, 520, { size: 44, bold: true, alpha: seg(t, 1.4, 2.2) });
+        }
+        if (t > 5) {
+          prkCell(ctx, 420, 300, { shape: 'rod', len: 440, h: 150, alpha: a0 });
+          txt(ctx, '硝化细菌（示意）', 420, 420, { size: 30, bold: true, color: C.brown, alpha: a0 });
+        }
+        // 方程式
+        if (t > 9.4) {
+          fml(ctx, '\\ce{2NH3 + 3O2 ->[硝化细菌] 2HNO2 + 2H2O} + \\text{能量}', 960, 520, { size: 44, align: 'center', alpha: seg(t, 9.4, 10.2) });
+        }
+        if (t > 14.0) fml(ctx, '\\ce{2HNO2 + O2 ->[硝化细菌] 2HNO3} + \\text{能量}', 960, 620, { size: 44, align: 'center', alpha: seg(t, 14, 14.8) });
+        if (t > 18.4) {
+          const b = seg(t, 18.4, 19.2);
+          fml(ctx, '\\ce{CO2 + H2O ->[化学能] (CH2O)}', 960, 750, { size: 44, align: 'center', alpha: b, color: C.green });
+          txt(ctx, '（糖类）', 1250, 750, { size: 28, color: C.sub, align: 'left', alpha: b });
+        }
+        if (t > 23.4) hlBox(ctx, 570, 700, 820, 100, { color: C.orange, alpha: seg(t, 23.4, 24) });
+        if (t > 23.4) label(ctx, '化能合成作用', 960, 850, { size: 34, bold: true, color: C.orange, border: C.orange, alpha: seg(t, 23.6, 24.2) });
+        // 右上：自养与异养
+        if (t > 28.0) {
+          const b = seg(t, 28, 28.6), X = 760;
+          card(ctx, X, 140, 1080, 290, { alpha: b });
+          tag(ctx, '自养生物', X + 110, 200, { size: 30, color: C.green, alpha: b });
+          txt(ctx, '光合作用：绿色植物、蓝细菌', X + 220, 200, { size: 30, align: 'left', alpha: b });
+          txt(ctx, '化能合成作用：硝化细菌', X + 220, 260, { size: 30, align: 'left', alpha: b });
+          if (t > 32.6) {
+            const c = seg(t, 32.6, 33.2);
+            tag(ctx, '异养生物', X + 110, 360, { size: 30, color: C.purple, alpha: c });
+            txt(ctx, '人、动物、真菌、大多数细菌', X + 220, 360, { size: 30, align: 'left', alpha: c });
+          }
+        }
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 26,
+      caps: [
+        [0.6, 4.6, '错误一：在光补偿点时，植物不进行光合作用'],
+        [4.8, 9.0, '其实光合仍在进行，只是与呼吸速率相等'],
+        [9.2, 13.4, '错误二：超过光饱和点，光合还会增强'],
+        [13.6, 17.6, '不再增强：此时受 CO₂ 浓度、温度等限制'],
+        [17.8, 21.8, '错误三：测得的 CO₂ 吸收速率就是总光合'],
+        [22.0, 25.6, '那是净光合，还要加上呼吸速率'],
+      ],
+      ev: [[0.8, 'pop'], [5.0, 'tick'], [9.4, 'pop'], [13.8, 'tick'], [18.0, 'pop'], [22.2, 'tick']],
+      draw(ctx, u, t) {
+        s114ErrRow(ctx, 150, '错误一', '光补偿点时，不进行光合作用', '光合仍在进行：光合速率 = 呼吸速率，净光合为 0', seg(t, .6, 1.2), seg(t, 4.8, 5.4));
+        s114ErrRow(ctx, 400, '错误二', '超过光饱和点，光合作用还会增强', '不再增强，受 CO₂ 浓度、温度等因素限制', seg(t, 9.2, 9.8), seg(t, 13.6, 14.2));
+        s114ErrRow(ctx, 650, '错误三', '测得的 CO₂ 吸收速率就是总光合速率', '那是净光合速率；总光合 = 净光合 + 呼吸', seg(t, 17.8, 18.4), seg(t, 22, 22.6));
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 18,
+      caps: [
+        [0.6, 4.6, '光照、CO₂、温度都会影响光合作用强度'],
+        [4.8, 8.8, '补偿点：光合 = 呼吸；饱和点：不再增加'],
+        [9.0, 13.0, '总光合速率 = 净光合速率 + 呼吸速率'],
+        [13.2, 17.4, '硝化细菌利用化学能合成糖类：化能合成作用'],
+      ],
+      ev: [[0.8, 'chime']],
+      draw(ctx, u, t) {
+        title(ctx, '环境因素对光合作用的影响', 960, 140, { size: 60, alpha: seg(t, .3, 1) });
+        const rows = [
+          [0.6, '因素', C.gold, '光照强度、CO₂ 浓度、温度（还有水、矿质元素）'],
+          [4.8, '两点', C.blue, '补偿点：光合 = 呼吸　饱和点：刚达到最大'],
+          [9.0, '关系', C.orange, '总光合速率 = 净光合速率 + 呼吸速率'],
+          [13.2, '自养', C.green, '光合作用（光能）　化能合成作用（化学能）'],
+        ];
+        rows.forEach(([t0, k, c, s], i) => {
+          const a = seg(t, t0, t0 + .7); if (a <= 0) return;
+          const y = 290 + i * 140;
+          tag(ctx, k, 250, y, { color: c, size: 34, alpha: a });
+          txt(ctx, s, 360, y, { size: 36, align: 'left', alpha: a });
+        });
+      },
+    },
+  ],
+
+  sandbox: {
+    title: '光照、CO₂、温度与光合速率', hint: '选横轴变量，拖动三个滑块：黑点是当前条件；看补偿点、饱和点怎么移动（定性模型，相对值，示意）',
+    controls: [
+      { key: 'mode', label: '横轴', type: 'select', options: [['light', '光照强度'], ['co2', 'CO₂ 浓度'], ['temp', '温度']], value: 'light' },
+      { key: 'plant', label: '植物', type: 'select', options: [['sun', '阳生植物'], ['shade', '阴生植物']], value: 'sun' },
+      { key: 'I', label: '光照强度（klx）', min: 0, max: 20, step: .5, value: 6 },
+      { key: 'c', label: 'CO₂ 浓度（相对值，1 = 大气）', min: 0, max: 4, step: .1, value: 1 },
+      { key: 'T', label: '温度（℃）', min: 0, max: 45, step: 1, value: 25 },
+      { key: 'gross', label: '同时画总光合、呼吸', type: 'toggle', value: false },
+    ],
+    init(P) { return {}; },
+    draw(ctx, P, S) {
+      const M = P.plant === 'shade' ? S114_SHADE : S114_M;
+      const I = +P.I, c = +P.c, T = +P.T, mode = P.mode;
+      let cfg;
+      if (mode === 'co2') cfg = { xr: [0, 4], xstep: .5, xnumEvery: 2, xlabel: 'CO₂ 浓度（相对值）', f: x => M.net(I, x, T), g: x => M.gross(I, x, T), r: () => M.resp(T), cur: c };
+      else if (mode === 'temp') cfg = { xr: [0, 45], xstep: 5, xnumEvery: 1, xlabel: '温度 / ℃', f: x => M.net(I, c, x), g: x => M.gross(I, c, x), r: x => M.resp(x), cur: T };
+      else cfg = { xr: [0, 20], xstep: 2, xnumEvery: 1, xlabel: '光照强度 / klx', f: x => M.net(x, c, T), g: x => M.gross(x, c, T), r: () => M.resp(T), cur: I };
+      const marks = [];
+      if (mode === 'light') {
+        const ic = M.lightComp(c, T), is = M.lightSat(c, T);
+        if (isFinite(ic) && ic <= 20) marks.push({ x: ic, y: 0, name: 'B', dir: [-8, -36], color: C.blue });
+        if (is <= 20 && M.cap(c, T) > 0.05) marks.push({ x: is, y: M.net(is, c, T), name: 'C', dir: [0, -40], color: C.orange, drop: true });
+      } else if (mode === 'co2') {
+        const cc = M.co2Comp(I, T);
+        if (isFinite(cc) && cc <= 4) marks.push({ x: cc, y: 0, color: C.blue });
+        if (M.net(I, M.co2Sat, T) > -40) marks.push({ x: M.co2Sat, y: M.net(I, M.co2Sat, T), color: C.orange, drop: true });
+      } else {
+        const b = M.bestT(I, c); marks.push({ x: b.T, y: b.v, color: C.orange, drop: true });
+      }
+      const curves = [{ f: cfg.f, color: C.green, w: 6 }];
+      if (P.gross) { curves.push({ f: cfg.g, color: C.orange, dash: [16, 10], w: 5 }); curves.push({ f: x => -cfg.r(x), color: C.purple, dash: [4, 8], w: 5 }); }
+      const A = swg114RateChart(ctx, { x: 180, y: 190, w: 880, h: 620, xr: cfg.xr, yr: [-16, 40], xstep: cfg.xstep, ystep: 4, ynumEvery: 2, xnumEvery: cfg.xnumEvery, xlabel: cfg.xlabel, ylabel: 'CO₂ 吸收速率（相对值）', curves, marks });
+      const ny = cfg.f(cfg.cur);
+      dot(ctx, A.X(cfg.cur), A.Y(ny), 14, { color: C.ink });
+      if (P.gross) {
+        label(ctx, '虚线：总光合', 330, 860, { size: 26, bold: true, color: C.orange, border: C.orange });
+        label(ctx, '点线：呼吸（画在横轴下方）', 650, 860, { size: 26, bold: true, color: C.purple, border: C.purple });
+      }
+      // 右侧读数
+      const X = 1380, gg = M.gross(I, c, T), rr = M.resp(T), nn = gg - rr;
+      card(ctx, X, 150, 470, 730, { title: '当前条件（相对值）', titleFill: C.greenL });
+      const f1 = v => v.toFixed(1).replace('-', '−');
+      readout(ctx, '总光合速率', f1(gg), X + 20, 260, { size: 30, minW: 430, vcolor: C.orange });
+      readout(ctx, '呼吸速率', f1(rr), X + 20, 340, { size: 30, minW: 430, vcolor: C.purple });
+      readout(ctx, '净光合速率', f1(nn), X + 20, 420, { size: 30, minW: 430, vcolor: C.green, color: C.green });
+      const st = Math.abs(nn) < .05 ? ['光合 = 呼吸', C.blue] : nn < 0 ? ['消耗有机物', C.purple] : ['积累有机物', C.green];
+      tag(ctx, st[0], X + 235, 505, { size: 30, color: st[1] });
+      const ic = M.lightComp(c, T), is = M.lightSat(c, T);
+      txt(ctx, '此 CO₂、温度下：', X + 30, 590, { size: 28, bold: true, align: 'left' });
+      txt(ctx, '光补偿点 ' + (isFinite(ic) ? f1(ic) + ' klx' : '无（呼吸太强）'), X + 30, 645, { size: 28, color: C.blue, align: 'left' });
+      txt(ctx, '光饱和点 ' + f1(is) + ' klx', X + 30, 700, { size: 28, color: C.orange, align: 'left' });
+      if (mode === 'temp') { const b = M.bestT(I, c); txt(ctx, '净光合最大：' + f1(b.T) + ' ℃', X + 30, 770, { size: 28, color: C.orange, align: 'left' }); }
+      if (mode === 'co2') txt(ctx, 'CO₂ 饱和点 ' + f1(M.co2Sat), X + 30, 770, { size: 28, color: C.orange, align: 'left' });
+      txt(ctx, (P.plant === 'shade' ? '阴生' : '阳生') + '植物　光 ' + f1(I) + ' klx　CO₂ ' + f1(c) + '　' + T + ' ℃', 620, 900, { size: 28, bold: true });
+    },
+  },
+};
+
+const S114_SHADE = swg114PsModel({ pmax: 10, isat: 4, resp: 1.9 });   // 阴生植物：补偿点 0.4 klx、饱和点 4 klx（示意）
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

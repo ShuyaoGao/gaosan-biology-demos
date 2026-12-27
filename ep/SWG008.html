@@ -1,0 +1,563 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>光合作用的过程 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG008 光合作用的过程：光反应与暗反应（高中生物学 · 必修 1《分子与细胞》）
+ * 结构：问题引入 → 叶绿体的结构 → 光反应阶段 → 暗反应阶段（卡尔文循环）→ 两阶段的联系与总反应式
+ *       → O₂ 中的氧来自水（同位素标记）→ 条件突然改变（C₃、C₅、ATP/NADPH 的变化）→ 常见错误 → 小结
+ * 术语按人教版 2019 版必修 1：光反应、暗反应；NADP⁺、NADPH；CO₂ 的固定、C₃ 的还原；
+ * 总反应式 CO₂ + H₂O →（光能、叶绿体）(CH₂O) + O₂。
+ * 定性曲线来自 photoSim（90-SWG008.js）的简化模型：只保证变化方向与教材结论一致，数值无意义（画面标「示意」）。 */
+
+/* ---------- 预计算：条件突然改变的两次模拟（横轴 0~10，第 2 个时间单位时改变条件） ---------- */
+const SIM0 = photoSim();                                   // 光照 1、CO₂ 1 下的稳态
+const RUN_DARK = photoRun(t => ({ L: t < 2 ? 1 : 0, CO2: 1 }), 10, { sim: SIM0 });
+const RUN_LOWC = photoRun(t => ({ L: 1, CO2: t < 2 ? 1 : .2 }), 10, { sim: SIM0 });
+const CHART_MAX = 3.2;                                     // C₃ + 2C₅ 守恒 ≈ 3.0，纵轴上限取 3.2
+function runSeries(run, tau) {
+  return [
+    { pts: run.series('C3', tau), color: C.blue, label: 'C₃' },
+    { pts: run.series('C5', tau), color: C.orange, dash: [16, 10], label: 'C₅' },
+    { pts: run.series('A', tau), color: C.green, dash: [20, 8, 4, 8], label: 'ATP、NADPH' },
+  ];
+}
+
+const TOTAL_EQ = ['\\ce{CO2}', '+', '\\ce{H2O}', '\\ce{->[光能][叶绿体]}', '\\ce{(CH2O)}', '+', '\\ce{O2}'];
+
+/* ---------- 本集小部件 ---------- */
+// 光能箭头：从 (x1,y1) 指向 (x2,y2)，橙色折线（光的示意）
+function lightRay(ctx, x1, y1, x2, y2, o = {}) {
+  const L = Math.hypot(x2 - x1, y2 - y1), ux = (x2 - x1) / L, uy = (y2 - y1) / L, nx = -uy, ny = ux;
+  const n = 6, pts = [];
+  const k = o.k == null ? 1 : o.k;
+  for (let i = 0; i <= n; i++) { const s = i / n * (L - 30) * k, a = (i % 2 ? 10 : -10) * (i === 0 || i === n ? 0 : 1); pts.push([x1 + ux * s + nx * a, y1 + uy * s + ny * a]); }
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  poly(ctx, pts, { color: C.orange, w: 5 });
+  const e = pts[pts.length - 1];
+  if (k > .3) arrow(ctx, e[0] - ux * 4, e[1] - uy * 4, e[0] + ux * 30, e[1] + uy * 30, { color: C.orange, w: 5, head: 24 });
+  ctx.restore();
+}
+function ep_okMark(ctx, x, y, s = 26, o = {}) { poly(ctx, [[x - s, y], [x - s * 0.3, y + s * 0.7], [x + s, y - s * 0.8]], { color: o.color || C.green, w: o.w || 7, alpha: o.alpha }); }
+function noMark(ctx, x, y, s = 22, o = {}) { const c = o.color || C.red; line(ctx, x - s, y - s, x + s, y + s, { color: c, w: o.w || 7, alpha: o.alpha }); line(ctx, x + s, y - s, x - s, y + s, { color: c, w: o.w || 7, alpha: o.alpha }); }
+// 升降小箭头（不用字体里的 ↑↓）
+function updown(ctx, x, y, up, o = {}) {
+  const c = o.color || (up ? C.red : C.blue), h = o.h || 34;
+  if (up) arrow(ctx, x, y + h / 2, x, y - h / 2, { color: c, w: 6, head: 18, alpha: o.alpha });
+  else arrow(ctx, x, y - h / 2, x, y + h / 2, { color: c, w: 6, head: 18, alpha: o.alpha });
+}
+// 推理链：items = [{s, t0, color, dir(1 升 / −1 降 / 0)}]；从 (x, y0) 向下，每格 dy
+function reasonChain(ctx, items, x, y0, dy, t, o = {}) {
+  const w = o.w || 560;
+  items.forEach((it, i) => {
+    const a = seg(t, it.t0, it.t0 + .6); if (a <= 0) return;
+    const y = y0 + i * dy;
+    if (i > 0) arrow(ctx, x, y - dy + 40, x, y - 40, { color: C.gray, w: 4, head: 18, alpha: a });
+    ctx.save(); ctx.globalAlpha *= a;
+    rect(ctx, x - w / 2, y - 34, w, 68, { fill: it.fill || '#FFFFFF', color: it.color || C.gray, w: it.bold ? 5 : 3, r: 12 });
+    ctx.restore();
+    txt(ctx, it.s, x - (it.dir ? 18 : 0), y, { size: 32, bold: !!it.bold, color: it.tcolor || C.ink, alpha: a });
+    if (it.dir) updown(ctx, x + txtW(ctx, it.s, 32, !!it.bold) / 2 + 12, y, it.dir > 0, { alpha: a });
+  });
+}
+
+const EPISODE = {
+  id: 'SWG008', title: '光合作用的过程', subtitle: '光反应与暗反应',
+  subject: '生物学', stage: '高中', grade: '高一·必修1', outline: 'SWG-5.8',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）必修 1「分子与细胞」：说明植物细胞的叶绿体从太阳光中捕获能量，这些能量在二氧化碳和水转变为糖与氧气的过程中，转换并储存为糖分子中的化学能（按通行表述摘要，条目编号与原文措辞待核）',
+  music: { seed: 28 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '从叶片到叶绿体', dur: 22,
+      caps: [
+        [0.6, 4.4, '初中学过：绿叶在光下制造有机物'],
+        [4.6, 9.0, '原料是二氧化碳和水，产物是有机物和氧气'],
+        [9.2, 13.4, '在叶绿体里，它到底是怎样一步步进行的？'],
+        [13.6, 17.6, '放出的氧气，氧原子来自水还是二氧化碳？'],
+        [17.8, 21.6, '今天细看：{光合作用的过程}'],
+      ],
+      ev: [[1.0, 'pop'], [2.2, 'whoosh', .4], [9.4, 'tick'], [13.8, 'tick'], [17.9, 'chime']],
+      draw(ctx, u, t) {
+        const a1 = seg(t, .4, 1.2), a2 = seg(t, 1.6, 2.4), a3 = seg(t, 2.8, 3.6);
+        leaf(ctx, 300, 640, { len: 300, alpha: a1 });
+        txt(ctx, '叶片', 300, 700, { size: 30, alpha: a1 });
+        arrow(ctx, 470, 470, 560, 470, { color: C.gray, w: 4, alpha: a2 });
+        plantCell(ctx, 770, 470, 300, 214, { labels: false, alpha: a2 });
+        txt(ctx, '叶肉细胞', 770, 620, { size: 30, alpha: a2 });
+        arrow(ctx, 960, 470, 1050, 470, { color: C.gray, w: 4, alpha: a3 });
+        chloroplast(ctx, 1290, 470, 380, 190, { alpha: a3 });
+        txt(ctx, '叶绿体', 1290, 620, { size: 30, alpha: a3 });
+        if (t > 4.6) {
+          const k = seg(t, 4.6, 7.4);
+          ceSteps(ctx, ['\\text{二氧化碳}', '+', '\\text{水}', '\\ce{->[光能][叶绿体]}', '\\text{有机物}', '+', '\\text{氧气}'], 960, 200, { size: 44, show: lerp(0, 7, k) });
+        }
+        if (t > 9.2) tag(ctx, '分几个阶段？在哪里进行？', 1290, 760, { color: C.blue, size: 32, alpha: seg(t, 9.2, 10) });
+        if (t > 13.6) tag(ctx, 'O₂ 中的氧：来自 H₂O 还是 CO₂？', 1290, 850, { color: C.purple, size: 32, alpha: seg(t, 13.6, 14.4) });
+        if (t > 17.8) title(ctx, '光反应 与 暗反应', 450, 820, { size: 60, color: C.green, alpha: seg(t, 17.8, 18.8) });
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '叶绿体的结构', dur: 28,
+      caps: [
+        [0.6, 4.6, '叶绿体外面有两层膜：外膜和内膜'],
+        [4.8, 9.0, '里面有许多扁平的小囊，叫做{类囊体}'],
+        [9.2, 13.2, '类囊体堆叠起来，形成{基粒}'],
+        [13.4, 17.6, '基粒之间充满了{基质}'],
+        [17.8, 22.4, '吸收光能的{光合色素}，分布在类囊体薄膜上'],
+        [22.6, 27.4, '类囊体薄膜上和基质中，都有光合作用所需的酶'],
+      ],
+      ev: [[1.0, 'pop'], [4.9, 'tick'], [9.3, 'tick'], [13.5, 'tick'], [17.9, 'ding', .6]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const X = 560, Y = 500, Wc = 820, Hc = 420;
+        chloroplast(ctx, X, Y, Wc, Hc, { alpha: seg(t, .3, 1.1) });
+        const la = i => seg(t, [0.8, 1.6, 4.8, 9.2, 13.4][i], [1.4, 2.2, 5.4, 9.8, 14.0][i]);
+        leaderLabel(ctx, '外膜', 250, Y - 0.93 * Hc / 2 + 6, 200, 200, { size: 30, alpha: la(0) });
+        leaderLabel(ctx, '内膜', 760, Y - Hc / 2 + 22, 830, 200, { size: 30, alpha: la(1) });
+        // 一个基粒（左数第 2 个）和其中一个类囊体
+        const sx = X - 254 + 56.4, hh = (Hc / 2 - 18) * Math.sqrt(1 - Math.pow((sx - X) / (Wc / 2 - 12), 2)) * .85;
+        leaderLabel(ctx, '类囊体', sx - 18, Y - hh + 20, 120, 360, { size: 30, alpha: la(2) });
+        if (t > 9.2) hlBox(ctx, sx - 30, Y - hh - 10, 60, 2 * hh + 20, { color: C.orange, w: 4, alpha: la(3) });
+        leaderLabel(ctx, '基粒', sx, Y + hh + 10, 200, 820, { size: 30, alpha: la(3) });
+        leaderLabel(ctx, '基质', X + 28, Y + 90, 640, 820, { size: 30, alpha: la(4) });
+        // 右侧：基粒放大
+        const zk = seg(t, 4.8, 5.8);
+        if (zk > 0) {
+          ctx.save(); ctx.globalAlpha *= zk;
+          card(ctx, 1150, 150, 680, 640, { title: '基粒放大（示意）', titleFill: C.greenL });
+          line(ctx, sx + 30, Y - hh, 1150, 210, { color: C.gray, w: 3, dash: [10, 8] });
+          line(ctx, sx + 30, Y + hh, 1150, 790, { color: C.gray, w: 3, dash: [10, 8] });
+          const glow = t > 17.8 ? pulse(t, 17.8, 22.4, 1) : 0;
+          for (let i = 0; i < 4; i++) thylakoidSac(ctx, 1450, 300 + i * 100, 440, 84, { glow });
+          ctx.restore();
+          leaderLabel(ctx, '类囊体', 1600, 600, 1700, 700, { size: 30, alpha: zk });
+          if (t > 17.8) {
+            const a = seg(t, 17.8, 18.6);
+            leaderLabel(ctx, '光合色素', 1302, 266, 1220, 740, { size: 30, color: C.green, bold: true, alpha: a });
+            leaderLabel(ctx, '类囊体薄膜', 1560, 258, 1690, 230, { size: 28, alpha: a, align: 'center' });
+          }
+        }
+        if (t > 22.6) {
+          const a = seg(t, 22.6, 23.4);
+          label(ctx, '酶：类囊体薄膜上 + 基质中', 1490, 860, { size: 32, bold: true, color: C.purple, border: C.purple, alpha: a });
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '光反应阶段', dur: 42,
+      caps: [
+        [0.6, 4.6, '第一个阶段必须有光，叫做{光反应}'],
+        [4.8, 8.8, '场所：叶绿体的{类囊体薄膜}上'],
+        [9.0, 12.4, '光合色素吸收光能'],
+        [12.6, 17.6, '水被分解为氧和 H⁺，氧以 O₂ 的形式释放'],
+        [17.8, 22.2, 'H⁺ 与 NADP⁺ 结合，形成 {NADPH}'],
+        [22.4, 26.6, '同时 ADP 与 Pi 反应，形成 {ATP}'],
+        [26.8, 31.8, '光能转化为储存在 ATP、NADPH 中的化学能'],
+        [32.0, 36.6, 'NADPH 还是活泼的还原剂，供暗反应使用'],
+        [36.8, 41.4, '光反应的产物：O₂、ATP 和 NADPH'],
+      ],
+      ev: [[1.0, 'pop'], [9.2, 'zap', .4], [12.8, 'bubble', .6], [18.0, 'pop'], [22.6, 'pop'], [37, 'ding']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const SX = 560, SY = 400, SW = 840, SH = 220;
+        const glow = t > 9 && t < 26.8 ? .6 + .4 * Math.sin(t * 5) : 0;
+        const geo = thylakoidSac(ctx, SX, SY, SW, SH, { glow: clamp(glow), alpha: seg(t, .3, 1) });
+        txt(ctx, '类囊体（剖面示意）', SX - 160, SY + SH / 2 + 40, { size: 28, color: C.sub, alpha: seg(t, .3, 1) });
+        if (t > 4.8) leaderLabel(ctx, '类囊体薄膜', 260, geo.bot, 120, 640, { size: 30, bold: true, color: C.green, align: 'left', alpha: seg(t, 4.8, 5.4) });
+        txt(ctx, '叶绿体基质', 150, 860, { size: 30, color: C.sub, align: 'left', alpha: seg(t, 4.8, 5.4) });
+        // 光
+        if (t > 9) for (let i = 0; i < 3; i++) lightRay(ctx, 170 + i * 150, 120, 270 + i * 150, geo.top - 14, { k: seg(t, 9 + i * .3, 10 + i * .3) });
+        if (t > 9) txt(ctx, '光能', 120, 150, { size: 32, bold: true, color: C.orange, alpha: seg(t, 9, 9.6) });
+        // 水的光解（类囊体腔内）
+        if (t > 12.6) {
+          const a = seg(t, 12.6, 13.4);
+          txt(ctx, 'H₂O', 330, SY, { size: 38, bold: true, color: C.blue, alpha: a });
+          arrow(ctx, 390, SY, 500, SY, { color: C.blue, w: 5, alpha: a });
+          txt(ctx, 'O₂', 560, SY - 30, { size: 38, bold: true, color: C.purple, alpha: a });
+          txt(ctx, 'H⁺', 560, SY + 40, { size: 38, bold: true, color: C.red, alpha: a });
+          const kO = seg(t, 14, 16);
+          if (kO > 0) { arrow(ctx, 600, SY - 50, lerp(600, 760, kO), lerp(SY - 50, 140, kO), { color: C.purple, w: 5, head: 22 }); }
+          if (kO >= 1) txt(ctx, 'O₂ 释放', 840, 130, { size: 34, bold: true, color: C.purple });
+        }
+        // H⁺ 出到基质 → NADPH
+        if (t > 17.8) {
+          const a = seg(t, 17.8, 18.6);
+          arrow(ctx, 600, SY + 66, 600, 650, { color: C.red, w: 5, head: 22, alpha: a });
+          txt(ctx, 'NADP⁺ + H⁺ → NADPH', 470, 690, { size: 36, bold: true, color: C.red, alpha: seg(t, 18.4, 19.2) });
+        }
+        if (t > 22.4) {
+          const a = seg(t, 22.4, 23.2);
+          arrow(ctx, 860, SY + 66, 860, 760, { color: C.orange, w: 5, head: 22, alpha: a, dash: [12, 8] });
+          txt(ctx, '能量', 900, 690, { size: 28, color: C.orange, bold: true, align: 'left', alpha: a });
+          txt(ctx, 'ADP + Pi → ATP', 470, 790, { size: 36, bold: true, color: C.green, alpha: seg(t, 23, 23.8) });
+          // ATP 合成需要的能量也来自光能
+        }
+        // 右侧：要点卡
+        const R = 1110;
+        if (t > 4.8) {
+          card(ctx, R, 150, 730, 720, { title: '光反应阶段', titleFill: C.orangeL, alpha: seg(t, 4.8, 5.4) });
+          const rows = [
+            [4.8, '场所', '类囊体薄膜'],
+            [9.0, '条件', '光、光合色素、酶'],
+            [12.6, '水的光解', 'H₂O → O₂ + H⁺'],
+            [17.8, '生成', 'NADPH'],
+            [22.4, '生成', 'ATP'],
+            [26.8, '能量', '光能 → ATP、NADPH'],
+          ];
+          rows.forEach(([t0, k, v], i) => {
+            const a = seg(t, t0 + .2, t0 + .8); if (a <= 0) return;
+            txt(ctx, k, R + 40, 260 + i * 92, { size: 32, bold: true, color: C.sub, align: 'left', alpha: a });
+            txt(ctx, v, R + 220, 260 + i * 92, { size: 34, bold: true, align: 'left', alpha: a });
+          });
+          if (t > 26.8) txt(ctx, '中的化学能', R + 220, 260 + 5 * 92 + 50, { size: 34, bold: true, align: 'left', alpha: seg(t, 27, 27.6) });
+          if (t > 32) txt(ctx, 'NADPH：活泼的还原剂', R + 40, 260 + 7 * 92 - 10, { size: 32, bold: true, color: C.red, align: 'left', alpha: seg(t, 32, 32.6) });
+          if (t > 36.8) hlBox(ctx, R + 200, 260 + 2 * 92 - 36, 330, 3 * 92 - 18, { color: C.orange, w: 5, alpha: seg(t, 36.8, 37.4) });
+        }
+        if (t > 12.6) txt(ctx, '（物质变化示意，未配平）', 560, 870, { size: 26, color: C.sub, alpha: seg(t, 13, 13.6) });
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '暗反应阶段', dur: 48,
+      caps: [
+        [0.6, 5.0, '第二个阶段叫{暗反应}，在叶绿体{基质}中'],
+        [5.2, 9.4, 'CO₂ 与 C₅ 结合，形成两个 C₃'],
+        [9.6, 13.2, '这一步叫做 {CO₂ 的固定}'],
+        [13.4, 18.0, 'C₃ 接受 ATP 和 NADPH 释放的能量'],
+        [18.2, 22.4, '并被 NADPH 还原：{C₃ 的还原}'],
+        [22.6, 26.8, '一些被还原的 C₃ 转化为{糖类}'],
+        [27.0, 31.6, '另一些经过一系列变化，又形成 {C₅}'],
+        [31.8, 36.0, 'C₅ 继续固定 CO₂，循环往复'],
+        [36.2, 41.6, '卡尔文用 ¹⁴C 标记 CO₂，查明了碳的去向'],
+        [41.8, 47.4, 'ATP、NADPH 中的化学能转化为糖类中的化学能'],
+      ],
+      ev: [[1.0, 'pop'], [5.4, 'whoosh', .5], [13.6, 'tick'], [22.8, 'pop'], [27.2, 'tick'], [31.9, 'chime', .6]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        rect(ctx, 90, 120, 1190, 780, { fill: C.greenL, color: C.green, w: 3, r: 40, alpha: .55 * seg(t, .3, 1) });
+        txt(ctx, '叶绿体基质', 130, 160, { size: 30, bold: true, color: C.green, align: 'left', alpha: seg(t, .6, 1.2) });
+        const cx = 830, cy = 470, r = 220;
+        // k：0 节点 → .2 固定 → .4 还原 → .6 糖类 → .8 再生 → 1
+        let k = .2 * seg(t, .8, 1.6) + .2 * seg(t, 5.2, 6.6) + .2 * seg(t, 13.4, 14.8) + .2 * seg(t, 22.6, 23.8) + .2 * seg(t, 27, 28.4);
+        const hl = t > 9.6 && t < 13.4 ? 'fix' : t > 18.2 && t < 22.6 ? 'red' : null;
+        calvinCycle(ctx, cx, cy, r, { k, hl, phase: t > 31.8 && t < 41.8 ? t - 31.8 : null, size: 42 });
+        // 右侧：两个反应
+        const EX = 1580;
+        if (t > 5.2) ceSteps(ctx, ['\\ce{CO2}', '+', '\\ce{C5}', '\\ce{->[酶]}', '\\ce{2C3}'], EX, 300, { size: 44, show: lerp(0, 5, seg(t, 5.2, 7.6)) });
+        if (t > 9.6) txt(ctx, 'CO₂ 的固定', EX, 380, { size: 32, bold: true, color: C.teal, alpha: seg(t, 9.6, 10.2) });
+        if (t > 13.4) ceSteps(ctx, ['\\ce{2C3}', '\\ce{->[\\rm{ATP、NADPH}][酶]}', '\\ce{(CH2O)}', '+', '\\ce{C5}'], EX, 520, { size: 40, show: (t > 13.4 ? 2 * seg(t, 13.4, 14.4) : 0) + seg(t, 22.6, 23.4) + 2 * seg(t, 27, 28) });
+        if (t > 18.2) txt(ctx, 'C₃ 的还原（及 C₅ 的再生）', EX, 610, { size: 32, bold: true, color: C.blue, alpha: seg(t, 18.2, 18.8) });
+        if (t > 36.2) {
+          const a = seg(t, 36.2, 37);
+          txt(ctx, '¹⁴CO₂ → ¹⁴C₃ → (¹⁴CH₂O)', EX, 730, { size: 38, bold: true, color: C.red, alpha: a });
+          txt(ctx, '碳的转移途径', EX, 790, { size: 28, color: C.sub, alpha: a });
+        }
+        if (t > 41.8) label(ctx, '化学能：ATP、NADPH → 糖类', 685, 860, { size: 32, bold: true, color: C.brown, border: C.brown, alpha: seg(t, 41.8, 42.6) });
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '两个阶段的联系', dur: 36,
+      caps: [
+        [0.6, 4.2, '把两个阶段放在一起看'],
+        [4.4, 8.8, '光反应为暗反应提供 {ATP} 和 {NADPH}'],
+        [9.0, 14.0, '暗反应为光反应提供 {ADP、Pi} 和 {NADP⁺}'],
+        [14.2, 18.2, '两个阶段紧密联系，缺一不可'],
+        [18.4, 22.4, '写成总反应式：'],
+        [22.6, 27.2, '条件写在箭头上下：光能、叶绿体'],
+        [27.4, 31.2, '(CH₂O) 表示糖类'],
+        [31.4, 35.4, '光能最终储存在糖类中'],
+      ],
+      ev: [[1.0, 'pop'], [4.6, 'whoosh', .5], [9.2, 'whoosh', .5], [18.6, 'ding'], [31.6, 'chime', .6]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const a0 = seg(t, .3, 1.1);
+        // 左：光反应
+        const SX = 400, SY = 420;
+        const geo = thylakoidSac(ctx, SX, SY, 440, 160, { alpha: a0 });
+        txt(ctx, '光反应', SX, SY, { size: 40, bold: true, color: C.orange, alpha: a0 });
+        txt(ctx, '类囊体薄膜', SX, SY + 120, { size: 28, color: C.sub, alpha: a0 });
+        ctx.save(); ctx.globalAlpha *= a0;
+        for (let i = 0; i < 2; i++) lightRay(ctx, 170 + i * 120, 170, 240 + i * 120, geo.top - 10);
+        txt(ctx, '光能', 130, 180, { size: 30, bold: true, color: C.orange });
+        arrow(ctx, 150, 640, 260, 510, { color: C.blue, w: 5 });
+        txt(ctx, 'H₂O', 130, 680, { size: 34, bold: true, color: C.blue });
+        arrow(ctx, 520, 340, 580, 190, { color: C.purple, w: 5 });
+        txt(ctx, 'O₂', 610, 170, { size: 34, bold: true, color: C.purple, align: 'left' });
+        ctx.restore();
+        // 右：暗反应
+        const cx = 1320, cy = 420, r = 170;
+        const A = calvinCycle(ctx, cx, cy, r, { energy: false, names: false, size: 38, alpha: a0, phase: t });
+        txt(ctx, '暗反应', cx, cy, { size: 40, bold: true, color: C.blue, alpha: a0 });
+        txt(ctx, '基质', cx, cy + 50, { size: 28, color: C.sub, alpha: a0 });
+        // 联系
+        const k1 = seg(t, 4.4, 5.8), k2 = seg(t, 9, 10.4);
+        if (k1 > 0) {
+          arrow(ctx, 625, A.atpIn[1], lerp(625, A.atpIn[0] - 8, k1), A.atpIn[1], { color: C.red, w: 6, head: 26 });
+          if (k1 >= 1) txt(ctx, 'ATP、NADPH', 870, A.atpIn[1] + 40, { size: 32, bold: true, color: C.red });
+        }
+        if (k2 > 0) {
+          arrow(ctx, A.adpOut[0] - 8, A.adpOut[1], lerp(A.adpOut[0] - 8, 625, k2), A.adpOut[1], { color: C.purple, w: 6, head: 26, dash: [16, 10] });
+          if (k2 >= 1) txt(ctx, 'ADP、Pi、NADP⁺', 870, A.adpOut[1] - 40, { size: 32, bold: true, color: C.purple });
+        }
+        if (t > 14.2 && t < 18.4) hlBox(ctx, 160, 160, 1640, 560, { color: C.orange, w: 5, alpha: vis(t, 14.2, 18.4) });
+        // 总反应式
+        if (t > 18.4) {
+          const show = lerp(0, 7, seg(t, 18.6, 22.4));
+          const F = ceSteps(ctx, TOTAL_EQ, 960, 810, { size: 60, show });
+          if (t > 22.6) { const it = F.items[3]; hlBox(ctx, it.x - 10, 810 - 90, it.w + 20, 180, { color: C.orange, w: 4, alpha: seg(t, 22.6, 23.2) }); }
+          if (t > 27.4) { const it = F.items[4]; line(ctx, it.x, 856, it.x + it.w, 856, { color: C.brown, w: 6, alpha: seg(t, 27.4, 28) }); txt(ctx, '糖类', it.x + it.w / 2, 890, { size: 28, bold: true, color: C.brown, alpha: seg(t, 27.4, 28) }); }
+        }
+        if (t > 31.4) tag(ctx, '光能 → 糖类中的化学能', 1500, 880, { color: C.brown, size: 30, alpha: seg(t, 31.4, 32) });
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: 'O₂ 中的氧来自哪里', dur: 22,
+      caps: [
+        [0.6, 5.0, 'O₂ 中的氧，来自水还是二氧化碳？'],
+        [5.2, 10.2, '用 ¹⁸O 分别标记 H₂O 和 CO₂，做两组实验'],
+        [10.4, 15.0, '只有提供 H₂¹⁸O 的一组，释放出 ¹⁸O₂'],
+        [15.2, 21.4, '说明光合作用释放的氧气{来自水}'],
+      ],
+      ev: [[1.0, 'pop'], [5.4, 'tick'], [10.6, 'bubble', .6], [15.4, 'ding']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const groups = [
+          { x: 520, name: '第一组', w1: 'H₂{¹⁸O}', c1: 'CO₂', out: '{¹⁸O₂}', mark: true },
+          { x: 1400, name: '第二组', w1: 'H₂O', c1: 'C{¹⁸O}₂', out: 'O₂', mark: false },
+        ];
+        if (t < 5.2) title(ctx, 'O₂ ← H₂O ？  O₂ ← CO₂ ？', 960, 460, { size: 60, alpha: vis(t, .4, 5.2) });
+        groups.forEach((g, i) => {
+          const a = seg(t, 5.4 + i * .8, 6.2 + i * .8); if (a <= 0) return;
+          ctx.save(); ctx.globalAlpha *= a;
+          card(ctx, g.x - 360, 160, 720, 650, { title: g.name, titleFill: i ? C.blueL : C.redL });
+          beaker(ctx, g.x, 720, { w: 240, h: 250, level: .8 });
+          const r = rng(7 + i);
+          for (let j = 0; j < 9; j++) dot(ctx, g.x - 80 + r() * 160, 560 + r() * 130, 12, { fill: C.green });
+          txt(ctx, '小球藻（示意）', g.x, 780, { size: 26, color: C.sub });
+          rich(ctx, '提供 ' + g.w1 + ' 和 ' + g.c1, g.x, 270, { size: 36, bold: true, hl: C.red });
+          ctx.restore();
+          const ko = seg(t, 10.6 + i * .6, 11.6 + i * .6);
+          if (ko > 0) {
+            arrow(ctx, g.x, 450, g.x, lerp(450, 360, ko), { color: C.purple, w: 5, alpha: ko });
+            rich(ctx, '释放 ' + g.out, g.x + 20, 400, { size: 38, bold: true, hl: C.red, align: 'left', alpha: ko });
+          }
+        });
+        if (t > 15.2) label(ctx, 'O₂ 中的氧全部来自 H₂O', 960, 868, { size: 40, bold: true, color: C.purple, border: C.purple, alpha: seg(t, 15.2, 16) });
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '条件突然改变', dur: 48,
+      caps: [
+        [0.6, 4.6, '如果光照突然停止，短时间内会怎样？'],
+        [4.8, 9.0, '光反应停止，ATP 和 NADPH {减少}'],
+        [9.2, 13.8, 'C₃ 的还原变慢：C₃ 消耗少，C₅ 再生少'],
+        [14.0, 19.0, '而 CO₂ 的固定照常：C₃ 照样生成，C₅ 照样消耗'],
+        [19.2, 23.0, '所以 C₃ {增加}，C₅ {减少}'],
+        [23.2, 27.0, '如果 CO₂ 供应突然减少呢？'],
+        [27.2, 32.2, 'CO₂ 的固定变慢：C₃ 生成少，C₅ 消耗少'],
+        [32.4, 36.4, '还原照常，所以 C₃ {减少}，C₅ {增加}'],
+        [36.6, 41.4, 'ATP、NADPH 消耗变少，含量{增加}'],
+        [41.6, 47.0, '曲线来自简化模型，只看变化方向（示意）'],
+      ],
+      ev: [[1.0, 'thud', .5], [4.9, 'tick'], [19.3, 'ding'], [23.3, 'thud', .5], [32.5, 'ding'], [36.7, 'tick']],
+      draw(ctx, u, t) {
+        note(ctx, '（示意：简化模型）');
+        const part1 = t < 23.2;
+        const CX = 880, CY = 230, CW = 780, CH = 480;
+        if (part1) {
+          const al = 1 - seg(t, 22.6, 23.2);
+          ctx.save(); ctx.globalAlpha *= al;
+          reasonChain(ctx, [
+            { s: '光照突然停止', t0: .6, color: C.red, tcolor: C.red, bold: true },
+            { s: 'ATP、NADPH', t0: 4.8, dir: -1 },
+            { s: 'C₃ 的还原变慢', t0: 9.2 },
+            { s: 'C₃ 消耗少，C₅ 再生少', t0: 10.6 },
+            { s: 'C₃ 增加，C₅ 减少', t0: 19.2, color: C.orange, bold: true },
+          ], 420, 200, 150, t);
+          if (t > 14) label(ctx, '固定照常：C₃ 生成、C₅ 消耗不变', 420, 870, { size: 28, bold: true, color: C.teal, border: C.teal, alpha: seg(t, 14, 14.6) });
+          const tau = 10 * segL(t, 2.0, 21.0);
+          relChart(ctx, runSeries(RUN_DARK, Math.max(.05, tau)), CX, CY, CW, CH, { T: 10, max: CHART_MAX, marks: [{ t: 2, s: '停止光照' }], title: '相对含量的变化（示意）', alpha: seg(t, 1.2, 2) });
+          ctx.restore();
+        } else {
+          const al = seg(t, 23.2, 23.8);
+          ctx.save(); ctx.globalAlpha *= al;
+          reasonChain(ctx, [
+            { s: 'CO₂ 供应突然减少', t0: 23.2, color: C.red, tcolor: C.red, bold: true },
+            { s: 'CO₂ 的固定变慢', t0: 27.2 },
+            { s: 'C₃ 生成少，C₅ 消耗少', t0: 28.6 },
+            { s: 'C₃ 减少，C₅ 增加', t0: 32.4, color: C.orange, bold: true },
+            { s: 'ATP、NADPH', t0: 36.6, dir: 1 },
+          ], 420, 200, 150, t);
+          const tau = 10 * segL(t, 25.0, 40.0);
+          relChart(ctx, runSeries(RUN_LOWC, Math.max(.05, tau)), CX, CY, CW, CH, { T: 10, max: CHART_MAX, marks: [{ t: 2, s: '降低 CO₂' }], title: '相对含量的变化（示意）' });
+          ctx.restore();
+        }
+        if (t > 41.6) label(ctx, '纵轴无单位，只看升降方向', CX + CW / 2, 860, { size: 30, color: C.sub, alpha: seg(t, 41.6, 42.2) });
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 30,
+      caps: [
+        [0.6, 5.0, '错误一：暗反应只能在黑暗中进行'],
+        [5.2, 10.0, '暗反应不需要光直接参与，有光无光都能进行'],
+        [10.2, 14.6, '可长时间没光，ATP、NADPH 耗尽，它也会停'],
+        [14.8, 19.0, '错误二：O₂ 来自 CO₂——不对，来自水'],
+        [19.2, 23.8, '错误三：暗反应不需要光反应'],
+        [24.0, 29.4, '暗反应要靠光反应提供 ATP 和 NADPH'],
+      ],
+      ev: [[0.8, 'pop'], [5.4, 'tick'], [14.9, 'pop'], [19.3, 'pop'], [24.2, 'tick']],
+      draw(ctx, u, t) {
+        const rows = [
+          { y: 150, t0: .6, t1: 5.2, tag: '错误一', bad: '暗反应只能在黑暗中进行', good: '有光无光都能进行；长时间无光会因缺 ATP、NADPH 而停止' },
+          { y: 400, t0: 14.8, t1: 16.4, tag: '错误二', bad: 'O₂ 中的氧来自 CO₂', good: 'O₂ 中的氧全部来自 H₂O（水的光解）' },
+          { y: 650, t0: 19.2, t1: 24.0, tag: '错误三', bad: '暗反应不需要光反应', good: '需要光反应提供 ATP 和 NADPH' },
+        ];
+        rows.forEach(r => {
+          const a = seg(t, r.t0, r.t0 + .6); if (a <= 0) return;
+          ctx.save(); ctx.globalAlpha *= a;
+          card(ctx, 100, r.y, 1720, 210, {});
+          ctx.restore();
+          tag(ctx, r.tag, 200, r.y + 55, { color: C.red, size: 30, alpha: a });
+          txt(ctx, r.bad, 300, r.y + 55, { size: 36, bold: true, align: 'left', alpha: a });
+          noMark(ctx, 1740, r.y + 55, 22, { alpha: a });
+          const b = seg(t, r.t1, r.t1 + .6); if (b <= 0) return;
+          ep_okMark(ctx, 210, r.y + 150, 24, { alpha: b });
+          txt(ctx, r.good, 300, r.y + 150, { size: 34, color: C.green, bold: true, align: 'left', alpha: b });
+        });
+        if (t > 10.2 && t < 14.8) hlBox(ctx, 290, 150 + 115, 1020, 72, { color: C.orange, w: 4, alpha: vis(t, 10.2, 14.8) });
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 18,
+      caps: [
+        [0.6, 4.6, '光反应：在类囊体薄膜上，需要光'],
+        [4.8, 9.0, '水的光解放出 O₂，生成 ATP 和 NADPH'],
+        [9.2, 13.4, '暗反应：在基质中，CO₂ 的固定和 C₃ 的还原'],
+        [13.6, 17.4, '光能转化为糖类中的化学能'],
+      ],
+      ev: [[0.8, 'chime']],
+      draw(ctx, u, t) {
+        title(ctx, '光合作用的过程', 960, 140, { size: 60, alpha: seg(t, .3, 1) });
+        const rows = [
+          [0.6, '光反应', C.orange, '场所：类囊体薄膜　　条件：光、色素、酶'],
+          [4.8, '', C.orange, '水的光解 → O₂（氧全部来自水）；生成 ATP、NADPH'],
+          [9.2, '暗反应', C.blue, '场所：叶绿体基质　　CO₂ 的固定、C₃ 的还原'],
+          [11.2, '', C.blue, '需要光反应提供 ATP、NADPH；再生 C₅'],
+        ];
+        rows.forEach(([t0, k, c, s], i) => {
+          const a = seg(t, t0, t0 + .7); if (a <= 0) return;
+          if (k) tag(ctx, k, 250, 280 + i * 110, { color: c, size: 34, alpha: a });
+          txt(ctx, s, 360, 280 + i * 110, { size: 34, align: 'left', alpha: a });
+        });
+        if (t > 13.6) fmlCard(ctx, '\\ce{CO2 + H2O ->[光能][叶绿体] (CH2O) + O2}', 960, 780, { size: 52, alpha: seg(t, 13.6, 14.4) });
+      },
+    },
+  ],
+
+  sandbox: {
+    title: '光照、CO₂ 与 C₃、C₅ 含量', hint: '拖动光照强度、CO₂ 浓度，或点按钮让条件突然改变，看三条曲线往哪个方向变（简化模型，示意）',
+    controls: [
+      { key: 'light', label: '光照强度（%）', min: 0, max: 100, step: 5, value: 100 },
+      { key: 'co2', label: 'CO₂ 浓度（%）', min: 0, max: 100, step: 5, value: 100 },
+      { key: 'speed', label: '播放速度', min: .5, max: 3, step: .5, value: 1 },
+    ],
+    buttons: [
+      { label: '突然停止光照', action(P, S) { P.light = 0; return sbMark(P, S, '停止光照'); } },
+      { label: '突然降低 CO₂', action(P, S) { P.co2 = Math.min(P.co2, 20); return sbMark(P, S, '降低 CO₂'); } },
+      { label: '恢复（100%、100%）', action(P, S) { P.light = 100; P.co2 = 100; return sbMark(P, S, '恢复'); } },
+      { label: '在当前条件下重新开始', action(P, S) { return sbInit(P); } },
+    ],
+    init(P) { return sbInit(P); },
+    update(P, S, dt) {
+      const L = P.light / 100, Cc = P.co2 / 100, h = Math.min(dt, .05) * (P.speed || 1);
+      if (S.lastL != null && (L !== S.lastL || Cc !== S.lastC)) {
+        const s = L < S.lastL ? '减光' : L > S.lastL ? '增光' : Cc < S.lastC ? '减 CO₂' : '增 CO₂';
+        sbMark(P, S, s);
+      }
+      S.lastL = L; S.lastC = Cc;
+      S.sim.step(h, L, Cc); S.t += h;
+      if (S.t - S.lastRec >= .05) { S.hist.push([S.t, S.sim.s.C3, S.sim.s.C5, S.sim.s.A]); S.lastRec = S.t; }
+      while (S.hist.length && S.t - S.hist[0][0] > SB_WIN) S.hist.shift();
+      while (S.marks.length && S.t - S.marks[0].t > SB_WIN) S.marks.shift();
+      return S;
+    },
+    draw(ctx, P, S) {
+      const t0 = Math.max(0, S.t - SB_WIN);
+      const sh = S.hist.map(h => [h[0] - t0, h[1], h[2], h[3]]);
+      const ser = [
+        { pts: sh.map(h => [h[0], h[1]]), color: C.blue, label: 'C₃' },
+        { pts: sh.map(h => [h[0], h[2]]), color: C.orange, dash: [16, 10], label: 'C₅' },
+        { pts: sh.map(h => [h[0], h[3]]), color: C.green, dash: [20, 8, 4, 8], label: 'ATP、NADPH' },
+      ];
+      relChart(ctx, ser, 140, 200, 960, 560, { T: SB_WIN, max: CHART_MAX, title: '相对含量（最近 20 个时间单位，示意）', marks: S.marks.map(m => ({ t: m.t - t0, s: m.s })) });
+      // 右侧：当前状态
+      const X = 1380, L = P.light / 100, Cc = P.co2 / 100, s = S.sim.s, rt = S.sim.rates(L, Cc);
+      card(ctx, X, 160, 470, 700, { title: '当前（相对值，示意）', titleFill: C.greenL });
+      const bars = [['C₃', s.C3, CHART_MAX, C.blue], ['C₅', s.C5, CHART_MAX, C.orange], ['ATP、NADPH', s.A, 1, C.green],
+        ['O₂ 释放速率', rt.light, 1.5, C.purple], ['糖类生成速率', rt.sugar, .2, C.brown]];
+      bars.forEach(([n, v, m, c], i) => {
+        const y = 270 + i * 112;
+        txt(ctx, n, X + 30, y, { size: 28, bold: true, align: 'left', color: c });
+        rect(ctx, X + 30, y + 26, 410, 30, { fill: '#FFFFFF', color: C.gray, w: 2, r: 6 });
+        rect(ctx, X + 30, y + 26, 410 * clamp(v / m), 30, { fill: c, color: null, r: 6 });
+      });
+      txt(ctx, '光照 ' + P.light + '%　CO₂ ' + P.co2 + '%', 620, 860, { size: 30, bold: true });
+    },
+  },
+};
+
+const SB_WIN = 20;
+// 记一个事件竖线；与上一个相隔不到 3 个时间单位时合并（只改文字），避免标签重叠
+function sbMark(P, S, s) {
+  const last = S.marks[S.marks.length - 1];
+  if (last && S.t - last.t < 3) last.s = s; else S.marks.push({ t: S.t, s });
+  S.lastL = P.light / 100; S.lastC = P.co2 / 100;
+  return S;
+}
+function sbInit(P) {
+  const sim = photoSim().equil(P.light / 100, P.co2 / 100);
+  return { sim, t: 0, lastRec: -1, hist: [], marks: [], lastL: null, lastC: null };
+}
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

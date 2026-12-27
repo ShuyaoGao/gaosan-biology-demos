@@ -1,0 +1,697 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>蛋白质的结构及其多样性 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG031 蛋白质是生命活动的主要承担者：氨基酸脱水缩合与蛋白质结构多样性（高中生物学 · 必修1）
+ * 结构：问题引入 → 氨基酸的结构通式 → 脱水缩合与肽键 → 数量关系（肽键数 = 脱水数 = 氨基酸数 − 肽链数）
+ *       → 例题（真算） → 结构多样性的四个原因（21ⁿ 真算） → 结构与功能、变性 → 常见错误 → 小结
+ * 沙盒：调氨基酸数、肽链数、平均相对分子质量，看肽键数、脱水数、相对分子质量和排列种类数。
+ * 结构式用 90-HXG039.js 的 estGridStruct 画；氨基酸结构式数据、珠子与肽链在 engine/kit/90-SWG031.js。 */
+
+/* ---------- 字幕自动排时：每句 ≈ 字数 ÷ 4.5 + 0.6 秒，句间留 0.2 秒 ---------- */
+function sw31Caps(list, t0 = .6) {
+  let t = t0; const caps = [], at = [];
+  list.forEach(it => {
+    const s = Array.isArray(it) ? it[0] : it, pre = Array.isArray(it) ? it[1] : 0;
+    t += pre;
+    const n = s.replace(/[{}]/g, '').length, d = Math.max(2.0, n / 4.5 + .6);
+    caps.push([+t.toFixed(2), +(t + d).toFixed(2), s]); at.push(+t.toFixed(2)); t += d + .2;
+  });
+  return { caps, at, dur: Math.ceil(t + .5) };
+}
+
+/* ---------- 预计算：例题与多样性 ---------- */
+const SW31_EX = { m: 3, n: 156, a: 120 };
+SW31_EX.bonds = SW31_EX.n - SW31_EX.m;                 // 153
+SW31_EX.total = SW31_EX.n * SW31_EX.a;                 // 18720
+SW31_EX.water = SW31_EX.bonds * 18;                    // 2754
+SW31_EX.M = SW31_EX.total - SW31_EX.water;             // 15966
+const SW31_K3 = 21 * 21 * 21;                          // 9261
+const SW31_LOG100 = 100 * Math.log10(21);              // 132.22…
+const SW31_MANT = Math.pow(10, SW31_LOG100 - Math.floor(SW31_LOG100)); // 1.67
+const SW31_MANT_S = SW31_MANT.toFixed(1);              // '1.7'
+const SW31_EXP = Math.floor(SW31_LOG100);              // 132
+
+/* 上标数字（给普通文字用，引擎会排成上标） */
+const SW31_SUP = s => String(s).replace(/[0-9]/g, d => '⁰¹²³⁴⁵⁶⁷⁸⁹'[+d]);
+
+/* ---------- 字幕 ---------- */
+const SW31_A = sw31Caps([
+  '头发、肌肉、酶、抗体，作用各不相同',
+  '它们的主角，都是{蛋白质}',
+  '组成人体蛋白质的氨基酸只有 {21} 种',
+  '21 种「零件」，怎样搭出这么多种蛋白质？',
+]);
+const SW31_B = sw31Caps([
+  '先看三种氨基酸的结构式',
+  '每个都有一个{氨基}（—NH₂）',
+  '还有一个{羧基}（—COOH）',
+  '两者连在{同一个碳原子}上',
+  '这个碳原子还连着一个{氢原子}',
+  '和一个侧链基团，叫作 {R 基}',
+  ['这就是氨基酸的{结构通式}', .2],
+  '氨基酸的种类，由 {R 基}决定',
+  '主要含 C、H、O、N，半胱氨酸还含 S',
+]);
+const SW31_C = sw31Caps([
+  '两个氨基酸怎样连接起来？',
+  '左边氨基酸的{羧基}，脱去一个 —OH',
+  '右边氨基酸的{氨基}，脱去一个 —H',
+  '二者结合成一分子{水}：{脱水缩合}',
+  '连接两个氨基酸分子的化学键，叫{肽键}',
+  '肽键可以写作 {—CO—NH—}',
+  ['两个氨基酸缩合成的化合物叫{二肽}', .2],
+  '三个缩合成{三肽}，多个缩合成{多肽}',
+  '多肽通常呈链状，叫作{肽链}',
+]);
+const SW31_D = sw31Caps([
+  '2 个氨基酸：1 个肽键，脱去 1 分子水',
+  '3 个氨基酸：2 个肽键，脱去 2 分子水',
+  '6 个连成一条链：{5} 个肽键',
+  '链的首和尾之间，不形成肽键',
+  '6 个分成 2 条链：每条少一个，{4} 个',
+  ['规律：{肽键数 = 脱去的水分子数}', .2],
+  '{= 氨基酸数 − 肽链数}（链状多肽）',
+]);
+const SW31_E = sw31Caps([
+  '例：某蛋白质有 3 条肽链，共 156 个氨基酸',
+  '肽键数 = 脱水数 = 156 − 3 = {153}',
+  ['氨基酸的平均相对分子质量是 120', .2],
+  '蛋白质的相对分子质量 = 总和 − 脱去的水',
+  '156 × 120 − 153 × 18 = {15966}',
+  ['每条链两端，各有一个游离的氨基和羧基', .2],
+  '所以至少含 {3} 个游离氨基、3 个游离羧基',
+]);
+const SW31_F = sw31Caps([
+  '21 种氨基酸，为什么能组成那么多蛋白质？',
+  '一：氨基酸的{种类}不同',
+  '二：氨基酸的{数目}不同',
+  '三：氨基酸的{排列顺序}千变万化',
+  '四：肽链盘曲、折叠形成的{空间结构}不同',
+  ['3 个氨基酸成链，每个位置 21 种选择', .2],
+  `21 × 21 × 21 = {${SW31_K3}} 种`,
+  `100 个氨基酸：约 ${SW31_MANT_S}×10${SW31_SUP(SW31_EXP)} 种`,
+]);
+const SW31_G = sw31Caps([
+  '结构多样，{功能}也多种多样',
+  '构成细胞和生物体的{结构}',
+  '{催化}：绝大多数酶是蛋白质',
+  '{运输}：如血红蛋白运输氧',
+  '{调节}：如胰岛素传递信息',
+  '{免疫}：如抗体',
+  '蛋白质是生命活动的{主要承担者}',
+  ['高温使蛋白质的空间结构变得伸展、松散', .2],
+  '这叫{变性}，蛋白质的功能随之丧失',
+]);
+const SW31_H = sw31Caps([
+  '错误一：肽键写成 CO—NH 或 —CO—NH₂—',
+  '正确写法是 {—CO—NH—}',
+  ['错误二：有氨基和羧基，就是氨基酸？', .2],
+  '这个分子的氨基、羧基连在不同碳上',
+  '它{不是}组成蛋白质的氨基酸',
+  ['错误三：变性会断开肽键？', .2],
+  '变性破坏的是{空间结构}，肽键一般不断',
+]);
+const SW31_I = sw31Caps([
+  '氨基、羧基连在同一个碳原子上',
+  '脱水缩合形成肽键 —CO—NH—',
+  '肽键数 = 脱水数 = 氨基酸数 − 肽链数',
+  '种类、数目、顺序、空间结构造就多样性',
+  '结构多样，功能多样',
+]);
+
+/* ---------- 共用画法 ---------- */
+// 氨基酸结构式（通式或具体氨基酸），可给氨基、羧基、R 基、中心碳加框
+function sw31AA(ctx, R, x, y, o = {}) {
+  const gap = o.gap || 100, size = o.size || 44;
+  const d = pepAAData(R);
+  const atomColor = o.color ? { 0: C.blue, 2: C.orange, 3: C.purple } : {};
+  const r = estGridStruct(ctx, d, x, y, { gap, size, atomColor, alpha: o.alpha });
+  const box = (i, col, k, dash) => {
+    if (!k || k <= 0) return;
+    const b = r.box(i), p = r.pos[i];
+    hlBox(ctx, p[0] - b.w - 4, p[1] - b.h - 4, 2 * b.w + 8, 2 * b.h + 8, { color: col, w: 4, r: 10, alpha: k * (o.alpha == null ? 1 : o.alpha), dash });
+  };
+  box(0, C.blue, o.kN); box(2, C.orange, o.kC); box(3, C.purple, o.kR, [12, 8]);
+  if (o.kCa > 0) circle(ctx, r.pos[1][0], r.pos[1][1], size * .62, { color: C.ink, w: 4, alpha: o.kCa * (o.alpha == null ? 1 : o.alpha), dash: [8, 6] });
+  if (o.kH > 0) circle(ctx, r.pos[4][0], r.pos[4][1], size * .58, { color: C.gray, w: 4, alpha: o.kH * (o.alpha == null ? 1 : o.alpha) });
+  return r;
+}
+
+// 小图标（几何示意）：hair 头发、muscle 肌肉、enzyme 酶、antibody 抗体、hemo 血红蛋白、insulin 胰岛素（信息分子与靶细胞）
+function sw31Icon(ctx, kind, x, y, s = 120, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  if (kind === 'hair') {
+    for (let j = -1; j <= 1; j++) {
+      const pts = []; for (let i = 0; i <= 24; i++) { const v = i / 24; pts.push([x + j * s * .28 + Math.sin(v * 7 + j) * s * .08, y - s * .5 + v * s]); }
+      poly(ctx, pts, { color: C.brown, w: 6 });
+    }
+  } else if (kind === 'muscle') {
+    const pts = []; for (let i = 0; i <= 40; i++) { const a = i / 40 * Math.PI * 2; pts.push([x + Math.cos(a) * s * .55, y + Math.sin(a) * s * .28 * (1 - .35 * Math.cos(a) ** 2)]); }
+    poly(ctx, pts, { close: true, fill: C.redL, color: C.red, w: 5 });
+    for (let j = -2; j <= 2; j++) line(ctx, x - s * .38, y + j * s * .07, x + s * .38, y + j * s * .07, { color: C.red, w: 3 });
+  } else if (kind === 'enzyme') {
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.arc(x, y, s * .42, deg(30), deg(330)); ctx.closePath();
+    ctx.fillStyle = C.tealL; ctx.fill(); ctx.strokeStyle = C.teal; ctx.lineWidth = 5; ctx.stroke();
+    rect(ctx, x + s * .2, y - s * .13, s * .26, s * .26, { fill: C.orangeL, color: C.orange, w: 4, r: 4 });
+  } else if (kind === 'antibody') {
+    const w = 10;
+    line(ctx, x, y + s * .45, x, y, { color: C.blue, w: w + 4 });
+    line(ctx, x, y, x - s * .36, y - s * .42, { color: C.blue, w: w + 4 });
+    line(ctx, x, y, x + s * .36, y - s * .42, { color: C.blue, w: w + 4 });
+    line(ctx, x - s * .12, y + s * .02, x - s * .45, y - s * .3, { color: C.blue, w: 5 });
+    line(ctx, x + s * .12, y + s * .02, x + s * .45, y - s * .3, { color: C.blue, w: 5 });
+  } else if (kind === 'hemo') {
+    circle(ctx, x - s * .08, y + s * .05, s * .36, { fill: C.redL, color: C.red, w: 5 });
+    circle(ctx, x - s * .08, y + s * .05, s * .16, { color: C.red, w: 3 });
+    circle(ctx, x + s * .34, y - s * .3, s * .13, { fill: '#FFFFFF', color: C.blue, w: 4 });
+    txt(ctx, 'O₂', x + s * .34, y - s * .3, { size: 24, bold: true, color: C.blue });
+  } else if (kind === 'insulin') {
+    circle(ctx, x + s * .25, y + s * .1, s * .3, { fill: C.greenL, color: C.green, w: 5 });
+    arrow(ctx, x - s * .5, y - s * .3, x - s * .08, y - s * .02, { color: C.purple, w: 5 });
+    circle(ctx, x - s * .5, y - s * .32, s * .1, { fill: C.purpleL, color: C.purple, w: 4 });
+  }
+  ctx.restore();
+}
+
+// 面板：白底细框 + 标题
+function sw31Panel(ctx, x, y, w, h, ttl, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  rect(ctx, x, y, w, h, { fill: o.fill || '#FFFFFF', color: o.color || '#AEB5BF', w: 3, r: 16 });
+  ctx.restore();
+  if (ttl) rich(ctx, ttl, x + w / 2, y + 40, { size: o.size || 32, bold: true, color: o.tc || C.ink, hl: o.hl || C.orange, alpha: o.alpha });
+}
+
+// 一行珠子（水平），返回坐标
+const sw31Row = (n, x, y, d = 70) => Array.from({ length: n }, (_, i) => [x + i * d, y]);
+
+/* 第 6 段第四个面板：同一条链（12 个氨基酸）两种盘曲方式 */
+const SW31_FOLD_KINDS = [0, 8, 2, 15, 4, 11, 6, 1, 9, 17, 3, 12];
+
+/* 沙盒：确定性的「随机」氨基酸种类 */
+function sw31Kinds(n, seed) { const r = rng(seed); return Array.from({ length: n }, () => Math.floor(r() * 21)); }
+
+const EPISODE = {
+  id: 'SWG031', title: '蛋白质的结构及其多样性', subtitle: '氨基酸的脱水缩合',
+  subject: '生物学', stage: '高中', grade: '高一·必修1', outline: 'SWG-2.4',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）必修1 概念1·1.1 细胞由多种多样的分子组成：阐明蛋白质通常由多种氨基酸分子组成，它的功能取决于氨基酸序列及其形成的空间结构，细胞的功能主要由蛋白质完成（条目编号与原文措辞待核）',
+  music: { seed: 31 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '生活中的问题', dur: SW31_A.dur, caps: SW31_A.caps,
+      ev: [[SW31_A.at[0] + .3, 'pop'], [SW31_A.at[2] + .2, 'chime', .6], [SW31_A.at[3] + .4, 'ding', .5]],
+      draw(ctx, u, t) {
+        const A = SW31_A.at;
+        const items = [['hair', '头发'], ['muscle', '肌肉'], ['enzyme', '酶'], ['antibody', '抗体']];
+        items.forEach(([k, name], i) => {
+          const a = stagger(t, A[0] + .1, i, .45, .5);
+          if (a <= 0) return;
+          const x = 180 + i * 410, y = 140;
+          const hl = t > A[1] && t < A[2] + .4;
+          sw31Panel(ctx, x, y, 340, 300, null, { alpha: a, color: hl ? C.green : '#AEB5BF' });
+          sw31Icon(ctx, k, x + 170, y + 130, 150, { alpha: a });
+          txt(ctx, name, x + 170, y + 255, { size: 36, bold: true, color: C.ink, alpha: a });
+          if (hl) tag(ctx, '蛋白质', x + 170, y - 4, { size: 28, color: C.green, alpha: vis(t, A[1] + i * .25, A[2] + .4) });
+        });
+        if (t > A[2]) {
+          const k = segL(t, A[2], A[2] + 2.4);
+          for (let i = 0; i < 21; i++) {
+            const a = clamp(k * 21 - i);
+            pepBead(ctx, 200 + i * 76, 610, i, { r: 24, alpha: a });
+          }
+          txt(ctx, '组成人体蛋白质的 21 种氨基酸（一种颜色 + 形状代表一种，示意）', 960, 690, { size: 30, color: C.sub, alpha: seg(t, A[2] + .6, A[2] + 1.4) });
+        }
+        if (t > A[3]) {
+          const a = seg(t, A[3], A[3] + .8);
+          rich(ctx, '{21 种}氨基酸  →  种类繁多的{蛋白质}', 920, 810, { size: 48, bold: true, hl: C.green, alpha: a });
+          txt(ctx, '？', 1460, 810, { size: 72, bold: true, color: C.orange, alpha: a });
+        }
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '氨基酸的结构通式', dur: SW31_B.dur, caps: SW31_B.caps,
+      ev: [[SW31_B.at[1] + .2, 'tick'], [SW31_B.at[2] + .2, 'tick'], [SW31_B.at[3] + .2, 'tick'], [SW31_B.at[6] + .2, 'ding', .6]],
+      draw(ctx, u, t) {
+        const A = SW31_B.at;
+        const mols = [['H', '甘氨酸'], ['CH₃', '丙氨酸'], ['CH₂SH', '半胱氨酸']];
+        const topA = t > A[6] ? 1 - .55 * seg(t, A[6], A[6] + .8) + .55 * seg(t, A[7], A[7] + .6) : 1;
+        mols.forEach(([R, name], i) => {
+          const a = stagger(t, A[0], i, .5, .6) * topA;
+          if (a <= 0) return;
+          const x = 400 + i * 560, y = 300;
+          const rHL = t > A[7] ? seg(t, A[7] + .2 + i * .3, A[7] + .7 + i * .3) : seg(t, A[5], A[5] + .5) * (t < A[6] ? 1 : 0);
+          sw31AA(ctx, R, x, y, {
+            alpha: a, kN: seg(t, A[1], A[1] + .5), kC: seg(t, A[2], A[2] + .5),
+            kCa: t < A[6] ? seg(t, A[3], A[3] + .5) : 0, kH: t < A[6] ? seg(t, A[4], A[4] + .5) : 0, kR: rHL,
+          });
+          txt(ctx, name, x, y + 175, { size: 34, bold: true, color: C.ink, alpha: a });
+          if (i === 2 && t > A[8]) {
+            const k = seg(t, A[8], A[8] + .6);
+            label(ctx, '含 S', x + 125, y - 100, { size: 30, bold: true, color: C.purple, alpha: k * topA });
+          }
+        });
+        // 结构通式
+        if (t > A[6]) {
+          const a = seg(t, A[6] + .3, A[6] + 1.2);
+          const x = 900, y = 700;
+          const r = sw31AA(ctx, 'R', x, y, { gap: 115, size: 54, color: true, alpha: a });
+          const p = r.pos;
+          leaderLabel(ctx, '氨基', p[0][0] - 20, p[0][1] + 30, p[0][0] - 120, p[0][1] + 110, { size: 30, color: C.blue, bold: true, alpha: a });
+          leaderLabel(ctx, '羧基', p[2][0] + 30, p[2][1] + 30, p[2][0] + 140, p[2][1] + 110, { size: 30, color: C.orange, bold: true, alpha: a });
+          leaderLabel(ctx, 'R 基（侧链基团）', p[3][0] + 26, p[3][1], p[3][0] + 170, p[3][1] - 20, { size: 30, color: C.purple, bold: true, alpha: a });
+          leaderLabel(ctx, '同一个碳原子', p[1][0] - 26, p[1][1] - 26, p[1][0] - 190, p[1][1] - 110, { size: 28, color: C.ink, alpha: a });
+          txt(ctx, '氨基酸的结构通式', x + 30, 880, { size: 30, bold: true, color: C.sub, alpha: a });
+        }
+        if (t > A[8]) {
+          const a = seg(t, A[8], A[8] + .6);
+          rect(ctx, 1380, 650, 440, 150, { fill: C.grayL, color: C.gray, w: 3, r: 14, alpha: a });
+          txt(ctx, '组成元素', 1600, 690, { size: 30, bold: true, color: C.sub, alpha: a });
+          txt(ctx, 'C、H、O、N（有的含 S）', 1600, 752, { size: 34, bold: true, color: C.ink, alpha: a });
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '脱水缩合', dur: SW31_C.dur, caps: SW31_C.caps,
+      ev: [[SW31_C.at[3] + .3, 'swish', .6], [SW31_C.at[3] + 2.8, 'pop'], [SW31_C.at[4] + .2, 'ding', .6], [SW31_C.at[7] + .2, 'tick'], [SW31_C.at[7] + 1.6, 'tick']],
+      draw(ctx, u, t) {
+        const A = SW31_C.at;
+        const D = pepCondenseData({ g: 1 });
+        const gap = 118, X0 = 600, Y0 = 290;
+        const kBreak = seg(t, A[3] + .2, A[3] + 1.2), kMove = seg(t, A[3] + 1.2, A[3] + 3.2);
+        const kNew = segL(t, A[3] + 2.6, A[3] + 3.2);
+        const atomColor = {}, bondColor = {};
+        if (t > A[1]) { [6, 7].forEach(i => atomColor[i] = C.red); }
+        if (t > A[2]) atomColor[8] = C.red;
+        if (kMove > .95) [8, 6, 7].forEach(i => atomColor[i] = C.blue);
+        if (t > A[4]) { [4, 5, 9, 10].forEach(i => atomColor[i] = C.green); bondColor[13] = C.green; }
+        const broken = { 5: kBreak, 7: kBreak };
+        const ba = { 13: kNew, 14: kNew };
+        const a0 = seg(t, A[0], A[0] + .8);
+        const r = estGridStruct(ctx, D, X0, Y0, { gap, size: 46, toK: kMove, to: D.to, broken, bondAlpha: ba, atomColor, bondColor, alpha: a0 });
+        const P = r.pos;
+        const boxPts = (ids, col, k, dash) => {
+          if (k <= 0) return;
+          let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+          ids.forEach(i => { const b = r.box(i); x0 = Math.min(x0, P[i][0] - b.w); x1 = Math.max(x1, P[i][0] + b.w); y0 = Math.min(y0, P[i][1] - b.h); y1 = Math.max(y1, P[i][1] + b.h); });
+          hlBox(ctx, x0 - 10, y0 - 10, x1 - x0 + 20, y1 - y0 + 20, { color: col, w: 4, alpha: k, dash });
+          return [x0 - 10, y0 - 10, x1 + 10, y1 + 10];
+        };
+        const pre = 1 - seg(t, A[3] + .2, A[3] + .8);
+        const bC = boxPts([4, 5, 6, 7], C.orange, seg(t, A[1], A[1] + .5) * pre);
+        const bN = boxPts([8, 9, 10], C.blue, seg(t, A[2], A[2] + .5) * pre);
+        if (bC) txt(ctx, '羧基', (bC[0] + bC[2]) / 2, bC[3] + 34, { size: 30, bold: true, color: C.orange, alpha: seg(t, A[1], A[1] + .5) * pre });
+        if (bN) txt(ctx, '氨基', (bN[0] + bN[2]) / 2, bN[3] + 34, { size: 30, bold: true, color: C.blue, alpha: seg(t, A[2], A[2] + .5) * pre });
+        if (t > A[1] && kMove < .05) {
+          const k = seg(t, A[1] + .3, A[1] + .8);
+          const c = [(P[6][0] + P[7][0]) / 2, P[6][1]];
+          rect(ctx, c[0] - 105, c[1] - 40, 210, 80, { color: C.red, w: 4, dash: [10, 7], r: 36, alpha: k });
+        }
+        if (t > A[2] && kMove < .05) circle(ctx, P[8][0], P[8][1], 38, { color: C.red, w: 4, dash: [10, 7], alpha: seg(t, A[2] + .3, A[2] + .8) });
+        if (kMove > .95) {
+          const a = seg(t, A[3] + 3.0, A[3] + 3.6);
+          txt(ctx, '一分子水（H₂O）', P[6][0], P[6][1] + 70, { size: 30, bold: true, color: C.blue, alpha: a });
+          tag(ctx, '脱水缩合', P[7][0] + 230, P[7][1], { size: 34, color: C.blue, alpha: a });
+        }
+        if (t > A[4]) {
+          const a = seg(t, A[4] + .2, A[4] + .8);
+          const b = boxPts([4, 5, 9, 10], C.green, a, [12, 8]);
+          if (b) txt(ctx, '肽键', (b[0] + b[2]) / 2, b[1] - 30, { size: 34, bold: true, color: C.green, alpha: a });
+        }
+        if (t > A[5]) {
+          const a = seg(t, A[5], A[5] + .6);
+          rect(ctx, 1300, 160, 520, 150, { fill: C.greenL, color: C.green, w: 4, r: 16, alpha: a });
+          txt(ctx, '肽键', 1560, 200, { size: 30, bold: true, color: C.green, alpha: a });
+          txt(ctx, '—CO—NH—', 1560, 262, { size: 52, bold: true, color: C.ink, alpha: a });
+        }
+        if (t > A[6]) {
+          const a = seg(t, A[6], A[6] + .6);
+          txt(ctx, '二肽', P[1][0] + 80, Y0 + 180, { size: 36, bold: true, color: C.ink, alpha: a * (1 - seg(t, A[7], A[7] + .4)) });
+          const nShow = t < A[7] ? 2 : 2 + seg(t, A[7], A[7] + .8) + 9 * segL(t, A[7] + 1.4, A[7] + 3.6);
+          const pts = sw31Row(12, 170, 790, 78);
+          const hl = {}; for (let i = 0; i < 11; i++) hl[i] = C.green;
+          pepChain(ctx, pts, [3, 9, 1, 16, 5, 12, 0, 7, 19, 2, 14, 6], { r: 24, k: nShow, hl, alpha: a });
+          const lab = nShow < 2.5 ? '二肽' : nShow < 3.5 ? '三肽' : t < A[8] ? '多肽' : '多肽（肽链）';
+          txt(ctx, lab, 170 + (Math.min(Math.ceil(nShow - .01), 12) - 1) * 78 + 60, 790, { size: 36, bold: true, color: C.ink, align: 'left', alpha: a });
+          txt(ctx, '（示意：一颗珠子代表一个氨基酸，绿色短线代表肽键）', 960, 870, { size: 28, color: C.sub, alpha: seg(t, A[6] + .4, A[6] + 1) });
+        }
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '肽键数与脱水数', dur: SW31_D.dur, caps: SW31_D.caps,
+      ev: [[SW31_D.at[2] + .2, 'tick'], [SW31_D.at[4] + .2, 'tick'], [SW31_D.at[5] + .3, 'ding', .6]],
+      draw(ctx, u, t) {
+        const A = SW31_D.at;
+        const hlAll = n => { const h = {}; for (let i = 0; i < n; i++) h[i] = C.green; return h; };
+        const rowY = [190, 300, 420, 640];
+        [[2, A[0]], [3, A[1]]].forEach(([n, t0], j) => {
+          const a = seg(t, t0, t0 + .5); if (a <= 0) return;
+          const ch = pepChain(ctx, sw31Row(n, 170, rowY[j], 80), j ? [2, 9, 15] : [2, 9], { r: 24, hl: hlAll(n - 1), alpha: a });
+          for (let i = 0; i < ch.n; i++) { const m = ch.mid(i); txt(ctx, '−H₂O', m[0], m[1] - 44, { size: 24, bold: true, color: C.blue, alpha: a }); }
+        });
+        if (t > A[2]) {
+          const a = seg(t, A[2], A[2] + .5);
+          const ch = pepChain(ctx, sw31Row(6, 170, rowY[2], 80), [2, 9, 15, 4, 18, 7], { r: 24, hl: hlAll(5), alpha: a });
+          for (let i = 0; i < 5; i++) { const m = ch.mid(i); const k = stagger(t, A[2] + .3, i, .3, .3); txt(ctx, String(i + 1), m[0], m[1] - 40, { size: 28, bold: true, color: C.green, alpha: k }); }
+          if (t > A[3]) {
+            const k = seg(t, A[3], A[3] + .5);
+            curveArrow(ctx, [170, rowY[2] + 34], [370, rowY[2] + 110], [570, rowY[2] + 34], { color: C.red, w: 4, dash: [10, 8], alpha: k });
+            txt(ctx, '首尾之间没有肽键', 370, rowY[2] + 105, { size: 28, bold: true, color: C.red, alpha: k });
+          }
+        }
+        if (t > A[4]) {
+          const a = seg(t, A[4], A[4] + .5);
+          const c1 = pepChain(ctx, sw31Row(4, 170, rowY[3], 80), [2, 9, 15, 4], { r: 24, hl: hlAll(3), alpha: a });
+          const c2 = pepChain(ctx, sw31Row(2, 170 + 4 * 80 + 60, rowY[3], 80), [18, 7], { r: 24, hl: hlAll(1), alpha: a });
+          const nums = [c1.mid(0), c1.mid(1), c1.mid(2), c2.mid(0)];
+          nums.forEach((m, i) => txt(ctx, String(i + 1), m[0], m[1] - 40, { size: 28, bold: true, color: C.green, alpha: stagger(t, A[4] + 1, i, .3, .3) }));
+          txt(ctx, '2 条肽链', 340, rowY[3] + 60, { size: 26, color: C.orange, bold: true, alpha: a });
+        }
+        const rows = [['氨基酸数', '肽链数', '肽键数', '脱去水分子数'], ['2', '1', '1', '1'], ['3', '1', '2', '2'], ['6', '1', '5', '5'], ['6', '2', '4', '4']];
+        const shown = t > A[4] ? 5 : t > A[2] ? 4 : t > A[1] ? 3 : t > A[0] ? 2 : 0;
+        if (shown > 0) table(ctx, 1010, 150, rows.slice(0, shown), { colW: [190, 160, 160, 250], rowH: 68, size: 32, head: true, hlCol: t > A[5] ? 2 : null, k: 1 });
+        if (t > A[5]) {
+          const k = seg(t, A[5], A[5] + 1.2) * 3 + seg(t, A[6], A[6] + 1) * 2;
+          const src = '{\\c{green}{\\text{肽键数}}}={\\c{blue}{\\text{脱去的水分子数}}}={\\text{氨基酸数}}-{\\c{orange}{\\text{肽链数}}}';
+          rect(ctx, 300, 730, 1320, 130, { fill: C.grayL, color: null, r: 18, alpha: seg(t, A[5], A[5] + .5) });
+          fml(ctx, src, 960, 795, { size: 52, align: 'center', show: k });
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '算一算', dur: SW31_E.dur, caps: SW31_E.caps,
+      ev: [[SW31_E.at[1] + .3, 'ding', .5], [SW31_E.at[4] + .3, 'ding', .6], [SW31_E.at[6] + .2, 'tick']],
+      draw(ctx, u, t) {
+        const A = SW31_E.at, E = SW31_EX;
+        for (let c = 0; c < 3; c++) {
+          const a = stagger(t, A[0], c, .3, .5);
+          if (a <= 0) continue;
+          const y = 220 + c * 150;
+          pepChain(ctx, sw31Row(7, 170, y, 62), [c * 5, c * 5 + 3, c * 5 + 8, 11, c + 2, 19 - c, 6 + c], { r: 20, alpha: a });
+          txt(ctx, '……', 620, y, { size: 34, bold: true, color: C.sub, alpha: a });
+          txt(ctx, `肽链 ${c + 1}`, 170, y - 50, { size: 28, bold: true, color: C.orange, align: 'left', alpha: a });
+          if (t > A[5]) {
+            const k = seg(t, A[5] + .2 + c * .2, A[5] + .7 + c * .2);
+            txt(ctx, '—NH₂', 140, y, { size: 28, bold: true, color: C.blue, align: 'right', alpha: k });
+            txt(ctx, '—COOH', 680, y, { size: 28, bold: true, color: C.orange, align: 'left', alpha: k });
+          }
+        }
+        txt(ctx, `3 条肽链，共 ${E.n} 个氨基酸`, 440, 690, { size: 34, bold: true, color: C.ink, alpha: seg(t, A[0] + .8, A[0] + 1.4) });
+        if (t > A[6]) txt(ctx, '（R 基里也可能有氨基、羧基，所以说「至少」）', 440, 750, { size: 26, color: C.sub, alpha: seg(t, A[6], A[6] + .6) });
+        const X = 920;
+        if (t > A[1]) {
+          const a = seg(t, A[1], A[1] + .5);
+          txt(ctx, '① 肽键数 = 脱去水分子数', X, 170, { size: 32, bold: true, color: C.ink, align: 'left', alpha: a });
+          fml(ctx, `${E.n}-${E.m}=${E.bonds}`, X + 40, 240, { size: 52, align: 'left', show: lerp(0, 5, seg(t, A[1] + .5, A[1] + 1.7)) });
+          txt(ctx, `肽键 ${E.bonds} 个，脱去水 ${E.bonds} 分子`, X + 420, 240, { size: 30, bold: true, color: C.green, align: 'left', alpha: seg(t, A[1] + 1.7, A[1] + 2.3) });
+        }
+        if (t > A[2]) txt(ctx, '② 相对分子质量（氨基酸平均 120，水 18）', X, 340, { size: 32, bold: true, color: C.ink, align: 'left', alpha: seg(t, A[2], A[2] + .5) });
+        if (t > A[3]) {
+          fml(ctx, `${E.n}\\times${E.a}=${E.total}`, X + 40, 415, { size: 48, align: 'left', show: lerp(0, 5, seg(t, A[3], A[3] + 1.2)) });
+          txt(ctx, '氨基酸的总和', X + 470, 415, { size: 28, color: C.sub, align: 'left', alpha: seg(t, A[3] + 1, A[3] + 1.5) });
+          fml(ctx, `${E.bonds}\\times18=${E.water}`, X + 40, 495, { size: 48, align: 'left', show: lerp(0, 5, seg(t, A[3] + 1.6, A[3] + 2.8)), color: C.blue });
+          txt(ctx, '脱去的水', X + 470, 495, { size: 28, color: C.blue, align: 'left', alpha: seg(t, A[3] + 2.6, A[3] + 3.1) });
+        }
+        if (t > A[4]) {
+          const k = seg(t, A[4], A[4] + 1.2);
+          const fr = fml(ctx, `${E.total}-${E.water}=${E.M}`, X + 40, 590, { size: 56, align: 'left', show: lerp(0, 5, k) });
+          if (k >= 1) hlBox(ctx, X + 16, 545, fr.w + 48, 92, { color: C.orange });
+          txt(ctx, '（不考虑二硫键等其他化学键）', X + 40, 670, { size: 26, color: C.sub, align: 'left', alpha: seg(t, A[4] + 1, A[4] + 1.6) });
+        }
+        if (t > A[6]) {
+          const a = seg(t, A[6], A[6] + .6);
+          txt(ctx, '③ 至少含游离氨基 3 个、游离羧基 3 个', X, 760, { size: 32, bold: true, color: C.ink, align: 'left', alpha: a });
+          txt(ctx, '（= 肽链数）', X + 40, 815, { size: 28, color: C.sub, align: 'left', alpha: a });
+        }
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '蛋白质结构的多样性', dur: SW31_F.dur, caps: SW31_F.caps,
+      ev: [[SW31_F.at[1] + .2, 'tick'], [SW31_F.at[2] + .2, 'tick'], [SW31_F.at[3] + .2, 'tick'], [SW31_F.at[4] + .2, 'tick'], [SW31_F.at[6] + .3, 'ding', .6]],
+      draw(ctx, u, t) {
+        const A = SW31_F.at;
+        const pw = 420, ph = 400, py = 110;
+        const px = i => 82 + i * (pw + 25);
+        const panels = [['一：{种类}', A[1]], ['二：{数目}', A[2]], ['三：{排列顺序}', A[3]], ['四：{空间结构}', A[4]]];
+        panels.forEach(([ttl, t0], i) => {
+          const a = seg(t, t0, t0 + .5); if (a <= 0) return;
+          const x = px(i), cx = x + pw / 2;
+          sw31Panel(ctx, x, py, pw, ph, ttl, { alpha: a, hl: C.orange });
+          const d = 62, r = 20;
+          const rowAt = (n, y) => sw31Row(n, cx - (n - 1) * d / 2, y, d);
+          if (i === 0) {
+            pepChain(ctx, rowAt(5, py + 150), [0, 1, 2, 3, 4], { r, alpha: a });
+            pepChain(ctx, rowAt(5, py + 270), [0, 1, 16, 3, 4], { r, alpha: a });
+            circle(ctx, cx, py + 270, r + 12, { color: C.red, w: 4, alpha: a });
+            txt(ctx, '换了一种氨基酸', cx, py + 350, { size: 26, color: C.sub, alpha: a });
+          } else if (i === 1) {
+            pepChain(ctx, rowAt(4, py + 150), [0, 1, 2, 3], { r, alpha: a });
+            pepChain(ctx, rowAt(6, py + 270), [0, 1, 2, 3, 4, 5], { r, alpha: a });
+            txt(ctx, '几十个到成百上千个', cx, py + 350, { size: 26, color: C.sub, alpha: a });
+          } else if (i === 2) {
+            pepChain(ctx, rowAt(5, py + 150), [0, 1, 2, 3, 4], { r, alpha: a });
+            pepChain(ctx, rowAt(5, py + 270), [3, 0, 4, 1, 2], { r, alpha: a });
+            txt(ctx, '同样 5 种，顺序不同', cx, py + 350, { size: 26, color: C.sub, alpha: a });
+          } else {
+            const k2 = seg(t, A[4] + .8, A[4] + 2.2);
+            const f1 = pepFoldPts(12, cx - 102, py + 205, { R: 70, d: 28, variant: 0 });
+            const f2 = pepFoldPts(12, cx + 102, py + 205, { R: 70, d: 28, variant: 2 });
+            const st = sw31Row(12, cx - 5.5 * 30, py + 205, 30);
+            if (k2 <= 0) pepChain(ctx, st, SW31_FOLD_KINDS, { r: 12, bondW: 3, alpha: a });
+            else {
+              pepChain(ctx, st.map((p, j) => lerp2(p, f1[j] || p, k2)), SW31_FOLD_KINDS, { r: 12, bondW: 3, alpha: a });
+              pepChain(ctx, st.map((p, j) => lerp2(p, f2[j] || p, k2)), SW31_FOLD_KINDS, { r: 12, bondW: 3, alpha: a * k2 });
+            }
+            txt(ctx, '同一条链，盘曲折叠不同（示意）', cx, py + 350, { size: 26, color: C.sub, alpha: a });
+          }
+        });
+        if (t > A[5]) {
+          const a = seg(t, A[5], A[5] + .6);
+          [260, 470, 680].forEach((x, i) => {
+            rect(ctx, x - 70, 610, 140, 140, { fill: C.grayL, color: C.gray, w: 3, r: 14, alpha: a });
+            const kind = Math.floor((t - A[5]) * 5 + i * 7) % 21;
+            pepBead(ctx, x, 680, kind, { r: 34, alpha: a });
+            txt(ctx, '21 种', x, 785, { size: 30, bold: true, color: C.orange, alpha: seg(t, A[5] + .6, A[5] + 1.1) });
+            if (i < 2) line(ctx, x + 70, 680, x + 140, 680, { color: C.green, w: 6, alpha: a });
+          });
+          txt(ctx, '位置 1', 260, 580, { size: 26, color: C.sub, alpha: a });
+          txt(ctx, '位置 2', 470, 580, { size: 26, color: C.sub, alpha: a });
+          txt(ctx, '位置 3', 680, 580, { size: 26, color: C.sub, alpha: a });
+        }
+        if (t > A[6]) {
+          fml(ctx, `21\\times21\\times21=${SW31_K3}`, 880, 660, { size: 56, align: 'left', show: lerp(0, 7, seg(t, A[6], A[6] + 1.4)) });
+          txt(ctx, '种不同的三肽', 1500, 660, { size: 32, bold: true, color: C.ink, align: 'left', alpha: seg(t, A[6] + 1.2, A[6] + 1.8) });
+        }
+        if (t > A[7]) {
+          fml(ctx, `21^{100}\\approx${SW31_MANT_S}\\times10^{${SW31_EXP}}`, 880, 790, { size: 56, align: 'left', show: lerp(0, 5, seg(t, A[7], A[7] + 1.4)), color: C.purple });
+          txt(ctx, '（100 个氨基酸的一条链，只算排列顺序）', 880, 870, { size: 26, color: C.sub, align: 'left', alpha: seg(t, A[7] + 1, A[7] + 1.6) });
+        }
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '结构与功能', dur: SW31_G.dur, caps: SW31_G.caps,
+      ev: [[SW31_G.at[1] + .2, 'pop', .5], [SW31_G.at[2] + .2, 'pop', .5], [SW31_G.at[3] + .2, 'pop', .5], [SW31_G.at[4] + .2, 'pop', .5], [SW31_G.at[5] + .2, 'pop', .5], [SW31_G.at[8] + .2, 'thud', .5]],
+      draw(ctx, u, t) {
+        const A = SW31_G.at;
+        const cards = [['muscle', '结构', '如肌肉中的蛋白质'], ['enzyme', '催化', '绝大多数酶'], ['hemo', '运输', '血红蛋白'], ['insulin', '调节', '胰岛素等激素'], ['antibody', '免疫', '抗体']];
+        const top = t > A[7] ? 1 - .6 * seg(t, A[7], A[7] + .8) : 1;
+        cards.forEach(([ic, name, eg], i) => {
+          const a = seg(t, A[1 + i], A[1 + i] + .5) * top; if (a <= 0) return;
+          const x = 100 + i * 350, w = 320;
+          sw31Panel(ctx, x, 120, w, 330, null, { alpha: a });
+          sw31Icon(ctx, ic, x + w / 2, 230, 130, { alpha: a });
+          txt(ctx, name, x + w / 2, 350, { size: 40, bold: true, color: C.green, alpha: a });
+          txt(ctx, eg, x + w / 2, 405, { size: 28, color: C.sub, alpha: a });
+        });
+        if (t > A[6] && t < A[7] + .6) rich(ctx, '蛋白质是生命活动的{主要承担者}', 960, 600, { size: 52, bold: true, hl: C.green, alpha: vis(t, A[6], A[7] + .6) });
+        if (t > A[7]) {
+          const a = seg(t, A[7] + .6, A[7] + 1.2);
+          const k = seg(t, A[7] + 1.6, A[7] + 3.4);
+          const kinds = SW31_FOLD_KINDS.concat([5, 13, 20, 10]);
+          const fold = pepFoldPts(16, 520, 710, { R: 150, d: 42, variant: 1 });
+          const ext = Array.from({ length: 16 }, (_, j) => [1060 + j * 44, 710 + Math.sin(j * 1.3) * 26]);
+          txt(ctx, '有特定空间结构', 520, 525, { size: 30, bold: true, color: C.green, alpha: a });
+          pepChain(ctx, fold, kinds, { r: 16, bondW: 4, alpha: a * (1 - .5 * k) });
+          const ak = seg(t, A[7] + 1, A[7] + 1.5);
+          arrow(ctx, 760, 710, 960, 710, { color: C.red, w: 6, alpha: ak });
+          txt(ctx, '高温', 860, 665, { size: 32, bold: true, color: C.red, alpha: ak });
+          if (k > 0) {
+            pepChain(ctx, ext.map((p, j) => lerp2(fold[j] || p, p, k)), kinds, { r: 16, bondW: 4, alpha: k });
+            txt(ctx, '伸展、松散（示意）', 1390, 800, { size: 30, bold: true, color: C.red, alpha: k });
+          }
+          if (t > A[8]) tag(ctx, '变性：功能丧失', 1390, 600, { size: 32, color: C.red, alpha: seg(t, A[8], A[8] + .6) });
+        }
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: SW31_H.dur, caps: SW31_H.caps,
+      ev: [[SW31_H.at[0] + .3, 'thud', .5], [SW31_H.at[1] + .3, 'ding', .5], [SW31_H.at[4] + .2, 'thud', .5], [SW31_H.at[6] + .2, 'ding', .5]],
+      draw(ctx, u, t) {
+        const A = SW31_H.at;
+        // 错误一
+        const a1 = seg(t, A[0], A[0] + .5);
+        if (a1 > 0) {
+          sw31Panel(ctx, 80, 110, 560, 420, '错误一：肽键的写法', { alpha: a1 });
+          const rowsE = [['CO—NH', false, A[0] + .6], ['—CO—NH₂—', false, A[0] + 1.4], ['—CO—NH—', true, A[1]]];
+          rowsE.forEach(([s, ok, t0], i) => {
+            const k = seg(t, t0, t0 + .5); if (k <= 0) return;
+            const y = 230 + i * 100;
+            txt(ctx, s, 330, y, { size: 46, bold: true, color: ok ? C.green : C.ink, alpha: k });
+            okMark(ctx, 560, y, ok, { alpha: k });
+          });
+        }
+        // 错误二
+        const a2 = seg(t, A[2], A[2] + .5);
+        if (a2 > 0) {
+          sw31Panel(ctx, 680, 110, 1160, 420, '错误二：是不是组成蛋白质的氨基酸？', { alpha: a2 });
+          const d = { atoms: [['H₂N', -1.2, 0], ['C', 0, 0], ['C', 1, 0], ['COOH', 2.45, 0], ['H', 0, -1], ['H', 0, 1], ['H', 1, -1], ['H', 1, 1]],
+            bonds: [[0, 1, 1], [1, 2, 1], [2, 3, 1], [1, 4, 1], [1, 5, 1], [2, 6, 1], [2, 7, 1]] };
+          const r = estGridStruct(ctx, d, 1100, 315, { gap: 105, size: 44, alpha: a2, atomColor: t > A[3] ? { 0: C.blue, 3: C.orange } : {} });
+          if (t > A[3]) {
+            const k = seg(t, A[3], A[3] + .6);
+            circle(ctx, r.pos[1][0], r.pos[1][1], 30, { color: C.blue, w: 4, dash: [8, 6], alpha: k });
+            circle(ctx, r.pos[2][0], r.pos[2][1], 30, { color: C.orange, w: 4, dash: [8, 6], alpha: k });
+            txt(ctx, '氨基连在这个碳上', r.pos[1][0] - 40, 492, { size: 26, bold: true, color: C.blue, alpha: k });
+            txt(ctx, '羧基连在另一个碳上', r.pos[2][0] + 150, 492, { size: 26, bold: true, color: C.orange, alpha: k });
+          }
+          if (t > A[4]) { const k = seg(t, A[4], A[4] + .5); okMark(ctx, 1730, 340, false, { r: 36, w: 9, alpha: k }); txt(ctx, '不是', 1730, 410, { size: 32, bold: true, color: C.red, alpha: k }); }
+        }
+        // 错误三
+        const a3 = seg(t, A[5], A[5] + .5);
+        if (a3 > 0) {
+          sw31Panel(ctx, 80, 570, 1760, 320, '错误三：变性会断开肽键？', { alpha: a3 });
+          const fold = pepFoldPts(12, 420, 755, { R: 95, d: 34, variant: 0 });
+          const ext = sw31Row(12, 860, 755, 56);
+          const k = seg(t, A[5] + .5, A[5] + 2);
+          pepChain(ctx, fold, SW31_FOLD_KINDS, { r: 14, bondW: 4, alpha: a3 * (1 - .6 * k) });
+          arrow(ctx, 570, 755, 780, 755, { color: C.red, w: 5, alpha: a3 });
+          txt(ctx, '变性', 675, 715, { size: 30, bold: true, color: C.red, alpha: a3 });
+          const hl = {}; if (t > A[6]) for (let i = 0; i < 11; i++) hl[i] = C.green;
+          pepChain(ctx, ext.map((p, j) => lerp2(fold[j] || p, p, k)), SW31_FOLD_KINDS, { r: 14, bondW: 4, hl, alpha: a3 * k });
+          if (t > A[6]) {
+            const b = seg(t, A[6], A[6] + .6);
+            txt(ctx, '空间结构被破坏，肽键还在', 1168, 835, { size: 30, bold: true, color: C.green, alpha: b });
+            okMark(ctx, 1560, 755, true, { alpha: b });
+          }
+        }
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: SW31_I.dur, caps: SW31_I.caps,
+      ev: [[SW31_I.at[0] + .2, 'chime', .5]],
+      draw(ctx, u, t) {
+        const A = SW31_I.at;
+        const items = [['氨基酸', '氨基、羧基连在同一个碳原子上', C.blue], ['肽键', '脱水缩合形成 —CO—NH—', C.green],
+          ['计算', '肽键数 = 脱水数 = 氨基酸数 − 肽链数', C.orange], ['多样性', '种类、数目、排列顺序、空间结构', C.purple], ['功能', '结构多样，功能多样', C.teal]];
+        items.forEach(([k, s, col], i) => {
+          const a = seg(t, A[i], A[i] + .5); if (a <= 0) return;
+          const y = 180 + i * 140;
+          tag(ctx, k, 360, y, { size: 36, color: col, alpha: a });
+          txt(ctx, s, 520, y, { size: 42, bold: true, color: C.ink, align: 'left', alpha: a });
+        });
+      },
+    },
+  ],
+
+  /* ---------- 沙盒：肽链计算器 ---------- */
+  sandbox: {
+    title: '肽链计算器', hint: '调氨基酸数和肽链数，看肽键数、脱水数和相对分子质量；按钮换一种排列顺序',
+    controls: [
+      { key: 'n', label: '氨基酸数', min: 2, max: 60, step: 1, value: 12 },
+      { key: 'm', label: '肽链数', min: 1, max: 6, step: 1, value: 1, hidden: P => P.ring },
+      { key: 'a', label: '氨基酸平均相对分子质量', min: 100, max: 140, step: 2, value: 120 },
+      { key: 'ring', label: '环状肽（拓展）', type: 'toggle', value: false },
+    ],
+    buttons: [{ label: '换一种排列顺序', action(P, S) { S.seed = (S.seed || 1) + 1; return S; } }],
+    init(P) { return { seed: 1 }; },
+    update(P, S, dt) {
+      const mMax = Math.max(1, Math.floor(P.n / 2));
+      if (!P.ring && P.m > mMax) P.m = mMax;
+    },
+    draw(ctx, P, S) {
+      const n = Math.round(P.n), ring = !!P.ring, m = ring ? 1 : Math.min(Math.round(P.m), Math.max(1, Math.floor(n / 2)));
+      const kinds = sw31Kinds(n, S.seed || 1);
+      const big = n <= 20, r = big ? 26 : 13, d = big ? 74 : 38, rowGap = big ? 86 : 50;
+      // 左侧画链
+      rect(ctx, 60, 90, 1150, 800, { fill: '#FFFFFF', color: '#AEB5BF', w: 3, r: 16 });
+      if (ring) {
+        const R = Math.min(320, Math.max(70, n * d / (2 * Math.PI)));
+        const pts = Array.from({ length: n }, (_, i) => [635 + R * Math.cos(-Math.PI / 2 + i * 2 * Math.PI / n), 515 + R * Math.sin(-Math.PI / 2 + i * 2 * Math.PI / n)]);
+        const hl = {}; for (let i = 0; i < n; i++) hl[i] = C.green;
+        pepChain(ctx, pts, kinds, { r, ring: true, hl, bondW: big ? 5 : 3 });
+        txt(ctx, '环状肽（拓展）：首尾也形成肽键', 635, 140, { size: 28, bold: true, color: C.sub });
+      } else {
+        const lens = Array.from({ length: m }, (_, i) => Math.floor(n / m) + (i < n % m ? 1 : 0));
+        const cols = Math.floor(1000 / d);
+        const blockH = L => Math.ceil(L / cols) * rowGap + (big ? 40 : 30);
+        let y = Math.max(160, 490 - (lens.reduce((acc, L) => acc + blockH(L), 0) - (big ? 40 : 30) - rowGap) / 2), start = 0;
+        lens.forEach((L, ci) => {
+          const pts = pepSnakePts(L, 150, y, cols, { d, rowGap });
+          const hl = {}; for (let i = 0; i < L - 1; i++) hl[i] = C.green;
+          pepChain(ctx, pts, kinds.slice(start, start + L), { r, hl, bondW: big ? 5 : 3 });
+          txt(ctx, String(ci + 1), 95, y, { size: 26, bold: true, color: C.orange });
+          start += L; y += blockH(L);
+        });
+        txt(ctx, '左侧数字：肽链编号；绿色短线：肽键', 635, 862, { size: 26, color: C.sub });
+      }
+      // 右侧读数
+      const bonds = ring ? n : n - m, water = bonds, M = n * P.a - 18 * water;
+      const X = 1250;
+      const rows = [['氨基酸数', String(n)], ['肽链数', ring ? '1（环）' : String(m)], ['肽键数', String(bonds)], ['脱去水分子数', String(water)],
+        ['相对分子质量', `${n}×${P.a} − ${water}×18 = ${M}`], ['至少游离氨基 / 羧基', ring ? '0 / 0' : `${m} / ${m}`]];
+      rows.forEach(([k, v], i) => {
+        const y = 130 + i * 92;
+        txt(ctx, k, X, y, { size: 28, color: C.sub, align: 'left' });
+        txt(ctx, v, X, y + 38, { size: i === 4 ? 30 : 36, bold: true, color: i === 2 ? C.green : i === 3 ? C.blue : C.ink, align: 'left' });
+      });
+      const lg = n * Math.log10(21), e = Math.floor(lg), mt = Math.pow(10, lg - e);
+      txt(ctx, `${n} 个氨基酸排成一条链的排列方式`, X, 700, { size: 28, color: C.sub, align: 'left' });
+      fml(ctx, n <= 4 ? `21^{${n}}=${Math.pow(21, n)}` : `21^{${n}}\\approx${mt.toFixed(1)}\\times10^{${e}}`, X, 760, { size: 44, align: 'left', color: C.purple });
+      if (!ring) txt(ctx, '（每条肽链至少 2 个氨基酸）', X, 850, { size: 26, color: C.sub, align: 'left' });
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

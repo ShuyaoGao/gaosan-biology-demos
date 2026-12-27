@@ -1,0 +1,663 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>分泌蛋白的合成与运输 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG034 分泌蛋白的合成与运输；生物膜系统（高中生物学 · 必修 1《分子与细胞》）
+ * 结构：问题引入 → 同位素标记实验（³H-亮氨酸，3 / 17 / 117 min） → 放射性曲线：发现路线
+ *       → 合成：核糖体与内质网（放大示意） → 运输：囊泡、高尔基体、细胞膜，线粒体供能
+ *       → 膜面积变化（囊泡计数真算） → 生物膜系统（规范表述） → 例子检验 → 常见错误 → 小结
+ * 衔接：SWG031（氨基酸脱水缩合）、SWG032（细胞膜结构）；SWG-3.3 细胞器各自的结构与功能只一句带过。
+ * 数字：放射性曲线与示踪红点来自 scpPulseChase（90-SWG034.js）的房室模型（速率为示意值，调到与教材 3、17、117 min 的观察一致）；
+ *       膜面积：初始 600 / 300 / 400（相对值，示意），每个囊泡 10，8 个囊泡逐个计数。 */
+
+/* ---------- 预计算 ---------- */
+const SP34_PC = scpPulseChase({});                       // 默认速率 [2, .3, .3, .07, .07, .015] /min
+const SP34_SNAP = [3, 17, 117].map(t => SP34_PC.at(t));   // 3 min：内质网约 82%；17 min：高尔基体约 79%；117 min：囊泡约 31%、细胞外约 69%
+const SP34_G1 = scpCellGeo(90, 160, .92);                 // 大图
+const SP34_G2 = scpCellGeo(60, 210, .7);                  // 膜面积段
+const SP34_G3 = scpCellGeo(80, 190, .8);                  // 生物膜系统段
+const SP34_GSB = scpCellGeo(70, 170, .66);                // 沙盒
+const SP34_MEM0 = [600, 300, 400], SP34_VA = 10, SP34_NV = 8;   // 初始膜面积（相对值）、每个囊泡的膜面积、囊泡个数
+const SP34_MEM1 = [SP34_MEM0[0] - SP34_NV * SP34_VA, SP34_MEM0[1] + SP34_NV * SP34_VA - SP34_NV * SP34_VA, SP34_MEM0[2] + SP34_NV * SP34_VA]; // 520 / 300 / 480
+// 第 6 段：8 个囊泡的时间表（段内秒）：内质网出芽 → 到高尔基体融合 → 高尔基体出芽 → 到细胞膜融合
+const SP34_VT = Array.from({ length: SP34_NV }, (_, i) => { const t0 = 5 + i * 1.5; return { bud: t0, fuseG: t0 + 1.4, budG: t0 + 2.2, fuseM: t0 + 3.6, a: [-.32, -.1, .12, .3][i % 4] }; });
+function sp34MemAt(t) {
+  let b = 0, fg = 0, bg = 0, fm = 0;
+  SP34_VT.forEach(v => { if (t >= v.bud) b++; if (t >= v.fuseG) fg++; if (t >= v.budG) bg++; if (t >= v.fuseM) fm++; });
+  return [SP34_MEM0[0] - b * SP34_VA, SP34_MEM0[1] + (fg - bg) * SP34_VA, SP34_MEM0[2] + fm * SP34_VA];
+}
+const SP34_COL = { E: C.blue, G: C.green, V: C.gold, O: C.red };
+const SP34_PCT = v => Math.round(v * 100) + '%';
+
+/* 示踪红点 */
+function sp34Tracers(ctx, geo, fr, o = {}) {
+  const pts = scpTracerPts(geo, fr, { n: o.n || 48, seed: o.seed || 34 });
+  pts.forEach(p => dot(ctx, p[0], p[1], o.r || 7, { fill: C.red, alpha: o.alpha }));
+}
+/* 一个囊泡在 p→q 间运动：bud（0~1 长出）、mv（0~1 移动）、fuse（0~1 融合消失） */
+function sp34Ves(ctx, p, q, r, bud, mv, fuse, o = {}) {
+  if (bud <= 0 || fuse >= 1) return;
+  const c = lerp2(p, q, easeIO(mv));
+  scpVesicle(ctx, c[0], c[1], r * (.35 + .65 * bud) * (1 - .5 * fuse), { cargo: o.cargo == null ? 3 : o.cargo, tracer: o.tracer, mod: o.mod, alpha: (1 - fuse) * (o.alpha == null ? 1 : o.alpha) });
+}
+/* 放射性—时间曲线 */
+function sp34Curves(ctx, pc, t1, x, y, w, h, o = {}) {
+  const T = 150, X = v => x + w * v / T, Y = v => y + h * (1 - v);
+  line(ctx, x, y + h, x + w + 10, y + h, { color: C.axis, w: 3.5 });
+  line(ctx, x, y + h, x, y - 10, { color: C.axis, w: 3.5 });
+  for (let v = 30; v <= T; v += 30) { line(ctx, X(v), y + h, X(v), y + h + 10, { color: C.axis, w: 3 }); txt(ctx, v, X(v), y + h + 30, { size: 24, color: C.sub, font: 'math' }); }
+  txt(ctx, '0', x - 14, y + h + 24, { size: 24, color: C.sub, align: 'right' });
+  txt(ctx, '时间 / min', x + w, y + h + 64, { size: 26, color: C.sub, align: 'right' });
+  txt(ctx, o.ytitle || '放射性（占总量，示意模型）', x, y - 34, { size: 26, color: C.sub, align: 'left' });
+  [.5, 1].forEach(v => { line(ctx, x, Y(v), x + w, Y(v), { color: C.grid, w: 2 }); txt(ctx, Math.round(v * 100) + '%', x - 12, Y(v), { size: 24, color: C.sub, align: 'right' }); });
+  const keys = o.keys || ['E', 'G', 'V', 'O'], names = { E: '内质网', G: '高尔基体', V: '囊泡', O: '细胞外' };
+  const dashes = { E: [], G: [16, 10], V: [4, 8], O: [20, 8, 4, 8] };
+  keys.forEach((k, i) => {
+    const pts = pc.series.filter(r => r[0] <= t1).map(r => [X(r[0]), Y(r[1 + ['E', 'G', 'V', 'O'].indexOf(k)])]);
+    if (pts.length > 1) poly(ctx, pts, { color: SP34_COL[k], w: 5, dash: dashes[k] });
+    if (o.legend !== false) {
+      const lx = x + w - 230, ly = y + 10 + i * 42;
+      line(ctx, lx, ly, lx + 60, ly, { color: SP34_COL[k], w: 5, dash: dashes[k] });
+      txt(ctx, names[k], lx + 74, ly, { size: 26, align: 'left', color: SP34_COL[k], bold: true });
+    }
+  });
+  return { X, Y };
+}
+/* 路线链（竖排）：k 出现进度（每项 1） */
+function sp34Chain(ctx, x, y, k, o = {}) {
+  const items = [['核糖体', C.brown], ['内质网', C.blue], ['高尔基体', C.green], ['细胞膜', C.gold], ['细胞外', C.red]];
+  const gap = o.gap || 128;
+  items.forEach((it, i) => {
+    const a = clamp(k - i); if (a <= 0) return;
+    tag(ctx, it[0], x, y + i * gap, { size: 32, color: it[1], alpha: a });
+    if (i > 0) {
+      arrow(ctx, x, y + (i - 1) * gap + 30, x, y + i * gap - 30, { color: C.ink, w: 4, head: 16, alpha: a });
+      if (i >= 2 && i <= 3) txt(ctx, '囊泡', x + 30, y + (i - .5) * gap, { size: 26, color: C.gold, align: 'left', alpha: a });
+    }
+  });
+}
+/* 第 1 段：腺泡（示意）：一圈楔形细胞围着中央的腔 */
+function sp34Acinus(ctx, cx, cy, t, a) {
+  ctx.save(); ctx.globalAlpha *= a;
+  const n = 7, R0 = 70, R1 = 270;
+  for (let i = 0; i < n; i++) {
+    const a0 = i * 2 * Math.PI / n + .04, a1 = (i + 1) * 2 * Math.PI / n - .04, am = (a0 + a1) / 2;
+    const pts = [];
+    for (let j = 0; j <= 8; j++) { const aa = lerp(a0, a1, j / 8); pts.push([cx + R1 * Math.cos(aa), cy + R1 * Math.sin(aa)]); }
+    for (let j = 8; j >= 0; j--) { const aa = lerp(a0, a1, j / 8); pts.push([cx + R0 * Math.cos(aa), cy + R0 * Math.sin(aa)]); }
+    poly(ctx, pts, { close: true, fill: '#FFFFFF', color: C.gold, w: 4 });
+    dot(ctx, cx + 200 * Math.cos(am), cy + 200 * Math.sin(am), 26, { fill: C.purpleL });
+    circle(ctx, cx + 200 * Math.cos(am), cy + 200 * Math.sin(am), 26, { color: C.purple, w: 3 });
+    for (let j = 0; j < 4; j++) { const aa = am + (j - 1.5) * .12, rr = 108 + (j % 2) * 18; circle(ctx, cx + rr * Math.cos(aa), cy + rr * Math.sin(aa), 9, { fill: '#FFFFFF', color: C.gold, w: 3 }); dot(ctx, cx + rr * Math.cos(aa), cy + rr * Math.sin(aa), 4, { fill: C.purple }); }
+  }
+  // 腔内的分泌物，向导管流出
+  for (let j = 0; j < 9; j++) { const ph = ((t * .25 + j / 9) % 1); const p = [cx + lerp(-40, 40, (j * .37) % 1), cy + lerp(30, -40, (j * .61) % 1)]; dot(ctx, lerp(p[0], cx, ph * .4), lerp(p[1], cy - 360, ph * .6), 6, { fill: C.purple, alpha: 1 - ph * .5 }); }
+  poly(ctx, [[cx - 22, cy - R0 + 6], [cx - 22, cy - 360], [cx + 22, cy - 360], [cx + 22, cy - R0 + 6]], { color: C.gray, w: 4 });
+  ctx.restore();
+}
+
+/* 第 4 段：合成（放大示意） */
+const SP34_MY = 600, SP34_RX = 960;
+const SP34_FREE = [520, 250];
+const SP34_RIBS = [420, 640, 1280, 1500];
+const SP34_NPEP = 14, SP34_LEU = [2, 7, 11];
+function sp34PathPt(ex, d) {   // 沿 exit → 向下到腔内 → 向右 的折线，距离 d
+  const L1 = 690 - ex[1];
+  if (d <= L1) return [ex[0], ex[1] + d];
+  return [ex[0] + (d - L1), 690];
+}
+const SP34_FOLD = pepFoldPts(SP34_NPEP, 1290, 772, { R: 96, d: 34, variant: 1 });
+
+const EPISODE = {
+  id: 'SWG034', title: '分泌蛋白的合成与运输', subtitle: '细胞器之间的协调配合与生物膜系统',
+  subject: '生物学', stage: '高中', grade: '高一·必修1', outline: 'SWG-3.4',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）必修 1「分子与细胞」1.2：细胞各部分结构既分工又合作，共同执行细胞的各项生命活动——阐明细胞内具有多个相对独立的结构，担负着物质运输、合成与分解、能量转换和信息传递等生命活动；举例说明细胞各部分结构之间相互联系、协调一致（摘要，原文措辞待核）',
+  music: { seed: 34 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 18,
+      caps: [
+        [0.6, 4.6, '饭后，胰腺会分泌多种{消化酶}'],
+        [4.8, 8.8, '消化酶、抗体、部分激素都是{分泌蛋白}'],
+        [9.0, 13.2, '它们在细胞内合成，却在细胞外起作用'],
+        [13.4, 17.4, '从合成到分泌，要经过哪些结构？'],
+      ],
+      ev: [[1, 'pop'], [5, 'tick'], [9.2, 'swish', .5], [13.6, 'chime']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        sp34Acinus(ctx, 560, 560, t, seg(t, .3, 1.3));
+        if (t > .8) {
+          const a = seg(t, .8, 1.6);
+          txt(ctx, '胰腺腺泡（示意）', 560, 880, { size: 30, bold: true, alpha: a });
+          leaderLabel(ctx, '腺泡细胞', 760, 640, 900, 760, { size: 28, bold: true, color: C.gold, alpha: a });
+          leaderLabel(ctx, '分泌物经导管排出', 582, 260, 700, 170, { size: 28, color: C.purple, alpha: a });
+        }
+        if (t > 4.8) {
+          const xs = 1380;
+          tag(ctx, '分泌蛋白', xs, 260, { size: 40, color: C.purple, alpha: seg(t, 4.8, 5.6) });
+          [['消化酶（如胰蛋白酶）', 5.4], ['抗体', 6.2], ['部分激素（如胰岛素）', 7.0]].forEach((r, i) => {
+            const a = seg(t, r[1], r[1] + .6);
+            dot(ctx, xs - 190, 370 + i * 76, 9, { fill: C.purple, alpha: a });
+            txt(ctx, r[0], xs - 166, 370 + i * 76, { size: 32, align: 'left', alpha: a });
+          });
+        }
+        if (t > 9) {
+          const a = seg(t, 9, 10);
+          card(ctx, 1110, 610, 560, 120, { fill: C.grayL, alpha: a });
+          txt(ctx, '细胞内合成 → 细胞外起作用', 1390, 670, { size: 32, bold: true, alpha: a });
+        }
+        if (t > 13.4) txt(ctx, '经过哪些结构？', 1390, 800, { size: 44, bold: true, color: C.orange, alpha: seg(t, 13.4, 14.4) });
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '同位素标记实验', dur: 34,
+      caps: [
+        [0.6, 4.8, '用{同位素标记法}追踪蛋白质的去向'],
+        [5.0, 9.4, '向豚鼠的胰腺腺泡细胞注射 ³H 标记的亮氨酸'],
+        [9.6, 13.6, '亮氨酸是合成蛋白质的原料之一'],
+        [13.8, 18.0, '3 min 后，放射性出现在附着有核糖体的内质网'],
+        [18.2, 22.4, '17 min 后，出现在{高尔基体}中'],
+        [22.6, 27.6, '117 min 后，出现在靠近细胞膜的{囊泡}中'],
+        [27.8, 33.4, '以及释放到{细胞外}的分泌物中'],
+      ],
+      ev: [[1, 'pop'], [5.2, 'zap', .4], [13.9, 'ding'], [18.3, 'ding'], [22.7, 'ding'], [28, 'chime']],
+      draw(ctx, u, t) {
+        note(ctx, '（示意；红点分布来自示意模型）');
+        const g = SP34_G1;
+        scpSecretCell(ctx, g, { alpha: seg(t, .3, 1.2), labels: ['nuc', 'er', 'ribo', 'golgi', 'mito', 'mem', 'secv'], labelK: lerp(0, 7, seg(t, .8, 3.6)), size: 28 });
+        txt(ctx, '细胞外', g.P(1075, 120)[0], g.P(1075, 120)[1], { size: 28, bold: true, color: C.sub, alpha: seg(t, 1, 2) });
+        // 时间：0 → 3 → 17 → 117 min
+        let tm = 0;
+        if (t > 11) tm = lerp(0, 3, segL(t, 11, 13.8));
+        if (t > 18.2) tm = lerp(3, 17, segL(t, 18.2, 19.8));
+        if (t > 22.6) tm = lerp(17, 117, seg(t, 22.6, 25.2));
+        if (t > 5) {
+          const a = seg(t, 5, 6);
+          sp34Tracers(ctx, g, SP34_PC.at(tm), { alpha: a });
+          readout(ctx, '时间', (tm < 10 ? fmtFixed(tm, 1) : Math.round(tm)) + ' min', 1460, 150, { size: 32, minW: 300, alpha: a });
+          dot(ctx, 1240, 236, 9, { fill: C.red, alpha: a });
+          txt(ctx, '放射性（³H 标记）', 1262, 236, { size: 28, align: 'left', alpha: a });
+        }
+        if (t > 9.6 && t < 13.8) {
+          const a = vis(t, 9.6, 13.8);
+          card(ctx, 1240, 300, 560, 120, { fill: C.grayL, alpha: a });
+          txt(ctx, '亮氨酸 → 合成蛋白质', 1520, 360, { size: 32, bold: true, alpha: a });
+        }
+        // 记录表
+        const rows = [['3 min', '附着有核糖体的内质网', C.blue, 13.8], ['17 min', '高尔基体', C.green, 18.2], ['117 min', '靠近细胞膜的囊泡', C.gold, 22.6], ['', '细胞外的分泌物', C.red, 27.8]];
+        rows.forEach((r, i) => {
+          const a = seg(t, r[3], r[3] + .8); if (a <= 0) return;
+          const y = 470 + i * 96;
+          if (r[0]) txt(ctx, r[0], 1250, y, { size: 32, bold: true, align: 'left', alpha: a, font: 'math' });
+          txt(ctx, r[1], 1400, y, { size: 32, bold: true, color: r[2], align: 'left', alpha: a });
+          if (i < 3) line(ctx, 1240, y - 48, 1860, y - 48, { color: C.grid, w: 2, alpha: a });
+        });
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '发现路线', dur: 22,
+      caps: [
+        [0.6, 4.8, '把各结构的放射性画成曲线（示意）'],
+        [5.0, 9.2, '峰值依次出现：内质网 → 高尔基体 → 囊泡'],
+        [9.4, 13.6, '说明蛋白质沿着一条{固定的路线}移动'],
+        [13.8, 17.8, '核糖体 → 内质网 → 高尔基体 → 细胞膜'],
+        [18.0, 21.6, '最后被分泌到{细胞外}'],
+      ],
+      ev: [[1, 'swish', .5], [5.2, 'tick'], [9.6, 'ding'], [14, 'pop'], [18.2, 'chime']],
+      draw(ctx, u, t) {
+        note(ctx, '（示意模型）');
+        const t1 = lerp(0, 150, segL(t, .8, 8.8));
+        const r = sp34Curves(ctx, SP34_PC, t1, 170, 210, 860, 520, {});
+        // 峰值标记
+        if (t > 5) {
+          [['E', 2], ['G', 3], ['V', 4]].forEach(([k, j], i) => {
+            const a = seg(t, 5 + i * 1.2, 5.8 + i * 1.2); if (a <= 0) return;
+            let best = SP34_PC.series[0];
+            SP34_PC.series.forEach(s => { if (s[j - 1] > best[j - 1]) best = s; });
+            const px = r.X(best[0]), py = r.Y(best[j - 1]);
+            dot(ctx, px, py, 10, { fill: SP34_COL[k], alpha: a });
+            label(ctx, '约 ' + Math.round(best[0]) + ' min', px + (k === 'V' ? 0 : 36), py - 40, { size: 26, color: SP34_COL[k], bold: true, alpha: a, align: k === 'V' ? 'center' : 'left' });
+          });
+        }
+        if (t > 9.4) { const a = seg(t, 9.4, 10.4); tag(ctx, '先后有序 → 固定路线', 600, 860, { size: 32, color: C.orange, alpha: a }); }
+        sp34Chain(ctx, 1500, 210, lerp(0, 4, seg(t, 13.8, 17.4)) + seg(t, 18, 18.8));
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '合成：核糖体与内质网', dur: 30,
+      caps: [
+        [0.6, 4.8, '先在{游离的核糖体}上，以氨基酸为原料'],
+        [5.0, 8.8, '开始合成一段多肽链'],
+        [9.0, 13.4, '这段肽链连同核糖体转移到{内质网}上'],
+        [13.6, 18.0, '边合成，边转移到{内质网腔}内'],
+        [18.2, 22.8, '在内质网中进行加工、{折叠}'],
+        [23.0, 27.4, '形成具有一定空间结构的蛋白质'],
+        [27.6, 29.6, '红圈：带 ³H 的亮氨酸'],
+      ],
+      ev: [[1, 'pop'], [9.2, 'whoosh', .5], [12, 'thud', .4], [13.8, 'tick'], [18.4, 'swish', .5], [23.2, 'ding']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const my = SP34_MY;
+        const a0 = seg(t, .3, 1.2);
+        bilayer(ctx, 160, my, 1600, { mw: 70, gap: 26, hr: 9, gaps: [[SP34_RX - 16, SP34_RX + 16]], alpha: a0 });
+        rect(ctx, 160, my + 36, 1600, 270, { fill: C.blueL, color: null, alpha: .45 * a0 });
+        txt(ctx, '细胞质基质', 200, 160, { size: 30, bold: true, color: C.sub, align: 'left', alpha: a0 });
+        txt(ctx, '内质网腔', 200, 860, { size: 30, bold: true, color: C.blue, align: 'left', alpha: a0 });
+        label(ctx, '内质网膜', 1660, my - 70, { size: 28, bold: true, color: C.blue, alpha: a0 });
+        // 已附着的核糖体（粗面内质网）
+        SP34_RIBS.forEach(x => scpRibosome(ctx, x, my - 35 - 38, { s: 1.4, alpha: a0 * .9 }));
+        // 主角核糖体：游离 → 附着
+        const mv = seg(t, 9.2, 12.2);
+        const rp = lerp2(SP34_FREE, [SP34_RX, my - 35 - 38], mv);
+        const rb = scpRibosome(ctx, rp[0], rp[1], { s: 1.4, alpha: a0 });
+        if (t > .6 && t < 9) leaderLabel(ctx, '游离的核糖体', rp[0] + 40, rp[1] - 20, rp[0] + 170, rp[1] - 90, { size: 28, bold: true, color: C.brown, alpha: vis(t, .6, 9) });
+        if (t > 13.6) leaderLabel(ctx, '附着在内质网上的核糖体', SP34_RX + 44, my - 90, SP34_RX + 150, 230, { size: 28, bold: true, color: C.brown, alpha: seg(t, 13.6, 14.4) });
+        // 肽链：游离时 0→5 颗；附着后 5→14 颗；之后折叠
+        let n = lerp(0, 5, segL(t, 1.4, 8.4));
+        if (t > 13.8) n = lerp(5, SP34_NPEP, segL(t, 13.8, 17.6));
+        const nf = Math.floor(n + 1e-6);
+        const fold = seg(t, 18.4, 22.6);
+        const ex = rb.exit;
+        const pts = [];
+        for (let j = 0; j < nf; j++) {
+          const d = 22 + 36 * (n - 1 - j);
+          const p0 = mv < 1 ? [ex[0], ex[1] + d] : sp34PathPt(ex, d);
+          const p1 = SP34_FOLD[j] || p0;
+          pts.push(fold > 0 ? lerp2(p0, p1, fold) : p0);
+        }
+        for (let j = 0; j < pts.length - 1; j++) line(ctx, pts[j][0], pts[j][1], pts[j + 1][0], pts[j + 1][1], { color: C.ink, w: 4 });
+        if (fold <= 0 && pts.length) line(ctx, pts[pts.length - 1][0], pts[pts.length - 1][1], ex[0], ex[1], { color: C.ink, w: 4 });
+        pts.forEach((p, j) => pepBead(ctx, p[0], p[1], 0, { r: 14, plain: true, ring: SP34_LEU.includes(j) && t > 27.4 ? C.red : null }));
+        if (t > 23) {
+          const a = seg(t, 23, 24);
+          leaderLabel(ctx, '有一定空间结构的蛋白质', 1380, 760, 1520, 830, { size: 28, bold: true, color: C.green, alpha: a });
+        }
+        if (t > 9 && t < 13.6) { const a = vis(t, 9, 13.6); curveArrow(ctx, [SP34_FREE[0] + 60, SP34_FREE[1] - 40], [760, 120], [SP34_RX - 60, my - 140], { color: C.orange, w: 4, alpha: a }); }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '运输：囊泡与高尔基体', dur: 40,
+      caps: [
+        [0.6, 4.6, '内质网膜鼓出，形成{囊泡}包裹蛋白质'],
+        [4.8, 8.8, '囊泡移到高尔基体，与它的膜{融合}'],
+        [9.0, 13.0, '高尔基体对蛋白质做进一步的{修饰加工}'],
+        [13.2, 17.4, '再由高尔基体膜形成囊泡，包裹蛋白质'],
+        [17.6, 21.8, '囊泡移到细胞膜，与细胞膜融合'],
+        [22.0, 26.0, '蛋白质被分泌到{细胞外}'],
+        [26.2, 30.6, '整个过程都要消耗{能量}'],
+        [30.8, 35.0, '能量主要来自{线粒体}'],
+        [35.2, 39.4, '各细胞器分工合作、{协调配合}'],
+      ],
+      ev: [[1, 'bubble', .5], [7, 'pop'], [9.2, 'tick'], [13.6, 'bubble', .5], [20, 'pop'], [22.2, 'whoosh', .5], [31, 'ding'], [35.4, 'chime']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const g = SP34_G1, vr = g.vr * 1.25;
+        const yC = g.N[1], memIn = g.memX - vr - 6;
+        // 胞吐开口
+        const f2 = seg(t, 20, 21.6), close = seg(t, 22.6, 23.8);
+        const gapH = vr * .95 * f2 * (1 - close);
+        scpSecretCell(ctx, g, {
+          flash: { er: pulse(t, .8, 3.4, 1.5) * .6, golgi: pulse(t, 7, 8.6, 1.5) * .6 + pulse(t, 13.4, 15.6, 1.5) * .6, mem: pulse(t, 20, 21.8, 1.5) * .6 },
+          memGap: gapH > 1 ? [yC - gapH, yC + gapH] : null,
+          hl: t > 30.8 && t < 35.2 ? ['mito'] : [],
+          labels: ['er', 'golgi', 'mito', 'mem'], labelK: 4, size: 28,
+        });
+        txt(ctx, '细胞外', g.P(1075, 120)[0], g.P(1075, 120)[1], { size: 28, bold: true, color: C.sub });
+        // 囊泡 1：内质网 → 高尔基体
+        sp34Ves(ctx, lerp2(g.erPt(3, 0), g.erOut(0), .5), g.cis(0), vr, seg(t, .8, 3.2), seg(t, 4.8, 7), seg(t, 7, 8.4), { tracer: 1 });
+        // 高尔基体内的加工（蛋白质点从顺面移到反面）
+        if (t > 8.2 && t < 14.2) {
+          const k = seg(t, 9, 12.6), a = vis(t, 8.2, 14.2, .4);
+          const ii = lerp(3, 0, k), i0 = Math.floor(ii), f = ii - i0;
+          const pA = g.gPt(i0, 0), pB = g.gPt(Math.min(3, i0 + 1), 0), p = lerp2(pA, pB, f);
+          for (let j = 0; j < 3; j++) {
+            const q = [p[0], p[1] + (j - 1) * 30];
+            if (j === 0) dot(ctx, q[0], q[1], 7, { fill: C.red, alpha: a });
+            else if (k > .5) rect(ctx, q[0] - 6, q[1] - 6, 12, 12, { fill: C.purple, color: null, alpha: a });
+            else dot(ctx, q[0], q[1], 6, { fill: C.purple, alpha: a });
+          }
+        }
+        // 囊泡 2：高尔基体 → 细胞膜
+        const mv2 = seg(t, 17.6, 20);
+        if (t > 13.4 && t < 22.4) {
+          const bud = seg(t, 13.4, 15.6);
+          const c = lerp2(g.trans(0), [memIn, yC], easeIO(mv2));
+          if (f2 <= 0) scpVesicle(ctx, c[0], c[1], vr * (.35 + .65 * bud), { cargo: 3, tracer: 1, mod: 1 });
+          else {
+            // 融合：囊泡并入细胞膜，开口朝外
+            const cx = lerp(memIn, g.memX - vr * .3, f2), op = f2 * Math.PI * .75;
+            ctx.save(); ctx.globalAlpha *= 1 - seg(t, 21.8, 22.4);
+            ctx.beginPath(); ctx.arc(cx, yC, vr, op, 2 * Math.PI - op); ctx.strokeStyle = C.gold; ctx.lineWidth = 5; ctx.stroke();
+            ctx.restore();
+          }
+        }
+        // 释放到细胞外
+        if (t > 20.6) {
+          const k = seg(t, 20.6, 25);
+          for (let j = 0; j < 3; j++) {
+            const p0 = [g.memX - vr * .4, yC + (j - 1) * 12], p1 = g.P(1060 + j * 22, 320 + (j - 1) * 70);
+            const p = lerp2(p0, p1, k);
+            if (j === 0) dot(ctx, p[0], p[1], 7, { fill: C.red }); else rect(ctx, p[0] - 6, p[1] - 6, 12, 12, { fill: C.purple, color: null });
+          }
+        }
+        // 能量
+        if (t > 26.2) {
+          const a = seg(t, 26.2, 27.2);
+          const tg = [[g.mitos[0], lerp2(g.erOut(-.3), g.cis(-.2), .5)], [g.mitos[1], g.trans(.15)], [g.mitos[2], [memIn - 40, yC - 80]]];
+          tg.forEach(([m, q], i) => {
+            const p = [m.x, m.y + (i === 1 ? -30 : 30) * g.s];
+            curveArrow(ctx, p, [(p[0] + q[0]) / 2 + 40, (p[1] + q[1]) / 2], q, { color: C.orange, w: 4, alpha: a, dash: [10, 8] });
+          });
+          label(ctx, '能量', g.P(700, 200)[0], g.P(700, 200)[1], { size: 30, bold: true, color: C.orange, alpha: a });
+        }
+        // 右侧步骤
+        const steps = [['内质网', '加工、折叠，形成囊泡', C.blue, .6], ['高尔基体', '修饰加工，形成囊泡', C.green, 9], ['细胞膜', '囊泡融合，分泌出细胞', C.gold, 17.6], ['线粒体', '提供能量', C.orange, 30.8]];
+        steps.forEach((s, i) => {
+          const a = seg(t, s[3], s[3] + .8); if (a <= 0) return;
+          const y = 260 + i * 130;
+          tag(ctx, s[0], 1330, y, { size: 30, color: s[2], alpha: a });
+          txt(ctx, s[1], 1440, y, { size: 30, align: 'left', alpha: a });
+          if (i > 0 && i < 3) arrow(ctx, 1330, y - 100, 1330, y - 30, { color: C.ink, w: 3, head: 14, alpha: a });
+        });
+        if (t > 35.2) { const a = seg(t, 35.2, 36.2); hlBox(ctx, 1240, 190, 640, 560, { color: C.purple, alpha: a }); tag(ctx, '分工合作、协调配合', 1560, 820, { size: 32, color: C.purple, alpha: a }); }
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '膜面积的变化', dur: 32,
+      caps: [
+        [0.6, 4.6, '囊泡的膜从哪里来？又到哪里去？'],
+        [4.8, 9.0, '设每个囊泡的膜面积为 10（相对值）'],
+        [9.2, 13.4, '内质网出芽 8 个囊泡，膜面积{减少}'],
+        [13.6, 17.8, '高尔基体先接收、又送出，{基本不变}'],
+        [18.0, 22.4, '细胞膜与囊泡融合，膜面积{增加}'],
+        [22.6, 27.0, '内质网 −80，高尔基体 0，细胞膜 +80'],
+        [27.2, 31.4, '生物膜可以通过囊泡{相互转化}'],
+      ],
+      ev: [[5.2, 'pop'], [6.6, 'pop', .5], [13.8, 'tick'], [18.2, 'tick'], [22.8, 'ding'], [27.4, 'chime']],
+      draw(ctx, u, t) {
+        note(ctx, '（示意；膜面积为相对值）');
+        const g = SP34_G2, vr = g.vr * 1.2, yC = g.N[1];
+        const fl = { er: 0, golgi: 0, mem: 0 };
+        SP34_VT.forEach(v => { fl.er = Math.max(fl.er, vis(t, v.bud, v.bud + .5, .2)); fl.golgi = Math.max(fl.golgi, vis(t, v.fuseG - .1, v.fuseG + .4, .2), vis(t, v.budG, v.budG + .4, .2)); fl.mem = Math.max(fl.mem, vis(t, v.fuseM - .1, v.fuseM + .4, .2)); });
+        scpSecretCell(ctx, g, { flash: fl, show: ['mem', 'nuc', 'er', 'golgi', 'mito', 'free'], labels: [], alpha: seg(t, .3, 1.2) });
+        SP34_VT.forEach(v => {
+          sp34Ves(ctx, g.erOut(v.a), g.cis(v.a * .8), vr, seg(t, v.bud, v.bud + .5), seg(t, v.bud + .4, v.fuseG), seg(t, v.fuseG, v.fuseG + .3), { cargo: 2 });
+          sp34Ves(ctx, g.trans(v.a * .6), [g.memX - vr - 4, yC + v.a * 260 * g.s], vr, seg(t, v.budG, v.budG + .4), seg(t, v.budG + .4, v.fuseM), seg(t, v.fuseM, v.fuseM + .3), { cargo: 2, mod: 1 });
+        });
+        const lab = (s, p, c) => txt(ctx, s, p[0], p[1], { size: 28, bold: true, color: c, alpha: seg(t, .6, 1.4) });
+        lab('内质网', g.P(330, -50), C.blue); lab('高尔基体', g.P(700, 730), C.green); lab('细胞膜', g.P(1000, -50), C.gold);
+        // 柱形图
+        const bx = 1020, by = 230, bw = 820, bh = 480, max = 700;
+        const cur = sp34MemAt(t), names = ['内质网膜', '高尔基体膜', '细胞膜'], cols = [C.blue, C.green, C.gold], fills = [C.blueL, C.greenL, C.goldL];
+        const a = seg(t, .6, 1.6);
+        ctx.save(); ctx.globalAlpha *= a;
+        line(ctx, bx, by + bh, bx + bw, by + bh, { color: C.axis, w: 3.5 });
+        line(ctx, bx, by + bh, bx, by - 10, { color: C.axis, w: 3.5 });
+        [200, 400, 600].forEach(v => { const y = by + bh - v / max * bh; line(ctx, bx, y, bx + bw, y, { color: C.grid, w: 2 }); txt(ctx, v, bx - 12, y, { size: 24, color: C.sub, align: 'right', font: 'math' }); });
+        txt(ctx, '膜面积（相对值）', bx, by - 40, { size: 26, color: C.sub, align: 'left' });
+        names.forEach((nm, i) => {
+          const cx = bx + bw * (i + .5) / 3, w = 150;
+          const h0 = SP34_MEM0[i] / max * bh, h1 = cur[i] / max * bh;
+          rect(ctx, cx - w / 2, by + bh - h1, w, h1, { fill: fills[i], color: cols[i], w: 4 });
+          line(ctx, cx - w / 2 - 14, by + bh - h0, cx + w / 2 + 14, by + bh - h0, { color: C.ink, w: 3, dash: [10, 7] });
+          txt(ctx, cur[i], cx, by + bh - h1 - 26, { size: 30, bold: true, color: cols[i], font: 'math' });
+          txt(ctx, nm, cx, by + bh + 34, { size: 28, bold: true, color: cols[i] });
+        });
+        line(ctx, bx + bw - 250, by - 40, bx + bw - 190, by - 40, { color: C.ink, w: 3, dash: [10, 7] });
+        txt(ctx, '开始时', bx + bw - 176, by - 40, { size: 26, align: 'left' });
+        ctx.restore();
+        readout(ctx, '已形成的囊泡', SP34_VT.filter(v => t >= v.bud).length + ' 个 × 10', 380, 850, { size: 30, minW: 400, alpha: seg(t, 4.8, 5.6) });
+        if (t > 22.6) {
+          const k = seg(t, 22.6, 24.6), sz = 34;
+          const ys = [826, 868];
+          fml(ctx, '600-8\\times10=' + SP34_MEM1[0], 1020, ys[0], { size: sz, color: C.blue, alpha: clamp(k * 3) });
+          fml(ctx, '300+80-80=' + SP34_MEM1[1], 1450, ys[0], { size: sz, color: C.green, alpha: clamp(k * 3 - 1) });
+          fml(ctx, '400+8\\times10=' + SP34_MEM1[2], 1020, ys[1] + 14, { size: sz, color: C.gold, alpha: clamp(k * 3 - 2) });
+        }
+        if (t > 27.2) tag(ctx, '膜成分可相互转化', 1620, 878, { size: 30, color: C.purple, alpha: seg(t, 27.2, 28) });
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '生物膜系统', dur: 32,
+      caps: [
+        [0.6, 4.8, '细胞膜、核膜，以及内质网、高尔基体等'],
+        [5.0, 9.2, '细胞器膜，共同构成细胞的{生物膜系统}'],
+        [9.4, 13.6, '它们的组成成分和结构很相似'],
+        [13.8, 18.0, '在结构和功能上紧密联系、协调配合'],
+        [18.2, 22.6, '作用一：细胞膜使细胞有相对稳定的内部环境'],
+        [22.8, 27.0, '作用二：广阔的膜面积为多种{酶}提供附着位点'],
+        [27.2, 31.6, '作用三：把细胞器分隔开，反应{互不干扰}'],
+      ],
+      ev: [[1, 'pop'], [5.2, 'ding'], [9.6, 'tick'], [18.4, 'tick'], [23, 'tick'], [27.4, 'tick']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const g = SP34_G3;
+        const hl = t < 2.6 ? ['mem', 'nuc'] : t < 5 ? ['mem', 'nuc', 'er', 'golgi'] : 'all';
+        scpSecretCell(ctx, g, { hl: t > .6 ? hl : [], dimRibo: seg(t, 5, 6), alpha: seg(t, .3, 1.2), labels: ['nuc', 'er', 'golgi', 'mito', 'mem'], labelK: 5, size: 28 });
+        const X = 1100;
+        if (t > 5) {
+          const a = seg(t, 5, 6);
+          fmlCard(ctx, '\\text{生物膜系统}', 1490, 190, { size: 48, alpha: a });
+          txt(ctx, '细胞膜 + 核膜 + 细胞器膜 等', 1490, 290, { size: 32, bold: true, color: C.orange, alpha: a });
+        }
+        if (t > 9.4) txt(ctx, '组成成分、结构相似', X, 370, { size: 30, align: 'left', alpha: seg(t, 9.4, 10.2) });
+        if (t > 13.8) txt(ctx, '结构、功能紧密联系，协调配合', X, 420, { size: 30, align: 'left', alpha: seg(t, 13.8, 14.6) });
+        const items = [
+          ['作用一', ['细胞膜：稳定的内部环境；在物质运输、', '能量转化、信息传递中起决定性作用'], 18.2],
+          ['作用二', ['广阔的膜面积为多种酶提供附着位点'], 22.8],
+          ['作用三', ['把细胞器分隔开，使多种化学反应', '同时进行而互不干扰'], 27.2],
+        ];
+        items.forEach((it, i) => {
+          const a = seg(t, it[2], it[2] + .8); if (a <= 0) return;
+          const y = 510 + i * 128;
+          tag(ctx, it[0], X + 56, y, { size: 28, color: C.purple, alpha: a });
+          lines(ctx, it[1], X + 130, y + (it[1].length > 1 ? -18 : 0), { size: 28, align: 'left', lh: 38, alpha: a });
+        });
+        if (t > 5 && t < 18.2) { const a = vis(t, 5.6, 18.2); txt(ctx, '核糖体没有膜（图中压淡）', X, 860, { size: 28, color: C.brown, bold: true, align: 'left', alpha: a }); }
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '例子检验', dur: 24,
+      caps: [
+        [0.6, 4.8, '唾液腺细胞合成并分泌{唾液淀粉酶}'],
+        [5.0, 9.2, '问一：哪些细胞器参与了这个过程？'],
+        [9.4, 13.8, '核糖体、内质网、高尔基体、{线粒体}'],
+        [14.0, 18.4, '问二：它依次经过哪些有膜的结构？'],
+        [18.6, 23.4, '内质网 → 高尔基体 → 细胞膜（{核糖体无膜}）'],
+      ],
+      ev: [[1, 'pop'], [5.2, 'tick'], [9.6, 'ding'], [14.2, 'tick'], [18.8, 'ding']],
+      draw(ctx, u, t) {
+        const a0 = seg(t, .3, 1.2);
+        card(ctx, 260, 130, 1400, 110, { fill: C.grayL, alpha: a0 });
+        txt(ctx, '唾液腺细胞合成并分泌唾液淀粉酶（一种分泌蛋白）', 960, 186, { size: 34, bold: true, alpha: a0 });
+        const opts = [['核糖体', true], ['内质网', true], ['高尔基体', true], ['线粒体', true], ['中心体', false], ['溶酶体', false]];
+        txt(ctx, '问一：参与的细胞器', 200, 330, { size: 32, bold: true, color: C.purple, align: 'left', alpha: seg(t, 5, 5.8) });
+        opts.forEach((o, i) => {
+          const a = seg(t, 5.4 + i * .2, 6 + i * .2); if (a <= 0) return;
+          const x = 300 + i * 260, y = 430;
+          const ok = t > 9.4 ? o[1] : null;
+          tag(ctx, o[0], x, y, { size: 32, color: ok === null ? C.gray : ok ? C.green : C.red, alpha: ok === false ? a * .55 : a });
+          if (ok !== null) txt(ctx, ok ? '✓' : '✗', x, y + 62, { size: 40, bold: true, color: ok ? C.green : C.red, alpha: seg(t, 9.4 + i * .3, 10 + i * .3) });
+        });
+        if (t > 14) {
+          txt(ctx, '问二：依次经过的有膜结构', 200, 640, { size: 32, bold: true, color: C.purple, align: 'left', alpha: seg(t, 14, 14.8) });
+          const ch = [['内质网', C.blue], ['高尔基体', C.green], ['细胞膜', C.gold]];
+          ch.forEach((c, i) => {
+            const a = seg(t, 18.6 + i * .6, 19.2 + i * .6); if (a <= 0) return;
+            const x = 360 + i * 330;
+            tag(ctx, c[0], x, 750, { size: 34, color: c[1], alpha: a });
+            if (i > 0) arrow(ctx, x - 250, 750, x - 90, 750, { color: C.ink, w: 4, head: 16, alpha: a });
+          });
+          if (t > 20.4) {
+            const a = seg(t, 20.4, 21.2);
+            card(ctx, 1260, 680, 520, 140, { fill: C.brownL, color: C.brown, alpha: a });
+            lines(ctx, ['核糖体没有膜；', '细胞膜不是细胞器'], 1520, 728, { size: 30, bold: true, lh: 44, alpha: a });
+          }
+        }
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 28,
+      caps: [
+        [0.6, 4.6, '误区一：核糖体也属于生物膜系统'],
+        [4.8, 8.8, '核糖体{没有膜}，不属于生物膜系统'],
+        [9.0, 13.0, '误区二：小肠黏膜也属于生物膜系统'],
+        [13.2, 17.4, '生物膜系统指{细胞}中的膜结构，不是组织'],
+        [17.6, 21.6, '误区三：分泌蛋白出细胞穿过了好几层膜'],
+        [21.8, 27.4, '它靠囊泡运输、{胞吐}出细胞，穿过 0 层膜'],
+      ],
+      ev: [[.8, 'pop'], [5, 'ding'], [9.2, 'pop'], [13.4, 'ding'], [17.8, 'pop'], [22, 'ding']],
+      draw(ctx, u, t) {
+        const cols = [[200, .6, 4.8], [760, 9, 13.2], [1320, 17.6, 21.8]];
+        const wrong = ['核糖体属于\n生物膜系统', '小肠黏膜属于\n生物膜系统', '分泌蛋白穿过\n好几层膜'];
+        const right = ['核糖体无膜', '指细胞中的膜结构', '囊泡运输、胞吐\n穿过 0 层膜'];
+        cols.forEach(([x, t0, t1], i) => {
+          const a = seg(t, t0, t0 + .8); if (a <= 0) return;
+          card(ctx, x, 140, 420, 200, { fill: C.redL, color: C.red, alpha: a });
+          txt(ctx, '✗', x + 40, 180, { size: 40, bold: true, color: C.red, alpha: a });
+          lines(ctx, wrong[i].split('\n'), x + 210, 220, { size: 32, bold: true, lh: 44, alpha: a });
+          const b = seg(t, t1, t1 + .8); if (b <= 0) return;
+          card(ctx, x, 620, 420, 200, { fill: C.greenL, color: C.green, alpha: b });
+          txt(ctx, '✓', x + 40, 660, { size: 40, bold: true, color: C.green, alpha: b });
+          lines(ctx, right[i].split('\n'), x + 210, right[i].includes('\n') ? 700 : 720, { size: 32, bold: true, lh: 44, alpha: b });
+        });
+        // 中间示意
+        const a1 = seg(t, 4.8, 5.6);
+        if (a1 > 0) { scpRibosome(ctx, 410, 470, { s: 1.8, alpha: a1 }); txt(ctx, '只有蛋白质和 RNA', 410, 560, { size: 26, color: C.sub, alpha: a1 }); }
+        const a2 = seg(t, 13.2, 14);
+        if (a2 > 0) {
+          ctx.save(); ctx.globalAlpha *= a2;
+          for (let i = 0; i < 5; i++) rect(ctx, 820 + i * 60, 420, 56, 110, { fill: '#FFFFFF', color: C.gold, w: 3, r: 8 });
+          txt(ctx, '黏膜 = 许多细胞（组织）', 970, 570, { size: 26, color: C.sub });
+          ctx.restore();
+        }
+        const a3 = seg(t, 21.8, 22.6);
+        if (a3 > 0) {
+          const k = seg(t, 22.4, 25.4), mx = 1600, y0 = 470;
+          ctx.save(); ctx.globalAlpha *= a3;
+          const gap = 34 * clamp(k * 2) * (1 - seg(t, 25.6, 26.6));
+          line(ctx, mx, 390, mx, y0 - gap, { color: C.gold, w: 6 }); line(ctx, mx, y0 + gap, mx, 550, { color: C.gold, w: 6 });
+          txt(ctx, '细胞内', mx - 130, 400, { size: 26, color: C.sub }); txt(ctx, '细胞外', mx + 120, 400, { size: 26, color: C.sub });
+          const vx = lerp(mx - 120, mx - 30, clamp(k * 2));
+          if (k < .6) { ctx.beginPath(); const op = clamp(k * 2 - .6) * Math.PI * .7; ctx.arc(vx, y0, 32, op, 2 * Math.PI - op); ctx.strokeStyle = C.gold; ctx.lineWidth = 5; ctx.stroke(); }
+          const px = lerp(vx, mx + 120, clamp(k * 2 - 1));
+          [-12, 12].forEach(d => rect(ctx, px - 7, y0 + d - 7, 14, 14, { fill: C.purple, color: null }));
+          ctx.restore();
+        }
+      },
+    },
+    /* 10 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 16,
+      caps: [
+        [0.6, 4.6, '核糖体 → 内质网 → 高尔基体 → 细胞膜'],
+        [4.8, 8.8, '囊泡运输，{线粒体}供能'],
+        [9.0, 12.6, '内质网膜减少，细胞膜增加'],
+        [12.8, 15.6, '各种生物膜构成{生物膜系统}'],
+      ],
+      ev: [[1, 'chime'], [13, 'success']],
+      draw(ctx, u, t) {
+        title(ctx, '分泌蛋白的合成与运输', 960, 150, { size: 60, color: C.blue, alpha: seg(t, .3, 1.2) });
+        const ch = [['核糖体', C.brown], ['内质网', C.blue], ['高尔基体', C.green], ['细胞膜', C.gold], ['细胞外', C.red]];
+        ch.forEach((c, i) => {
+          const a = seg(t, .6 + i * .5, 1.2 + i * .5); if (a <= 0) return;
+          const x = 300 + i * 330;
+          tag(ctx, c[0], x, 320, { size: 34, color: c[1], alpha: a });
+          if (i > 0) arrow(ctx, x - 240, 320, x - 95, 320, { color: C.ink, w: 4, head: 16, alpha: a });
+          if (i === 2 || i === 3) txt(ctx, '囊泡', x - 168, 280, { size: 26, color: C.gold, alpha: a });
+        });
+        const rows = [['合成', '核糖体（附着在内质网上）', C.brown, .6], ['加工', '内质网（折叠）→ 高尔基体（修饰）', C.green, 2], ['分泌', '囊泡与细胞膜融合，胞吐', C.gold, 3], ['供能', '主要来自线粒体', C.orange, 4.8], ['膜面积', '内质网 ↓  高尔基体 基本不变  细胞膜 ↑', C.blue, 9], ['生物膜系统', '细胞膜 + 核膜 + 细胞器膜', C.purple, 12.8]];
+        rows.forEach((r, i) => {
+          const a = seg(t, r[3], r[3] + .8); if (a <= 0) return;
+          const y = 440 + i * 76;
+          txt(ctx, r[0], 520, y, { size: 32, bold: true, color: r[2], align: 'right', alpha: a });
+          txt(ctx, r[1], 560, y, { size: 32, align: 'left', alpha: a });
+        });
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: '³H 标记追踪（示意模型）', hint: '拖动时间，看放射性在哪里；点「播放」自动走时间。打开「中途停止供能」，模拟用药物抑制线粒体：之后合成与运输都停下',
+    controls: [
+      { key: 'T', label: '时间（min）', min: 0, max: 150, step: 1, value: 3 },
+      { key: 'cut', label: '中途停止供能（抑制线粒体）', type: 'toggle', value: false },
+      { key: 'cutAt', label: '停止供能的时刻（min）', min: 0, max: 120, step: 1, value: 10, hidden: P => !P.cut },
+    ],
+    buttons: [
+      { label: '从 0 播放', action(P, S) { P.T = 0; S.play = true; return S; } },
+      { label: '暂停', action(P, S) { S.play = false; return S; } },
+    ],
+    init(P) { return { play: false, cache: {} }; },
+    update(P, S, dt) {
+      if (S.play) { P.T = Math.min(150, P.T + dt * 12); if (P.T >= 150) S.play = false; }
+      return S;
+    },
+    draw(ctx, P, S) {
+      const key = P.cut ? 'c' + P.cutAt : 'n';
+      if (!S.cache[key]) S.cache[key] = scpPulseChase({ cut: P.cut ? P.cutAt : null });
+      const pc = S.cache[key], T = P.T, fr = pc.at(T), g = SP34_GSB;
+      scpSecretCell(ctx, g, { labels: ['er', 'golgi', 'mito', 'mem'], labelK: 4, size: 26, hl: P.cut && T >= P.cutAt ? ['mito'] : [] });
+      txt(ctx, '细胞外', g.P(1075, 100)[0], g.P(1075, 100)[1], { size: 26, bold: true, color: C.sub });
+      sp34Tracers(ctx, g, fr, { r: 6 });
+      readout(ctx, '时间', Math.round(T) + ' min', 160, 830, { size: 30, minW: 260 });
+      if (P.cut) tag(ctx, T >= P.cutAt ? '已停止供能：放射性停在原处' : '第 ' + P.cutAt + ' min 将停止供能', 680, 830, { size: 28, color: C.red });
+      const r = sp34Curves(ctx, pc, T, 1040, 210, 760, 400, {});
+      line(ctx, r.X(T), 200, r.X(T), 610, { color: C.ink, w: 3, dash: [8, 6] });
+      if (P.cut) line(ctx, r.X(P.cutAt), 200, r.X(P.cutAt), 610, { color: C.red, w: 3, dash: [4, 6] });
+      const names = [['E', '内质网'], ['G', '高尔基体'], ['V', '囊泡'], ['O', '细胞外']];
+      names.forEach(([k, nm], i) => {
+        const x = 1040 + i * 200, y = 770;
+        txt(ctx, nm, x + 80, y - 34, { size: 26, color: SP34_COL[k], bold: true });
+        txt(ctx, SP34_PCT(fr[k]), x + 80, y + 10, { size: 34, color: SP34_COL[k], bold: true, font: 'math' });
+      });
+      if (fr.A > .005) txt(ctx, '尚未进入蛋白质：' + SP34_PCT(fr.A), 1420, 860, { size: 26, color: C.sub });
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

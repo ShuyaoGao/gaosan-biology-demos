@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>绿叶中色素的提取和分离 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG030 绿叶中色素的提取和分离（高中生物学 · 必修 1《分子与细胞》探究·实践）
+ * 结构：问题引入（衔接 SWG008：光合色素在类囊体薄膜上）→ 实验原理 → 提取色素 → 分离色素（纸层析）
+ *       → 观察结果（四条色素带）→ 为什么是这个顺序（溶解度）→ 常见错误 → 小结
+ * 色素带位置、宽窄、颜色用 swgChromaTube（engine/kit/90-SWG030.js）的示意模型：
+ *   色素中心位置 = 细线位置 − rf × 前沿越过细线的距离；带宽随含量增大；颜色深浅随含量与画线次数。
+ *   rf 与含量都是示意值，只保证顺序与教材一致（含量：叶绿素 a > 叶绿素 b > 叶黄素 > 胡萝卜素；类胡萝卜素约占 1/4）。 */
+
+/* ---------- 预计算 ---------- */
+const S30_PIG = swgPigList;
+const S30_CHL_SUM = S30_PIG.filter(p => p.chl).reduce((s, p) => s + p.amt, 0);
+const S30_ALL_SUM = S30_PIG.reduce((s, p) => s + p.amt, 0);
+const S30_CAR_FRAC = 1 - S30_CHL_SUM / S30_ALL_SUM;                 // ≈ 0.243，约 1/4
+const S30_EXTRACT = chemMix(C.greenL, C.green, .55);               // 色素提取液（深绿，示意）
+const S30_ETHANOL = '#F1F3F6';                                     // 无水乙醇（无色）
+// 叶片碎块（第 3 段落入研钵）
+const S30_BITS = (() => { const r = rng(303); return Array.from({ length: 9 }, (_, i) => ({ x: 330 + r() * 200, d: r() * .8, rot: r() * 3, s: 14 + r() * 10 })); })();
+
+/* ---------- 本集小部件 ---------- */
+// 一片叶（可指定颜色）：(x,y) 叶柄基部，向上
+function S30_leaf(ctx, x, y, len, fill, edge, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  ctx.translate(x, y); ctx.rotate(o.rot || 0);
+  line(ctx, 0, 0, 0, -len * .2, { color: edge, w: 6 });
+  const N = 40, L = [], R = [];
+  for (let i = 0; i <= N; i++) { const s = i / N, hw = len * .26 * Math.pow(Math.sin(Math.PI * s), .85) * (1.1 - .4 * s); L.push([-hw, -len * .2 - s * len]); R.push([hw, -len * .2 - s * len]); }
+  poly(ctx, [...L, ...R.reverse()], { close: true, fill, color: edge, w: 4 });
+  line(ctx, 0, -len * .2, 0, -len * 1.15, { color: edge, w: 4 });
+  for (let j = 1; j <= 5; j++) { const yy = -len * .2 - j * len / 6.2; line(ctx, 0, yy, -len * .16, yy - len * .1, { color: edge, w: 3 }); line(ctx, 0, yy, len * .16, yy - len * .1, { color: edge, w: 3 }); }
+  ctx.restore();
+}
+function S30_ok(ctx, x, y, s = 20, o = {}) { poly(ctx, [[x - s, y], [x - s * .3, y + s * .7], [x + s, y - s * .8]], { color: C.green, w: 6, alpha: o.alpha }); }
+function S30_no(ctx, x, y, s = 18, o = {}) { line(ctx, x - s, y - s, x + s, y + s, { color: C.red, w: 6, alpha: o.alpha }); line(ctx, x + s, y - s, x - s, y + s, { color: C.red, w: 6, alpha: o.alpha }); }
+// 一行「名称 —— 横条」（含量示意）
+function S30_bar(ctx, p, x, y, k, o = {}) {
+  txt(ctx, p.name, x, y, { size: 30, bold: true, color: p.tc, align: 'left', alpha: o.alpha });
+  const bw = p.amt * 170 * k;
+  if (bw > 0) rect(ctx, x + 170, y - 18, bw, 36, { fill: chemMix('#FFFFFF', p.color, .75), color: p.tc, w: 3, alpha: o.alpha });
+}
+// 横向推理链：items=[{s,color}]，逐项出现
+function S30_chain(ctx, items, x0, y, gap, t, t0, o = {}) {
+  let x = x0;
+  items.forEach((it, i) => {
+    const a = seg(t, t0 + i * (o.dt || .8), t0 + i * (o.dt || .8) + .5);
+    const w = txtW(ctx, it.s, 32, true) + 36;
+    if (i > 0) arrow(ctx, x - gap + 10, y, x - 12, y, { color: C.gray, w: 4, head: 16, alpha: a });
+    tag(ctx, it.s, x, y, { size: 32, color: it.color || C.blue, align: 'left', alpha: a });
+    x += w + gap;
+  });
+}
+
+/* ---------- 沙盒 ---------- */
+function S30_mult(P) {
+  const m = { car: 1, lut: 1, ca: 1, cb: 1 };
+  const ext = P.ext === 'water' ? .06 : 1;
+  const grind = P.sio2 ? 1 : .55;
+  S30_PIG.forEach(p => { m[p.key] *= ext * grind * (p.chl && !P.caco3 ? .3 : 1); });
+  return m;
+}
+const S30_LINEW = { thin: 8, mid: 20, thick: 44 };
+
+const EPISODE = {
+  id: 'SWG030', title: '绿叶中色素的提取和分离', subtitle: '探究·实践：纸层析法',
+  subject: '生物学', stage: '高中', grade: '高一·必修1', outline: 'SWG-E10',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）必修 1「分子与细胞」概念 2（细胞的能量供应）教学提示所列学生实验：提取和分离叶绿体色素（按通行表述摘要，原文措辞待核）',
+  music: { seed: 30 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '绿叶里有几种色素', dur: 22,
+      caps: [
+        [0.6, 4.6, '上一集：光合色素在{类囊体薄膜}上'],
+        [4.8, 8.8, '绿叶里的色素，只有一种吗？'],
+        [9.0, 13.4, '秋天叶子变黄，黄色又是从哪来的？'],
+        [13.6, 17.6, '今天动手：先提取色素，再把它们分开'],
+        [17.8, 21.4, '实验：{绿叶中色素的提取和分离}'],
+      ],
+      ev: [[1.0, 'pop'], [4.9, 'tick'], [9.2, 'tick'], [17.9, 'chime']],
+      draw(ctx, u, t) {
+        const a0 = seg(t, .3, 1.1);
+        card(ctx, 120, 150, 640, 330, { title: '回顾：类囊体（示意）', titleFill: C.greenL, alpha: a0 });
+        ctx.save(); ctx.globalAlpha *= a0;
+        thylakoidSac(ctx, 440, 330, 460, 120, { glow: t > 1.5 && t < 4.6 ? .5 + .5 * Math.sin(t * 5) : 0 });
+        ctx.restore();
+        leaderLabel(ctx, '光合色素', 300, 272, 230, 440, { size: 28, color: C.green, bold: true, alpha: seg(t, 1.4, 2) });
+        leaderLabel(ctx, '类囊体薄膜', 600, 276, 640, 440, { size: 28, alpha: seg(t, 1.6, 2.2) });
+        const a1 = seg(t, 4.8, 5.6);
+        S30_leaf(ctx, 1080, 700, 330, C.greenL, C.green, { alpha: a1 });
+        txt(ctx, '夏天的绿叶', 1080, 750, { size: 30, alpha: a1 });
+        const a2 = seg(t, 9.0, 9.8);
+        S30_leaf(ctx, 1480, 700, 330, C.goldL, C.gold, { alpha: a2 });
+        txt(ctx, '秋天的黄叶', 1480, 750, { size: 30, alpha: a2 });
+        if (t > 4.8) tag(ctx, '只有一种色素吗？', 440, 590, { size: 32, color: C.green, alpha: a1 });
+        if (t > 9.0) tag(ctx, '黄色从哪来？', 440, 680, { size: 32, color: C.gold, alpha: a2 });
+        if (t > 13.6) {
+          const a = seg(t, 13.6, 14.4);
+          tag(ctx, '① 提取', 1080, 840, { size: 32, color: C.blue, alpha: a });
+          arrow(ctx, 1170, 840, 1360, 840, { color: C.gray, w: 4, alpha: seg(t, 14.2, 14.8) });
+          tag(ctx, '② 分离', 1460, 840, { size: 32, color: C.purple, alpha: seg(t, 14.6, 15.2) });
+        }
+        if (t > 17.8) title(ctx, '绿叶中色素的提取和分离', 440, 820, { size: 52, color: C.green, alpha: seg(t, 17.8, 18.8) });
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '实验原理', dur: 30,
+      caps: [
+        [0.6, 4.8, '色素能溶解在有机溶剂{无水乙醇}中'],
+        [5.0, 8.8, '所以用无水乙醇来{提取}色素'],
+        [9.0, 13.4, '不同色素在{层析液}中的溶解度不同'],
+        [13.6, 18.2, '溶解度高的，随层析液在滤纸上扩散得快'],
+        [18.4, 21.8, '溶解度低的，扩散得慢'],
+        [22.0, 26.0, '于是，几种色素就在滤纸上{分开}了'],
+        [26.2, 29.4, '提取靠乙醇，分离靠层析液'],
+      ],
+      ev: [[1.0, 'pop'], [9.2, 'pop'], [13.8, 'whoosh', .4], [22.2, 'ding', .6], [26.4, 'tick']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        // 左：提取
+        const aL = seg(t, .3, 1);
+        card(ctx, 110, 140, 800, 680, { title: '提取：色素溶解在无水乙醇中', titleFill: C.blueL, alpha: aL });
+        const kd = seg(t, 1.2, 8.6);
+        const bk = beaker(ctx, 510, 740, { w: 320, h: 320, level: .66, liquid: chemMix(S30_ETHANOL, S30_EXTRACT, .9 * kd), edge: C.gray, alpha: aL });
+        bk.inside(ctx, () => {
+          const r = rng(12);
+          for (let i = 0; i < 6; i++) {
+            const bx = 400 + r() * 220, by = bk.liquidY + 40 + r() * 140;
+            ctx.save(); ctx.translate(bx, by); ctx.rotate(r() * 3); ctx.globalAlpha *= aL;
+            ctx.beginPath(); ctx.ellipse(0, 0, 22, 10, 0, 0, Math.PI * 2); ctx.fillStyle = chemMix(C.greenL, '#FFFFFF', .2 + .6 * kd); ctx.fill(); ctx.strokeStyle = C.green; ctx.lineWidth = 3; ctx.stroke(); ctx.restore();
+            // 色素分子离开碎叶（示意小点）
+            for (let j = 0; j < 4; j++) {
+              const ang = r() * 6.28, dist = 20 + 70 * kd * (.5 + r() * .5);
+              if (kd > 0) dot(ctx, bx + Math.cos(ang) * dist, by + Math.sin(ang) * dist * .7, 5, { color: C.green, alpha: aL * Math.min(1, kd * 3) });
+            }
+          }
+        });
+        if (t > .8) txt(ctx, '无水乙醇 + 绿叶碎片', 510, 785, { size: 28, color: C.sub, alpha: aL });
+        // 右：分离
+        const aR = seg(t, 9, 9.8);
+        card(ctx, 990, 140, 820, 680, { title: '分离：溶解度不同，扩散快慢不同', titleFill: C.purpleL, alpha: aR });
+        if (aR > 0) {
+          ctx.save(); ctx.globalAlpha *= aR;
+          const sx0 = 1160, sw = 120, top = 250, bot = 790, lineY = 720, solY = 755;
+          rect(ctx, sx0 - 30, solY, sw + 60, bot - solY + 10, { fill: '#E6E9EE', color: null });
+          line(ctx, sx0 - 30, solY, sx0 + sw + 30, solY, { color: C.gray, w: 3 });
+          rect(ctx, sx0, top, sw, bot - top, { fill: C.bg, color: C.gray, w: 3 });
+          const k = segL(t, 13.6, 25);
+          const fy = lerp(solY, top + 40, Math.sqrt(k));
+          rect(ctx, sx0 + 2, fy, sw - 4, bot - fy - 2, { fill: '#E6E9EE', color: null });
+          line(ctx, sx0, lineY, sx0 + sw, lineY, { color: C.gray, w: 3 });
+          const D = Math.max(0, lineY - fy);
+          const yF = lineY - .9 * D, yS = lineY - .4 * D;
+          rect(ctx, sx0 + 2, yS - 10, sw - 4, 20, { fill: chemMix('#FFFFFF', S30_PIG[3].color, .8), color: null });
+          rect(ctx, sx0 + 2, yF - 9, sw - 4, 18, { fill: chemMix('#FFFFFF', S30_PIG[0].color, .8), color: null });
+          if (fy < lineY) line(ctx, sx0, fy, sx0 + sw, fy, { color: C.gray, w: 3, dash: [8, 6] });
+          ctx.restore();
+          txt(ctx, '滤纸条', 1220, 228, { size: 28, color: C.sub, alpha: aR });
+          leaderLabel(ctx, '层析液', 1300, 772, 1420, 790, { size: 28, alpha: aR });
+          if (t > 13.6) {
+            const a = seg(t, 13.6, 14.4);
+            leaderLabel(ctx, '溶解度高 → 扩散快', 1285, yF, 1420, yF, { size: 30, bold: true, color: C.orange, alpha: a });
+          }
+          if (t > 18.4) {
+            const a = seg(t, 18.4, 19.2);
+            leaderLabel(ctx, '溶解度低 → 扩散慢', 1285, yS, 1420, yS + 10, { size: 30, bold: true, color: C.green, alpha: a });
+          }
+          if (t > 13.6 && t < 24) txt(ctx, '层析液上升', 1080, 500, { size: 28, color: C.sub, alpha: vis(t, 13.6, 24) });
+          if (t > 13.6 && t < 24) arrow(ctx, 1080, 600, 1080, 420, { color: C.gray, w: 4, alpha: vis(t, 13.6, 24) });
+        }
+        if (t > 26.2) {
+          const a = seg(t, 26.2, 27);
+          tag(ctx, '提取 —— 无水乙醇', 510, 870, { size: 32, color: C.blue, alpha: a });
+          tag(ctx, '分离 —— 层析液', 1400, 870, { size: 32, color: C.purple, alpha: seg(t, 26.8, 27.6) });
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '提取色素', dur: 46,
+      caps: [
+        [0.6, 4.4, '新鲜绿叶剪碎，放进研钵'],
+        [4.6, 9.0, '加少许{二氧化硅}：有助于研磨得充分'],
+        [9.2, 13.8, '加少许{碳酸钙}：防止研磨中色素被破坏'],
+        [14.0, 17.8, '再加入适量{无水乙醇}'],
+        [18.0, 21.8, '迅速、充分地研磨'],
+        [22.0, 26.0, '乙醇容易挥发，所以动作要快'],
+        [26.2, 30.8, '漏斗基部放一块{单层尼龙布}，过滤'],
+        [31.0, 35.0, '滤液收集到试管里'],
+        [35.2, 39.2, '试管口及时用棉塞塞紧'],
+        [39.4, 45.0, '得到深绿色的滤液：{色素提取液}'],
+      ],
+      ev: [[1.2, 'pop'], [4.8, 'tick'], [9.4, 'tick'], [14.2, 'bubble', .5], [18.2, 'swish', .5], [26.4, 'whoosh', .4], [35.4, 'pop'], [39.6, 'ding', .6]],
+      draw(ctx, u, t) {
+        // 研钵
+        const aM = seg(t, .3, 1) * (1 - .55 * seg(t, 26.2, 27.2));
+        const grind = segL(t, 18, 26);
+        const fill = t < 14 ? .25 * seg(t, 1, 4) : lerp(.25, .58, seg(t, 14, 16.5));
+        const pulp = chemMix(C.green, '#2F7D3A', grind);
+        const specks = [];
+        if (t > 4.6) specks.push({ color: C.grayL, n: Math.round(18 * seg(t, 5, 6.5)), seed: 7 });
+        if (t > 9.2) specks.push({ color: C.bg, n: Math.round(18 * seg(t, 9.6, 11)), seed: 9 });
+        const mo = swgMortar(ctx, 430, 780, { w: 440, h: 200, fill, pulp: t < 14 ? C.greenL : chemMix(C.greenL, pulp, seg(t, 14, 18)), bits: t < 18 ? 1 : 1 - grind, pestle: t > 18, phase: t * 6, specks: grind < .5 ? specks : [], alpha: aM });
+        txt(ctx, '研钵', 430, 825, { size: 28, color: C.sub, alpha: aM });
+        // 叶片碎块落入
+        if (t > .6 && t < 4.4) S30_BITS.forEach(b => {
+          const k = seg(t, .8 + b.d, 2.2 + b.d); if (k <= 0 || k >= 1) return;
+          ctx.save(); ctx.translate(b.x, lerp(220, 680, k)); ctx.rotate(b.rot + k * 2);
+          ctx.beginPath(); ctx.ellipse(0, 0, b.s, b.s * .45, 0, 0, Math.PI * 2); ctx.fillStyle = C.greenL; ctx.fill(); ctx.strokeStyle = C.green; ctx.lineWidth = 3; ctx.stroke(); ctx.restore();
+        });
+        // 两种添加物
+        if (t > 4.6 && t < 26.2) {
+          const a = vis(t, 4.6, 26.2);
+          tag(ctx, '二氧化硅（SiO₂）', 250, 300, { size: 30, color: C.gray, alpha: a });
+          txt(ctx, '有助于研磨充分', 250, 360, { size: 28, color: C.sub, alpha: a });
+          arrow(ctx, 260, 400, 330, 600, { color: C.gray, w: 4, head: 16, alpha: a * seg(t, 4.8, 5.6) });
+        }
+        if (t > 9.2 && t < 26.2) {
+          const a = vis(t, 9.2, 26.2);
+          tag(ctx, '碳酸钙（CaCO₃）', 620, 300, { size: 30, color: C.brown, alpha: a });
+          txt(ctx, '防止研磨中色素被破坏', 620, 360, { size: 28, color: C.sub, alpha: a });
+          arrow(ctx, 600, 400, 520, 600, { color: C.brown, w: 4, head: 16, alpha: a * seg(t, 9.4, 10.2) });
+        }
+        if (t > 14 && t < 18.2) {
+          const a = vis(t, 14, 18.2);
+          tag(ctx, '无水乙醇', 430, 460, { size: 30, color: C.blue, alpha: a });
+          arrow(ctx, 430, 490, 430, 610, { color: C.blue, w: 4, head: 16, alpha: a });
+        }
+        if (t > 22 && t < 26.4) tag(ctx, '乙醇易挥发 → 研磨要迅速', 430, 460, { size: 30, color: C.orange, alpha: vis(t, 22, 26.4) });
+        // 过滤
+        const FX = 1020, TY = 560;
+        if (t > 26.2) {
+          const aF = seg(t, 26.2, 27);
+          const tubeLv = .5 * seg(t, 28.4, 35);
+          const tb = testTube(ctx, FX, TY, { len: 320, w: 90, level: tubeLv, liquid: S30_EXTRACT, edge: C.green, alpha: aF });
+          const aFun = aF * (1 - seg(t, 35.2, 36));
+          const fu = funnel(ctx, FX, 330, { w: 230, stem: 140, level: .55 * (seg(t, 27, 28.4) - seg(t, 29, 35)), liquid: S30_EXTRACT, edge: C.green, alpha: aFun });
+          // 单层尼龙布（虚线 V 形）
+          poly(ctx, [[FX - 100, 338], [FX, 448], [FX + 100, 338]], { color: C.purple, w: 3, dash: [8, 6], alpha: aFun });
+          leaderLabel(ctx, '单层尼龙布', FX + 60, 380, FX + 190, 300, { size: 28, color: C.purple, bold: true, alpha: aFun * seg(t, 27, 27.8) });
+          curveArrow(ctx, [560, 560], [760, 300], [890, 330], { color: C.gray, w: 4, alpha: aFun * seg(t, 26.6, 27.4) });
+          if (t > 29 && t < 35.2) {
+            // 液流
+            const a = vis(t, 29, 35.2);
+            line(ctx, FX, 610, FX, tb.liquidY, { color: C.green, w: 4, alpha: a });
+          }
+          if (t > 35.2) swgCottonPlug(ctx, FX, TY, 82, { alpha: seg(t, 35.4, 36.2) });
+          if (t > 35.2) leaderLabel(ctx, '棉塞', FX - 40, TY - 30, FX - 190, TY - 90, { size: 28, alpha: seg(t, 35.6, 36.4) });
+          if (t > 39.4) leaderLabel(ctx, '色素提取液', FX + 30, 820, FX + 180, 760, { size: 30, bold: true, color: C.green, alpha: seg(t, 39.4, 40.2) });
+        }
+        // 右：步骤
+        const steps = [[0.6, '① 剪碎绿叶，放入研钵'], [4.6, '② 加少许 SiO₂、CaCO₃'], [14.0, '③ 加适量无水乙醇'], [18.0, '④ 迅速、充分研磨'], [26.2, '⑤ 单层尼龙布过滤'], [35.2, '⑥ 棉塞塞紧试管口']];
+        card(ctx, 1380, 150, 470, 470, { title: '提取步骤', titleFill: C.blueL, alpha: seg(t, .3, 1) });
+        let cur = -1; steps.forEach((s, i) => { if (t >= s[0]) cur = i; });
+        steps.forEach((s, i) => {
+          const a = seg(t, s[0], s[0] + .5); if (a <= 0) return;
+          txt(ctx, s[1], 1405, 250 + i * 64, { size: 30, align: 'left', bold: i === cur, color: i === cur ? C.blue : C.ink, alpha: a });
+        });
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '分离色素', dur: 52,
+      caps: [
+        [0.6, 4.4, '取干燥的定性滤纸，剪成长条'],
+        [4.6, 8.4, '一端{剪去两个角}'],
+        [8.6, 13.2, '这样层析液扩散均匀，色素带整齐'],
+        [13.4, 18.0, '距这一端约 1 cm，用铅笔画一条细线'],
+        [18.2, 22.6, '用毛细吸管吸滤液，沿铅笔线画线'],
+        [22.8, 26.4, '{滤液细线}要画得细、直、齐'],
+        [26.6, 31.0, '晾干后再画一两次，色素更多'],
+        [31.2, 35.2, '试管里倒入适量{层析液}'],
+        [35.4, 39.8, '滤纸条插进去，有细线的一端朝下'],
+        [40.0, 44.8, '注意：{层析液不能没过滤液细线}'],
+        [45.0, 48.6, '随后用棉塞塞紧试管口'],
+        [48.8, 51.6, '层析液易挥发、有毒，注意通风'],
+      ],
+      ev: [[1.0, 'pop'], [4.8, 'click'], [13.6, 'tick'], [18.4, 'swish', .4], [31.4, 'bubble', .5], [35.6, 'pop'], [40.2, 'ding', .6], [45.2, 'pop']],
+      draw(ctx, u, t) {
+        // 左：大滤纸条
+        const SX = 300, SW = 160, ST = 170, SB = 840, CUT = 34, LY = SB - 80;
+        const aS = seg(t, .3, 1.1);
+        const kc = seg(t, 4.8, 7);
+        const c = CUT * kc;
+        const shape = [[SX, ST], [SX + SW, ST], [SX + SW, SB - c], [SX + SW - c, SB], [SX + c, SB], [SX, SB - c]];
+        poly(ctx, shape, { close: true, fill: C.bg, color: C.ink, w: 4, alpha: aS });
+        // 剪下的角落下
+        if (kc > 0 && t < 9) {
+          const fall = seg(t, 6.6, 8.6);
+          [[SX, SB, -1], [SX + SW, SB, 1]].forEach(([cx, cy, s]) => {
+            const dy = fall * 60, a = 1 - fall;
+            poly(ctx, [[cx, cy - CUT + dy], [cx, cy + dy], [cx - s * CUT, cy + dy]].map(p => [p[0] + s * 18 * fall, p[1]]), { close: true, color: C.gray, w: 3, dash: [6, 5], alpha: a * (kc >= 1 ? 1 : 0) });
+          });
+        }
+        if (t > 4.6 && t < 13.4) leaderLabel(ctx, '剪去两角', SX + SW - 12, SB - 12, SX + SW + 110, SB - 70, { size: 30, bold: true, color: C.orange, alpha: vis(t, 4.8, 13.4) });
+        // 剪角的作用：两支小试管对比（示意）
+        if (t > 8.6 && t < 13.4) {
+          const a = vis(t, 8.6, 13.4);
+          swgChromaTube(ctx, 820, 230, { len: 440, w: 110, lineH: 60, solvent: 50, front: 1, cut: false, alpha: a });
+          swgChromaTube(ctx, 1100, 230, { len: 440, w: 110, lineH: 60, solvent: 50, front: 1, cut: true, alpha: a });
+          txt(ctx, '不剪角：带弯曲', 820, 730, { size: 28, bold: true, color: C.red, alpha: a });
+          txt(ctx, '剪去两角：带整齐', 1100, 780, { size: 28, bold: true, color: C.green, alpha: a });
+          note(ctx, '（示意）');
+        }
+        // 铅笔线 + 1 cm
+        if (t > 13.4) {
+          const k = seg(t, 13.6, 15);
+          line(ctx, SX, LY, SX + SW * k, LY, { color: C.gray, w: 3 });
+          const a = seg(t, 14.6, 15.4);
+          arrow(ctx, SX - 40, LY, SX - 40, SB, { color: C.blue, w: 3, head: 12, both: true, alpha: a });
+          txt(ctx, '约 1 cm', SX - 60, (LY + SB) / 2, { size: 28, bold: true, color: C.blue, align: 'right', alpha: a });
+          leaderLabel(ctx, '铅笔线', SX + SW, LY - 4, SX + SW + 120, LY - 80, { size: 28, alpha: a * (1 - seg(t, 18, 18.6)) });
+        }
+        // 毛细吸管画滤液细线（共画 3 次）
+        const passes = [[18.4, 22.2], [27.2, 28.6], [29.2, 30.6]];
+        let drawn = 0, tipX = null;
+        passes.forEach(([a0, a1]) => { const k = segL(t, a0, a1); if (k > 0) { drawn += k >= 1 ? 1 : 0; if (k < 1) tipX = SX + 8 + (SW - 16) * k; } });
+        const firstK = segL(t, 18.4, 22.2);
+        if (firstK > 0) {
+          const nd = Math.max(1, drawn + (tipX != null && drawn > 0 ? 0 : 0));
+          const col = chemMix('#FFFFFF', '#2F7D3A', [.45, .7, .95][Math.min(2, nd - 1)]);
+          const xr = drawn >= 1 ? SX + SW - 8 : SX + 8 + (SW - 16) * firstK;
+          line(ctx, SX + 8, LY, xr, LY, { color: col, w: 7 });
+          if (tipX != null) swgCapillary(ctx, tipX, LY - 4, tipX + 160, LY - 300);
+        }
+        if (t > 22.8 && t < 31.2) tag(ctx, '细、直、齐', SX + SW + 150, LY - 160, { size: 32, color: C.green, alpha: vis(t, 22.8, 31.2) });
+        if (t > 26.6 && t < 31.2) {
+          const a = vis(t, 26.6, 31.2);
+          txt(ctx, '晾干后重画：第 ' + Math.min(3, 1 + drawn) + ' 次', SX + SW + 40, LY - 80, { size: 30, bold: true, color: C.sub, align: 'left', alpha: a });
+        }
+        if (t > 13.4) txt(ctx, '滤纸条', SX + SW / 2, ST - 30, { size: 28, color: C.sub });
+        if (t > 13.4) {
+          const aC = seg(t, 13.4, 14.2);
+          card(ctx, 680, 150, 480, 400, { title: '分离步骤', titleFill: C.purpleL, alpha: aC });
+          const st = [[0, '① 剪滤纸条，剪去两角'], [13.4, '② 铅笔画线（距底约 1 cm）'], [18.2, '③ 画滤液细线，干后重画'], [31.2, '④ 倒层析液，插入滤纸条'], [45, '⑤ 棉塞塞紧试管口']];
+          let cur = 0; st.forEach((q, i) => { if (t >= q[0]) cur = i; });
+          st.forEach((q, i) => { const a = i === 0 ? aC : seg(t, q[0], q[0] + .5); if (a > 0) txt(ctx, q[1], 700, 250 + i * 62, { size: 28, align: 'left', bold: i === cur, color: i === cur ? C.purple : C.ink, alpha: a }); });
+        }
+        // 右：试管 + 层析液 + 滤纸条
+        if (t > 31.2) {
+          const aT = seg(t, 31.2, 32);
+          const r = swgChromaTube(ctx, 1300, 180, { len: 640, w: 170, solvent: 70 * seg(t, 31.6, 33.4) + .01, lineH: 90, lineW: 8, front: 0, strip: t > 35.4, plug: t > 45, alpha: aT });
+          if (t > 35.4 && t < 37.6) arrow(ctx, 1300, 120, 1300, 170, { color: C.gray, w: 4, alpha: vis(t, 35.4, 37.6) });
+          if (t > 31.6) leaderLabel(ctx, '层析液', 1360, r.solventY + 20, 1520, r.solventY + 60, { size: 28, alpha: seg(t, 31.6, 32.4) });
+          if (t > 35.4) {
+            ctx.save(); ctx.globalAlpha *= seg(t, 35.6, 36.4);
+            line(ctx, r.x0 + 4, r.lineY, r.x1 - 4, r.lineY, { color: '#2F7D3A', w: 7 });
+            ctx.restore();
+            leaderLabel(ctx, '滤液细线', r.x1 - 4, r.lineY, 1520, r.lineY - 70, { size: 28, color: C.green, bold: true, alpha: seg(t, 36, 36.8) });
+          }
+          if (t > 40) {
+            const a = seg(t, 40, 40.8);
+            hlBox(ctx, 1200, r.lineY - 22, 200, r.solventY - r.lineY + 44, { color: C.orange, alpha: a });
+            tag(ctx, '液面低于细线', 1640, 520, { size: 32, color: C.orange, alpha: a });
+          }
+          if (t > 45) leaderLabel(ctx, '棉塞', 1250, 160, 1100, 120, { size: 28, alpha: seg(t, 45.2, 46) });
+          if (t > 48.8) safety(ctx, '层析液易挥发、有毒：通风处操作，用后塞紧', 1300, 880, { size: 28, alpha: seg(t, 48.8, 49.4) });
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '观察结果', dur: 46,
+      caps: [
+        [0.6, 4.6, '层析液沿着滤纸条慢慢上升'],
+        [4.8, 9.0, '色素随之扩散，渐渐分成{四条色素带}'],
+        [9.2, 13.0, '最上面：{胡萝卜素}，橙黄色'],
+        [13.2, 16.8, '第二条：{叶黄素}，黄色'],
+        [17.0, 20.8, '第三条：{叶绿素a}，蓝绿色'],
+        [21.0, 24.8, '最下面：{叶绿素b}，黄绿色'],
+        [25.0, 29.6, '色素带最宽的是叶绿素a，最窄的是胡萝卜素'],
+        [29.8, 34.2, '色素带的宽窄，反映色素{含量}的多少'],
+        [34.4, 39.0, '胡萝卜素和叶黄素，合称{类胡萝卜素}'],
+        [39.2, 45.2, '叶绿素约占 3/4，类胡萝卜素约占 1/4'],
+      ],
+      ev: [[1.0, 'whoosh', .4], [9.4, 'pop'], [13.4, 'pop'], [17.2, 'pop'], [21.2, 'pop'], [25.2, 'tick'], [34.6, 'ding', .5], [39.4, 'chime', .5]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const front = Math.sqrt(segL(t, .6, 9));
+        const shown = (t > 9.2) + (t > 13.2) + (t > 17) + (t > 21);
+        const r = swgChromaTube(ctx, 520, 150, { len: 700, w: 180, front, labels: shown / 4, colorNames: true, size: 30 });
+        if (t > .6 && t < 9) leaderLabel(ctx, '层析液前沿', r.x0, r.frontY, 300, r.frontY - 40, { size: 28, alpha: vis(t, .6, 9) });
+        if (t > 4.8) leaderLabel(ctx, '滤液细线（起点）', r.x0, r.lineY, 330, r.lineY + 70, { size: 28, alpha: seg(t, 4.8, 5.6) });
+        // 右：含量示意
+        if (t > 25) {
+          const a = seg(t, 25, 25.8);
+          card(ctx, 1000, 150, 860, 450, { title: '色素带宽窄 ↔ 含量（示意）', titleFill: C.greenL, alpha: a });
+          S30_PIG.forEach((p, i) => S30_bar(ctx, p, 1030, 260 + i * 84, seg(t, 25.4 + i * .3, 26.4 + i * .3), { alpha: a }));
+          if (t > 25.4) {
+            const ka = seg(t, 26.6, 27.4);
+            tag(ctx, '最宽', 1775, 428, { size: 26, color: C.teal, alpha: ka });
+            tag(ctx, '最窄', 1420, 260, { size: 26, color: C.orange, alpha: ka });
+          }
+        }
+        if (t > 34.4) {
+          const a = seg(t, 34.4, 35.2);
+          hlBox(ctx, 1015, 220, 830, 160, { color: C.gold, alpha: a });
+          tag(ctx, '类胡萝卜素 约 1/4', 1200, 680, { size: 32, color: C.gold, alpha: a });
+        }
+        if (t > 39.2) {
+          const a = seg(t, 39.2, 40);
+          hlBox(ctx, 1015, 388, 830, 160, { color: C.teal, alpha: a, dash: [14, 8] });
+          tag(ctx, '叶绿素 约 3/4', 1600, 680, { size: 32, color: C.teal, alpha: a });
+          txt(ctx, '叶绿素：叶绿素a + 叶绿素b', 1420, 770, { size: 28, color: C.sub, alpha: a });
+        }
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '为什么是这个顺序', dur: 32,
+      caps: [
+        [0.6, 5.0, '位置高低，取决于在层析液中的{溶解度}'],
+        [5.2, 9.6, '胡萝卜素溶解度最高，扩散最快，跑在最前'],
+        [9.8, 14.2, '叶绿素b溶解度最低，扩散最慢，落在最后'],
+        [14.4, 18.6, '规律：溶解度越高，扩散越快'],
+        [18.8, 22.4, '在滤纸条上的位置就越高'],
+        [22.6, 27.0, '位置看溶解度，宽窄看含量'],
+        [27.2, 31.4, '这是两件事，不要混在一起'],
+      ],
+      ev: [[1.0, 'pop'], [5.4, 'tick'], [10.0, 'tick'], [14.6, 'pop'], [22.8, 'ding', .6]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const r = swgChromaTube(ctx, 330, 150, { len: 700, w: 160, front: 1, labels: 1, size: 28 });
+        // 右：溶解度阶梯
+        const aR = seg(t, .6, 1.4) * (1 - seg(t, 22.6, 23.4));
+        if (aR > 0) {
+          card(ctx, 760, 140, 1100, 560, { title: '在层析液中的溶解度', titleFill: C.purpleL, alpha: aR });
+          arrow(ctx, 820, 660, 820, 230, { color: C.purple, w: 5, alpha: aR });
+          txt(ctx, '高', 860, 240, { size: 30, bold: true, color: C.purple, align: 'left', alpha: aR });
+          txt(ctx, '低', 860, 650, { size: 30, bold: true, color: C.purple, align: 'left', alpha: aR });
+          S30_PIG.forEach((p, i) => {
+            const y = 270 + i * 120, a = aR * seg(t, 1.2 + i * .4, 1.8 + i * .4);
+            line(ctx, r.x1 + 4, r.bands.find(b => b.key === p.key).y, 920, y, { color: C.grayL, w: 3, alpha: a * .0 });
+            txt(ctx, p.name, 920, y, { size: 32, bold: true, color: p.tc, align: 'left', alpha: a });
+            const s = ['溶解度最高 · 扩散最快', '', '', '溶解度最低 · 扩散最慢'][i];
+            if (i === 0 && t > 5.2) txt(ctx, s, 1140, y, { size: 30, color: C.ink, align: 'left', alpha: aR * seg(t, 5.2, 6) });
+            if (i === 3 && t > 9.8) txt(ctx, s, 1140, y, { size: 30, color: C.ink, align: 'left', alpha: aR * seg(t, 9.8, 10.6) });
+          });
+          if (t > 5.2 && t < 9.8) hlBox(ctx, 900, 230, 900, 80, { color: C.orange, alpha: aR * vis(t, 5.2, 9.8) });
+          if (t > 9.8 && t < 14.4) hlBox(ctx, 900, 590, 900, 80, { color: C.green, alpha: aR * vis(t, 9.8, 14.4) });
+        }
+        // 推理链（逐项出现）
+        if (t > 14.4) {
+          const yC = t < 22.6 ? 790 : 790;
+          S30_chain(ctx, [{ s: '溶解度高', color: C.purple }, { s: '扩散快', color: C.blue }, { s: '位置高', color: C.green }], 800, yC, 90, t, 14.6, { dt: 2.2 });
+        }
+        // 两件事
+        if (t > 22.6) {
+          const a = seg(t, 22.6, 23.4);
+          card(ctx, 780, 180, 500, 400, { title: '色素带的位置', titleFill: C.purpleL, alpha: a });
+          txt(ctx, '由溶解度决定', 1030, 330, { size: 36, bold: true, color: C.purple, alpha: a });
+          txt(ctx, '溶解度高 → 在上', 1030, 420, { size: 30, alpha: a });
+          txt(ctx, '溶解度低 → 在下', 1030, 490, { size: 30, alpha: a });
+          const b = seg(t, 23.4, 24.2);
+          card(ctx, 1340, 180, 500, 400, { title: '色素带的宽窄', titleFill: C.greenL, alpha: b });
+          txt(ctx, '由含量决定', 1590, 330, { size: 36, bold: true, color: C.green, alpha: b });
+          txt(ctx, '含量多 → 带宽', 1590, 420, { size: 30, alpha: b });
+          txt(ctx, '含量少 → 带窄', 1590, 490, { size: 30, alpha: b });
+        }
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 44,
+      caps: [
+        [0.6, 4.6, '几种常见的失败结果，原因在哪？'],
+        [4.8, 9.4, '① 层析液没过细线：色素溶进层析液'],
+        [9.6, 13.6, '滤纸条上几乎看不到色素带'],
+        [13.8, 18.6, '② 忘加碳酸钙：研磨时叶绿素被破坏'],
+        [18.8, 22.8, '下面两条叶绿素带又窄又浅'],
+        [23.0, 27.8, '③ 细线画得太粗：色素带变宽、相互重叠'],
+        [28.0, 32.6, '④ 用水代替无水乙醇提取'],
+        [32.8, 37.0, '色素不溶于水，几乎提不出来'],
+        [37.2, 43.2, '对照正常结果，找出是哪一步出了问题'],
+      ],
+      ev: [[1.0, 'pop'], [5.0, 'thud', .5], [14.0, 'thud', .5], [23.2, 'thud', .5], [28.2, 'thud', .5], [37.4, 'ding', .5]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const X = [260, 610, 960, 1310, 1660];
+        const cases = [
+          { t0: .6, name: '正常', why: '对照', ok: true, o: {} },
+          { t0: 4.8, name: '① 液面没过细线', why: '色素溶进层析液', o: { solvent: 120 } },
+          { t0: 13.8, name: '② 未加碳酸钙', why: '叶绿素被破坏', o: { mult: { ca: .3, cb: .3 } } },
+          { t0: 23.0, name: '③ 细线太粗', why: '色素带重叠', o: { lineW: 44 } },
+          { t0: 28.0, name: '④ 用水提取', why: '色素不溶于水', o: { mult: { car: .06, lut: .06, ca: .06, cb: .06 } } },
+        ];
+        cases.forEach((cs, i) => {
+          const a = seg(t, cs.t0, cs.t0 + .6); if (a <= 0) return;
+          const front = Math.sqrt(segL(t, cs.t0 + .4, cs.t0 + 3.4));
+          swgChromaTube(ctx, X[i], 170, Object.assign({ len: 520, w: 110, lineH: 70, solvent: 60, front, alpha: a }, cs.o));
+          txt(ctx, cs.name, X[i], 770, { size: 30, bold: true, color: cs.ok ? C.green : C.red, alpha: a });
+          txt(ctx, cs.why, X[i], 822, { size: 28, color: C.sub, alpha: a });
+          if (cs.ok) S30_ok(ctx, X[i] + 90, 120, 20, { alpha: a }); else S30_no(ctx, X[i] + 90, 120, 18, { alpha: seg(t, cs.t0 + 3, cs.t0 + 3.6) });
+        });
+        if (t > 37.2) hlBox(ctx, X[0] - 120, 90, 240, 770, { color: C.green, alpha: seg(t, 37.2, 38) });
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 22,
+      caps: [
+        [0.6, 4.8, '提取：用无水乙醇溶解色素'],
+        [5.0, 9.4, '二氧化硅助研磨，碳酸钙保护色素'],
+        [9.6, 13.8, '分离：细线细直齐，不能没入层析液'],
+        [14.0, 18.4, '从上到下：胡萝卜素、叶黄素、叶绿素a、b'],
+        [18.6, 21.6, '位置看溶解度，宽窄看含量'],
+      ],
+      ev: [[1.0, 'pop'], [5.2, 'tick'], [9.8, 'tick'], [14.2, 'tick'], [18.8, 'success', .6]],
+      draw(ctx, u, t) {
+        const rows = [
+          [0.6, '提取', '无水乙醇溶解色素', C.blue],
+          [5.0, '研磨', 'SiO₂ 助研磨；CaCO₃ 防止色素被破坏', C.brown],
+          [9.6, '分离', '滤液细线细、直、齐；不没入层析液', C.purple],
+          [14.0, '结果', '胡萝卜素、叶黄素、叶绿素a、叶绿素b', C.green],
+          [18.6, '原因', '位置 ← 溶解度；宽窄 ← 含量', C.orange],
+        ];
+        card(ctx, 100, 140, 1180, 700, { title: '绿叶中色素的提取和分离', titleFill: C.greenL, alpha: seg(t, .2, .8) });
+        rows.forEach((r, i) => {
+          const a = seg(t, r[0], r[0] + .6); if (a <= 0) return;
+          tag(ctx, r[1], 210, 270 + i * 120, { size: 32, color: r[3], alpha: a });
+          txt(ctx, r[2], 300, 270 + i * 120, { size: 34, align: 'left', alpha: a });
+        });
+        const k = seg(t, .4, 1.2);
+        swgChromaTube(ctx, 1520, 150, { len: 680, w: 160, front: 1, labels: seg(t, 14, 16), size: 28, alpha: k });
+      },
+    },
+  ],
+
+  /* ---------- 沙盒：纸层析 ---------- */
+  sandbox: {
+    title: '纸层析：改变操作，看色素带', hint: '先选好条件，点「开始层析」；色素带位置、宽窄、颜色均为示意模型',
+    controls: [
+      { key: 'ext', label: '提取用的溶剂', type: 'select', options: [['ethanol', '无水乙醇'], ['water', '水']], value: 'ethanol', reset: true },
+      { key: 'sio2', label: '加二氧化硅', type: 'toggle', value: true, reset: true },
+      { key: 'caco3', label: '加碳酸钙', type: 'toggle', value: true, reset: true },
+      { key: 'lw', label: '滤液细线', type: 'select', options: [['thin', '细'], ['mid', '较粗'], ['thick', '很粗']], value: 'thin', reset: true },
+      { key: 'draws', label: '画线次数', min: 1, max: 3, step: 1, value: 3, reset: true },
+      { key: 'cut', label: '滤纸条剪去两角', type: 'toggle', value: true, reset: true },
+      { key: 'sol', label: '层析液液面比细线（像素，示意）', min: -80, max: 30, step: 5, value: -45, reset: true },
+      { key: 'speed', label: '播放速度', min: .5, max: 3, step: .5, value: 1 },
+    ],
+    buttons: [
+      { label: '开始层析', action(P, S) { S.run = true; return S; } },
+      { label: '暂停', action(P, S) { S.run = false; return S; } },
+      { label: '重新开始', action(P, S) { return { tau: 0, run: false }; } },
+      { label: '直接看结果', action(P, S) { S.tau = 14; S.run = false; return S; } },
+    ],
+    init(P) { return { tau: 0, run: false }; },
+    update(P, S, dt) {
+      if (S.run) { S.tau += Math.min(dt, .1) * P.speed; if (S.tau >= 14) { S.tau = 14; S.run = false; } }
+      return S;
+    },
+    draw(ctx, P, S) {
+      const front = Math.sqrt(clamp(S.tau / 14));                 // 前沿距离 ∝ √时间（毛细上升，示意）
+      const lineH = 90, gap = 24, len = 700, w = 180, y0 = 140;
+      const stripBot = y0 + len - 6 - gap, lineY = stripBot - lineH;
+      const solvent = (y0 + len - 6) - (lineY - P.sol);              // 液面 = 细线位置 − sol（sol>0 表示液面高于细线）
+      const mult = S30_mult(P);
+      const r = swgChromaTube(ctx, 480, y0, { len, w, solvent, lineH, gap, lineW: S30_LINEW[P.lw], draws: Number(P.draws), cut: P.cut, mult, front, labels: front > .6 ? 1 : 0, colorNames: true, size: 28 });
+      note(ctx, '（示意模型）');
+      // 右：提取液 + 诊断
+      card(ctx, 960, 140, 900, 720, { title: '本次操作与结果', titleFill: C.grayL });
+      const extAmt = (mult.ca + mult.cb + mult.lut + mult.car) / S30_ALL_SUM * 4 / 4;
+      const tb = testTube(ctx, 1050, 240, { len: 220, w: 70, level: .55, liquid: chemMix(S30_ETHANOL, S30_EXTRACT, clamp(extAmt)), edge: C.gray });
+      txt(ctx, '提取液', 1050, 500, { size: 28, color: C.sub });
+      const msgs = [];
+      if (P.ext === 'water') msgs.push(['用水提取：色素不溶于水，提取液几乎无色', C.red]);
+      if (!P.sio2) msgs.push(['未加 SiO₂：研磨不充分，各条带都变浅', C.red]);
+      if (!P.caco3) msgs.push(['未加 CaCO₃：叶绿素被破坏，下面两条带浅、窄', C.red]);
+      if (r.submerged) msgs.push(['液面没过细线：色素溶进层析液', C.red]);
+      if (P.lw !== 'thin') msgs.push([P.lw === 'thick' ? '细线很粗：色素带变宽、相互重叠' : '细线较粗：色素带变宽', C.orange]);
+      if (Number(P.draws) < 3) msgs.push(['画线次数少：色素少，颜色浅', C.orange]);
+      if (!P.cut) msgs.push(['未剪两角：边缘扩散快，色素带弯曲', C.orange]);
+      if (!msgs.length) msgs.push(['操作规范：四条色素带清晰、整齐', C.green]);
+      msgs.slice(0, 6).forEach((m, i) => txt(ctx, '· ' + m[0], 1140, 240 + i * 62, { size: 28, color: m[1], align: 'left', bold: true, maxW: 700 }));
+      txt(ctx, '层析液液面：' + (r.submerged ? '没过（或碰到）细线' : '低于细线'), 1000, 700, { size: 30, align: 'left', bold: true, color: r.submerged ? C.red : C.green });
+      txt(ctx, front >= 1 ? '层析结束' : S.run ? '层析中……' : (S.tau > 0 ? '已暂停' : '点「开始层析」'), 1000, 780, { size: 30, align: 'left', color: C.sub });
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

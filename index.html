@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>高三生物复习 · 逐句互动演示动画</title>
+<style>
+:root{--bg:#F5F7FA;--card:#fff;--fg:#1B1F24;--sub:#4A5260;--line:#D5DAE1;--pri:#0B6E4F;--pri2:#E3F2EC}
+@media (prefers-color-scheme:dark){:root{--bg:#14171B;--card:#1E2227;--fg:#E8EBEF;--sub:#A3ABB6;--line:#343A42;--pri:#4CC59A;--pri2:#1D3A30}}
+*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.6 "Noto Sans CJK SC","PingFang SC","Microsoft YaHei",sans-serif;overflow-x:hidden}
+.wrap{max-width:1000px;margin:0 auto;padding:20px 16px 40px}
+a{color:var(--pri)}
+.back{display:inline-block;padding:10px 0;font-size:14px}
+h1{margin:4px 0 6px;font-size:26px}
+.intro{color:var(--sub);margin:0 0 14px}
+.tips{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 16px;margin-bottom:16px;font-size:15px;color:var(--sub)}
+.tips b{color:var(--fg)}
+kbd{border:1px solid var(--line);border-radius:4px;padding:0 5px;font-size:13px;background:var(--bg)}
+#q{width:100%;font:inherit;font-size:17px;padding:12px 14px;border:2px solid var(--line);border-radius:10px;background:var(--card);color:var(--fg);min-height:48px}
+#q:focus{outline:none;border-color:var(--pri)}
+nav{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0 4px}
+nav a{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:22px;background:var(--card);text-decoration:none;font-size:15px}
+section.book{margin-top:26px}
+section.book>h2{font-size:21px;margin:0 0 8px;border-left:6px solid var(--pri);padding-left:10px}
+details{background:var(--card);border:1px solid var(--line);border-radius:12px;margin:8px 0;overflow:hidden}
+summary{cursor:pointer;padding:12px 16px;min-height:48px;font-weight:bold;list-style:none;display:flex;justify-content:space-between;align-items:center;gap:8px}
+summary::-webkit-details-marker{display:none}
+summary .n{font-weight:normal;color:var(--sub);font-size:14px;white-space:nowrap}
+summary::after{content:"▾";color:var(--sub)}details[open] summary::after{content:"▴"}
+.ep{display:flex;align-items:center;gap:10px;padding:10px 16px;border-top:1px solid var(--line);flex-wrap:wrap}
+.ep .t{flex:1;min-width:200px}
+.ep .t b{font-size:16px}.ep .s{color:var(--sub);font-size:14px}
+.ep .m{color:var(--sub);font-size:13px}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 14px;border-radius:10px;text-decoration:none;font-size:15px;white-space:nowrap}
+.go{background:var(--pri);color:#fff}@media (prefers-color-scheme:dark){.go{color:#0E1A15}}
+.alt{border:1px solid var(--line);color:var(--fg)}
+.tag{display:inline-block;font-size:12px;padding:0 6px;border-radius:4px;background:var(--pri2);color:var(--pri);margin-left:4px;vertical-align:1px}
+#empty{display:none;color:var(--sub);padding:20px 0}
+footer{margin-top:40px;color:var(--sub);font-size:13px;border-top:1px solid var(--line);padding-top:14px}
+</style></head>
+<body><div class="wrap">
+<a class="back" href="https://shuyaogao.github.io/">← 返回 AI 教学演示总导览</a>
+<h1>高三生物复习 · 逐句互动演示动画</h1>
+<p class="intro" id="sum">覆盖高中生物学全部五册（必修 1、2，选择性必修 1、2、3），按教材章节排列。每集都是「一步一动」的逐句讲解：讲一句，点一下，画面只走这一句。</p>
+<div class="tips"><b>怎么用：</b>点「逐句讲」直接进入逐句模式——点画面或按 <kbd>空格</kbd> / <kbd>→</kbd> 讲下一句，<kbd>←</kbd> 退回上一句，<kbd>S</kbd> 切换逐句 / 连续播放，<kbd>F</kbd> 全屏。标「沙盒」的集可以自己调参数做实验。画面里标「示意」的数据是为讲解编的示意值。</div>
+<input id="q" type="search" placeholder="搜索知识点，如：减数分裂、光合作用、PCR" aria-label="搜索">
+<nav id="nav"></nav>
+<div id="list"></div>
+<p id="empty">没有找到相关的集，换个关键词试试。</p>
+<footer>Shuyao Gao · aSSIST University (Seoul School of Integrated Sciences and Technologies) · 서울과학종합대학원대학교<br>代码 MIT · 文档与教学素材 CC BY 4.0<br>依据《普通高中生物学课程标准（2017 年版 2025 年修订）》与人教版教材章节；片中例子与画面均为原创。</footer>
+</div>
+<script src="data.js"></script>
+<script>
+(function(){
+  var B = window.BOOKS, list = document.getElementById('list'), nav = document.getElementById('nav');
+  var esc = function(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;'); };
+  var mmss = function(d){ return Math.floor(d/60)+':'+String(d%60).padStart(2,'0'); };
+  var total = 0, secs = 0, html = '', nh = '';
+  B.forEach(function(b, bi){
+    var cnt = 0; b.chapters.forEach(function(c){ cnt += c.eps.length; });
+    nh += '<a href="#b'+bi+'">'+esc(b.key.replace('选择性必修','选必'))+'（'+cnt+'）</a>';
+    html += '<section class="book" id="b'+bi+'"><h2>'+esc(b.name)+'</h2>';
+    b.chapters.forEach(function(c){
+      html += '<details><summary><span>'+esc(c.name)+'</span><span class="n">'+c.eps.length+' 集</span></summary>';
+      c.eps.forEach(function(e){
+        total++; secs += e[3];
+        html += '<div class="ep" data-k="'+esc((e[1]+' '+e[2]+' '+c.name).toLowerCase())+'"><div class="t"><b>'+esc(e[1])+'</b>'+(e[5]?'<span class="tag">沙盒</span>':'')+
+          (e[2]?'<div class="s">'+esc(e[2])+'</div>':'')+'<div class="m">约 '+mmss(e[3])+' · '+e[4]+' 句</div></div>'+
+          '<a class="btn go" href="ep/'+e[0]+'.html#step">逐句讲</a>'+
+          (e[6]?'<a class="btn alt" href="ep/'+e[0]+'-旁白稿.html">旁白稿</a>':'')+'</div>';
+      });
+      html += '</details>';
+    });
+    html += '</section>';
+  });
+  list.innerHTML = html; nav.innerHTML = nh;
+  document.getElementById('sum').insertAdjacentHTML('beforeend', '共 '+total+' 集，合计约 '+Math.round(secs/60)+' 分钟。');
+  var q = document.getElementById('q');
+  q.addEventListener('input', function(){
+    var v = q.value.trim().toLowerCase(), any = false;
+    list.querySelectorAll('details').forEach(function(d){
+      var hit = 0;
+      d.querySelectorAll('.ep').forEach(function(r){ var ok = !v || r.dataset.k.indexOf(v) >= 0 || d.querySelector('summary span').textContent.toLowerCase().indexOf(v) >= 0; r.style.display = ok ? '' : 'none'; if (ok) hit++; });
+      d.style.display = hit ? '' : 'none'; d.open = !!v && hit > 0; if (hit) any = true;
+    });
+    list.querySelectorAll('section.book').forEach(function(s){ s.style.display = s.querySelector('details:not([style*="none"])') ? '' : 'none'; });
+    document.getElementById('empty').style.display = any ? 'none' : 'block';
+  });
+})();
+</script>
+</body></html>

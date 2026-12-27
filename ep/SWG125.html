@@ -1,0 +1,587 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>性状分离比的模拟实验 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG125 性状分离比的模拟实验（高中生物学 · 必修 2）
+ * 衔接 SWG003（分离定律：假说—演绎、电脑模拟）：本集只讲「小桶 + 彩球」这个模拟实验怎么做、为什么这样设计。
+ * 结构：问题引入 → 材料与对应关系 → 操作步骤（真抽样动画） → 统计结果（1 组 30 次 / 全班 12 组合计）
+ *       → 设计的讲究（规范表述 + 概率） → 检验：两桶总数不等 → 常见错误 → 小结
+ * 数字：全部来自 rng 真抽样，种子都是第一次就用的（rng(1) 全班 360 次，rng(2) 检验 400 次，rng(3) 错误二 400 次），没有挑选。
+ * 抽样方式：每次从甲桶的全部球中等可能抽一个、从乙桶等可能抽一个（下标 < D 球数 记为 D），记录后放回。 */
+
+/* ---------- 预计算：真抽样 ---------- */
+const S125_GT = (a, b) => (a === 'D' && b === 'D') ? 'DD' : (a === 'd' && b === 'd') ? 'dd' : 'Dd';
+function s125Run(seed, A, B, n, per = 0) {
+  const r = rng(seed), c = { DD: 0, Dd: 0, dd: 0 }, list = [], groups = [];
+  let g = { DD: 0, Dd: 0, dd: 0 };
+  for (let i = 0; i < n; i++) {
+    const ia = Math.floor(r() * (A[0] + A[1])), ib = Math.floor(r() * (B[0] + B[1]));
+    const a = ia < A[0] ? 'D' : 'd', b = ib < B[0] ? 'D' : 'd', gt = S125_GT(a, b);
+    c[gt]++; g[gt]++;
+    if (list.length < 8) list.push({ a, b, gt, ka: ia < A[0] ? ia : ia - A[0], kb: ib < B[0] ? ib : ib - B[0] });
+    if (per && (i + 1) % per === 0) { groups.push(g); g = { DD: 0, Dd: 0, dd: 0 }; }
+  }
+  return { c, list, groups, n };
+}
+const S125_CLASS = s125Run(1, [10, 10], [10, 10], 360, 30);      // 全班 12 组，每组 30 次
+const S125_G1 = S125_CLASS.groups[0], S125_TOT = S125_CLASS.c;
+const S125_EX = s125Run(2, [10, 10], [30, 30], 400).c;           // 检验：乙桶 D、d 各 30 个
+const S125_BAD = s125Run(3, [14, 6], [14, 6], 400).c;            // 错误二：桶内 14 D、6 d
+const s125Pct = (c, k) => fmtFixed(c[k] / (c.DD + c.Dd + c.dd) * 100, 1);
+const s125R = (c, k) => fmtFixed(c[k] / c.DD, 2);                // 以 DD 为 1 的比
+const S125_TALL = fmtFixed((S125_TOT.DD + S125_TOT.Dd) / S125_TOT.dd, 2);
+const S125_TH = { DD: .25, Dd: .5, dd: .25 };
+const S125_THBAD = { DD: .49, Dd: .42, dd: .09 };                // 0.7×0.7、2×0.7×0.3、0.3×0.3
+const S125_GCOL = { DD: C.blue, Dd: C.purple, dd: C.orange }, S125_GFILL = { DD: C.blueL, Dd: C.purpleL, dd: C.orangeL };
+
+/* ---------- 本集小部件 ---------- */
+// 个体（大圆 + 两个字母）
+function s125Cell(ctx, x, y, gt, o = {}) {
+  const r = o.r || 58;
+  circle(ctx, x, y, r, { fill: '#FFFFFF', color: gt.includes('D') ? C.green : C.orange, w: 5, alpha: o.alpha });
+  const sz = o.size || 46;
+  fml(ctx, gt[0], x - sz * .36, y, { size: sz, align: 'center', color: gt[0] === 'D' ? C.blue : C.orange, alpha: o.alpha });
+  fml(ctx, gt[1], x + sz * .36, y, { size: sz, align: 'center', color: gt[1] === 'D' ? C.blue : C.orange, alpha: o.alpha });
+}
+// 基因型文字（有色）
+const s125G = (ctx, gt, x, y, o = {}) => fml(ctx, gt, x, y, { size: o.size || 44, align: o.align || 'center', color: S125_GCOL[S125_GT(gt[0], gt[1])] || C.ink, alpha: o.alpha });
+// 一组结果的横向堆叠条
+function s125Stack(ctx, x, y, w, h, c, o = {}) {
+  const n = c.DD + c.Dd + c.dd; let cx = x;
+  ['DD', 'Dd', 'dd'].forEach(k => {
+    const pw = w * c[k] / n;
+    rect(ctx, cx, y, pw, h, { fill: S125_GFILL[k], color: null, alpha: o.alpha });
+    if (pw > 34) txt(ctx, String(c[k]), cx + pw / 2, y + h / 2 + 1, { size: o.size || 26, bold: true, color: S125_GCOL[k], font: 'math', alpha: o.alpha });
+    cx += pw;
+    line(ctx, cx, y, cx, y + h, { color: C.ink, w: 2, alpha: o.alpha });
+  });
+  rect(ctx, x, y, w, h, { color: o.color || C.ink, w: o.bw || 3, alpha: o.alpha });
+  // 1 : 2 : 1 的参考分界（虚线）
+  if (o.ref) [.25, .75].forEach(f => line(ctx, x + w * f, y - 6, x + w * f, y + h + 6, { color: C.red, w: 3, dash: [6, 5], alpha: o.alpha }));
+}
+
+/* ---------- 第 3 段：抓球动画的时间表 ---------- */
+const S125_AX = 290, S125_BX = 750, S125_BY = 820;
+const S125_BK = { wb: 200, wt: 280, h: 240, r: 20 };
+const S125_DRAWS = S125_CLASS.list.map((d, j) => {
+  if (j === 0) return { ...d, L: 5.2, M: 13.4, Rc: 17.8, R: 22.2, d: .8 };
+  const L = 27 + 1.7 * (j - 1);
+  return { ...d, L, M: L + .5, Rc: L + 1.0, R: L + 1.15, d: .42 };
+});
+// 第 j 次抓取时桶里的排布（每次摇匀换一种排布）
+const s125Seed = (j, side) => 2 * j + side + 1;
+function s125SlotOf(layout, g, k) { let m = -1; for (let i = 0; i < layout.length; i++) if (layout[i][2] === g && ++m === k) return i; return 0; }
+
+const EPISODE = {
+  id: 'SWG125', title: '性状分离比的模拟实验', subtitle: '小桶、彩球与 1 : 2 : 1',
+  subject: '生物学', stage: '高中', grade: '高一·必修2', outline: 'SWG-E13',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）·必修 2 遗传与进化 3.2.3：阐明有性生殖中基因的分离和自由组合使得子代的基因型和表型有多种可能，并可由此预测子代的遗传性状（教学提示：性状分离比的模拟实验）',
+  music: { seed: 125 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 23,
+      caps: [
+        [0.5, 4.4, '孟德尔的假说：F₁ 的遗传因子组成是 Dd'],
+        [4.6, 8.8, '形成配子时，D 和 d 彼此{分离}'],
+        [9.0, 13.2, '雌、雄配子都是 D : d ＝ 1 : 1'],
+        [13.4, 17.2, '受精时，雌雄配子{随机结合}'],
+        [17.4, 22.4, '能不能用小桶和彩球，{模拟}这个过程？'],
+      ],
+      ev: [[0.8, 'pop'], [5, 'whoosh', .5], [13.6, 'tick'], [17.6, 'chime']],
+      draw(ctx, u, t) {
+        const a0 = seg(t, .3, 1.1), dimK = t > 17.4 ? 1 - seg(t, 17.4, 18.2) : 1;
+        ctx.save(); ctx.globalAlpha *= dimK;
+        const PX = [560, 1360];
+        txt(ctx, '雌', PX[0] - 120, 190, { size: 32, bold: true, color: C.pink, alpha: a0 });
+        txt(ctx, '雄', PX[1] + 120, 190, { size: 32, bold: true, color: C.teal, alpha: a0 });
+        txt(ctx, 'F₁', 960, 190, { size: 44, bold: true, alpha: a0 });
+        txt(ctx, '×', 960, 260, { size: 56, bold: true, alpha: a0 });
+        PX.forEach(x => s125Cell(ctx, x, 210, 'Dd', { alpha: a0 }));
+        // 配子
+        const a1 = seg(t, 4.6, 5.8);
+        PX.forEach(x => {
+          [['D', -90], ['d', 90]].forEach(([g, dx]) => {
+            const k = seg(t, 4.6, 6.2);
+            arrow(ctx, x + dx * .3, 275, x + dx * .85, 400, { color: C.sub, w: 3, alpha: a1 });
+            s125Ball(ctx, lerp(x + dx * .3, x + dx, k), lerp(230, 450, k), g, { r: 30, alpha: a1 });
+          });
+          if (t > 9) txt(ctx, '1 : 1', x, 450, { size: 36, bold: true, font: 'math', color: C.ink, alpha: seg(t, 9, 9.8) });
+        });
+        txt(ctx, '配子', 960, 450, { size: 32, color: C.sub, alpha: a1 });
+        // 随机结合 → F₂
+        if (t > 13.4) {
+          const a2 = seg(t, 13.4, 14.4);
+          const F2 = [['DD', 660], ['Dd', 860], ['Dd', 1060], ['dd', 1260]];
+          const fem = [[470, 'D'], [650, 'd']], mal = [[1270, 'D'], [1450, 'd']];
+          F2.forEach(([gt, x], i) => {
+            const e = fem[i >> 1], m = mal[i & 1];
+            line(ctx, e[0], 485, x - 20, 640, { color: C.pink, w: 3, alpha: a2 * .9, dash: [10, 6] });
+            line(ctx, m[0], 485, x + 20, 640, { color: C.teal, w: 3, alpha: a2 * .9 });
+            s125Cell(ctx, x, 700, i === 2 ? 'Dd' : gt, { r: 54, size: 42, alpha: seg(t, 14 + i * .25, 14.8 + i * .25) });
+          });
+          txt(ctx, 'F₂', 500, 700, { size: 44, bold: true, alpha: a2 });
+          fml(ctx, 'DD:Dd:dd=1:2:1', 960, 830, { size: 44, align: 'center', alpha: seg(t, 15.4, 16.2) });
+        }
+        ctx.restore();
+        if (t > 17.4) {
+          const a3 = seg(t, 17.6, 18.6);
+          s125Bucket(ctx, 760, 640, { ...S125_BK, nD: 10, nd: 10, seed: 3, alpha: a3, label: '甲桶' });
+          s125Bucket(ctx, 1160, 640, { ...S125_BK, nD: 10, nd: 10, seed: 4, alpha: a3, label: '乙桶' });
+          tag(ctx, '用小桶和彩球模拟？', 960, 260, { size: 40, color: C.blue, alpha: seg(t, 18.4, 19.2) });
+        }
+      },
+    },
+
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '材料与对应关系', dur: 34,
+      caps: [
+        [0.5, 4.4, '准备两个小桶：甲桶和乙桶'],
+        [4.6, 9.0, '甲桶代表{雌性生殖器官}，乙桶代表{雄性生殖器官}'],
+        [9.2, 13.4, '桶里的彩球代表{配子}'],
+        [13.6, 18.0, '两种颜色的球：一种标 D，一种标 d'],
+        [18.2, 22.8, '每个桶里放 D 球、d 球{各 10 个}'],
+        [23.0, 27.4, '表示 F₁ 产生 D、d 两种配子，比例 1 : 1'],
+        [27.6, 33.0, '从两桶各抓一个球组合，就模拟了{受精}'],
+      ],
+      ev: [[0.8, 'pop'], [4.8, 'tick'], [9.4, 'tick'], [18.4, 'pop'], [27.8, 'ding', .6]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const ball = t > 9.2, kB = seg(t, 18.2, 19.4);
+        const nShow = t < 9.2 ? 0 : t < 18.2 ? 0 : Math.round(10 * kB);
+        [[360, '甲桶', '雌性生殖器官', 1, C.pink], [840, '乙桶', '雄性生殖器官', 2, C.teal]].forEach(([x, nm, sub, sd, col], i) => {
+          const a = seg(t, .4 + i * .3, 1.2 + i * .3);
+          s125Bucket(ctx, x, 740, { wb: 220, wt: 300, h: 260, r: 21, nD: nShow, nd: nShow, seed: sd, alpha: a, label: nm,
+            sub: t > 4.6 ? sub : null, labelColor: t > 4.6 ? col : C.ink, color: t > 4.6 ? col : C.sub });
+        });
+        // 两种球的样子
+        if (ball && t < 18.4) {
+          const a = vis(t, 9.2, 18.4);
+          s125Ball(ctx, 520, 250, 'D', { r: 34, alpha: a * seg(t, 13.6, 14.2) });
+          s125Ball(ctx, 680, 250, 'd', { r: 34, alpha: a * seg(t, 14.2, 14.8) });
+          txt(ctx, '彩球 ＝ 配子', 600, 170, { size: 34, bold: true, alpha: a });
+        }
+        if (t > 18.2) {
+          const a = seg(t, 19.4, 20.2);
+          ['甲', '乙'].forEach((nm, i) => {
+            const x = i ? 840 : 360;
+            fml(ctx, '10\\,D+10\\,d', x, 400, { size: 40, align: 'center', alpha: a });
+          });
+          if (t > 23) {
+            const b = seg(t, 23, 23.8);
+            rect(ctx, 190, 340, 820, 120, { color: C.green, w: 4, r: 14, alpha: b, dash: [12, 8] });
+            txt(ctx, 'D : d ＝ 1 : 1', 600, 300, { size: 36, bold: true, color: C.green, font: 'math', alpha: b });
+          }
+        }
+        // 右侧对应关系
+        const RX = 1150, rows = [
+          [0.5, '甲桶', '雌性生殖器官'], [4.6, '乙桶', '雄性生殖器官'], [9.2, '彩球', '配子'],
+          [13.6, 'D 球、d 球', '两种配子'], [27.6, '两球组合', '受精（合子的遗传因子组成）'],
+        ];
+        card(ctx, RX, 120, 720, 720, { title: '模拟物 → 代表的生物学含义', alpha: seg(t, .4, 1.2) });
+        rows.forEach(([t0, a, b], i) => {
+          const k = seg(t, t0 + .2, t0 + 1), y = 240 + i * 118;
+          if (k <= 0) return;
+          txt(ctx, a, RX + 40, y, { size: 32, bold: true, align: 'left', alpha: k });
+          arrow(ctx, RX + 240, y, RX + 310, y, { color: C.sub, w: 4, alpha: k });
+          txt(ctx, b, RX + 330, y, { size: i === 4 ? 28 : 32, align: 'left', color: C.blue, alpha: k, maxW: 370 });
+        });
+      },
+    },
+
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '操作步骤', dur: 46,
+      caps: [
+        [0.5, 4.4, '第一步：摇动小桶，让彩球{充分混合}'],
+        [4.6, 8.8, '第二步：从两个桶里{各随机抓一个}'],
+        [9.0, 13.0, '抓的时候不看、不挑'],
+        [13.2, 17.4, '第三步：两个球放在一起，看字母组合'],
+        [17.6, 21.8, `这一次是 ${S125_DRAWS[0].a}${S125_DRAWS[0].b}，在表里记一笔`],
+        [22.0, 26.6, '第四步：把球{放回原来的桶}，再摇匀'],
+        [26.8, 31.0, '然后重复：摇匀、抓取、记录、放回'],
+        [31.2, 35.6, '一个小组至少重复 {30 次}'],
+        [35.8, 40.4, 'dD 和 Dd 是同一种组合，都记作 Dd'],
+        [40.6, 45.4, '组合只有三种：DD、Dd、dd'],
+      ],
+      ev: [[0.8, 'swish', .5], [5.4, 'pop'], [13.6, 'click'], [17.9, 'tick'], [22.4, 'pop'], [23.4, 'swish', .5]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        // 当前是第几次抓取
+        let j = 0; S125_DRAWS.forEach((d, i) => { if (t >= d.L - .1) j = i; });
+        const D = S125_DRAWS[j];
+        const shakeK = t < 4.2 ? vis(t, .6, 4.2) : (t > 23.2 && t < 26.2) ? vis(t, 23.2, 26.2) : (t > 26.4 && t < 39 && t < D.L) ? .6 : 0;
+        // 本次抓取前用新排布（上一次放回后摇匀）
+        const seedJ = (t < 23.2 && j === 0) ? 0 : (j === 0 ? 1 : j);
+        const opts = side => ({ ...S125_BK, nD: 10, nd: 10, seed: s125Seed(seedJ, side), shake: shakeK, t });
+        const LA = s125BucketLayout(S125_AX, S125_BY, opts(0)), LB = s125BucketLayout(S125_BX, S125_BY, opts(1));
+        const iA = s125SlotOf(LA, D.a, D.ka), iB = s125SlotOf(LB, D.b, D.kb);
+        const out = t >= D.L && t < D.R + D.d;
+        s125Bucket(ctx, S125_AX, S125_BY, { ...opts(0), hide: out ? [iA] : [], label: '甲桶（雌）', labelColor: C.pink, color: C.pink });
+        s125Bucket(ctx, S125_BX, S125_BY, { ...opts(1), hide: out ? [iB] : [], label: '乙桶（雄）', labelColor: C.teal, color: C.teal });
+        if (out) {
+          const up = 470, CX = 520, CY = 330;
+          const kL = seg(t, D.L, D.L + D.d), kM = seg(t, D.M, D.M + D.d), kR = seg(t, D.R, D.R + D.d);
+          const pos = (slot, bx, dx) => {
+            const p1 = [slot[0], slot[1]], p2 = [bx, up], p3 = [CX + dx, CY];
+            let p = kL < 1 ? lerp2(p1, p2, kL) : kM < 1 ? lerp2(p2, p3, kM) : p3;
+            if (kR > 0) p = kR < .5 ? lerp2(p3, p2, kR * 2) : lerp2(p2, p1, kR * 2 - 1);
+            return p;
+          };
+          const pa = pos(LA[iA], S125_AX, -30), pb = pos(LB[iB], S125_BX, 30);
+          s125Ball(ctx, pa[0], pa[1], D.a, { r: 20 }); s125Ball(ctx, pb[0], pb[1], D.b, { r: 20 });
+          if (kM >= 1 && kR <= 0) {
+            txt(ctx, '组合', 520, 270, { size: 28, color: C.sub });
+            if (t > D.Rc - .2) s125G(ctx, D.gt, 520, 400, { size: 44 });
+          }
+        }
+        // 右上：步骤
+        const steps = ['摇动小桶，使彩球充分混合', '从两桶中各随机抓取一个', '组合在一起，记下字母组合', '放回原来的小桶，摇匀', '重复 30 次以上'];
+        const act = t < 4.6 ? 0 : t < 13.2 ? 1 : t < 22 ? 2 : t < 26.8 ? 3 : 4;
+        card(ctx, 1040, 100, 820, 400, { alpha: seg(t, .3, 1) });
+        steps.forEach((s, i) => {
+          const y = 150 + i * 72, on = i === act, a = seg(t, .3 + i * .15, 1 + i * .15);
+          circle(ctx, 1090, y, 24, { fill: on ? C.blue : C.grayL, color: on ? C.blue : C.gray, w: 3, alpha: a });
+          txt(ctx, String(i + 1), 1090, y + 1, { size: 28, bold: true, color: on ? '#FFFFFF' : C.sub, alpha: a });
+          txt(ctx, s, 1132, y, { size: 32, bold: on, align: 'left', color: on ? C.ink : C.sub, alpha: a });
+        });
+        // 右下：记录
+        const rec = S125_DRAWS.filter(d => t >= d.Rc);
+        txt(ctx, `记录（已抓 ${rec.length} 次）`, 1040, 552, { size: 30, bold: true, align: 'left' });
+        rec.forEach((d, i) => {
+          const x = 1080 + (i % 4) * 200, y = 620 + Math.floor(i / 4) * 80;
+          rect(ctx, x - 20, y - 32, 180, 64, { fill: '#FFFFFF', color: C.gray, w: 2, r: 10 });
+          fml(ctx, d.a + d.b, x + 40, y, { size: 36, align: 'center' });
+          txt(ctx, '→', x + 88, y, { size: 28, color: C.sub });
+          s125G(ctx, d.gt, x + 128, y, { size: 36 });
+          if (t > 35.8 && t < 40.4 && d.a === 'd' && d.b === 'D') rect(ctx, x - 24, y - 36, 188, 72, { color: C.orange, w: 4, r: 12 });
+        });
+        if (rec.length) {
+          const cnt = { DD: 0, Dd: 0, dd: 0 }; rec.forEach(d => cnt[d.gt]++);
+          ['DD', 'Dd', 'dd'].forEach((g, i) => {
+            const x = 1100 + i * 260, hl = t > 40.6;
+            s125G(ctx, g, x, 820, { size: 40 });
+            txt(ctx, `${cnt[g]} 次`, x + 60, 820, { size: 30, bold: true, align: 'left', color: S125_GCOL[g] });
+            if (hl) hlBox(ctx, x - 50, 790, 200, 60, { color: S125_GCOL[g], w: 3, alpha: seg(t, 40.6, 41.2) });
+          });
+        }
+      },
+    },
+
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '统计结果', dur: 44,
+      caps: [
+        [0.5, 4.6, `第 1 组 30 次：DD ${S125_G1.DD}、Dd ${S125_G1.Dd}、dd ${S125_G1.dd}`],
+        [4.8, 9.0, '不太像 1 : 2 : 1，是实验失败了吗？'],
+        [9.2, 13.4, '不是。次数少，{偶然因素}影响大'],
+        [13.6, 18.0, '全班 12 个小组，结果各不相同'],
+        [18.2, 22.6, '把 12 组的数据{合起来}：一共 360 次'],
+        [22.8, 27.6, `DD ${S125_TOT.DD} 次，Dd ${S125_TOT.Dd} 次，dd ${S125_TOT.dd} 次`],
+        [27.8, 32.6, `约 1 : ${s125R(S125_TOT, 'Dd')} : ${s125R(S125_TOT, 'dd')}，接近 {1:2:1}`],
+        [32.8, 37.6, `高茎 : 矮茎 ≈ ${S125_TALL} : 1，接近 3 : 1`],
+        [37.8, 43.0, '统计的次数越多，越接近{理论比例}'],
+      ],
+      ev: [[0.8, 'pop'], [5.2, 'tick'], [13.8, 'whoosh', .5], [18.4, 'ding', .6], [28, 'chime', .6]],
+      draw(ctx, u, t) {
+        // 左：各组堆叠条
+        const X = 250, Y0 = 150, RW = 520, RH = 36, DY = 50;
+        txt(ctx, '各小组 30 次的结果', X + RW / 2, 110, { size: 30, bold: true, alpha: seg(t, .3, 1) });
+        S125_CLASS.groups.forEach((g, i) => {
+          const a = i === 0 ? seg(t, .3, 1) : seg(t, 13.8 + i * .3, 14.4 + i * .3);
+          if (a <= 0) return;
+          const y = Y0 + i * DY;
+          txt(ctx, `第 ${i + 1} 组`, X - 16, y + RH / 2, { size: 26, align: 'right', color: C.sub, alpha: a });
+          s125Stack(ctx, X, y, RW, RH, g, { alpha: a, color: i === 0 && t < 18.2 ? C.orange : C.ink, bw: i === 0 && t < 18.2 ? 4 : 3, ref: true });
+        });
+        if (t > 18.2) {
+          const a = seg(t, 18.4, 19.2), y = Y0 + 12 * DY + 18;
+          txt(ctx, '合计', X - 16, y + 24, { size: 30, bold: true, align: 'right', alpha: a });
+          s125Stack(ctx, X, y, RW, 48, S125_TOT, { alpha: a, size: 28, color: C.orange, bw: 4, ref: true });
+        }
+        // 图例
+        const la = seg(t, .3, 1);
+        txt(ctx, '红色虚线：1 : 2 : 1 的分界', X, 870, { size: 26, color: C.red, align: 'left', alpha: la });
+        // 右：频率柱
+        const cur = t < 18.2 ? S125_G1 : S125_TOT;
+        const k = t < 18.2 ? seg(t, .6, 2) : seg(t, 18.4, 20);
+        const title = t < 18.2 ? '第 1 组（30 次）' : '全班合计（360 次）';
+        txt(ctx, title, 1420, 110, { size: 32, bold: true });
+        s125FreqBars(ctx, 1140, 200, 560, 470, cur, { theory: t > 4.8 ? S125_TH : null, ymax: .6, k });
+        if (t > 4.8 && t < 27.8) txt(ctx, '红色虚线 ＝ 理论值 25%、50%、25%', 1420, 830, { size: 26, color: C.red, alpha: vis(t, 4.8, 27.8) });
+        if (t > 27.8) {
+          const a = seg(t, 27.8, 28.6);
+          fmlCard(ctx, `DD:Dd:dd\\approx 1:${s125R(S125_TOT, 'Dd')}:${s125R(S125_TOT, 'dd')}`, 1420, 840, { size: 40, color: C.green, alpha: a });
+        }
+        if (t > 9.2 && t < 13.6) tag(ctx, '次数少 → 偶然误差大', 1420, 300, { size: 32, color: C.orange, alpha: vis(t, 9.2, 13.6) });
+      },
+    },
+
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '设计的讲究', dur: 47,
+      caps: [
+        [0.5, 4.4, '这个模拟实验，每个细节都有讲究'],
+        [4.6, 9.4, '① 每个桶里 D、d 数量{相等}'],
+        [9.6, 14.2, '对应 F₁ 产生 D、d 两种配子，{比例 1 : 1}'],
+        [14.4, 19.0, '② 两个桶的球总数{可以不相等}'],
+        [19.2, 24.0, '因为雄配子一般比雌配子{多得多}'],
+        [24.2, 28.8, '③ 抓取后{放回}原桶，并且摇匀'],
+        [29.0, 33.8, '保证每次抓到 D、d 的机会都是 1/2'],
+        [34.0, 38.4, '④ 随机抓取，对应雌雄配子{随机结合}'],
+        [38.6, 42.4, '所以 DD 的概率：1/2 × 1/2 ＝ 1/4'],
+        [42.6, 46.6, 'Dd 有两种来路，共 1/2；dd 是 1/4'],
+      ],
+      ev: [[4.8, 'tick'], [14.6, 'tick'], [24.4, 'tick'], [34.2, 'tick'], [38.8, 'ding', .6]],
+      draw(ctx, u, t) {
+        const rows = [
+          [4.6, 9.6, '每桶 D、d 数量相等', 'F₁ 产生 D、d 配子 1 : 1'],
+          [14.4, 19.2, '两桶球的总数可以不等', '雄配子一般多于雌配子'],
+          [24.2, 29.0, '抓后放回原桶、摇匀', '每次抓到 D、d 的概率都是 1/2'],
+          [34.0, 34.6, '从两桶中随机抓取', '雌雄配子随机结合'],
+        ];
+        txt(ctx, '实验操作', 370, 120, { size: 30, bold: true, color: C.sub, alpha: seg(t, .4, 1.2) });
+        txt(ctx, '模拟的含义', 920, 120, { size: 30, bold: true, color: C.sub, alpha: seg(t, .4, 1.2) });
+        rows.forEach(([t0, t1, a, b], i) => {
+          const y = 170 + i * 150, ka = seg(t, t0, t0 + .7), kb = seg(t, t1, t1 + .7);
+          if (ka <= 0) return;
+          const on = t >= t0 && (i === 3 ? t < 38.6 : t < rows[i + 1][0]);
+          rect(ctx, 100, y, 540, 110, { fill: on ? C.blueL : '#FFFFFF', color: C.blue, w: on ? 4 : 3, r: 14, alpha: ka });
+          circle(ctx, 140, y + 55, 22, { fill: C.blue, color: null, alpha: ka });
+          txt(ctx, String(i + 1), 140, y + 56, { size: 28, bold: true, color: '#FFFFFF', alpha: ka });
+          txt(ctx, a, 180, y + 55, { size: 32, bold: true, align: 'left', alpha: ka });
+          if (kb > 0) {
+            arrow(ctx, 650, y + 55, 700, y + 55, { color: C.sub, w: 4, alpha: kb });
+            rect(ctx, 710, y, 460, 110, { fill: on ? C.greenL : '#FFFFFF', color: C.green, w: on ? 4 : 3, r: 14, alpha: kb });
+            txt(ctx, b, 940, y + 55, { size: 30, bold: true, color: C.green, alpha: kb, maxW: 430 });
+          }
+        });
+        // 右：概率方格
+        if (t > 34) {
+          const a = seg(t, 34.2, 35);
+          const X = 1420, Y = 210, cs = 130;
+          txt(ctx, '乙桶（雄配子）', X + cs, Y - 70, { size: 28, bold: true, color: C.teal, alpha: a });
+          txt(ctx, '甲桶', X - 120, Y + 60 + cs / 2, { size: 28, bold: true, color: C.pink, alpha: a });
+          txt(ctx, '（雌）', X - 120, Y + 100 + cs / 2, { size: 28, bold: true, color: C.pink, alpha: a });
+          ['D', 'd'].forEach((g, i) => {
+            s125Ball(ctx, X + cs * (i + .5), Y - 18, g, { r: 24, alpha: a });
+            s125Ball(ctx, X - 36, Y + 30 + cs * (i + .5), g, { r: 24, alpha: a });
+            txt(ctx, '1/2', X + cs * (i + .5) + 50, Y - 18, { size: 26, color: C.sub, font: 'math', alpha: a });
+          });
+          [['DD', 'Dd'], ['Dd', 'dd']].forEach((row, i) => row.forEach((gt, jj) => {
+            const x = X + jj * cs, y = Y + 30 + i * cs, kk = seg(t, 38.6 + (i * 2 + jj) * .5, 39.2 + (i * 2 + jj) * .5);
+            const hl = (t > 38.6 && t < 42.6 && gt === 'DD') || (t > 42.6 && gt === 'Dd');
+            rect(ctx, x, y, cs, cs, { fill: kk > 0 ? S125_GFILL[gt] : '#FFFFFF', color: C.ink, w: 3, alpha: a });
+            if (kk > 0) {
+              s125G(ctx, i === 1 && jj === 0 ? 'dD' : gt, x + cs / 2, y + cs / 2 - 16, { size: 40, alpha: kk });
+              txt(ctx, '1/4', x + cs / 2, y + cs / 2 + 30, { size: 28, color: C.sub, font: 'math', alpha: kk });
+            }
+            if (hl) hlBox(ctx, x + 4, y + 4, cs - 8, cs - 8, { color: C.orange, w: 5 });
+          }));
+          if (t > 38.6) fml(ctx, 'DD:\\frac{1}{2}\\times \\frac{1}{2}=\\frac{1}{4}', 1550, 600, { size: 44, align: 'center', alpha: seg(t, 38.8, 39.6) });
+          if (t > 42.6) fml(ctx, 'DD:Dd:dd=1:2:1', 1550, 720, { size: 44, align: 'center', color: C.green, alpha: seg(t, 42.8, 43.6) });
+        }
+      },
+    },
+
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '检验：两桶总数不等', dur: 30,
+      caps: [
+        [0.5, 4.8, '检验一下：乙桶换成 D、d {各 30 个}'],
+        [5.0, 9.4, '甲桶不变，还是 D、d 各 10 个'],
+        [9.6, 14.0, '想一想：结果还会接近 1 : 2 : 1 吗？'],
+        [14.2, 18.8, `抓 400 次：DD ${S125_EX.DD}，Dd ${S125_EX.Dd}，dd ${S125_EX.dd}`],
+        [19.0, 23.6, `频率 ${s125Pct(S125_EX, 'DD')}%、${s125Pct(S125_EX, 'Dd')}%、${s125Pct(S125_EX, 'dd')}%`],
+        [23.8, 29.0, '仍接近 1 : 2 : 1。关键是桶内的{比例}'],
+      ],
+      ev: [[0.8, 'pop'], [9.8, 'tick'], [14.4, 'ding', .6]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        s125Bucket(ctx, 300, 760, { wb: 200, wt: 270, h: 240, r: 20, nD: 10, nd: 10, seed: 7, label: '甲桶（雌）', sub: '10 D ＋ 10 d', labelColor: C.pink, color: C.pink, alpha: seg(t, .3, 1) });
+        const kB = seg(t, .6, 2.4), nB = 10 + Math.round(20 * kB);
+        s125Bucket(ctx, 760, 760, { wb: 300, wt: 380, h: 320, r: 17, nD: nB, nd: nB, seed: 8, label: '乙桶（雄）', sub: `${nB} D ＋ ${nB} d`, labelColor: C.teal, color: C.teal });
+        if (t > 9.6 && t < 14.2) tag(ctx, '还是 1 : 2 : 1 吗？', 1420, 400, { size: 40, color: C.blue, alpha: vis(t, 9.6, 14.2) });
+        if (t > 14.2) {
+          const k = seg(t, 14.4, 16.4);
+          txt(ctx, '抓 400 次（有放回）', 1420, 120, { size: 32, bold: true, alpha: seg(t, 14.2, 14.8) });
+          s125FreqBars(ctx, 1140, 200, 560, 470, S125_EX, { theory: S125_TH, k, alpha: seg(t, 14.2, 14.8) });
+        }
+        if (t > 23.8) {
+          const a = seg(t, 23.8, 24.6);
+          rect(ctx, 130, 160, 800, 90, { fill: C.greenL, color: C.green, w: 4, r: 14, alpha: a });
+          txt(ctx, '两桶内都是 D : d ＝ 1 : 1，总数不同没关系', 530, 205, { size: 30, bold: true, color: C.green, alpha: a });
+        }
+      },
+    },
+
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 34,
+      caps: [
+        [0.5, 4.6, '错误一：抓出来的球{不放回}'],
+        [4.8, 9.4, '比如甲桶已经被抓走 5 个 D 球'],
+        [9.6, 14.2, '剩下 5 个 D、10 个 d，抓到 D 只有 1/3'],
+        [14.4, 18.4, '配子比例变了，模拟就不准了'],
+        [18.6, 23.0, '错误二：桶里 D 球 14 个、d 球只有 6 个'],
+        [23.2, 28.0, `抓 400 次：dd 只占 ${s125Pct(S125_BAD, 'dd')}%，远低于 25%`],
+        [28.2, 33.2, '这已经不是在模拟 Dd 产生的配子了'],
+      ],
+      ev: [[0.8, 'pop'], [9.8, 'thud', .5], [18.8, 'pop'], [23.4, 'thud', .5]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        if (t < 18.6) {
+          const a = vis(t, 0, 18.6, .3);
+          txt(ctx, '错误一：不放回', 960, 120, { size: 40, bold: true, color: C.red, alpha: a });
+          const kOut = seg(t, 4.8, 6.4), n = 10 - Math.round(5 * kOut);
+          s125Bucket(ctx, 420, 780, { wb: 220, wt: 300, h: 260, r: 21, nD: n, nd: 10, seed: 11, label: '甲桶', sub: `剩 ${n} D ＋ 10 d`, alpha: a });
+          // 桌上被拿走的 D 球
+          for (let i = 0; i < 10 - n; i++) s125Ball(ctx, 700 + i * 54, 760, 'D', { r: 22, alpha: a });
+          if (t > 4.8) txt(ctx, '抓出后没放回', 808, 690, { size: 30, color: C.sub, alpha: a * seg(t, 5, 5.6) });
+          if (t > 9.6) {
+            const b = seg(t, 9.6, 10.4) * a;
+            fml(ctx, '\\frac{5}{5+10}=\\frac{1}{3}', 1400, 440, { size: 56, align: 'center', color: C.red, alpha: b });
+            txt(ctx, '抓到 D 的概率', 1400, 330, { size: 32, bold: true, alpha: b });
+            txt(ctx, '（不再是 1/2）', 1400, 540, { size: 30, color: C.sub, alpha: b });
+            crossMark(ctx, 1640, 440, 56, { alpha: b });
+          }
+          if (t > 14.4) tag(ctx, '正确：抓后放回原桶，摇匀再抓', 1400, 680, { size: 32, color: C.green, alpha: seg(t, 14.4, 15) * a });
+        } else {
+          const a = seg(t, 18.6, 19.3);
+          txt(ctx, '错误二：桶内两种球数量不等', 960, 120, { size: 40, bold: true, color: C.red, alpha: a });
+          s125Bucket(ctx, 270, 780, { ...S125_BK, nD: 14, nd: 6, seed: 12, label: '甲桶', sub: '14 D ＋ 6 d', alpha: a });
+          s125Bucket(ctx, 680, 780, { ...S125_BK, nD: 14, nd: 6, seed: 13, label: '乙桶', sub: '14 D ＋ 6 d', alpha: a });
+          if (t > 23.2) {
+            const k = seg(t, 23.4, 25.2), b = seg(t, 23.2, 23.8);
+            s125FreqBars(ctx, 1140, 220, 560, 450, S125_BAD, { theory: S125_TH, k, alpha: b, ymax: .6 });
+            txt(ctx, '红色虚线：1 : 2 : 1 的理论值', 1420, 830, { size: 26, color: C.red, alpha: b });
+            if (k >= 1) crossMark(ctx, 1760, 560, 50, { alpha: seg(t, 25.2, 25.8) });
+          }
+        }
+      },
+    },
+
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 23,
+      caps: [
+        [0.5, 4.6, '小桶代表雌、雄生殖器官，彩球代表配子'],
+        [4.8, 9.0, '每桶 D、d 相等，模拟配子 D : d ＝ 1 : 1'],
+        [9.2, 13.4, '随机抓取、组合，模拟雌雄配子随机结合'],
+        [13.6, 17.8, '放回、摇匀、多次重复，统计才可靠'],
+        [18.0, 22.4, '结果 DD : Dd : dd 接近 {1 : 2 : 1}'],
+      ],
+      ev: [[0.8, 'pop'], [5, 'tick'], [9.4, 'tick'], [13.8, 'tick'], [18.2, 'chime']],
+      draw(ctx, u, t) {
+        const items = [
+          [0.5, '小桶 ＝ 雌、雄生殖器官；彩球 ＝ {配子}', C.blue],
+          [4.8, '每桶 D、d 数量{相等}（两桶总数可不等）', C.green],
+          [9.2, '随机抓取、组合 ＝ 雌雄配子{随机结合}', C.purple],
+          [13.6, '抓后{放回}、摇匀；{多次重复}、合并统计', C.orange],
+        ];
+        items.forEach(([t0, s, col], i) => {
+          const b = seg(t, t0, t0 + .7), y = 190 + i * 130;
+          if (b <= 0) return;
+          circle(ctx, 200, y, 30, { fill: col, color: col, w: 3, alpha: b });
+          txt(ctx, String(i + 1), 200, y + 1, { size: 32, bold: true, color: '#FFFFFF', alpha: b });
+          rich(ctx, s, 260, y, { size: 40, align: 'left', hl: col, alpha: b });
+        });
+        if (t > 18) fmlCard(ctx, 'DD:Dd:dd\\approx 1:2:1', 960, 780, { size: 52, color: C.green, alpha: seg(t, 18, 18.8) });
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: '小桶抓球模拟器', hint: '设置两桶里 D、d 球的个数，选择是否放回，点按钮抓球；红色虚线是按桶内比例算出的理论频率',
+    controls: [
+      { key: 'aD', label: '甲桶 D 球', min: 1, max: 30, step: 1, value: 10, reset: true, fmt: v => String(v) },
+      { key: 'ad', label: '甲桶 d 球', min: 1, max: 30, step: 1, value: 10, reset: true, fmt: v => String(v) },
+      { key: 'bD', label: '乙桶 D 球', min: 1, max: 30, step: 1, value: 10, reset: true, fmt: v => String(v) },
+      { key: 'bd', label: '乙桶 d 球', min: 1, max: 30, step: 1, value: 10, reset: true, fmt: v => String(v) },
+      { key: 'back', label: '抓后放回', type: 'toggle', value: true, reset: true },
+      { key: 'seed', label: '随机种子', min: 1, max: 99, step: 1, value: 1, reset: true, fmt: v => String(v) },
+    ],
+    buttons: [
+      { label: '抓 1 次', action(P, S) { s125SbDraw(P, S, 1); } },
+      { label: '抓 10 次', action(P, S) { s125SbDraw(P, S, 10); } },
+      { label: '抓 100 次', action(P, S) { s125SbDraw(P, S, 100); } },
+      { label: '抓 1000 次', action(P, S) { s125SbDraw(P, S, 1000); }, hidden: P => !P.back },
+    ],
+    init(P) { return { r: rng(P.seed), n: 0, c: { DD: 0, Dd: 0, dd: 0 }, A: [P.aD, P.ad], B: [P.bD, P.bd], last: null, empty: false, mix: 1 }; },
+    draw(ctx, P, S) {
+      const tot = Math.max(S.A[0] + S.A[1], S.B[0] + S.B[1]);
+      const r = tot > 40 ? 15 : tot > 24 ? 18 : 21;
+      const bk = { wb: 280, wt: 360, h: 330, r };
+      s125Bucket(ctx, 260, 720, { ...bk, nD: S.A[0], nd: S.A[1], seed: S.mix * 2 + 1, label: '甲桶（雌）', sub: `${S.A[0]} D ＋ ${S.A[1]} d`, labelColor: C.pink, color: C.pink });
+      s125Bucket(ctx, 680, 720, { ...bk, nD: S.B[0], nd: S.B[1], seed: S.mix * 2 + 2, label: '乙桶（雄）', sub: `${S.B[0]} D ＋ ${S.B[1]} d`, labelColor: C.teal, color: C.teal });
+      if (S.last) {
+        txt(ctx, '刚抓到', 470, 150, { size: 28, color: C.sub });
+        s125Ball(ctx, 430, 215, S.last[0], { r: 30 }); s125Ball(ctx, 510, 215, S.last[1], { r: 30 });
+        txt(ctx, '→', 570, 215, { size: 32, color: C.sub });
+        s125G(ctx, S125_GT(S.last[0], S.last[1]), 640, 215, { size: 44 });
+      }
+      // 理论频率（按最初的桶内比例，有放回）
+      const pA = P.aD / (P.aD + P.ad), pB = P.bD / (P.bD + P.bd);
+      const th = { DD: pA * pB, Dd: pA * (1 - pB) + (1 - pA) * pB, dd: (1 - pA) * (1 - pB) };
+      s125FreqBars(ctx, 1110, 200, 600, 430, S.c, { theory: th, ymax: 1, ticks: [0, .25, .5, .75, 1], pct: S.n > 0, k: 1 });
+      readout(ctx, '已抓 n', String(S.n), 1000, 800, { minW: 260 });
+      const rs = S.n === 0 || S.c.DD === 0 ? '—' : `1 : ${fmtFixed(S.c.Dd / S.c.DD, 2)} : ${fmtFixed(S.c.dd / S.c.DD, 2)}`;
+      readout(ctx, 'DD : Dd : dd ≈', rs, 1290, 800, { minW: 560, vcolor: C.blue });
+      txt(ctx, `理论：${fmtFixed(th.DD * 100, 1)}%、${fmtFixed(th.Dd * 100, 1)}%、${fmtFixed(th.dd * 100, 1)}%`, 1410, 140, { size: 28, color: C.red });
+      if (S.empty) tag(ctx, '有桶空了：不放回的话，抓不了几次！', 470, 870, { size: 30, color: C.red });
+      else if (!P.back) txt(ctx, '不放回：桶里的球越抓越少，比例在变', 470, 870, { size: 28, color: C.orange });
+    },
+  },
+};
+
+/* 沙盒：抓 k 次 */
+function s125SbDraw(P, S, k) {
+  for (let i = 0; i < k && S.n < 200000; i++) {
+    const nA = S.A[0] + S.A[1], nB = S.B[0] + S.B[1];
+    if (nA === 0 || nB === 0) { S.empty = true; break; }
+    const ia = Math.floor(S.r() * nA), ib = Math.floor(S.r() * nB);
+    const a = ia < S.A[0] ? 'D' : 'd', b = ib < S.B[0] ? 'D' : 'd';
+    S.c[S125_GT(a, b)]++; S.n++; S.last = [a, b];
+    if (!P.back) { S.A[a === 'D' ? 0 : 1]--; S.B[b === 'D' ? 0 : 1]--; }
+  }
+  if (S.A[0] + S.A[1] === 0 || S.B[0] + S.B[1] === 0) S.empty = true;
+  S.mix = (S.mix % 50) + 1;
+}
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

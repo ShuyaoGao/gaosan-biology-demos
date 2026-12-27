@@ -1,0 +1,668 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>生态系统的物质循环 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG028 生态系统的物质循环（高中生物学 · 选择性必修 2）
+ * 结构：问题引入 → 物质循环的概念 → 碳循环 → 碳平衡被打破 → 与能量流动比较 → 生物富集（真算）
+ *       → 浓度逐级升高与全球性 → 常见错误 → 小结
+ * 碳的数字来自 carbonSim 五库模型（示意单位，默认处于平衡），第 4 段的 50 年曲线由模型逐步积分得到；
+ * 生物富集的浓度由 bioMagnifyChain 真算：水 0.02 μg/kg × 500 = 10；之后每级 × 0.8 ÷ 0.1 = × 8。 */
+
+/* ================= 原创示意数据 ================= */
+// 生物富集：湖中物质 X（μg/kg）
+const S28_C0 = 0.02, S28_BCF = 500, S28_R = 0.8, S28_G = 0.1;
+const S28_CH = bioMagnifyChain(S28_C0, S28_BCF, S28_R, S28_G, 5);          // [10, 80, 640, 5120, 40960]
+const S28_FOOD = 100, S28_GAIN = S28_FOOD * S28_G;                         // 小鱼吃 100 kg 浮游动物，长 10 kg
+const S28_XIN = S28_FOOD * S28_CH[1], S28_XKEEP = S28_XIN * S28_R;          // 8000 μg，留下 6400 μg
+const S28_CFISH = S28_XKEEP / S28_GAIN;                                     // 640 μg/kg
+const S28_TOP = S28_CH[4] / S28_C0;                                         // 2048000 倍
+(function s28check() {
+  const eq = (a, b, m) => { if (Math.abs(a - b) > 1e-6 * Math.max(1, Math.abs(b))) throw new Error('数字不一致：' + m); };
+  eq(S28_CH[0], 10, '浮游植物'); eq(S28_CH[1], 80, '浮游动物'); eq(S28_CFISH, S28_CH[2], '小鱼'); eq(S28_CH[2], 640, '小鱼');
+  eq(S28_CH[3], 5120, '大鱼'); eq(S28_CH[4], 40960, '食鱼鸟'); eq(S28_XIN, 8000, '摄入 X'); eq(S28_XKEEP, 6400, '留下 X');
+})();
+// 碳循环：五库模型的平衡通量（示意单位 / 年）
+const S28_SIM0 = carbonSim();
+const S28_FX = S28_SIM0.flux(1, 0);                                         // photo 120, respP 60, respC 6, dec 54
+const S28_REL = S28_FX.respP + S28_FX.respC + S28_FX.dec;                   // 120
+// 第 4 段：化石燃料每年燃烧 10，跑 50 年（逐步积分），对照组不燃烧
+const S28_FBURN = 10, S28_YEARS = 50;
+const S28_RUN = (() => {
+  const a = carbonSim(), b = carbonSim(), A = [[0, a.s.A]], B = [[0, b.s.A]];
+  for (let y = 1; y <= S28_YEARS; y++) { a.step(1, 1, S28_FBURN); b.step(1, 1, 0); A.push([y, a.s.A]); B.push([y, b.s.A]); }
+  return { burn: A, base: B };
+})();
+const S28_A50 = S28_RUN.burn[S28_YEARS][1];
+// 第 6 段：X 的「点」——每点代表 100 μg
+const S28_DOT = 100;
+const S28_NIN = S28_XIN / S28_DOT, S28_NKEEP = S28_XKEEP / S28_DOT;         // 80 点 → 留下 64 点
+const S28_FOODPTS = (() => { const r = rng(28), out = []; for (let i = 0; i < 81 && out.length < S28_NIN; i++) { const gx = i % 9, gy = Math.floor(i / 9); out.push([(gx + .5) / 9 + (r() - .5) * .05, (gy + .5) / 9 + (r() - .5) * .05]); } return out; })();
+const S28_FISHPTS = (() => { const out = []; for (let i = 0; i < S28_NKEEP; i++) out.push([((i % 8) + .5) / 8, (Math.floor(i / 8) + .5) / 8]); return out; })();
+
+/* ================= 本集小函数 ================= */
+function s28Cross(ctx, x, y, r = 22, a = 1) { line(ctx, x - r, y - r, x + r, y + r, { color: C.red, w: 7, alpha: a }); line(ctx, x + r, y - r, x - r, y + r, { color: C.red, w: 7, alpha: a }); }
+function s28Check(ctx, x, y, r = 22, a = 1) { poly(ctx, [[x - r, y], [x - r * 0.25, y + r * 0.75], [x + r, y - r * 0.8]], { color: C.green, w: 7, alpha: a }); }
+// 一小片水面（波纹）
+function s28Water(ctx, x, y, w, h, a = 1) {
+  rect(ctx, x, y, w, h, { fill: C.water, color: C.waterEdge, w: 3, alpha: a });
+  for (let i = 0; i < 3; i++) { const yy = y + 18 + i * 18; if (yy > y + h - 8) break; poly(ctx, Array.from({ length: 9 }, (_, j) => [x + 10 + j * (w - 20) / 8, yy + (j % 2 ? 4 : -4)]), { color: C.waterEdge, w: 2.5, alpha: a }); }
+}
+// 富集链各级的图标
+const S28_LV = [
+  { name: '浮游植物', icon: (ctx, x, y, s, a) => organism(ctx, 'algae', x, y, s, { alpha: a }), color: C.green },
+  { name: '浮游动物', icon: (ctx, x, y, s, a) => bmZooplankton(ctx, x, y, s * .8, { alpha: a }), color: C.teal },
+  { name: '小鱼', icon: (ctx, x, y, s, a) => organism(ctx, 'fish', x, y, s * .8, { alpha: a }), color: C.blue },
+  { name: '大鱼', icon: (ctx, x, y, s, a) => organism(ctx, 'fish', x, y, s * 1.1, { alpha: a }), color: C.purple },
+  { name: '食鱼鸟', icon: (ctx, x, y, s, a) => organism(ctx, 'bird', x, y, s, { alpha: a }), color: C.red },
+];
+// 第 2 段元素小牌的环路：上弧（环境→群落）、右竖线、下弧（群落→环境）、左竖线
+const S28_LOOP = (() => {
+  const q = (a, c, b, k) => [(1 - k) * (1 - k) * a[0] + 2 * (1 - k) * k * c[0] + k * k * b[0], (1 - k) * (1 - k) * a[1] + 2 * (1 - k) * k * c[1] + k * k * b[1]];
+  const pts = [];
+  for (let i = 0; i <= 30; i++) pts.push(q([740, 330], [960, 200], [1180, 330], i / 30));
+  for (let i = 0; i <= 30; i++) pts.push(q([1180, 640], [960, 770], [740, 640], i / 30));
+  pts.push([740, 330]);
+  const L = [0]; for (let i = 1; i < pts.length; i++) L.push(L[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  return { pts, L };
+})();
+function s28Loop(f) {
+  const { pts, L } = S28_LOOP, s = f * L[L.length - 1];
+  for (let i = 1; i < pts.length; i++) if (s <= L[i]) return lerp2(pts[i - 1], pts[i], (s - L[i - 1]) / (L[i] - L[i - 1] || 1));
+  return pts[0];
+}
+const s28Num = v => v >= 100 ? String(Math.round(v)) : String(parseFloat(v.toPrecision(3)));
+
+const EPISODE = {
+  id: 'SWG028', title: '生态系统的物质循环', subtitle: '碳循环与生物富集',
+  subject: '生物学', stage: '高中', grade: '高二·选择性必修2', outline: 'SWG-20.3',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）·选择性必修 2「生物与环境」：分析生态系统中的物质在生物群落与非生物环境之间不断循环，能量在生物群落中单向流动并逐级递减的规律；举例说明某些有害物质会通过食物链不断地富集的现象',
+  music: { seed: 28 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 22,
+      caps: [
+        [0.6, 4.6, '你呼出的 CO₂，一年后可能在哪里？'],
+        [4.8, 9.0, '也许进了一片树叶，又被兔子吃掉'],
+        [9.2, 13.4, '湖水里一种难降解的物质，浓度极低'],
+        [13.6, 17.8, '可在食鱼鸟体内，却高出约 {200 万倍}'],
+        [18.0, 21.6, '今天讲{物质循环}与{生物富集}'],
+      ],
+      ev: [[0.8, 'pop'], [5, 'whoosh', .5], [9.4, 'pop'], [13.8, 'ding'], [18.2, 'chime']],
+      draw(ctx, u, t) {
+        // 左：碳的旅行
+        const aL = seg(t, .3, 1.1);
+        card(ctx, 80, 110, 840, 760, { title: '一个碳原子的旅行', titleFill: C.blueL, alpha: aL });
+        line(ctx, 110, 760, 890, 760, { color: C.green, w: 4, alpha: aL });
+        person(ctx, 210, 760, { h: 230, color: C.blue, alpha: aL });
+        organism(ctx, 'tree', 540, 600, 300, { alpha: aL });
+        organism(ctx, 'rabbit', 790, 715, 130, { alpha: seg(t, 4.8, 5.6), dir: -1 });
+        // CO₂ 分子的路线：嘴边 → 树叶；之后变成「有机物」小绿点 → 兔子
+        const p0 = [250, 560], p1 = [500, 300], p2 = [560, 480], q1 = [700, 560], q2 = [770, 690];
+        const k1 = seg(t, 1, 4.2), k2 = seg(t, 5.2, 8.4);
+        if (t > 1 && t < 5.2) {
+          const P = [(1 - k1) * (1 - k1) * p0[0] + 2 * (1 - k1) * k1 * p1[0] + k1 * k1 * p2[0], (1 - k1) * (1 - k1) * p0[1] + 2 * (1 - k1) * k1 * p1[1] + k1 * k1 * p2[1]];
+          hxMolParticle(ctx, P[0], P[1], 'CO2', { s: .9, alpha: vis(t, 1, 5.2) });
+          if (k1 > .3) label(ctx, '呼出', 320, 420, { size: 28, color: C.blue, bold: true, alpha: vis(t, 1.8, 5.2) });
+        }
+        if (t > 3.6 && t < 9.2) label(ctx, '光合作用', 400, 520, { size: 28, color: C.green, bold: true, alpha: vis(t, 3.6, 9.2) });
+        if (t > 5.2) {
+          const P = [(1 - k2) * (1 - k2) * p2[0] + 2 * (1 - k2) * k2 * q1[0] + k2 * k2 * q2[0], (1 - k2) * (1 - k2) * p2[1] + 2 * (1 - k2) * k2 * q1[1] + k2 * k2 * q2[1]];
+          circle(ctx, P[0], P[1], 16, { fill: C.green, color: null });
+          if (t > 6) label(ctx, '有机物', 690, 470, { size: 28, color: C.green, bold: true, alpha: seg(t, 6, 6.6) });
+        }
+        // 右：湖与食鱼鸟
+        const aR = seg(t, 9.2, 10);
+        if (aR > 0) {
+          card(ctx, 1000, 110, 840, 760, { title: '湖里的物质 X', titleFill: C.redL, alpha: aR });
+          s28Water(ctx, 1040, 520, 760, 300, aR);
+          organism(ctx, 'algae', 1120, 760, 90, { alpha: aR, t });
+          organism(ctx, 'fish', 1330, 680, 120, { alpha: aR });
+          organism(ctx, 'fish', 1560, 740, 160, { alpha: aR, dir: -1 });
+          organism(ctx, 'bird', 1600, 300, 170, { alpha: aR });
+          label(ctx, '湖水：0.02 μg/kg', 1250, 560, { size: 30, bold: true, color: C.blue, alpha: seg(t, 10, 10.8) });
+        }
+        if (t > 13.6) {
+          const a = seg(t, 13.6, 14.4);
+          label(ctx, `食鱼鸟：约 ${s28Num(S28_CH[4])} μg/kg`, 1420, 420, { size: 30, bold: true, color: C.red, alpha: a });
+          tag(ctx, '约 200 万倍', 1220, 300, { color: C.red, size: 34, alpha: seg(t, 15, 15.8) });
+        }
+        if (t > 18) {
+          const a = seg(t, 18, 18.8);
+          tag(ctx, '物质循环', 500, 200, { color: C.blue, size: 40, alpha: a });
+          tag(ctx, '生物富集', 1420, 200, { color: C.red, size: 40, alpha: seg(t, 18.6, 19.4) });
+        }
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '物质循环的概念', dur: 26,
+      caps: [
+        [0.6, 5.0, '组成生物体的碳、氢、氧、氮、磷、硫等元素'],
+        [5.2, 10.0, '不断从{非生物环境}进入{生物群落}'],
+        [10.2, 14.4, '又从生物群落回到非生物环境'],
+        [14.6, 18.6, '这就是生态系统的{物质循环}'],
+        [18.8, 23.0, '它在{生物圈}范围内进行，具有{全球性}'],
+        [23.2, 25.6, '所以又叫生物地球化学循环'],
+      ],
+      ev: [[0.8, 'pop'], [5.4, 'whoosh', .5], [10.4, 'whoosh', .5], [14.8, 'ding'], [19, 'pop'], [23.4, 'tick']],
+      draw(ctx, u, t) {
+        const A = t < 18.8 ? 1 : 1 - seg(t, 18.8, 19.6);
+        if (A > 0) {
+          ctx.save(); ctx.globalAlpha *= A;
+          const a0 = seg(t, 5.2, 6);
+          // 左：非生物环境
+          rect(ctx, 100, 170, 620, 620, { fill: C.grayL, color: C.gray, w: 4, r: 30, alpha: a0 });
+          txt(ctx, '非生物环境', 410, 220, { size: 40, bold: true, color: C.ink, alpha: a0 });
+          cloudIcon(ctx, 300, 340, 200, { alpha: a0 });
+          txt(ctx, '大气', 520, 340, { size: 30, bold: true, alpha: a0, align: 'left' });
+          s28Water(ctx, 180, 450, 240, 110, a0);
+          txt(ctx, '水', 520, 505, { size: 30, bold: true, alpha: a0, align: 'left' });
+          rect(ctx, 180, 620, 240, 110, { fill: C.brownL, color: C.brown, w: 3, alpha: a0 });
+          txt(ctx, '土壤、岩石', 450, 675, { size: 30, bold: true, alpha: a0, align: 'left' });
+          // 右：生物群落
+          rect(ctx, 1200, 170, 620, 620, { fill: C.greenL, color: C.green, w: 4, r: 30, alpha: a0 });
+          txt(ctx, '生物群落', 1510, 220, { size: 40, bold: true, color: C.green, alpha: a0 });
+          organism(ctx, 'tree', 1350, 400, 200, { alpha: a0, label: true, name: '生产者' });
+          organism(ctx, 'rabbit', 1660, 420, 130, { alpha: a0, label: true, name: '消费者' });
+          organism(ctx, 'decomposer', 1510, 650, 120, { alpha: a0, label: true, name: '分解者' });
+          // 循环箭头
+          const kA = seg(t, 5.4, 7), kB = seg(t, 10.4, 12);
+          if (kA > 0) curveArrow(ctx, [740, 330], [960, 200], [1180, 330], { color: C.blue, w: 7, alpha: kA });
+          if (kB > 0) curveArrow(ctx, [1180, 640], [960, 770], [740, 640], { color: C.brown, w: 7, alpha: kB });
+          // 元素小牌沿环移动
+          const els = ['C', 'H', 'O', 'N', 'P', 'S'];
+          els.forEach((e, i) => {
+            const a = seg(t, .6 + i * .5, 1.2 + i * .5); if (a <= 0) return;
+            let x, y;
+            if (t < 5.2) { x = 760 + (i % 3) * 200; y = 440 + Math.floor(i / 3) * 110; }
+            else {
+              const P = s28Loop(((t - 5.2) * 0.07 + i / 6) % 1); x = P[0]; y = P[1];
+            }
+            circle(ctx, x, y, 34, { fill: '#FFFFFF', color: C.purple, w: 4, alpha: a });
+            txt(ctx, e, x, y + 1, { size: 34, bold: true, color: C.purple, alpha: a, font: 'math' });
+          });
+          if (t > 14.6) {
+            const a = seg(t, 14.6, 15.4);
+            rect(ctx, 790, 420, 340, 120, { fill: '#FFFFFF', color: C.purple, w: 5, r: 18, alpha: a });
+            txt(ctx, '物质循环', 960, 462, { size: 44, bold: true, color: C.purple, alpha: a });
+            txt(ctx, '（指元素）', 960, 512, { size: 28, color: C.sub, alpha: a });
+          }
+          ctx.restore();
+        }
+        if (t > 18.8) {
+          const a = seg(t, 19.2, 20);
+          earth(ctx, 600, 490, 270, { alpha: a, pole: false, axis: false });
+          arcArrow(ctx, 600, 490, 330, deg(200), deg(340), { color: C.blue, w: 6, alpha: a });
+          arcArrow(ctx, 600, 490, 330, deg(20), deg(160), { color: C.brown, w: 6, alpha: a });
+          label(ctx, '生物圈', 600, 860, { size: 34, bold: true, color: C.green, alpha: a });
+          tag(ctx, '全球性', 1400, 330, { color: C.blue, size: 44, alpha: seg(t, 20.4, 21.2) });
+          lines(ctx, ['大气、水在全球流动，', '元素随之在全球范围循环'], 1400, 450, { size: 32, lh: 52, alpha: seg(t, 21, 21.8) });
+          if (t > 23.2) tag(ctx, '生物地球化学循环', 1400, 640, { color: C.purple, size: 38, alpha: seg(t, 23.2, 24) });
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '碳循环', dur: 46,
+      caps: [
+        [0.6, 4.6, '以{碳}为例，看物质怎样循环'],
+        [4.8, 9.4, '碳在非生物环境中主要以 {CO₂} 和碳酸盐形式存在'],
+        [9.6, 14.2, '生产者通过{光合作用}，把 CO₂ 固定成有机物'],
+        [14.4, 18.6, '碳以{含碳有机物}形式，沿食物链传递'],
+        [18.8, 23.4, '生产者、消费者的{呼吸作用}释放 CO₂'],
+        [23.6, 28.2, '遗体残骸和粪便，被{分解者}利用'],
+        [28.4, 32.8, '分解者的分解作用，也把碳变回 CO₂'],
+        [33.0, 37.6, '埋藏的古代生物遗体，形成{化石燃料}'],
+        [37.8, 41.8, '化石燃料{燃烧}，碳又回到大气'],
+        [42.0, 45.6, '碳在群落与环境之间，主要以 {CO₂} 形式循环'],
+      ],
+      ev: [[0.8, 'pop'], [9.8, 'whoosh', .5], [14.6, 'tick'], [19, 'tick'], [23.8, 'tick'], [28.6, 'tick'], [33.2, 'pop'], [38, 'whoosh', .5], [42.2, 'ding']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const nodes = { atm: seg(t, 4.8, 5.6), prod: seg(t, 9.6, 10.4), cons: seg(t, 14.4, 15.2), dec: seg(t, 23.6, 24.4), fos: seg(t, 33, 33.8) };
+        const k = {
+          photo: seg(t, 10.4, 11.8), feed: seg(t, 15, 16.2), respP: seg(t, 19, 20.2), respC: seg(t, 20, 21.2),
+          remC: seg(t, 24, 25.2), remP: seg(t, 24.6, 26.4), dec: seg(t, 28.6, 29.8), burn: seg(t, 38, 39.6),
+        };
+        const hl = t > 42 ? ['photo', 'respP', 'respC', 'dec', 'burn'] : t > 14.4 && t < 18.8 ? ['feed'] : [];
+        const g = carbonCycleDiagram(ctx, { nodes, k, hl, community: seg(t, 14.6, 15.4), legend: t > 14.4 });
+        if (t > 4.8) txt(ctx, '非生物环境中：CO₂、碳酸盐', 130, 174, { size: 28, color: C.sub, align: 'left', alpha: seg(t, 5.4, 6.2) });
+        if (t > 11.8) txt(ctx, '（还有化能合成作用）', 110, 400, { size: 24, color: C.sub, align: 'left', alpha: seg(t, 12.4, 13.2) });
+        if (t > 33) {
+          const f = g.P('fos');
+          txt(ctx, '古代生物遗体长期埋藏形成', f.x - 40, f.b + 30, { size: 26, color: C.sub, alpha: seg(t, 33.6, 34.4) });
+        }
+        if (t < 4.8) title(ctx, '以碳为例', 960, 500, { size: 72, color: C.blue, alpha: vis(t, .4, 4.8) });
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '碳平衡被打破', dur: 28,
+      caps: [
+        [0.6, 4.8, '自然状态下，大气 CO₂ 的吸收与释放'],
+        [5.0, 9.0, '大致相等，CO₂ 浓度保持{相对稳定}'],
+        [9.2, 13.8, '示意：每年吸收 120，释放 60 + 6 + 54'],
+        [14.0, 18.6, '化石燃料大量燃烧，每年多放出 {10}'],
+        [18.8, 23.2, '大气中的 CO₂ 就会{逐年增加}'],
+        [23.4, 27.6, '引起{温室效应}加剧，后面还会细讲'],
+      ],
+      ev: [[0.8, 'pop'], [9.4, 'tick'], [14.2, 'thud', .6], [19, 'whoosh', .5], [23.6, 'pop']],
+      draw(ctx, u, t) {
+        note(ctx, '（示意模型，示意单位/年）');
+        // 左：吸收与释放柱
+        const base = 780, sc = 3.6, xL = 300, xR = 620, bw = 160;
+        const a = seg(t, .4, 1.2);
+        line(ctx, 120, base, 820, base, { color: C.axis, w: 3, alpha: a });
+        const kU = seg(t, .8, 2.4), kR = seg(t, 1.6, 3.2);
+        rect(ctx, xL - bw / 2, base - S28_FX.photo * sc * kU, bw, S28_FX.photo * sc * kU, { fill: C.greenL, color: C.green, w: 4, alpha: a });
+        const parts = [[S28_FX.respP, C.green, '生产者呼吸'], [S28_FX.respC, C.orange, '消费者呼吸'], [S28_FX.dec, C.brown, '分解作用']];
+        let y = base;
+        parts.forEach(([v, col]) => { const h = v * sc * kR; rect(ctx, xR - bw / 2, y - h, bw, h, { fill: bioLight(col), color: col, w: 3, alpha: a }); y -= h; });
+        const kF = seg(t, 14.2, 15.4);
+        if (kF > 0) { const h = S28_FBURN * sc * kF; rect(ctx, xR - bw / 2, y - h, bw, h, { fill: C.redL, color: C.red, w: 4 }); hatchPath(ctx, C.red); }
+        txt(ctx, '吸收', xL, base + 36, { size: 30, bold: true, alpha: a });
+        txt(ctx, '（光合作用）', xL, base + 76, { size: 26, color: C.sub, alpha: a });
+        txt(ctx, '释放', xR, base + 36, { size: 30, bold: true, alpha: a });
+        txt(ctx, '（呼吸、分解、燃烧）', xR, base + 76, { size: 26, color: C.sub, alpha: a });
+        if (t > 9.2) {
+          const b = seg(t, 9.2, 10);
+          txt(ctx, String(S28_FX.photo), xL, base - S28_FX.photo * sc - 30, { size: 32, bold: true, color: C.green, alpha: b, font: 'math' });
+          let yy = base;
+          parts.forEach(([v, col, nm]) => { const h = v * sc; label(ctx, `${nm} ${v}`, xR + bw / 2 + 16, yy - h / 2, { size: 26, color: col, bold: true, align: 'left', alpha: b, pad: 4 }); yy -= h; });
+        }
+        if (t > 5 && t < 14) { const b = vis(t, 5, 14); txt(ctx, '吸收 ≈ 释放', 460, 250, { size: 40, bold: true, color: C.green, alpha: b }); }
+        if (t > 14) {
+          const b = seg(t, 14.6, 15.4);
+          label(ctx, `化石燃料燃烧 ${S28_FBURN}`, xR + bw / 2 + 16, base - S28_REL * sc - S28_FBURN * sc / 2 - 8, { size: 26, color: C.red, bold: true, align: 'left', alpha: b, pad: 4 });
+          txt(ctx, `释放 ${S28_REL + S28_FBURN} > 吸收 ${S28_FX.photo}`, 460, 250, { size: 40, bold: true, color: C.red, alpha: seg(t, 15.6, 16.4) });
+        }
+        // 右：大气 CO₂ 库 50 年（模型逐年积分）
+        if (t > 18.8) {
+          const c = seg(t, 18.8, 19.6);
+          const X0 = 1060, Y0 = 760, Wc = 740, Hc = 440, ylo = 500, yhi = 900;
+          const X = yr => X0 + Wc * yr / S28_YEARS, Y = v => Y0 - Hc * (v - ylo) / (yhi - ylo);
+          ctx.save(); ctx.globalAlpha *= c;
+          txt(ctx, '大气中的 CO₂ 库（示意单位）', X0 + Wc / 2, 250, { size: 30, bold: true });
+          for (let v = ylo; v <= yhi; v += 100) { line(ctx, X0, Y(v), X0 + Wc, Y(v), { color: C.grid, w: 2 }); txt(ctx, String(v), X0 - 12, Y(v), { size: 24, align: 'right', color: C.sub, font: 'math' }); }
+          for (let yr = 0; yr <= S28_YEARS; yr += 10) txt(ctx, String(yr), X(yr), Y0 + 26, { size: 24, color: C.sub, font: 'math' });
+          txt(ctx, '年', X0 + Wc + 30, Y0 + 26, { size: 26, color: C.sub });
+          line(ctx, X0, Y0, X0 + Wc, Y0, { color: C.axis, w: 3 }); line(ctx, X0, Y0, X0, Y0 - Hc - 10, { color: C.axis, w: 3 });
+          const kk = segL(t, 19.4, 22.4);
+          polyPart(ctx, S28_RUN.base.map(p => [X(p[0]), Y(p[1])]), kk, { color: C.green, w: 5, dash: [16, 10] });
+          polyPart(ctx, S28_RUN.burn.map(p => [X(p[0]), Y(p[1])]), kk, { color: C.red, w: 6 });
+          if (kk >= 1) {
+            label(ctx, '不燃烧化石燃料', X(30), Y(S28_RUN.base[30][1]) + 36, { size: 26, color: C.green, bold: true, pad: 4 });
+            label(ctx, `每年燃烧 ${S28_FBURN}：第 ${S28_YEARS} 年约 ${Math.round(S28_A50)}`, X(34), Y(690), { size: 26, color: C.red, bold: true, pad: 4 });
+          }
+          ctx.restore();
+        }
+        if (t > 23.4) tag(ctx, '温室效应加剧', 1430, 860, { color: C.red, size: 32, alpha: seg(t, 23.4, 24.2) });
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '与能量流动比较', dur: 30,
+      caps: [
+        [0.6, 4.6, '回顾能量流动：{单向流动、逐级递减}'],
+        [4.8, 9.4, '物质却能{循环往复}，反复利用'],
+        [9.6, 14.4, '能量沿食物链流动，物质在生物圈循环'],
+        [14.6, 19.0, '二者同时进行，{相互依存}，不可分割'],
+        [19.2, 24.0, '物质是能量沿食物链流动的{载体}'],
+        [24.2, 29.4, '能量是物质在群落和环境间循环的{动力}'],
+      ],
+      ev: [[0.8, 'pop'], [5, 'pop'], [9.8, 'tick'], [14.8, 'ding'], [19.4, 'tick'], [24.4, 'tick']],
+      draw(ctx, u, t) {
+        // 左卡：能量流动
+        const aE = seg(t, .4, 1.2);
+        card(ctx, 100, 110, 820, 470, { title: '能量流动（见上一集）', titleFill: C.orangeL, alpha: aE });
+        if (aE > 0) {
+          const xs = [230, 510, 790], ss = [120, 66, 34];
+          xs.forEach((x, i) => {
+            rect(ctx, x - ss[i] / 2, 300 - ss[i] / 2, ss[i], ss[i], { fill: C.goldL, color: C.gold, w: 4, alpha: aE });
+            ecoHeatArrow(ctx, x + ss[i] / 2 + 20, 290, 210, { k: aE, t, alpha: aE });
+            if (i) arrow(ctx, xs[i - 1] + ss[i - 1] / 2 + 46, 300, x - ss[i] / 2 - 14, 300, { color: C.ink, w: 5, alpha: aE });
+          });
+          label(ctx, '热能散失', 640, 196, { size: 26, color: C.red, bold: true, alpha: aE });
+          lines(ctx, ['形式：光能 → 化学能 → 热能', '特点：单向流动、逐级递减', '范围：沿食物链在各营养级间'], 140, 420, { size: 30, lh: 50, align: 'left', alpha: seg(t, 9.6, 10.4) });
+          if (t > .6) txt(ctx, '单向流动、逐级递减', 510, 380, { size: 32, bold: true, color: C.orange, alpha: seg(t, .8, 1.6) });
+        }
+        // 右卡：物质循环
+        const aM = seg(t, 4.8, 5.6);
+        card(ctx, 1000, 110, 820, 470, { title: '物质循环', titleFill: C.blueL, alpha: aM });
+        if (aM > 0) {
+          tag(ctx, '非生物环境', 1180, 280, { color: C.gray, size: 30, alpha: aM });
+          tag(ctx, '生物群落', 1640, 280, { color: C.green, size: 30, alpha: aM });
+          curveArrow(ctx, [1290, 250], [1410, 190], [1540, 250], { color: C.blue, w: 6, alpha: aM });
+          curveArrow(ctx, [1540, 310], [1410, 370], [1290, 310], { color: C.brown, w: 6, alpha: aM });
+          lines(ctx, ['形式：无机物 ⇄ 有机物（元素）', '特点：循环往复、全球性', '范围：生物圈'], 1040, 420, { size: 30, lh: 50, align: 'left', alpha: seg(t, 9.8, 10.6) });
+          txt(ctx, '循环往复', 1410, 380, { size: 32, bold: true, color: C.blue, alpha: seg(t, 5.2, 6) });
+        }
+        // 下：关系
+        if (t > 14.6) {
+          const a = seg(t, 14.6, 15.4);
+          tag(ctx, '同时进行 · 相互依存 · 不可分割', 960, 640, { color: C.purple, size: 36, alpha: a });
+          const b = seg(t, 19.2, 20), c = seg(t, 24.2, 25);
+          card(ctx, 160, 710, 760, 160, { color: C.blue, w: 4, alpha: b });
+          txt(ctx, '物质是能量的载体', 540, 760, { size: 36, bold: true, color: C.blue, alpha: b });
+          txt(ctx, '能量储存在有机物中，随有机物沿食物链流动', 540, 820, { size: 26, color: C.sub, alpha: b });
+          card(ctx, 1000, 710, 760, 160, { color: C.orange, w: 4, alpha: c });
+          txt(ctx, '能量是物质循环的动力', 1380, 760, { size: 36, bold: true, color: C.orange, alpha: c });
+          txt(ctx, '光合作用靠光能，把 CO₂ 等合成有机物', 1380, 820, { size: 26, color: C.sub, alpha: c });
+        }
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '生物富集', dur: 45,
+      caps: [
+        [0.6, 5.0, '生物体从环境吸收、积蓄某种元素或难降解的化合物'],
+        [5.2, 9.4, '使其在体内浓度{超过环境浓度}'],
+        [9.6, 13.2, '这种现象叫作{生物富集}'],
+        [13.4, 17.6, '某湖中物质 X：湖水中只有 0.02 μg/kg'],
+        [17.8, 22.0, '浮游植物从水中吸收，达到 {10 μg/kg}'],
+        [22.2, 26.2, '浮游动物吃浮游植物，达到 {80 μg/kg}'],
+        [26.4, 30.8, '小鱼吃下 100 kg 浮游动物，含 X 8000 μg'],
+        [31.0, 35.4, '有机物多被分解利用，小鱼只长了 {10 kg}'],
+        [35.6, 39.6, 'X 难降解、难排出，约 80% 留在体内'],
+        [39.8, 44.4, '6400 ÷ 10 = {640}，是食物中浓度的 8 倍'],
+      ],
+      ev: [[0.8, 'pop'], [9.8, 'ding'], [13.6, 'pop'], [18, 'tick'], [22.4, 'tick'], [26.6, 'pop'], [31.2, 'whoosh', .5], [35.8, 'tick'], [40, 'success']],
+      draw(ctx, u, t) {
+        if (t < 13.4) {
+          const A = vis(t, 0, 13.4, .5);
+          ctx.save(); ctx.globalAlpha *= A;
+          s28Water(ctx, 160, 300, 900, 480, 1);
+          const r = rng(7);
+          for (let i = 0; i < 14; i++) circle(ctx, 200 + r() * 820, 360 + r() * 380, 7, { fill: C.red, color: null });
+          organism(ctx, 'fish', 620, 560, 300, {});
+          const kk = segL(t, 1, 9);
+          const rr = rng(9);
+          for (let i = 0; i < Math.floor(26 * kk); i++) circle(ctx, 560 + rr() * 140, 520 + rr() * 70, 7, { fill: C.red, color: null });
+          label(ctx, '水中：很稀', 300, 330, { size: 30, bold: true, color: C.blue });
+          if (t > 5.2) label(ctx, '体内：越积越多', 640, 680, { size: 30, bold: true, color: C.red, alpha: seg(t, 5.2, 6) });
+          txt(ctx, '（示意：红点表示该物质）', 610, 830, { size: 26, color: C.sub });
+          card(ctx, 1140, 260, 680, 360, { title: '生物富集', titleFill: C.redL, alpha: seg(t, .6, 1.4) });
+          lines(ctx, ['生物体从周围环境吸收、积蓄', '某种元素或难以降解的化合物，', '使其在机体内的浓度', '超过环境浓度的现象'], 1180, 380, { size: 32, lh: 52, align: 'left', alpha: seg(t, 1, 1.8) });
+          if (t > 5.2) hlBox(ctx, 1170, 490, 400, 120, { color: C.red, alpha: seg(t, 5.2, 6) });
+          ctx.restore();
+          return;
+        }
+        note(ctx, '（示意数字）');
+        // 上：链条
+        const xs = [200, 520, 840, 1160];
+        const items = [
+          { name: '湖水', v: S28_C0, col: C.blue, t0: 13.4 }, { name: S28_LV[0].name, v: S28_CH[0], col: C.green, t0: 17.8 },
+          { name: S28_LV[1].name, v: S28_CH[1], col: C.teal, t0: 22.2 }, { name: S28_LV[2].name, v: S28_CH[2], col: C.blue, t0: 39.8 },
+        ];
+        items.forEach((it, i) => {
+          const a = seg(t, i === 3 ? 26.4 : it.t0, (i === 3 ? 26.4 : it.t0) + .8); if (a <= 0) return;
+          if (i === 0) s28Water(ctx, xs[0] - 70, 160, 140, 80, a); else S28_LV[i - 1].icon(ctx, xs[i], 200, 100, a);
+          txt(ctx, it.name, xs[i], 280, { size: 28, bold: true, alpha: a });
+          const av = seg(t, it.t0, it.t0 + .8);
+          if (av > 0) txt(ctx, `${s28Num(it.v)} μg/kg`, xs[i], 324, { size: 30, bold: true, color: it.col, alpha: av, font: 'math' });
+          if (i) arrow(ctx, xs[i - 1] + 80, 200, xs[i] - 80, 200, { color: C.ink, w: 4, alpha: a });
+        });
+        if (t > 18.6) label(ctx, '×500', 360, 160, { size: 26, color: C.red, bold: true, alpha: seg(t, 18.6, 19.2), pad: 4 });
+        if (t > 23) label(ctx, '×8', 680, 160, { size: 26, color: C.red, bold: true, alpha: seg(t, 23, 23.6), pad: 4 });
+        if (t > 41) label(ctx, '×8', 1000, 160, { size: 26, color: C.red, bold: true, alpha: seg(t, 41, 41.6), pad: 4 });
+        // 下：食物与小鱼的「点」
+        if (t > 26.4) {
+          const a = seg(t, 26.4, 27.2);
+          const F = { x: 140, y: 400, s: 420 };
+          rect(ctx, F.x, F.y, F.s, F.s, { fill: C.tealL, color: C.teal, w: 4, alpha: a });
+          txt(ctx, `吃下的浮游动物 ${S28_FOOD} kg`, F.x + F.s / 2, F.y + F.s + 34, { size: 28, bold: true, color: C.teal, alpha: a });
+          const kMove = seg(t, 35.8, 38.4);
+          const fs = F.s / Math.sqrt(S28_FOOD / S28_GAIN), Fx = 720, Fy = F.y + (F.s - fs) / 2;
+          const kFish = seg(t, 31.2, 32.4);
+          if (kFish > 0) {
+            rect(ctx, Fx, Fy, fs, fs, { fill: C.blueL, color: C.blue, w: 4, alpha: kFish });
+            lines(ctx, [`小鱼增重 ${S28_GAIN} kg`, '（面积 ∝ 质量）'], Fx + fs / 2, Fy + fs + 40, { size: 28, lh: 40, bold: true, color: C.blue, alpha: kFish });
+            arrow(ctx, F.x + F.s + 20, F.y + F.s / 2, Fx - 20, F.y + F.s / 2, { color: C.ink, w: 5, alpha: kFish });
+          }
+          if (t > 31.6 && t < 39.8) txt(ctx, '其余被呼吸作用分解或随粪便排出', 790, 830, { size: 26, color: C.sub, alpha: vis(t, 31.6, 39.8) });
+          // 点：前 64 个移到小鱼体内，其余 16 个随排泄移出（灰）
+          S28_FOODPTS.forEach((p, i) => {
+            const P0 = [F.x + p[0] * F.s, F.y + p[1] * F.s];
+            let P = P0, col = C.red, al = a;
+            if (i < S28_NKEEP) { const q = S28_FISHPTS[i]; P = lerp2(P0, [Fx + q[0] * fs, Fy + q[1] * fs], kMove); }
+            else if (kMove > 0) { col = C.gray; al = a * (1 - kMove * .7); }
+            circle(ctx, P[0], P[1], i < S28_NKEEP && kMove > .5 ? 5 : 8, { fill: col, color: null, alpha: al });
+          });
+          if (t > 28) txt(ctx, '每个红点代表 100 μg X', F.x + F.s / 2, 372, { size: 26, color: C.red, bold: true, alpha: seg(t, 28, 28.6) });
+        }
+        // 右：计算
+        const X = 960;
+        if (t > 26.4) fml(ctx, `${S28_FOOD}\\,\\rm{kg}\\times${S28_CH[1]}\\,\\rm{μg/kg}=${S28_XIN}\\,\\rm{μg}`, X, 470, { size: 44, show: lerp(0, 5, seg(t, 27.4, 29.4)) });
+        if (t > 35.6) fml(ctx, `${S28_XIN}\\,\\rm{μg}\\times${S28_R * 100}\\%=${S28_XKEEP}\\,\\rm{μg}`, X, 580, { size: 44, show: lerp(0, 5, seg(t, 36.2, 38)) });
+        if (t > 39.8) {
+          fml(ctx, `${S28_XKEEP}\\,\\rm{μg}\\div${S28_GAIN}\\,\\rm{kg}=${S28_CFISH}\\,\\rm{μg/kg}`, X, 690, { size: 44, show: lerp(0, 5, seg(t, 39.8, 41.6)) });
+          if (t > 41.8) {
+            const a = seg(t, 41.8, 42.6);
+            tag(ctx, `${S28_CFISH} ÷ ${S28_CH[1]} = ${S28_CFISH / S28_CH[1]} 倍`, 1380, 810, { color: C.red, size: 34, alpha: a });
+          }
+        }
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '逐级积累与全球性', dur: 30,
+      caps: [
+        [0.6, 5.0, '同样算下去：大鱼 5120，食鱼鸟 {40960}'],
+        [5.2, 9.6, '沿食物链{逐级积累}，最高营养级浓度最高'],
+        [9.8, 14.4, '常见的有铅、镉、汞等重金属，DDT 等'],
+        [14.6, 19.4, '它们随大气、水和生物迁移，遍布全球'],
+        [19.6, 24.0, '远离使用地的极地动物体内也能检出'],
+        [24.2, 29.0, '所以生物富集也具有{全球性}'],
+      ],
+      ev: [[0.8, 'pop'], [5.4, 'ding'], [10, 'tick'], [14.8, 'whoosh', .5], [19.8, 'tick'], [24.4, 'chime']],
+      draw(ctx, u, t) {
+        note(ctx, '（示意数字）');
+        const lv = [{ name: '湖水', value: S28_C0, color: C.gray, icon: (c, x, y) => s28Water(c, x - 46, y - 30, 92, 60) }]
+          .concat(S28_LV.map((l, i) => ({ name: l.name, value: S28_CH[i], color: l.color, icon: (c, x, y) => l.icon(c, x, y, 76, 1) })));
+        bioMagnifyBars(ctx, 220, 690, 1040, 500, lv, { unit: 'X 的浓度 μg/kg（对数刻度：每格 ×10）', k: lerp(0, 6, seg(t, .4, 4.6, x => x)), hl: t > 5.2 ? 5 : null, min: 0.01, max: 100000 });
+        if (t > 5.2) tag(ctx, '营养级越高，浓度越高', 1010, 150, { color: C.red, size: 32, alpha: seg(t, 5.2, 6) });
+        // 右：常见物质与全球性
+        const X = 1340;
+        if (t > 9.8) {
+          const a = seg(t, 9.8, 10.6);
+          card(ctx, X, 110, 500, 300, { title: '常见的富集物质', titleFill: C.redL, alpha: a });
+          [['铅（Pb）', 0], ['镉（Cd）', 1], ['汞（Hg）', 2]].forEach(([s, i]) => tag(ctx, s, X + 90 + i * 160, 220, { color: C.gray, size: 28, alpha: seg(t, 10 + i * .4, 10.6 + i * .4) }));
+          txt(ctx, '重金属', X + 250, 280, { size: 26, color: C.sub, alpha: a });
+          tag(ctx, 'DDT 等难降解的有机物', X + 250, 350, { color: C.purple, size: 28, alpha: seg(t, 11.8, 12.6) });
+        }
+        if (t > 14.6) {
+          const a = seg(t, 14.6, 15.4);
+          earth(ctx, X + 250, 610, 150, { alpha: a, pole: false, axis: false });
+          arcArrow(ctx, X + 250, 610, 196, deg(200), deg(255), { color: C.blue, w: 5, alpha: a });
+          arcArrow(ctx, X + 250, 610, 196, deg(340), deg(285), { color: C.blue, w: 5, alpha: a });
+          label(ctx, '随大气、水迁移', X + 250, 820, { size: 28, bold: true, color: C.blue, alpha: a });
+        }
+        if (t > 19.6) {
+          const a = seg(t, 19.6, 20.4);
+          label(ctx, '极地动物体内也能检出', X + 250, 430, { size: 28, bold: true, color: C.red, alpha: a });
+        }
+        if (t > 24.2) tag(ctx, '生物富集也具有全球性', 740, 870, { color: C.blue, size: 34, alpha: seg(t, 24.2, 25) });
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 28,
+      caps: [
+        [0.6, 4.8, '错误一：物质循环中的「物质」指化合物？'],
+        [5.0, 9.6, '指的是组成生物体的{元素}，如 C、N、P'],
+        [9.8, 14.2, '错误二：碳在食物链中以 CO₂ 形式传递？'],
+        [14.4, 18.8, '群落内部以{含碳有机物}形式传递'],
+        [19.0, 23.4, '错误三：有害物质也像能量一样逐级递减？'],
+        [23.6, 27.6, '难降解物质的浓度{逐级升高}'],
+      ],
+      ev: [[0.8, 'pop'], [5.2, 'tick'], [10, 'pop'], [14.6, 'tick'], [19.2, 'pop'], [23.8, 'ding']],
+      draw(ctx, u, t) {
+        if (t < 9.8) {
+          const A = vis(t, 0, 9.8, .5);
+          ctx.save(); ctx.globalAlpha *= A;
+          tag(ctx, '错误一', 160, 140, { color: C.red, size: 32 });
+          card(ctx, 160, 240, 720, 420, { title: '物质 = 化合物？', titleFill: C.redL });
+          lines(ctx, ['葡萄糖、蛋白质……', '在群落中会被分解，', '不是原样循环'], 520, 400, { size: 32, lh: 56 });
+          s28Cross(ctx, 520, 600, 30, seg(t, 5, 5.6));
+          const b = seg(t, 5, 5.8);
+          card(ctx, 1040, 240, 720, 420, { title: '物质 = 元素', titleFill: C.greenL, alpha: b });
+          ['C', 'H', 'O', 'N', 'P', 'S'].forEach((e, i) => { const x = 1180 + i * 88; circle(ctx, x, 400, 34, { fill: '#FFFFFF', color: C.purple, w: 4, alpha: b }); txt(ctx, e, x, 401, { size: 34, bold: true, color: C.purple, alpha: b, font: 'math' }); });
+          txt(ctx, '组成生物体的元素在循环', 1400, 500, { size: 32, bold: true, alpha: b });
+          s28Check(ctx, 1400, 600, 30, seg(t, 5.6, 6.2));
+          ctx.restore();
+        } else if (t < 19) {
+          const A = vis(t, 9.8, 19, .5);
+          ctx.save(); ctx.globalAlpha *= A;
+          tag(ctx, '错误二', 160, 140, { color: C.red, size: 32 });
+          organism(ctx, 'grass', 460, 420, 160, { label: true, name: '生产者', t });
+          organism(ctx, 'rabbit', 1460, 420, 160, { label: true, name: '消费者' });
+          arrow(ctx, 600, 420, 1320, 420, { color: C.brown, w: 6, dash: [16, 10] });
+          label(ctx, 'CO₂', 960, 360, { size: 34, bold: true, color: C.gray });
+          s28Cross(ctx, 1060, 360, 24, seg(t, 14.4, 15));
+          if (t > 14.4) { const b = seg(t, 14.4, 15.2); label(ctx, '含碳有机物', 960, 480, { size: 36, bold: true, color: C.brown, alpha: b }); s28Check(ctx, 1120, 480, 24, b); }
+          if (t > 15.6) txt(ctx, '群落与非生物环境之间才主要以 CO₂ 形式循环', 960, 720, { size: 32, bold: true, color: C.blue, alpha: seg(t, 15.6, 16.4) });
+          ctx.restore();
+        } else {
+          const a0 = seg(t, 19, 19.6);
+          tag(ctx, '错误三', 160, 140, { color: C.red, size: 32, alpha: a0 });
+          const drawBars = (x0, vals, col, title, sub, a) => {
+            txt(ctx, title, x0 + 270, 230, { size: 34, bold: true, color: col, alpha: a });
+            const mx = Math.max(...vals);
+            vals.forEach((v, i) => { const h = 360 * Math.sqrt(v / mx); rect(ctx, x0 + 60 + i * 180, 700 - h, 120, h, { fill: bioLight(col), color: col, w: 4, alpha: a }); txt(ctx, String(v), x0 + 120 + i * 180, 680 - h, { size: 30, bold: true, color: col, alpha: a, font: 'math' }); txt(ctx, ['第一', '第二', '第三'][i], x0 + 120 + i * 180, 740, { size: 28, alpha: a }); });
+            txt(ctx, sub, x0 + 270, 800, { size: 28, color: C.sub, alpha: a });
+          };
+          drawBars(160, [10000, 1500, 210], C.orange, '能量：逐级递减', '同化量（kJ，上一集的示意数字）', a0);
+          const b = seg(t, 23.6, 24.4);
+          drawBars(1060, [S28_CH[0], S28_CH[1], S28_CH[2]], C.red, '难降解物质：逐级升高', 'X 的浓度（μg/kg）', b);
+          txt(ctx, '（营养级）', 960, 740, { size: 26, color: C.sub, alpha: a0 });
+          txt(ctx, '（柱高 ∝ 数值的平方根）', 960, 860, { size: 26, color: C.sub, alpha: a0 });
+        }
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 18,
+      caps: [
+        [0.6, 4.6, '物质循环：元素在群落与环境间循环'],
+        [4.8, 8.8, '碳循环：主要以 CO₂ 形式往返'],
+        [9.0, 13.2, '物质循环往复、具全球性；能量单向流动'],
+        [13.4, 17.6, '生物富集：难降解物质沿食物链逐级积累'],
+      ],
+      ev: [[0.8, 'chime']],
+      draw(ctx, u, t) {
+        title(ctx, '生态系统的物质循环', 960, 170, { size: 64, alpha: seg(t, .3, 1) });
+        const items = [['物质循环：元素在生物群落与非生物环境间循环', C.purple], ['碳循环：群落与环境间以 CO₂ 形式，群落内以有机物形式', C.blue], ['物质循环往复、具全球性；能量单向流动、逐级递减', C.green], ['生物富集：难降解物质沿食物链逐级积累', C.red]];
+        items.forEach((it, i) => {
+          const a = seg(t, [0.6, 4.8, 9.0, 13.4][i], [1.4, 5.6, 9.8, 14.2][i]);
+          if (a <= 0) return;
+          const y = 330 + i * 130;
+          circle(ctx, 200, y, 28, { fill: it[1], color: null, alpha: a });
+          txt(ctx, String(i + 1), 200, y + 1, { size: 32, bold: true, color: '#FFFFFF', alpha: a });
+          txt(ctx, it[0], 260, y, { size: 40, align: 'left', bold: true, alpha: a });
+        });
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: '物质循环沙盒', hint: '碳循环：调植被和化石燃料燃烧量，看各库与通量怎样变；生物富集：调物质的保留比例和生物量转化比例，看浓度是否逐级升高',
+    controls: [
+      { key: 'mode', label: '模型', type: 'select', options: [['carbon', '碳循环'], ['mag', '生物富集']], value: 'carbon', reset: true },
+      { key: 'V', label: '植被（光合作用，相对值）', min: 0.3, max: 1.5, step: 0.05, value: 1, hidden: P => P.mode !== 'carbon' },
+      { key: 'F', label: '化石燃料燃烧（每年）', min: 0, max: 30, step: 1, value: 0, hidden: P => P.mode !== 'carbon', fmt: v => String(Math.round(v)) },
+      { key: 'c0', label: '水中浓度', min: 0.01, max: 0.1, step: 0.01, value: 0.02, unit: 'μg/kg', hidden: P => P.mode !== 'mag' },
+      { key: 'r', label: '留在体内的比例', min: 0.05, max: 1, step: 0.05, value: 0.8, hidden: P => P.mode !== 'mag' },
+      { key: 'g', label: '增重 ÷ 摄食量', min: 0.05, max: 0.3, step: 0.01, value: 0.1, hidden: P => P.mode !== 'mag' },
+      { key: 'n', label: '生物的级数', min: 2, max: 5, step: 1, value: 5, hidden: P => P.mode !== 'mag', fmt: v => String(Math.round(v)) },
+    ],
+    buttons: [
+      { label: '重新开始（回到平衡）', hidden: P => P.mode !== 'carbon', action(P, S) { const sim = carbonSim(); return { sim, hist: [[0, sim.s.A]] }; } },
+      { label: '难降解物质（留 80%）', hidden: P => P.mode !== 'mag', action(P, S) { P.r = 0.8; return S; } },
+      { label: '易分解、易排出（留 5%）', hidden: P => P.mode !== 'mag', action(P, S) { P.r = 0.05; return S; } },
+    ],
+    init(P) { const sim = carbonSim(); return { sim, hist: [[0, sim.s.A]] }; },
+    update(P, S, dt) {
+      if (P.mode !== 'carbon' || !S || !S.sim) return S;
+      const sim = S.sim; if (sim.s.yr >= 200) return S;
+      const before = Math.floor(sim.s.yr);
+      sim.step(Math.min(dt, 0.1) * 8, P.V, P.F);
+      if (Math.floor(sim.s.yr) > before) S.hist.push([sim.s.yr, sim.s.A]);
+      return S;
+    },
+    draw(ctx, P, S) {
+      note(ctx, '（示意模型）');
+      if (P.mode === 'carbon') {
+        const sim = S.sim, q = sim.flux(P.V, P.F), s = sim.s;
+        const wid = {}; Object.keys(q).forEach(k => { wid[k] = q[k] > 0.01 ? 2 + q[k] * 0.12 : 0; });
+        carbonCycleDiagram(ctx, { box: { x: 80, y: 90, w: 1760, h: 520 }, wid, vals: { atm: String(Math.round(s.A)), prod: String(Math.round(s.Pd)), cons: String(Math.round(s.Cs)), dec: String(Math.round(s.D)), fos: String(Math.max(0, Math.round(s.Fo))) }, legend: false, size: 26 });
+        // 曲线
+        const X0 = 160, Y0 = 890, Wc = 900, Hc = 200, lo = 0, hi = 1600;
+        const X = yr => X0 + Wc * yr / 200, Y = v => Y0 - Hc * (clamp(v, lo, hi) - lo) / (hi - lo);
+        txt(ctx, '大气中的 CO₂ 库', X0, 662, { size: 28, bold: true, align: 'left' });
+        for (let v = 0; v <= hi; v += 400) { line(ctx, X0, Y(v), X0 + Wc, Y(v), { color: C.grid, w: 2 }); txt(ctx, String(v), X0 - 10, Y(v), { size: 24, align: 'right', color: C.sub, font: 'math' }); }
+        line(ctx, X0, Y0, X0 + Wc, Y0, { color: C.axis, w: 3 }); line(ctx, X0, Y0, X0, Y0 - Hc, { color: C.axis, w: 3 });
+        txt(ctx, '0', X(0), Y0 + 22, { size: 24, color: C.sub }); txt(ctx, '200 年', X(200), Y0 + 22, { size: 24, color: C.sub });
+        line(ctx, X0, Y(600), X0 + Wc, Y(600), { color: C.green, w: 3, dash: [12, 8] });
+        poly(ctx, S.hist.map(p => [X(p[0]), Y(p[1])]), { color: C.red, w: 5 });
+        // 读数
+        const net = q.respP + q.respC + q.dec + q.burn - q.photo;
+        card(ctx, 1160, 650, 700, 250, { title: `第 ${Math.floor(s.yr)} 年`, titleFill: C.blueL });
+        txt(ctx, `吸收（光合作用）：${fmt(q.photo, 1)}`, 1190, 745, { size: 28, bold: true, color: C.green, align: 'left' });
+        txt(ctx, `释放（呼吸、分解、燃烧）：${fmt(q.respP + q.respC + q.dec + q.burn, 1)}`, 1190, 795, { size: 28, bold: true, color: C.brown, align: 'left' });
+        const st = Math.abs(net) < 0.05 ? '大气 CO₂ 库：基本稳定' : net > 0 ? `大气 CO₂ 库：每年 +${fmt(net, 1)}` : `大气 CO₂ 库：每年 −${fmt(-net, 1)}`;
+        txt(ctx, st, 1190, 850, { size: 30, bold: true, color: Math.abs(net) < 0.05 ? C.green : C.red, align: 'left' });
+      } else {
+        const n = Math.round(P.n), ch = bioMagnifyChain(P.c0, S28_BCF, P.r, P.g, n);
+        const lv = [{ name: '湖水', value: P.c0, color: C.gray, icon: (c, x, y) => s28Water(c, x - 46, y - 30, 92, 60) }]
+          .concat(S28_LV.slice(0, n).map((l, i) => ({ name: l.name, value: ch[i], color: l.color, icon: (c, x, y) => l.icon(c, x, y, 76, 1) })));
+        bioMagnifyBars(ctx, 200, 700, 1060, 520, lv, { unit: '浓度 μg/kg（对数刻度：每格 ×10）', hl: n });
+        const f = P.r / P.g, X = 1360;
+        card(ctx, X, 140, 500, 600, { title: '每升高一级', titleFill: C.redL });
+        fml(ctx, `\\times\\frac{${fmt(P.r, 2)}}{${fmt(P.g, 2)}}\\approx${fmt(f, 2)}`, X + 250, 300, { size: 48, align: 'center' });
+        lines(ctx, ['留在体内的比例', '÷ 增重与摄食量之比'], X + 250, 390, { size: 26, color: C.sub, lh: 38 });
+        txt(ctx, `最高级 ÷ 湖水 ≈ ${s28Num(ch[n - 1] / P.c0)} 倍`, X + 250, 500, { size: 30, bold: true });
+        const up = f > 1;
+        txt(ctx, up ? '比值 > 1：浓度逐级升高' : '比值 ≤ 1：不会逐级升高', X + 250, 580, { size: 30, bold: true, color: up ? C.red : C.green });
+        lines(ctx, up ? ['难降解、难排出的物质', '会沿食物链富集'] : ['易分解、易排出的物质', '不在食物链中富集'], X + 250, 650, { size: 26, color: C.sub, lh: 38 });
+      }
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

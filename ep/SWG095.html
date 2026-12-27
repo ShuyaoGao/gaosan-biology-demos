@@ -1,0 +1,772 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>影响种群数量变化的因素 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG095 影响种群数量变化的因素（高中生物学 · 选择性必修 2《生物与环境》）
+ * 结构：问题引入（10 年调查数据起伏） → 非生物因素（阳光、温度、水；综合作用） → 生物因素（种内竞争；捕食、寄生/病原体、种间竞争）
+ *       → 密度制约因素与非密度制约因素 → 算一算（甲乙两地：寒潮 vs 传染病） → 种群研究的应用 → 常见错误 → 小结
+ * 数字：
+ *   问题引入：离散模型 Nₜ₊₁ = Nₜ·e^{0.9(1−Nₜ/500)}·wₜ，wₜ（当年天气等造成的存活系数）在 0.55~1 间随机取（rng(1)，第一次用的种子，未挑选）。
+ *   温度与昆虫：月均温 12 个数为编的（温带示意）；dN/dt = g(T)N − 0.002N²，g = 0.1(T−8)（T>8）或 0.03(T−8)，RK4 步长 0.01 月。
+ *   捕食：复用 90-SWG041.js 的 isrPredPrey，参数同 SWG041（a=1，b=0.025，c=0.002，d=0.5，H₀=180，P₀=25）。
+ *   传染病扩散：网格加抖动摆放个体（rng(3)），相距 < 62 像素即可传染（示意模型），逐轮真算。
+ *   甲乙两地：寒潮死亡 40%（与密度无关）；传染病死亡比例 = 5% + N/2000（假设，与密度有关）。 */
+
+/* ---------- 预计算 ---------- */
+// 1. 问题引入：10 年调查数量
+const S95_YEARS = (() => { const r = rng(1); let N = 120; const a = [Math.round(N)]; for (let y = 1; y < 10; y++) { const w = 0.55 + 0.45 * r(); N = N * Math.exp(0.9 * (1 - N / 500)) * w; a.push(Math.round(N)); } return a; })();
+// 2. 温度与昆虫（两年，从 1 月初开始）
+const S95_TM = [-4, -1, 6, 14, 20, 25, 27, 26, 21, 13, 5, -2];          // 月均温/℃（编的，示意）
+const s95Temp = m => { const x = m - 0.5, mm = ((x % 12) + 12) % 12, i = Math.floor(mm), f = mm - i; return lerp(S95_TM[i], S95_TM[(i + 1) % 12], f); };
+const S95_INS = (() => {
+  const g = T => T > 8 ? 0.1 * (T - 8) : 0.03 * (T - 8);
+  const f = (t, y) => [g(s95Temp(t)) * y[0] - 0.002 * y[0] * y[0]];
+  return isrRun(f, [67], 24, { dt: 0.01, save: 5 });
+})();
+const S95_INS_MIN = S95_INS.out.reduce((m, p) => p[1] < m[1] ? [p[0], p[1]] : m, [0, 1e9]);
+const S95_INS_MAX = S95_INS.out.reduce((m, p) => p[1] > m[1] ? [p[0], p[1]] : m, [0, 0]);
+// 3. 捕食（同 SWG041）
+const S95_PP = isrPredPrey({ a: 1, b: 0.025, c: 0.002, d: 0.5, H0: 180, P0: 25, T: 30 });
+// 3. 传染病扩散（示意）
+function s95Spread(nx, ny, seed, R, w, h) {
+  const r = rng(seed), P = [], sx = w / nx, sy = h / ny;
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) P.push([(i + .5) * sx + (r() - .5) * sx * .6, (j + .5) * sy + (r() - .5) * sy * .6]);
+  let c = 0, b = 1e9; P.forEach((p, i) => { const d = Math.hypot(p[0] - w / 2, p[1] - h / 2); if (d < b) { b = d; c = i; } });
+  const st = P.map(() => -1); st[c] = 0;
+  for (let s = 1; s <= 12; s++) {
+    const nw = [];
+    P.forEach((p, i) => { if (st[i] >= 0) return; if (P.some((q, j) => st[j] >= 0 && st[j] < s && Math.hypot(p[0] - q[0], p[1] - q[1]) < R)) nw.push(i); });
+    nw.forEach(i => st[i] = s);
+  }
+  return { P, st, n: P.length, at: s => st.filter(x => x >= 0 && x <= s).length };
+}
+const S95_BW = 600, S95_BH = 360;
+const S95_SPL = s95Spread(6, 4, 3, 62, S95_BW, S95_BH);     // 低密度 24 个
+const S95_SPH = s95Spread(12, 8, 3, 62, S95_BW, S95_BH);    // 高密度 96 个
+// 4/5. 两类因素的作用强度（假设）
+const S95_COLD = 0.40;
+const s95Dis = N => 0.05 + N / 2000;
+const S95_A = 200, S95_B = 800;
+const S95_ROWS = [S95_A, S95_B].map(N => ({ N, cold: Math.round(N * S95_COLD), dis: Math.round(N * s95Dis(N)), pd: s95Dis(N) }));
+const s95Pct = p => Math.round(p * 100) + '%';
+
+/* ---------- 共用画图 ---------- */
+function s95Axes(o) {
+  const ax = axes(Object.assign({ xlabel: '', ylabel: '', numSize: 26, grid: true, origin: false }, o));
+  ax.draw2 = (ctx, d = {}) => {
+    ax.draw(ctx, d);
+    const al = d.alpha == null ? 1 : d.alpha;
+    if ((d.k == null || d.k > .95) && al > 0) {
+      txt(ctx, o.xname || '时间/年', ax.x + ax.w + 10, ax.Y(ax.yr[0]) + 64, { size: 28, color: C.sub, align: 'right', alpha: al });
+      txt(ctx, o.yname || '数量/只', ax.X(ax.xr[0]) + 18, ax.y - 34, { size: 28, color: o.ycolor || C.sub, align: 'left', alpha: al, bold: !!o.ycolor });
+      txt(ctx, '0', ax.X(ax.xr[0]) - 14, ax.Y(ax.yr[0]) + 22, { size: 26, color: C.sub, align: 'right', font: 'math', alpha: al });
+    }
+  };
+  return ax;
+}
+function s95RightAxis(ctx, ax, o) {
+  const al = o.alpha == null ? 1 : o.alpha; if (al <= 0) return;
+  const x = ax.x + ax.w, col = o.color || C.orange;
+  arrow(ctx, x, ax.y + ax.h + 10, x, ax.y - 24, { color: col, w: 3.5, head: 20, alpha: al });
+  for (let v = o.min + o.step; v <= o.max + 1e-9; v += o.step) {
+    const y = ax.Y(o.map(v));
+    line(ctx, x - 7, y, x + 7, y, { color: col, w: 3, alpha: al });
+    txt(ctx, fmtFixed(v, 0), x + 16, y, { size: 26, color: col, align: 'left', font: 'math', alpha: al });
+  }
+  txt(ctx, o.name, x - 24, ax.y - 34, { size: 28, color: col, align: 'right', bold: true, alpha: al });
+}
+// 太阳、温度计、水滴（几何简笔）
+function s95Sun(ctx, x, y, s, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; line(ctx, x + Math.cos(a) * s * .62, y + Math.sin(a) * s * .62, x + Math.cos(a) * s * .9, y + Math.sin(a) * s * .9, { color: C.gold, w: 5 }); }
+  circle(ctx, x, y, s * .45, { fill: C.goldL, color: C.gold, w: 5 });
+  ctx.restore();
+}
+function s95Thermo(ctx, x, y, s, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  const lv = o.level == null ? .6 : o.level;
+  rect(ctx, x - s * .12, y - s * .8, s * .24, s * 1.1, { fill: '#FFFFFF', color: C.red, w: 4, r: s * .12 });
+  rect(ctx, x - s * .05, y + s * .3 - s * 1.0 * lv, s * .1, s * 1.0 * lv, { fill: C.red, color: null });
+  circle(ctx, x, y + s * .42, s * .22, { fill: C.red, color: C.red, w: 4 });
+  ctx.restore();
+}
+function s95Drop(ctx, x, y, s, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  ctx.beginPath(); ctx.moveTo(x, y - s * .7);
+  ctx.bezierCurveTo(x + s * .15, y - s * .4, x + s * .5, y - s * .05, x + s * .5, y + s * .22);
+  ctx.arc(x, y + s * .22, s * .5, 0, Math.PI, false);
+  ctx.bezierCurveTo(x - s * .5, y - s * .05, x - s * .15, y - s * .4, x, y - s * .7);
+  ctx.fillStyle = C.blueL; ctx.fill(); ctx.strokeStyle = C.blue; ctx.lineWidth = 5; ctx.stroke();
+  ctx.restore();
+}
+// 小植株（种内竞争示意）：x,y 为根部，s 为高
+function s95Plant(ctx, x, y, s, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  line(ctx, x, y, x, y - s, { color: C.green, w: Math.max(3, s * .07) });
+  [[-1, .45], [1, .7], [-1, .9]].forEach(([d, h]) => { ctx.beginPath(); ctx.ellipse(x + d * s * .2, y - s * h, s * .22, s * .09, d * .5, 0, Math.PI * 2); ctx.fillStyle = C.greenL; ctx.fill(); ctx.strokeStyle = C.green; ctx.lineWidth = 3; ctx.stroke(); });
+  ctx.restore();
+}
+// 树（侧视，林冠示意）
+function s95Tree(ctx, x, y, h, crownR, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  rect(ctx, x - 9, y - h, 18, h, { fill: C.brownL, color: C.brown, w: 3 });
+  circle(ctx, x, y - h - crownR * .4, crownR, { fill: C.greenL, color: C.green, w: 4 });
+  ctx.restore();
+}
+// 林下示意面板：dense 0~1 为林冠郁闭度；返回林下植株数
+function s95Forest(ctx, x, y, w, h, dense, o = {}) {
+  const al = o.alpha == null ? 1 : o.alpha; if (al <= 0) return;
+  ctx.save(); ctx.globalAlpha *= al;
+  rect(ctx, x, y, w, h, { fill: '#FFFFFF', color: C.gray, w: 3, r: 14 });
+  const gy = y + h - 60;
+  line(ctx, x + 10, gy, x + w - 10, gy, { color: C.brown, w: 4 });
+  const nT = 4, cr = lerp(50, 84, dense);
+  // 光线（从上方穿过林冠空隙）
+  const nRay = Math.round(lerp(6, 1, dense));
+  for (let i = 0; i < nRay; i++) {
+    const rx = x + w * (i + .5) / nRay + 20;
+    arrow(ctx, rx, y + 30, rx - 20, gy - 70, { color: C.gold, w: 4, head: 14, dash: [10, 8] });
+  }
+  for (let i = 0; i < nT; i++) s95Tree(ctx, x + w * (i + .5) / nT, gy, h * .42, cr);
+  const nP = Math.round(lerp(9, 2, dense));
+  for (let i = 0; i < nP; i++) s95Plant(ctx, x + 40 + (w - 80) * (i + .5) / nP, gy, 40);
+  ctx.restore();
+  return nP;
+}
+// 样方地块：n×n 株，同样大的地块
+function s95Plot(ctx, x, y, s, n, o = {}) {
+  const al = o.alpha == null ? 1 : o.alpha; if (al <= 0) return;
+  ctx.save(); ctx.globalAlpha *= al;
+  rect(ctx, x, y, s, s, { fill: C.brownL, color: C.brown, w: 4, r: 8 });
+  const cell = s / n, ph = cell * (o.k == null ? 1 : o.k) * (n > 4 ? .55 : .75);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) s95Plant(ctx, x + (i + .5) * cell, y + (j + .5) * cell + ph * .5, ph);
+  ctx.restore();
+}
+// 一格个体点阵（传染病扩散）：sp 为 s95Spread 的结果，step 为已传播轮数
+function s95SpreadBox(ctx, sp, x, y, step, o = {}) {
+  const al = o.alpha == null ? 1 : o.alpha; if (al <= 0) return;
+  ctx.save(); ctx.globalAlpha *= al;
+  rect(ctx, x, y, S95_BW, S95_BH, { fill: '#FFFFFF', color: C.gray, w: 3, r: 12 });
+  sp.P.forEach((p, i) => {
+    const s = sp.st[i], on = s >= 0 && s <= step;
+    if (on) { circle(ctx, x + p[0], y + p[1], 13, { fill: C.red, color: C.red, w: 3 }); }
+    else circle(ctx, x + p[0], y + p[1], 13, { fill: C.greenL, color: C.green, w: 3 });
+  });
+  ctx.restore();
+}
+// 两栏归类用的标签列表
+function s95TagCol(ctx, list, x, y, col, k, o = {}) {
+  list.forEach((s, i) => { const a = clamp(k * list.length - i); if (a <= 0) return; tag(ctx, s, x, y + i * 70, { color: col, size: 30, fill: bioLight(col), alpha: a }); });
+}
+// 作用强度图（第 4、5 段共用）
+function s95RateAxes() { return s95Axes({ x: 170, y: 200, w: 760, h: 520, xr: [0, 1000], yr: [0, 60], xstep: 200, ystep: 10, xname: '种群密度/（只/块）', yname: '因该因素死亡的比例/%', yfmt: v => String(v) }); }
+function s95RateLines(ctx, ax, k1, k2, o = {}) {
+  if (k1 > 0) {
+    ax.plot(ctx, N => s95Dis(N) * 100, { color: C.orange, w: 6, k: k1 });
+    if (k1 > .95) label(ctx, '传染病（假设）', ax.X(330), ax.Y(s95Dis(330) * 100) + 44, { size: 28, color: C.orange, bold: true, align: 'left', alpha: o.alpha });
+  }
+  if (k2 > 0) {
+    ax.plot(ctx, () => S95_COLD * 100, { color: C.blue, w: 6, dash: DASHES[1], k: k2 });
+    if (k2 > .95) label(ctx, '寒潮（假设）', ax.X(380), ax.Y(S95_COLD * 100) - 34, { size: 28, color: C.blue, bold: true, align: 'left', alpha: o.alpha });
+  }
+}
+
+const EPISODE = {
+  id: 'SWG095', title: '影响种群数量变化的因素', subtitle: '非生物因素 · 生物因素 · 密度制约',
+  subject: '生物学', stage: '高中', grade: '高二·选择性必修2', outline: 'SWG-18.3',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）·选择性必修 2 生物与环境 2.1：举例说明阳光、温度和水等非生物因素以及不同物种之间的相互作用都会影响生物的种群特征（条目原文待核）',
+  music: { seed: 95 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 20,
+      caps: [
+        [0.6, 4.4, '某片草地上，连续 10 年调查田鼠数量'],
+        [4.6, 8.4, '数量有升有降，并不是一条平滑曲线'],
+        [8.6, 12.6, '「S」形增长说：环境有限，数量趋向 K 值'],
+        [12.8, 16.4, '那么，具体是哪些因素在起作用？'],
+        [16.6, 19.4, '今天来一个一个地找'],
+      ],
+      ev: [[1.0, 'pop'], [4.8, 'tick'], [12.9, 'ding', .5], [16.8, 'chime']],
+      draw(ctx, u, t) {
+        const ax = s95Axes({ x: 180, y: 180, w: 1000, h: 560, xr: [0, 10], yr: [0, 700], xstep: 1, ystep: 100, xname: '第几年', yname: '田鼠数量/只', xfmt: v => '' });
+        ax.draw2(ctx, { k: seg(t, .3, 1.2) });
+        const nb = 10 * segL(t, 1.0, 6.0);
+        S95_YEARS.forEach((v, i) => {
+          const a = clamp(nb - i); if (a <= 0) return;
+          const x0 = ax.X(i + .5);
+          rect(ctx, x0 - 36, ax.Y(v), 72, ax.Y(0) - ax.Y(v), { fill: C.greenL, color: C.green, w: 3, alpha: a });
+          txt(ctx, String(v), x0, ax.Y(v) - 22, { size: 26, bold: true, color: C.green, font: 'math', alpha: a });
+          txt(ctx, String(i + 1), x0, ax.Y(0) + 28, { size: 26, color: C.sub, font: 'math', alpha: a });
+        });
+        if (t > 4.6) {
+          const a = seg(t, 4.6, 5.6);
+          const pts = S95_YEARS.map((v, i) => [ax.X(i + .5), ax.Y(v)]);
+          polyPart(ctx, pts, a, { color: C.ink, w: 4, dash: [8, 8] });
+        }
+        organism(ctx, 'mouse', 1480, 330, 180, { dir: -1, alpha: seg(t, .5, 1.3) });
+        if (t > 8.6) {
+          const a = seg(t, 8.6, 9.4);
+          card(ctx, 1260, 480, 560, 150, { alpha: a });
+          lines(ctx, ['「S」形增长：数量趋向 K 值', '但每年都有起伏'], 1540, 555, { size: 32, bold: true, lh: 50, alpha: a });
+        }
+        if (t > 12.8) {
+          const a = seg(t, 12.8, 13.6);
+          txt(ctx, '是哪些因素在起作用？', 1540, 720, { size: 42, bold: true, color: C.orange, alpha: a });
+        }
+        note(ctx, '数据为模型计算（示意）');
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '非生物因素', dur: 41,
+      caps: [
+        [0.6, 4.6, '先看{非生物因素}：阳光、温度、水等'],
+        [4.8, 8.6, '森林里，林冠层越茂密，林下越暗'],
+        [8.8, 13.0, '林下植物的种群密度，主要取决于{光照}'],
+        [13.2, 17.2, '温度：许多昆虫在冬季大量死亡'],
+        [17.4, 21.4, '春夏气温回升，数量又迅速增长'],
+        [21.6, 25.6, '这是按一个简单模型算出的两年变化'],
+        [25.8, 29.8, '水：干旱缺水，许多植物死亡率升高'],
+        [30.0, 34.0, '而气候干旱，却可能让{东亚飞蝗}大爆发'],
+        [34.2, 37.6, '非生物因素往往{综合}起作用'],
+        [37.8, 40.6, '如春夏：气温高、日照长、雨水多'],
+      ],
+      ev: [[0.8, 'pop'], [4.9, 'whoosh', .4], [13.3, 'pop'], [25.9, 'pop'], [34.3, 'chime']],
+      draw(ctx, u, t) {
+        // 顶部三图标
+        const icons = [[s95Sun, '阳光', C.gold], [s95Thermo, '温度', C.red], [s95Drop, '水', C.blue]];
+        const cur = t < 13.2 ? 0 : t < 25.8 ? 1 : t < 34.2 ? 2 : 3;
+        icons.forEach(([fn, s, col], i) => {
+          const a = seg(t, .6 + i * .3, 1.2 + i * .3); if (a <= 0) return;
+          const x = 1440 + i * 150, on = cur === i || cur === 3;
+          fn(ctx, x, 140, 64, { alpha: a * (on ? 1 : .35) });
+          txt(ctx, s, x, 222, { size: 28, bold: true, color: on ? col : C.sub, alpha: a });
+        });
+        // A 阳光：两片森林
+        if (t < 13.6) {
+          const a = seg(t, 4.8, 5.6) * (1 - segL(t, 13.0, 13.5));
+          const n1 = s95Forest(ctx, 140, 280, 740, 520, 0, { alpha: a });
+          const n2 = s95Forest(ctx, 1000, 280, 740, 520, 1, { alpha: a });
+          txt(ctx, '林冠稀疏：林下光照强', 510, 860, { size: 32, bold: true, color: C.gold, alpha: a });
+          txt(ctx, '林冠茂密：林下光照弱', 1370, 860, { size: 32, bold: true, color: C.green, alpha: a });
+          if (t > 8.8) {
+            const b = seg(t, 8.8, 9.6) * a;
+            tag(ctx, '林下植株 ' + n1 + ' 株', 510, 320, { color: C.green, size: 28, alpha: b });
+            tag(ctx, '林下植株 ' + n2 + ' 株', 1370, 320, { color: C.green, size: 28, alpha: b });
+          }
+          if (a > 0) note(ctx, '（示意）');
+        }
+        // B 温度：昆虫两年
+        if (t > 13.2 && t < 26.2) {
+          const a = seg(t, 13.4, 14.2) * (1 - segL(t, 25.6, 26.1));
+          const ax = s95Axes({ x: 170, y: 330, w: 1360, h: 430, xr: [0, 24], yr: [0, 1000], xstep: 3, ystep: 200, xname: '时间/月', yname: '某种昆虫数量（相对值）', ycolor: C.green, xfmt: v => String(v) });
+          ax.draw2(ctx, { alpha: a });
+          const tm = v => (v + 10) / 40 * 1000;       // 温度 −10~30 ℃ 映射到左轴
+          s95RightAxis(ctx, ax, { min: -10, max: 30, step: 10, map: tm, name: '月均温/℃', color: C.red, alpha: a });
+          ctx.save(); ctx.globalAlpha *= a;
+          // 冬季底色
+          [[0, 2.5], [10.5, 14.5], [22.5, 24]].forEach(([p, q]) => rect(ctx, ax.X(p), ax.y, ax.X(q) - ax.X(p), ax.h, { fill: C.blueL, color: null, alpha: .5 }));
+          txt(ctx, '冬季', ax.X(12.5), ax.y + 30, { size: 26, color: C.blue, bold: true });
+          ax.plot(ctx, m => tm(s95Temp(m)), { color: C.red, w: 4, dash: DASHES[1] });
+          ctx.restore();
+          const t1 = lerp(0, 24, segL(t, 14.6, 21.4));
+          isrPlot(ctx, ax, S95_INS, 0, t1, { color: C.green, w: 6, dot: t1 < 24, alpha: a });
+          isrLegend(ctx, 260, 830, '昆虫数量', { color: C.green, size: 28, alpha: a });
+          isrLegend(ctx, 560, 830, '月均温', { color: C.red, dash: DASHES[1], w: 4, size: 28, alpha: a });
+          if (t > 21.6) {
+            const b = seg(t, 21.6, 22.4) * a;
+            tag(ctx, '按简单模型计算', 1240, 830, { color: C.teal, size: 26, alpha: b });
+            label(ctx, '冬季最低约 ' + Math.round(S95_INS_MIN[1]), ax.X(S95_INS_MIN[0]) + 20, ax.Y(S95_INS_MIN[1]) - 40, { size: 26, color: C.green, bold: true, align: 'left', alpha: b });
+            label(ctx, '夏季最高约 ' + Math.round(S95_INS_MAX[1]), ax.X(S95_INS_MAX[0]) + 24, ax.Y(S95_INS_MAX[1]) + 10, { size: 26, color: C.green, bold: true, align: 'left', alpha: b });
+          }
+        }
+        // C 水
+        if (t > 25.8 && t < 34.6) {
+          const a = seg(t, 26.0, 26.8) * (1 - segL(t, 34.0, 34.5));
+          card(ctx, 160, 300, 760, 500, { title: '干旱缺水', titleFill: C.goldL, alpha: a });
+          ctx.save(); ctx.globalAlpha *= a;
+          line(ctx, 220, 640, 860, 640, { color: C.brown, w: 4 });
+          for (let i = 0; i < 6; i++) { const x = 260 + i * 110; const dead = i % 2 === 1 || i === 4; s95Plant(ctx, x, 640, dead ? 50 : 90, { alpha: dead ? .35 : 1 }); if (dead) crossMark(ctx, x, 560, 34, { w: 5 }); }
+          // 地面裂纹
+          [[300, 670], [480, 690], [700, 668]].forEach(([x, y]) => poly(ctx, [[x - 40, y], [x - 10, y + 14], [x + 10, y], [x + 40, y + 16]], { color: C.brown, w: 3 }));
+          txt(ctx, '许多植物死亡率升高', 540, 750, { size: 32, bold: true, color: C.brown });
+          ctx.restore();
+          if (t > 30) {
+            const b = seg(t, 30, 30.8) * a;
+            card(ctx, 1000, 300, 760, 500, { title: '气候干旱', titleFill: C.orangeL, alpha: b });
+            ctx.save(); ctx.globalAlpha *= b;
+            for (let i = 0; i < 9; i++) organism(ctx, 'insect', 1120 + (i % 5) * 130 + (i > 4 ? 65 : 0), 440 + Math.floor(i / 5) * 120, 80, { dir: i % 2 ? 1 : -1 });
+            txt(ctx, '东亚飞蝗种群可能爆发式增长', 1380, 750, { size: 32, bold: true, color: C.orange });
+            ctx.restore();
+          }
+        }
+        // D 综合
+        if (t > 34.2) {
+          const a = seg(t, 34.4, 35.2);
+          const xs = [380, 760, 1140];
+          [[s95Thermo, '气温升高', C.red], [s95Sun, '日照延长', C.gold], [s95Drop, '降水增多', C.blue]].forEach(([fn, s, col], i) => {
+            const b = a * seg(t, 34.8 + i * .5, 35.4 + i * .5);
+            fn(ctx, xs[i], 470, 110, { alpha: b, level: .85 });
+            txt(ctx, s, xs[i], 620, { size: 34, bold: true, color: col, alpha: b });
+            if (i < 2) txt(ctx, '+', xs[i] + 190, 470, { size: 56, bold: true, color: C.sub, alpha: b });
+          });
+          arrow(ctx, 1290, 470, 1420, 470, { color: C.ink, w: 5, head: 20, alpha: seg(t, 37.8, 38.4) });
+          card(ctx, 1440, 380, 380, 180, { fill: C.greenL, color: C.green, alpha: seg(t, 37.8, 38.4) });
+          lines(ctx, ['动植物种群', '普遍迅速增长'], 1630, 470, { size: 34, bold: true, color: C.green, lh: 52, alpha: seg(t, 37.8, 38.4) });
+          txt(ctx, '春夏时节', 760, 320, { size: 40, bold: true, color: C.ink, alpha: a });
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '生物因素', dur: 46,
+      caps: [
+        [0.6, 4.4, '再看{生物因素}，先看种群内部'],
+        [4.6, 8.8, '同样大的地块，植株越密，每株分到的越少'],
+        [9.0, 13.0, '光、水、养分不够分，植株普遍长得小'],
+        [13.2, 17.4, '这就是{种内竞争}：密度越大，竞争越激烈'],
+        [17.6, 21.6, '再看种群外部：其他物种的影响'],
+        [21.8, 26.0, '{捕食}：狐多了，兔被吃掉的就多'],
+        [26.2, 30.2, '兔少了，狐的食物不足，狐也减少'],
+        [30.4, 34.4, '{寄生物、病原体}：种群密度大，更易传播'],
+        [34.6, 38.6, '同一种病原体，在密集的种群里传得更广'],
+        [38.8, 42.8, '还有{种间竞争}：争夺同样的食物和空间'],
+        [43.0, 45.4, '种内、种间的因素，共同起作用'],
+      ],
+      ev: [[0.8, 'pop'], [13.4, 'ding', .5], [17.8, 'whoosh', .4], [30.6, 'pop'], [38.9, 'pop']],
+      draw(ctx, u, t) {
+        // A 种内竞争
+        if (t < 17.9) {
+          const a = seg(t, .4, 1.2) * (1 - segL(t, 17.4, 17.9));
+          const k = seg(t, 4.6, 8.0);
+          s95Plot(ctx, 180, 240, 460, 3, { alpha: a, k: lerp(.3, 1, k) });
+          s95Plot(ctx, 820, 240, 460, 8, { alpha: a, k: lerp(.3, 1, k) });
+          txt(ctx, '稀疏：9 株', 410, 760, { size: 34, bold: true, color: C.green, alpha: a });
+          txt(ctx, '密集：64 株', 1050, 760, { size: 34, bold: true, color: C.green, alpha: a });
+          if (t > 9) {
+            const b = seg(t, 9, 9.8) * a;
+            card(ctx, 1380, 260, 440, 330, { title: '密集地块', titleFill: C.greenL, alpha: b });
+            lines(ctx, ['光照不够分', '水不够分', '养分不够分'], 1600, 410, { size: 32, bold: true, lh: 60, alpha: b });
+          }
+          if (t > 13.2) {
+            const b = seg(t, 13.2, 14) * a;
+            rect(ctx, 1380, 640, 440, 120, { fill: C.orangeL, color: C.orange, w: 4, r: 14, alpha: b });
+            txt(ctx, '种内竞争', 1600, 700, { size: 44, bold: true, color: C.orange, alpha: b });
+          }
+          if (a > 0) note(ctx, '（示意）');
+        }
+        // B 捕食
+        if (t > 17.6 && t < 30.8) {
+          const a = seg(t, 17.8, 18.6) * (1 - segL(t, 30.2, 30.7));
+          organism(ctx, 'rabbit', 300, 420, 150, { alpha: a, label: true, name: '兔' });
+          organism(ctx, 'fox', 600, 420, 180, { dir: -1, alpha: a, label: true, name: '狐' });
+          if (t > 21.8) {
+            arrow(ctx, 380, 340, 510, 340, { color: C.red, w: 5, head: 18, alpha: a * seg(t, 21.8, 22.4) });
+            txt(ctx, '被捕食', 445, 300, { size: 28, color: C.red, bold: true, alpha: a * seg(t, 21.8, 22.4) });
+          }
+          const ax = s95Axes({ x: 900, y: 220, w: 820, h: 520, xr: [0, 30], yr: [0, 500], xstep: 5, ystep: 100, yname: '兔/只', ycolor: C.blue, xfmt: v => String(v) });
+          ax.draw2(ctx, { alpha: a });
+          s95RightAxis(ctx, ax, { min: 0, max: 100, step: 20, map: v => v * 5, name: '狐/只', color: C.orange, alpha: a });
+          const t1 = lerp(0, 30, segL(t, 19, 29.6));
+          isrPlot(ctx, ax, S95_PP, 0, t1, { color: C.blue, w: 6, dot: t1 < 30, alpha: a });
+          isrPlot(ctx, ax, S95_PP, 1, t1, { color: C.orange, w: 6, dash: DASHES[1], scale: 5, dot: t1 < 30, alpha: a });
+          isrLegend(ctx, 960, 840, '兔（被捕食者）', { color: C.blue, size: 28, alpha: a });
+          isrLegend(ctx, 1340, 840, '狐（捕食者）', { color: C.orange, dash: DASHES[1], size: 28, alpha: a });
+          lines(ctx, ['捕食者影响', '被捕食者的数量'], 450, 640, { size: 32, bold: true, lh: 50, color: C.red, alpha: a * seg(t, 26.2, 27) });
+          if (a > 0) note(ctx, '模型参数为编的（示意）');
+        }
+        // C 病原体扩散
+        if (t > 30.4 && t < 39.2) {
+          const a = seg(t, 30.6, 31.4) * (1 - segL(t, 38.6, 39.1));
+          const step = Math.floor(lerp(0, 9, segL(t, 32, 37.5)));
+          s95SpreadBox(ctx, S95_SPL, 150, 260, step, { alpha: a });
+          s95SpreadBox(ctx, S95_SPH, 1010, 260, step, { alpha: a });
+          txt(ctx, '密度小：' + S95_SPL.n + ' 个', 450, 220, { size: 32, bold: true, alpha: a });
+          txt(ctx, '密度大：' + S95_SPH.n + ' 个', 1310, 220, { size: 32, bold: true, alpha: a });
+          readout(ctx, '被感染', S95_SPL.at(step) + ' / ' + S95_SPL.n, 300, 700, { minW: 300, size: 30, vcolor: C.red, alpha: a });
+          readout(ctx, '被感染', S95_SPH.at(step) + ' / ' + S95_SPH.n, 1160, 700, { minW: 300, size: 30, vcolor: C.red, alpha: a });
+          ctx.save(); ctx.globalAlpha *= a;
+          circle(ctx, 650, 820, 13, { fill: C.red, color: C.red, w: 3 }); txt(ctx, '已感染', 676, 820, { size: 28, align: 'left' });
+          circle(ctx, 900, 820, 13, { fill: C.greenL, color: C.green, w: 3 }); txt(ctx, '未感染', 926, 820, { size: 28, align: 'left' });
+          ctx.restore();
+          if (a > 0) note(ctx, '相距较近才会传染（示意模型）');
+        }
+        // D 归纳
+        if (t > 38.8) {
+          const a = seg(t, 39, 39.8);
+          circle(ctx, 960, 500, 130, { fill: C.blueL, color: C.blue, w: 5, alpha: a });
+          txt(ctx, '兔种群', 960, 470, { size: 40, bold: true, color: C.blue, alpha: a });
+          txt(ctx, '种内竞争', 960, 530, { size: 30, bold: true, color: C.orange, alpha: a });
+          const items = [['捕食者（狐）', 460, 280, C.red], ['竞争者（羊）', 1460, 280, C.purple], ['寄生物', 460, 720, C.brown], ['病原体', 1460, 720, C.teal]];
+          items.forEach(([s, x, y, col], i) => {
+            const b = a * seg(t, 39.4 + i * .3, 40 + i * .3);
+            tag(ctx, s, x, y, { color: col, size: 32, fill: bioLight(col), alpha: b });
+            const dx = 960 - x, dy = 500 - y, L = Math.hypot(dx, dy);
+            arrow(ctx, x + dx / L * 150, y + dy / L * 70, 960 - dx / L * 150, 500 - dy / L * 150, { color: col, w: 4, head: 16, alpha: b });
+          });
+          txt(ctx, '种群外部的生物因素', 960, 820, { size: 32, bold: true, color: C.sub, alpha: a });
+        }
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '密度制约与非密度制约', dur: 46,
+      caps: [
+        [0.6, 4.6, '这些因素的作用强度，与密度有关吗？'],
+        [4.8, 8.8, '用「因它而死的比例」来衡量作用强度'],
+        [9.0, 13.2, '食物、天敌、传染病：密度越大，作用越强'],
+        [13.4, 17.4, '这类因素叫{密度制约因素}'],
+        [17.6, 22.0, '气温、干旱等气候因素，地震、火灾等灾害'],
+        [22.2, 26.2, '作用强度与种群密度{无关}'],
+        [26.4, 30.4, '这类因素叫{非密度制约因素}'],
+        [30.6, 34.8, '分一分：哪些属于密度制约因素？'],
+        [35.0, 39.6, '食物、天敌、传染病、种内竞争'],
+        [39.8, 44.6, '而寒潮、干旱、地震、火灾属于另一类'],
+      ],
+      ev: [[0.8, 'pop'], [13.5, 'ding'], [26.5, 'ding'], [35.1, 'swish', .5], [39.9, 'swish', .5]],
+      draw(ctx, u, t) {
+        const ax = s95RateAxes();
+        ax.draw2(ctx, { k: seg(t, .4, 1.4) });
+        s95RateLines(ctx, ax, seg(t, 9.4, 11.4), seg(t, 18.4, 20.4));
+        if (t > 4.8) {
+          const a = seg(t, 4.8, 5.6);
+          lines(ctx, ['作用强度 = 因该因素死亡的个体', '占种群个体总数的比例'], 550, 830, { size: 28, color: C.sub, lh: 40, alpha: a });
+        }
+        // 右侧：定义卡 → 归类
+        if (t < 30.9) {
+          const fade = 1 - segL(t, 30.3, 30.8);
+          if (t > 9.0) {
+            const a = seg(t, 9.0, 9.8) * fade;
+            card(ctx, 1070, 190, 760, 300, { title: '作用强度随密度增大而增大', titleFill: C.orangeL, alpha: a });
+            lines(ctx, ['食物、天敌、传染病……'], 1450, 300, { size: 32, alpha: a });
+            if (t > 13.4) { const b = seg(t, 13.4, 14.2) * fade; fmlCard(ctx, '\\text{密度制约因素}', 1450, 400, { size: 44, color: C.orange, alpha: b }); }
+          }
+          if (t > 17.6) {
+            const a = seg(t, 17.6, 18.4) * fade;
+            card(ctx, 1070, 530, 760, 300, { title: '作用强度与密度无关', titleFill: C.blueL, alpha: a });
+            lines(ctx, ['气温、干旱；地震、火灾……'], 1450, 640, { size: 32, alpha: a });
+            if (t > 26.4) { const b = seg(t, 26.4, 27.2) * fade; fmlCard(ctx, '\\text{非密度制约因素}', 1450, 740, { size: 44, color: C.blue, alpha: b }); }
+          }
+        } else {
+          const a = seg(t, 30.8, 31.6);
+          txt(ctx, '分一分', 1450, 170, { size: 40, bold: true, alpha: a });
+          card(ctx, 1060, 220, 370, 600, { title: '密度制约因素', titleFill: C.orangeL, alpha: a });
+          card(ctx, 1470, 220, 370, 600, { title: '非密度制约因素', titleFill: C.blueL, alpha: a });
+          s95TagCol(ctx, ['食物', '天敌', '传染病', '种内竞争'], 1245, 340, C.orange, seg(t, 35.0, 38.0, x => x));
+          s95TagCol(ctx, ['寒潮（气温）', '干旱', '地震', '火灾'], 1655, 340, C.blue, seg(t, 39.8, 42.8, x => x));
+          if (t > 43) {
+            const b = seg(t, 43, 43.8);
+            txt(ctx, '多为生物因素', 1245, 720, { size: 30, bold: true, color: C.orange, alpha: b });
+            txt(ctx, '气候因素、自然灾害', 1655, 720, { size: 28, bold: true, color: C.blue, alpha: b });
+          }
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '算一算', dur: 34,
+      caps: [
+        [0.6, 4.4, '甲、乙两块草地一样大'],
+        [4.6, 8.4, `甲有 ${S95_A} 只田鼠，乙有 ${S95_B} 只`],
+        [8.6, 12.6, `一场寒潮：两地都死去 {${s95Pct(S95_COLD)}}`],
+        [12.8, 17.0, `甲死 ${S95_ROWS[0].cold} 只，乙死 ${S95_ROWS[1].cold} 只，比例相同`],
+        [17.2, 21.4, `一场传染病：甲死 {${s95Pct(S95_ROWS[0].pd)}}，乙死 {${s95Pct(S95_ROWS[1].pd)}}`],
+        [21.6, 25.8, `也就是甲死 ${S95_ROWS[0].dis} 只，乙死 ${S95_ROWS[1].dis} 只`],
+        [26.0, 30.2, '密度越大，传染病造成的死亡比例越高'],
+        [30.4, 33.6, '这就是两类因素的区别'],
+      ],
+      ev: [[4.8, 'pop'], [8.8, 'tick'], [17.4, 'tick'], [26.2, 'ding']],
+      draw(ctx, u, t) {
+        const ax = s95RateAxes();
+        ax.draw2(ctx);
+        s95RateLines(ctx, ax, 1, 1);
+        // 甲乙在图上的位置
+        if (t > 4.6) {
+          const a = seg(t, 4.6, 5.4);
+          [S95_A, S95_B].forEach((N, i) => {
+            line(ctx, ax.X(N), ax.Y(0), ax.X(N), ax.y, { color: C.gray, w: 3, dash: [6, 8], alpha: a });
+            label(ctx, i ? '乙' : '甲', ax.X(N), ax.Y(0) - 26, { size: 30, bold: true, color: C.ink, alpha: a });
+          });
+        }
+        if (t > 8.6) {
+          const a = seg(t, 8.6, 9.4);
+          [S95_A, S95_B].forEach(N => dot(ctx, ax.X(N), ax.Y(S95_COLD * 100), 12, { fill: C.blue, stroke: '#FFFFFF', w: 3, alpha: a }));
+        }
+        if (t > 17.2) {
+          const a = seg(t, 17.2, 18);
+          S95_ROWS.forEach(r => dot(ctx, ax.X(r.N), ax.Y(r.pd * 100), 12, { fill: C.orange, stroke: '#FFFFFF', w: 3, alpha: a }));
+          S95_ROWS.forEach(r => label(ctx, s95Pct(r.pd), ax.X(r.N) - 18, ax.Y(r.pd * 100) - 30, { size: 28, bold: true, color: C.orange, align: 'right', alpha: a }));
+        }
+        // 右侧表格
+        const rows = [['', '数量', '寒潮死亡', '传染病死亡']];
+        S95_ROWS.forEach((r, i) => rows.push([i ? '乙' : '甲', r.N + ' 只',
+          t > 12.8 ? r.cold + ' 只（' + s95Pct(S95_COLD) + '）' : t > 8.6 ? s95Pct(S95_COLD) : '',
+          t > 21.6 ? r.dis + ' 只（' + s95Pct(r.pd) + '）' : t > 17.2 ? s95Pct(r.pd) : '']));
+        const tk = t < 4.6 ? seg(t, .6, 1.4) / 3 : 1;
+        if (tk > 0) table(ctx, 1040, 230, rows, { colW: [90, 160, 280, 280], rowH: 80, size: 30, k: tk, hlCol: t > 26 ? 3 : t > 8.6 && t < 17.2 ? 2 : null });
+        if (t > 12.8 && t < 17.2) {
+          const a = vis(t, 12.8, 17.2);
+          rect(ctx, 1040, 520, 810, 110, { fill: C.blueL, color: C.blue, w: 3, r: 14, alpha: a });
+          txt(ctx, '寒潮：两地死亡比例相同，与密度无关', 1445, 575, { size: 30, bold: true, color: C.blue, alpha: a });
+        }
+        if (t > 26) {
+          const a = seg(t, 26, 26.8);
+          rect(ctx, 1040, 520, 810, 110, { fill: C.orangeL, color: C.orange, w: 3, r: 14, alpha: a });
+          txt(ctx, '传染病：密度越大，死亡比例越高', 1445, 575, { size: 30, bold: true, color: C.orange, alpha: a });
+        }
+        if (t > 30.4) {
+          const a = seg(t, 30.4, 31.2);
+          lines(ctx, ['寒潮 → 非密度制约因素', '传染病 → 密度制约因素'], 1445, 720, { size: 34, bold: true, lh: 60, alpha: a });
+        }
+        if (t > 4.6) {
+          const a = seg(t, 4.6, 5.4);
+          lines(ctx, ['作用强度 = 因该因素死亡的个体', '占种群个体总数的比例'], 550, 830, { size: 28, color: C.sub, lh: 40, alpha: a });
+        }
+        note(ctx, '死亡比例为假设数据');
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '种群研究的应用', dur: 36,
+      caps: [
+        [0.6, 4.6, '弄清影响因素，就能预测和调控种群数量'],
+        [4.8, 9.0, '防治害虫：监测气温、降水，提前预报'],
+        [9.2, 13.6, '防治鼠害：封存粮食、硬化地面、保护天敌'],
+        [13.8, 17.8, '让鼠的食物和空间减少，{降低 K 值}'],
+        [18.0, 22.2, '渔业：控制捕捞量和{网眼大小}'],
+        [22.4, 26.6, '放过幼鱼，种群才有足够的后备力量'],
+        [26.8, 31.0, '保护濒危动物：保护栖息地，减少干扰'],
+        [31.2, 35.2, '保障它们的食物、空间和繁殖条件'],
+      ],
+      ev: [[0.8, 'chime'], [4.9, 'pop'], [9.3, 'pop'], [18.1, 'pop'], [26.9, 'pop']],
+      draw(ctx, u, t) {
+        const cards = [
+          { t0: 4.8, title: '防治害虫', fill: C.goldL, col: C.gold, icon: 'insect', lines: ['监测气温、降水', '预测数量变化', '提前预报'], tagS: '利用：非生物因素', tagC: C.red },
+          { t0: 9.2, title: '防治鼠害', fill: C.redL, col: C.red, icon: 'mouse', lines: ['封存粮食、硬化地面', '保护和利用天敌', '降低 K 值'], tagS: '改变：食物、空间、天敌', tagC: C.orange },
+          { t0: 18.0, title: '渔业', fill: C.blueL, col: C.blue, icon: 'fish', lines: ['控制捕捞量', '控制网眼大小', '放过幼鱼'], tagS: '控制：人为捕捞', tagC: C.blue },
+          { t0: 26.8, title: '保护濒危动物', fill: C.greenL, col: C.green, icon: 'bird', lines: ['保护栖息地', '减少人为干扰', '保障食物与繁殖'], tagS: '改善：生存条件', tagC: C.green },
+        ];
+        const a0 = seg(t, .6, 1.4);
+        txt(ctx, '研究影响因素 → 预测、调控种群数量', 960, 140, { size: 40, bold: true, color: C.ink, alpha: a0 });
+        cards.forEach((c, i) => {
+          const a = seg(t, c.t0, c.t0 + .8); if (a <= 0) return;
+          const x = 80 + i * 450, y = 200, w = 410, h = 640;
+          const on = (i === 0 && t < 9.2) || (i === 1 && t >= 9.2 && t < 18) || (i === 2 && t >= 18 && t < 26.8) || (i === 3 && t >= 26.8);
+          card(ctx, x, y, w, h, { title: c.title, titleFill: c.fill, alpha: a, color: on ? c.col : '#AEB5BF', w: on ? 5 : 3 });
+          organism(ctx, c.icon, x + w / 2, y + 190, 150, { alpha: a });
+          lines(ctx, c.lines, x + w / 2, y + 360, { size: 32, bold: true, lh: 60, alpha: a });
+          tag(ctx, c.tagS, x + w / 2, y + 580, { color: c.tagC, size: 26, fill: bioLight(c.tagC), alpha: a });
+        });
+        if (t > 13.8 && t < 18) hlBox(ctx, 540, 520, 400, 140, { color: C.red, alpha: vis(t, 13.8, 18) });
+        if (t > 22.4 && t < 26.8) hlBox(ctx, 990, 580, 400, 80, { color: C.blue, alpha: vis(t, 22.4, 26.8) });
+        if (t > 26.8) note(ctx, '图标为示意');
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 32,
+      caps: [
+        [0.6, 4.6, '误区一：死得多的那个，就是密度制约？'],
+        [4.8, 9.0, `看{比例}，不看个数：寒潮两地都死 ${s95Pct(S95_COLD)}`],
+        [9.2, 13.2, '误区二：非密度制约因素影响小？'],
+        [13.4, 17.6, '一场大火，就可能让种群数量骤降'],
+        [17.8, 21.8, '影响大小与是否随密度变，是两回事'],
+        [22.0, 26.0, '误区三：只用一个因素解释数量变化'],
+        [26.2, 31.0, '数量变化常是{多种因素共同作用}的结果'],
+      ],
+      ev: [[0.8, 'thud', .5], [4.9, 'ding'], [9.3, 'thud', .5], [13.5, 'tick'], [22.1, 'thud', .5], [26.3, 'chime']],
+      draw(ctx, u, t) {
+        const pan = t < 9.2 ? 0 : t < 22 ? 1 : 2;
+        const pa = pan === 0 ? vis(t, .4, 9.2) : pan === 1 ? vis(t, 9.2, 22) : seg(t, 22, 22.8);
+        const qs = ['误区一：死得多的那个，就是密度制约？', '误区二：非密度制约因素，影响就小？', '误区三：只用一个因素解释数量变化？'];
+        crossMark(ctx, 210, 170, 44, { alpha: pa });
+        txt(ctx, qs[pan], 260, 170, { size: 40, bold: true, align: 'left', color: C.red, alpha: pa });
+        if (pan === 0) {
+          // 两地寒潮：方块点阵，每格 20 只
+          [[S95_A, 260], [S95_B, 960]].forEach(([N, x0], j) => {
+            const n = N / 20, dead = Math.round(n * S95_COLD), cols = j ? 10 : 5;
+            txt(ctx, (j ? '乙：' : '甲：') + N + ' 只', x0 + (j ? 280 : 130), 270, { size: 32, bold: true, alpha: pa });
+            for (let i = 0; i < n; i++) {
+              const cx = x0 + (i % cols) * 58, cy = 320 + Math.floor(i / cols) * 58;
+              const d = i < dead && t > 3;
+              rect(ctx, cx, cy, 46, 46, { fill: d ? C.grayL : C.greenL, color: d ? C.gray : C.green, w: 3, r: 6, alpha: pa });
+              if (d) crossMark(ctx, cx + 23, cy + 23, 26, { w: 4, color: C.gray, alpha: pa });
+            }
+          });
+          txt(ctx, '每格代表 20 只；灰格为寒潮中死亡', 960, 640, { size: 28, color: C.sub, alpha: pa * seg(t, 3, 3.8) });
+          if (t > 4.8) {
+            const a = seg(t, 4.8, 5.6) * pa;
+            readout(ctx, '甲死亡', S95_ROWS[0].cold + ' 只 = ' + s95Pct(S95_COLD), 260, 730, { minW: 520, size: 32, vcolor: C.blue, alpha: a });
+            readout(ctx, '乙死亡', S95_ROWS[1].cold + ' 只 = ' + s95Pct(S95_COLD), 1000, 730, { minW: 520, size: 32, vcolor: C.blue, alpha: a });
+            checkMark(ctx, 1640, 730, 44, { alpha: a });
+            txt(ctx, '比例相同 → 与密度无关', 960, 830, { size: 34, bold: true, color: C.blue, alpha: a });
+          }
+        } else if (pan === 1) {
+          const ax = s95Axes({ x: 200, y: 300, w: 900, h: 460, xr: [0, 10], yr: [0, 600], xstep: 1, ystep: 100, xname: '时间/年', yname: '数量/只', xfmt: v => String(v) });
+          ax.draw2(ctx, { alpha: pa });
+          // 示意：在 K=500 附近，第 5 年大火降到 50，之后恢复
+          const f = x => x < 5 ? 500 - 20 * Math.sin(x * 2) : 50 * 500 / (50 + 450 * Math.exp(-0.9 * (x - 5)));
+          const k1 = segL(t, 10, 14);
+          ax.plot(ctx, f, { color: C.green, w: 6, from: 0, to: 10, k: k1, alpha: pa });
+          if (t > 13.4) {
+            const a = seg(t, 13.4, 14.2) * pa;
+            line(ctx, ax.X(5), ax.y, ax.X(5), ax.Y(0), { color: C.red, w: 3, dash: [6, 8], alpha: a });
+            label(ctx, '大火', ax.X(5) + 16, ax.y + 30, { size: 30, bold: true, color: C.red, align: 'left', alpha: a });
+          }
+          if (t > 17.8) {
+            const a = seg(t, 17.8, 18.6) * pa;
+            card(ctx, 1220, 320, 600, 400, { alpha: a });
+            lines(ctx, ['影响大不大', '≠', '是否随密度变化'], 1520, 470, { size: 38, bold: true, lh: 70, alpha: a });
+            txt(ctx, '火灾影响很大，但仍是非密度制约因素', 960, 830, { size: 32, bold: true, color: C.blue, alpha: a });
+          }
+          if (pa > 0) note(ctx, '曲线为示意');
+        } else {
+          const names = [['温度', C.red], ['水', C.blue], ['食物', C.green], ['天敌', C.orange], ['传染病', C.purple], ['人类活动', C.brown]];
+          const a = seg(t, 26.2, 27);
+          circle(ctx, 960, 520, 140, { fill: C.blueL, color: C.blue, w: 5, alpha: pa });
+          lines(ctx, ['种群', '数量变化'], 960, 520, { size: 36, bold: true, color: C.blue, lh: 50, alpha: pa });
+          names.forEach(([s, col], i) => {
+            const b = pa * seg(t, 22.6 + i * .4, 23.2 + i * .4);
+            const ang = -Math.PI / 2 + i * Math.PI / 3, x = 960 + Math.cos(ang) * 420, y = 520 + Math.sin(ang) * 270;
+            tag(ctx, s, x, y, { color: col, size: 32, fill: bioLight(col), alpha: b });
+            arrow(ctx, lerp(x, 960, .28), lerp(y, 520, .28), lerp(x, 960, .62), lerp(y, 520, .62), { color: col, w: 4, head: 16, alpha: b });
+          });
+          txt(ctx, '多种因素共同作用', 960, 860, { size: 36, bold: true, color: C.green, alpha: a });
+        }
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 18,
+      caps: [
+        [0.6, 4.8, '非生物因素：阳光、温度、水等'],
+        [5.0, 9.0, '生物因素：种内竞争，捕食、寄生等'],
+        [9.2, 13.6, '作用强度随密度变化：{密度制约因素}'],
+        [13.8, 17.4, '与密度无关：{非密度制约因素}'],
+      ],
+      ev: [[0.8, 'chime']],
+      draw(ctx, u, t) {
+        const items = [
+          ['非生物因素：阳光、温度、水等（常综合作用）', C.gold, .6],
+          ['生物因素：种内竞争；捕食者、竞争者、寄生物、病原体', C.green, 5.0],
+          ['作用强度随密度变化 → 密度制约因素（食物、天敌、传染病）', C.orange, 9.2],
+          ['作用强度与密度无关 → 非密度制约因素（气候、自然灾害）', C.blue, 13.8],
+        ];
+        title(ctx, '影响种群数量变化的因素', 960, 170, { size: 60 });
+        items.forEach(([s, col, t0], i) => {
+          const a = seg(t, t0, t0 + .8); if (a <= 0) return;
+          const y = 320 + i * 140;
+          circle(ctx, 200, y, 28, { fill: col, color: null, alpha: a });
+          txt(ctx, String(i + 1), 200, y + 1, { size: 30, bold: true, color: '#FFFFFF', alpha: a });
+          txt(ctx, s, 250, y, { size: 38, bold: true, align: 'left', alpha: a });
+        });
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: '密度制约与非密度制约', hint: '点「开始」，让种群增长到稳定；再点「寒潮来袭」看数量骤降与恢复；打开「传染病」看稳定数量怎么变（模型参数为编的）',
+    controls: [
+      { key: 'K', label: '食物与空间（决定 K）', min: 200, max: 1000, step: 50, value: 600, fmt: v => String(v) },
+      { key: 'cold', label: '寒潮死亡比例 %', min: 10, max: 90, step: 5, value: 40, fmt: v => v + '%' },
+      { key: 'dis', label: '传染病', type: 'toggle', value: false },
+      { key: 'spd', label: '速度（年/秒）', min: 0.5, max: 4, step: 0.5, value: 2 },
+    ],
+    buttons: [
+      { label: '开始 / 暂停', action(P, S) { S.run = !S.run; return S; } },
+      { label: '重新开始', action(P, S) { const n = s95SbInit(P); n.run = true; return n; } },
+      { label: '寒潮来袭', action(P, S) { const d = S.N * P.cold / 100; S.marks.push([S.t, '寒潮']); S.last = [S.N, d]; S.N -= d; S.hist.push([S.t, S.N]); return S; } },
+    ],
+    init(P) { return s95SbInit(P); },
+    update(P, S, dt) {
+      if (!S.run || S.t >= S95_SBT) return S;
+      const d = Math.min(dt, .1) * P.spd, nSub = Math.max(1, Math.ceil(d / .005)), h = d / nSub;
+      for (let i = 0; i < nSub && S.t < S95_SBT; i++) {
+        const f = n => n * (S95_SB_B - s95SbDeath(n, P));
+        const a = f(S.N), b = f(S.N + a * h / 2), c = f(S.N + b * h / 2), e = f(S.N + c * h);
+        S.N = Math.max(0, S.N + h * (a + 2 * b + 2 * c + e) / 6); S.t += h;
+      }
+      if (S.t - S.hist[S.hist.length - 1][0] >= .05 || S.t >= S95_SBT) S.hist.push([S.t, S.N]);
+      return S;
+    },
+    draw(ctx, P, S) {
+      const axA = s95Axes({ x: 150, y: 120, w: 1050, h: 380, xr: [0, S95_SBT], yr: [0, 1200], xstep: 5, ystep: 200, xfmt: v => String(v) });
+      axA.draw2(ctx);
+      const Ke = s95SbEq(P);
+      line(ctx, axA.X(0), axA.Y(Ke), axA.X(S95_SBT), axA.Y(Ke), { color: C.red, w: 3, dash: [14, 10] });
+      label(ctx, '稳定数量 ' + Math.round(Ke), axA.X(S95_SBT) - 10, axA.Y(Ke) - 26, { size: 26, color: C.red, bold: true, align: 'right' });
+      const sp = S.hist.map(p => [axA.X(p[0]), axA.Y(p[1])]); sp.push([axA.X(S.t), axA.Y(S.N)]);
+      axA.clip(ctx, () => poly(ctx, sp, { color: C.green, w: 6 }));
+      dot(ctx, axA.X(S.t), axA.Y(Math.min(S.N, 1200)), 9, { fill: C.green, stroke: '#FFFFFF', w: 3 });
+      S.marks.forEach(([tm, s], i) => {
+        line(ctx, axA.X(tm), axA.y, axA.X(tm), axA.Y(0), { color: C.blue, w: 2, dash: [4, 6] });
+        txt(ctx, s, axA.X(tm) + 6, axA.y + 16 + (i % 3) * 28, { size: 24, color: C.blue, align: 'left' });
+      });
+      // 下：死亡率与密度
+      const axB = s95Axes({ x: 150, y: 640, w: 1050, h: 220, xr: [0, 1200], yr: [0, 100], xstep: 200, ystep: 25, xname: '种群数量/只', yname: '死亡比例/%（每年或每次）', xfmt: v => String(v) });
+      axB.draw2(ctx);
+      axB.plot(ctx, n => s95SbDeath(n, P) * 100, { color: C.orange, w: 5 });
+      axB.plot(ctx, () => P.cold, { color: C.blue, w: 5, dash: DASHES[1] });
+      label(ctx, '寒潮（一次）：' + P.cold + '%', axB.X(30), axB.Y(P.cold) - 26, { size: 24, color: C.blue, bold: true, align: 'left' });
+      const nn = Math.min(S.N, 1200);
+      dot(ctx, axB.X(nn), axB.Y(Math.min(100, s95SbDeath(nn, P) * 100)), 9, { fill: C.orange, stroke: '#FFFFFF', w: 3 });
+      // 右侧读数
+      const X = 1330;
+      readout(ctx, '时间', fmtFixed(S.t, 1) + ' 年', X, 150, { minW: 540, size: 30 });
+      readout(ctx, '种群数量', String(Math.round(S.N)) + ' 只', X, 230, { minW: 540, size: 30, vcolor: C.green });
+      readout(ctx, '出生率（每年）', s95Pct(S95_SB_B), X, 310, { minW: 540, size: 30 });
+      readout(ctx, '死亡率（每年）', fmtFixed(s95SbDeath(S.N, P) * 100, 1) + '%', X, 390, { minW: 540, size: 30, vcolor: C.orange });
+      if (S.last) {
+        readout(ctx, '上次寒潮死亡', Math.round(S.last[1]) + ' 只', X, 470, { minW: 540, size: 30, vcolor: C.blue });
+        txt(ctx, '占当时 ' + Math.round(S.last[0]) + ' 只的 ' + P.cold + '%', X + 270, 530, { size: 26, color: C.blue });
+      }
+      const st = S.N < Ke * .97 ? '低于稳定数量：死亡率较低，数量回升' : S.N > Ke * 1.03 ? '高于稳定数量：死亡率较高，数量下降' : '出生率 ≈ 死亡率：数量稳定';
+      txt(ctx, st, X + 270, 600, { size: 26, bold: true, color: C.purple });
+      lines(ctx, [P.dis ? '橙线：种内竞争 + 传染病（每年）' : '橙线：种内竞争（每年）', '　　随密度升高 → 密度制约', '蓝线：寒潮（一次）', '　　与密度无关 → 非密度制约', '密度制约因素会把数量拉回稳定值'], X, 680, { size: 26, color: C.sub, align: 'left', lh: 42 });
+      if (!S.run && S.t === 0) txt(ctx, '点「开始」运行', axA.X(15), axA.Y(700), { size: 40, bold: true, color: C.teal });
+    },
+  },
+};
+/* 沙盒模型：dN/dt = (b − d(N))N，b = 0.9/年；d(N) = 0.1 + 0.8N/K（种内竞争）+ 传染病 0.4N/1000（打开时） */
+const S95_SBT = 30, S95_SB_B = 0.9;
+function s95SbDeath(n, P) { return 0.1 + 0.8 * n / P.K + (P.dis ? 0.4 * n / 1000 : 0); }
+function s95SbEq(P) { return 0.8 / (0.8 / P.K + (P.dis ? 0.4 / 1000 : 0)); }
+function s95SbInit(P) { return { t: 0, N: 40, run: false, hist: [[0, 40]], marks: [], last: null }; }
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

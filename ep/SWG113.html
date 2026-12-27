@@ -1,0 +1,686 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>光合作用的探索历程 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG113 光合作用的探索历程（高中生物学 · 必修 1《分子与细胞》第 5 章第 4 节 二）
+ * 结构：问题引入 → 希尔反应 → 鲁宾和卡门（¹⁸O）→ 卡尔文（¹⁴C）→ 拼成光反应与暗反应（示意）→ 例子检验 → 常见错误 → 小结
+ * 衔接：SWG112 讲色素与叶绿体（恩格尔曼实验）；SWG008 讲光反应、暗反应的详细过程；本集只讲「这些结论是怎样一步步被实验发现的」。
+ * 复用 90-SWG008.js 的 thylakoidSac、calvinCycle、ceSteps，画风、术语与 SWG008 一致。
+ * 数字：鲁宾和卡门两组的 ¹⁸O 比例为原创示意数据（「O₂ 中的氧全部来自水」这一模型下真算）；
+ *       卡尔文实验的 ¹⁴C 分布来自下面的三池示踪模型（真积分），只表示先后顺序，不代表实测值。 */
+
+/* ---------- 卡尔文实验：¹⁴C 在 C₃、C₅、糖类中的分布（简化示踪模型，示意） ----------
+ * 稳态下碳的流量：每秒固定 F 个 CO₂ 的碳；CO₂(1C) + C₅(5C) → 2C₃(6C)；6C 的 C₃ 被还原后，5C 再生成 C₅，1C 输出为糖类。
+ * 池的大小（碳原子数）：C₃ 池 NP、C₅ 池 NR；被标记的碳 Lp、Lr、Ls：
+ *   dLp/dt = F（新固定的 ¹⁴C）+ 5F·Lr/NR（C₅ 带进来的 ¹⁴C）− 6F·Lp/NP
+ *   dLr/dt = 5F·Lp/NP − 5F·Lr/NR；   dLs/dt = F·Lp/NP */
+const S113_F = 1, S113_NP = 20, S113_NR = 60, S113_DT = .1, S113_TMAX = 120;
+const S113_LAB = (() => {
+  const out = [[0, 0, 0]]; let p = 0, r = 0, s = 0; const h = .001, per = Math.round(S113_DT / h);
+  for (let i = 1; i <= S113_TMAX / h; i++) {
+    const a = p / S113_NP, b = r / S113_NR;
+    p += (S113_F + 5 * S113_F * b - 6 * S113_F * a) * h; r += (5 * S113_F * a - 5 * S113_F * b) * h; s += S113_F * a * h;
+    if (i % per === 0) { const T = p + r + s; out.push([p / T * 100, r / T * 100, s / T * 100]); }
+  }
+  return out;
+})();
+// 取 t 秒时的百分比 [C₃, C₅, 糖类]（t=0 返回 null：还没有 ¹⁴C）
+function s113At(t) { if (t <= 0) return null; return S113_LAB[clamp(Math.round(t / S113_DT), 0, S113_LAB.length - 1)]; }
+const S113_SAMPLES = [2, 10, 60].map(t => ({ t, v: s113At(t).map(x => Math.round(x)) }));
+// 鲁宾和卡门（示意数据）：¹⁸O 占氧原子的比例（%）。自然界氧中 ¹⁸O 约占 0.20%。O₂ 的比例按「O₂ 中的氧全部来自水」= 水中的比例
+const S113_RK = [
+  { name: '甲组', w: .70, c: .20 },
+  { name: '乙组', w: .20, c: .70 },
+].map(g => ({ ...g, o2: g.w }));
+const s113Pct = v => v.toFixed(2) + '%';
+
+const S113_EQ = ['\\ce{CO2}', '+', '\\ce{H2O}', '\\ce{->[光能][叶绿体]}', '\\ce{(CH2O)}', '+', '\\ce{O2}'];
+const S113_BARC = [C.blue, C.orange, C.brown];
+const S113_BARN = ['C₃', 'C₅', '糖类'];
+
+/* ---------- 本集小部件 ---------- */
+// 太阳（示意）：圆 + 放射短线
+function s113Sun(ctx, x, y, o = {}) {
+  const r = o.r || 40, a = o.alpha == null ? 1 : o.alpha;
+  ctx.save(); ctx.globalAlpha *= a;
+  circle(ctx, x, y, r, { fill: C.goldL, color: C.orange, w: 4 });
+  for (let i = 0; i < 10; i++) { const g = i / 10 * Math.PI * 2; line(ctx, x + Math.cos(g) * (r + 12), y + Math.sin(g) * (r + 12), x + Math.cos(g) * (r + 30), y + Math.sin(g) * (r + 30), { color: C.orange, w: 4 }); }
+  ctx.restore();
+}
+// 光线：从 p 指向 q 的橙色虚线箭头
+function s113Ray(ctx, p, q, o = {}) { arrow(ctx, p[0], p[1], q[0], q[1], { color: C.orange, w: 4, head: 20, dash: [14, 9], alpha: o.alpha }); }
+// 竖直试管里的叶绿体悬浮液：绿色小椭圆 + 可选氧气泡。(x,y) 为管口中心
+function s113Tube(ctx, x, y, t, o = {}) {
+  const len = o.len || 380, w = o.w || 120;
+  const g = testTube(ctx, x, y, { len, w, level: .8, liquid: C.greenL, edge: C.green, alpha: o.alpha });
+  const r = rng(o.seed || 5), ly = g.liquidY, by = y + len;
+  const pts = []; for (let i = 0; i < 26; i++) pts.push([x + (r() - .5) * (w - 36), ly + 20 + r() * (by - ly - 50), r() * 3]);
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  g.inside(ctx, () => {
+    pts.forEach(([px, py, a]) => { ctx.beginPath(); ctx.ellipse(px, py, 11, 6, a, 0, Math.PI * 2); ctx.fillStyle = C.green; ctx.fill(); });
+    if (o.bub) bubbles(ctx, x - w / 2, ly, w, by - ly, t, { seed: o.seed || 5, rate: o.rate || 5, r: 8, speed: 90, t0: o.t0 || 0, color: C.purple });
+  });
+  ctx.restore();
+  return g;
+}
+// 小球藻（示意）：烧杯里的绿色小圆点
+function s113Algae(ctx, x, y, o = {}) {
+  const w = o.w || 260, h = o.h || 260;
+  const b = beaker(ctx, x, y, { w, h, level: .78, alpha: o.alpha });
+  const r = rng(o.seed || 11);
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  for (let j = 0; j < 14; j++) dot(ctx, x - w / 2 + 34 + r() * (w - 68), b.liquidY + 30 + r() * (y - b.liquidY - 60), 11, { fill: C.green });
+  ctx.restore();
+  return b;
+}
+function s113Ok(ctx, x, y, s = 24, o = {}) { poly(ctx, [[x - s, y], [x - s * .3, y + s * .7], [x + s, y - s * .8]], { color: C.green, w: 7, alpha: o.alpha }); }
+function s113No(ctx, x, y, s = 22, o = {}) { line(ctx, x - s, y - s, x + s, y + s, { color: C.red, w: 7, alpha: o.alpha }); line(ctx, x + s, y - s, x - s, y + s, { color: C.red, w: 7, alpha: o.alpha }); }
+// ¹⁴C 分布的柱：(x, base) 为这一组的左下角；v = [C₃, C₅, 糖类]（%）；hMax 对应 100%。C₅ 加斜线、糖类加点线边，色弱也能分
+function s113Bars(ctx, x, base, v, hMax, o = {}) {
+  const bw = o.bw || 70, gap = o.gap || 14, k = o.k == null ? 1 : o.k, a = o.alpha == null ? 1 : o.alpha;
+  ctx.save(); ctx.globalAlpha *= a;
+  v.forEach((p, i) => {
+    const bx = x + i * (bw + gap), hh = p / 100 * hMax * k;
+    if (hh > 0) {
+      rect(ctx, bx, base - hh, bw, hh, { fill: bioLight(S113_BARC[i]), color: S113_BARC[i], w: 4, dash: i === 2 ? [10, 6] : undefined });
+      if (i === 1) { ctx.save(); ctx.beginPath(); ctx.rect(bx, base - hh, bw, hh); hatchPath(ctx, C.orange, 16, 3); ctx.restore(); }
+    }
+    if (k >= 1 && o.nums !== false) txt(ctx, Math.round(p) + '', bx + bw / 2, base - hh - 22, { size: 28, bold: true, color: S113_BARC[i] });
+  });
+  ctx.restore();
+  return x + 3 * bw + 2 * gap;
+}
+function s113Legend(ctx, x, y, o = {}) {
+  S113_BARN.forEach((n, i) => {
+    const xx = x + i * 150;
+    rect(ctx, xx, y - 16, 40, 32, { fill: bioLight(S113_BARC[i]), color: S113_BARC[i], w: 3, dash: i === 2 ? [8, 5] : undefined, alpha: o.alpha });
+    if (i === 1) { ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha; ctx.beginPath(); ctx.rect(xx, y - 16, 40, 32); hatchPath(ctx, C.orange, 12, 3); ctx.restore(); }
+    txt(ctx, n, xx + 52, y, { size: 28, bold: true, align: 'left', color: S113_BARC[i], alpha: o.alpha });
+  });
+}
+// 卡片上的一行「键：值」
+function s113Row(ctx, x, y, k, v, o = {}) {
+  txt(ctx, k, x, y, { size: 30, bold: true, color: C.sub, align: 'left', alpha: o.alpha });
+  rich(ctx, v, x + (o.kw || 150), y, { size: 32, bold: true, align: 'left', hl: o.hl || C.red, alpha: o.alpha });
+}
+
+const EPISODE = {
+  id: 'SWG113', title: '光合作用的探索历程', subtitle: '希尔反应、同位素标记与卡尔文',
+  subject: '生物学', stage: '高中', grade: '高一·必修1', outline: 'SWG-5.7',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）必修 1「分子与细胞」2.2：说明植物细胞的叶绿体从太阳光中捕获能量，这些能量在二氧化碳和水转变为糖与氧气的过程中，转换并储存为糖分子中的化学能（按通行表述摘要，条目编号与原文措辞待核）',
+  music: { seed: 31 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 24,
+      caps: [
+        [0.6, 4.6, '光合作用把 CO₂ 和 H₂O 变成糖类和 O₂'],
+        [4.8, 9.0, '放出的 O₂，氧原子来自哪种原料？'],
+        [9.2, 13.6, '19 世纪末，人们普遍认为 O₂ 来自 CO₂'],
+        [13.8, 17.6, 'CO₂ 里的碳，又是怎样变成糖的？'],
+        [17.8, 23.4, '一起走一遍光合作用原理的{探索历程}'],
+      ],
+      ev: [[1.0, 'pop'], [5.0, 'tick'], [9.4, 'thud', .4], [14.0, 'tick'], [18.0, 'chime']],
+      draw(ctx, u, t) {
+        const F = ceSteps(ctx, S113_EQ, 960, 260, { size: 64, show: lerp(0, 7, seg(t, .6, 3.6)) });
+        const iO2 = F.items[6], iH2O = F.items[2], iCO2 = F.items[0], iS = F.items[4];
+        if (t > 4.8) {
+          const a = seg(t, 4.8, 5.6);
+          curveArrow(ctx, [iO2.cx, 320], [lerp(iO2.cx, iH2O.cx, .5), 470], [iH2O.cx + 10, 330], { color: C.purple, w: 5, head: 22, alpha: a });
+          txt(ctx, '？', lerp(iO2.cx, iH2O.cx, .5), 450, { size: 48, bold: true, color: C.purple, alpha: a });
+        }
+        if (t > 9.2) {
+          const a = seg(t, 9.2, 10);
+          curveArrow(ctx, [iO2.cx - 10, 330], [lerp(iO2.cx, iCO2.cx, .5), 640], [iCO2.cx, 330], { color: C.gray, w: 5, head: 22, dash: [14, 9], alpha: a });
+          label(ctx, '旧观点：CO₂ 被分开，O₂ 来自 CO₂', 760, 560, { size: 32, bold: true, color: C.gray, border: C.gray, alpha: a });
+        }
+        if (t > 13.8) {
+          const a = seg(t, 13.8, 14.6);
+          arrow(ctx, iCO2.cx, 200, iCO2.cx, 130, { color: C.teal, w: 4, alpha: a });
+          arrow(ctx, iS.cx, 130, iS.cx, 200, { color: C.teal, w: 4, alpha: a });
+          line(ctx, iCO2.cx, 130, iS.cx, 130, { color: C.teal, w: 4, dash: [12, 8], alpha: a });
+          label(ctx, '碳：怎样一步步变成糖？', (iCO2.cx + iS.cx) / 2, 130, { size: 30, bold: true, color: C.teal, alpha: a });
+        }
+        if (t > 17.8) {
+          const items = [['1937', '希尔'], ['1941', '鲁宾和卡门'], ['20 世纪 40 年代', '卡尔文']];
+          line(ctx, 300, 760, 1620, 760, { color: C.gray, w: 4, alpha: seg(t, 17.8, 18.4) });
+          items.forEach(([y, n], i) => {
+            const a = stagger(t, 18.2, i, .5), x = 420 + i * 540;
+            dot(ctx, x, 760, 12, { fill: C.green, alpha: a });
+            txt(ctx, y, x, 720, { size: 30, bold: true, color: C.green, alpha: a });
+            txt(ctx, n, x, 810, { size: 32, bold: true, alpha: a });
+          });
+        }
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '希尔反应', dur: 44,
+      caps: [
+        [0.6, 4.6, '1937 年，英国科学家{希尔}做了一个实验'],
+        [4.8, 9.2, '把叶绿体从细胞里分离出来，制成{悬浮液}'],
+        [9.4, 13.4, '悬浮液里有 H₂O，但{没有 CO₂}'],
+        [13.6, 17.6, '加入{铁盐}或其他氧化剂'],
+        [17.8, 21.6, '给予光照：释放出了{氧气}'],
+        [21.8, 25.8, '放在黑暗中的一组，不释放氧气'],
+        [26.0, 30.6, '离体叶绿体在适当条件下，发生{水的光解}'],
+        [30.8, 34.6, '产生氧气，这叫做{希尔反应}'],
+        [34.8, 39.4, '没有 CO₂ 也放氧：放氧和合成糖不是同一个反应'],
+        [39.6, 43.6, '但它还不能证明 O₂ 中的氧全部来自水'],
+      ],
+      ev: [[1.0, 'pop'], [5.0, 'whoosh', .4], [13.8, 'tick'], [18.0, 'bubble', .6], [22.0, 'thud', .4], [31.0, 'ding'], [35.0, 'tick'], [39.8, 'pop']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const A = seg(t, 4.8, 5.8);
+        // 乙：黑暗（对照）
+        const dk = seg(t, 21.8, 22.6);
+        if (dk > 0) {
+          rect(ctx, 520, 250, 240, 520, { fill: C.grayL, color: C.gray, w: 3, r: 16, alpha: dk });
+          txt(ctx, '黑暗', 640, 220, { size: 30, bold: true, color: C.gray, alpha: dk });
+        }
+        const bubOn = t > 17.8;
+        s113Tube(ctx, 320, 300, t, { alpha: A, bub: bubOn, t0: 17.9, seed: 5 });
+        if (dk > 0) s113Tube(ctx, 640, 300, t, { alpha: dk, seed: 9 });
+        txt(ctx, '叶绿体悬浮液', 320, 730, { size: 28, color: C.sub, alpha: A });
+        if (dk > 0) { txt(ctx, '（对照，示意）', 640, 730, { size: 28, color: C.sub, alpha: dk }); }
+        if (t > 9.4) {
+          const a = seg(t, 9.4, 10.2) * (1 - seg(t, 13.4, 14));
+          leaderLabel(ctx, '有 H₂O，无 CO₂', 360, 560, 130, 820, { size: 30, bold: true, color: C.blue, align: 'left', alpha: a });
+        }
+        // 加铁盐：小滴管示意
+        if (t > 13.6) {
+          const k = seg(t, 13.6, 15), a = 1 - seg(t, 16.6, 17.4);
+          if (a > 0) dropper(ctx, 320, 270, { len: 130, drop: k, fall: 110, alpha: a });
+          txt(ctx, '铁盐', 400, 200, { size: 30, bold: true, color: C.brown, align: 'left', alpha: seg(t, 13.6, 14.2) * a });
+        }
+        if (t > 17.8) {
+          const a = seg(t, 17.8, 18.6);
+          s113Sun(ctx, 130, 190, { alpha: a });
+          s113Ray(ctx, [175, 235], [255, 360], { alpha: a });
+          s113Ray(ctx, [190, 205], [290, 330], { alpha: a });
+          txt(ctx, '光照', 130, 290, { size: 30, bold: true, color: C.orange, alpha: a });
+          const b = seg(t, 19.2, 20);
+          arrow(ctx, 320, 280, 320, 150, { color: C.purple, w: 5, head: 22, alpha: b });
+          txt(ctx, 'O₂', 360, 130, { size: 40, bold: true, color: C.purple, align: 'left', alpha: b });
+        }
+        if (t > 21.8) {
+          const a = seg(t, 23, 23.8);
+          txt(ctx, '无 O₂ 放出', 640, 800, { size: 30, bold: true, color: C.gray, alpha: a });
+        }
+        // 右：实验卡
+        const RX = 900, RW = 940;
+        if (t > 4.8) {
+          card(ctx, RX, 120, RW, 420, { title: '希尔的实验（1937 年）', titleFill: C.greenL, alpha: A });
+          const rows = [
+            [4.8, '材料', '{离体叶绿体}的悬浮液', C.green],
+            [9.4, '其中', '有 H₂O，{没有 CO₂}', C.blue],
+            [13.6, '加入', '{铁盐}或其他氧化剂', C.brown],
+            [17.8, '条件', '{光照}（另一组黑暗）', C.orange],
+            [19.2, '结果', '光下{释放 O₂}；黑暗中不放', C.purple],
+          ];
+          rows.forEach(([t0, k, v, c], i) => s113Row(ctx, RX + 40, 222 + i * 68, k, v, { hl: c, alpha: seg(t, t0 + .2, t0 + .8) }));
+        }
+        if (t > 26.0) {
+          const a = seg(t, 26, 26.8);
+          rect(ctx, RX, 570, RW, 140, { fill: C.purpleL, color: C.purple, w: 5, r: 16, alpha: a });
+          rich(ctx, '离体叶绿体在适当条件下发生{水的光解}、产生氧气', RX + RW / 2, 615, { size: 32, bold: true, hl: C.purple, alpha: a });
+          if (t > 30.8) rich(ctx, '——叫做{希尔反应}', RX + RW / 2, 668, { size: 34, bold: true, hl: C.purple, alpha: seg(t, 30.8, 31.4) });
+        }
+        if (t > 34.8) {
+          const a = seg(t, 34.8, 35.4);
+          s113Ok(ctx, RX + 30, 760, 22, { alpha: a });
+          txt(ctx, '放氧不需要 CO₂：与糖的合成不是同一个反应', RX + 70, 760, { size: 30, bold: true, color: C.green, align: 'left', alpha: a });
+        }
+        if (t > 39.6) {
+          const a = seg(t, 39.6, 40.2);
+          txt(ctx, '？', RX + 30, 840, { size: 44, bold: true, color: C.orange, alpha: a });
+          txt(ctx, 'O₂ 中的氧是否全部来自水：还不能确定', RX + 70, 840, { size: 30, bold: true, color: C.orange, align: 'left', alpha: a });
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '鲁宾和卡门', dur: 48,
+      caps: [
+        [0.6, 4.6, '1941 年，美国的{鲁宾}和{卡门}接着研究'],
+        [4.8, 9.0, '他们用{同位素标记}的方法追踪氧'],
+        [9.2, 13.6, '¹⁸O 是氧的稳定同位素，{没有放射性}'],
+        [13.8, 17.8, '它比普通氧原子重，可以被检测出来'],
+        [18.0, 22.4, '甲组：提供 {H₂¹⁸O} 和 CO₂'],
+        [22.6, 27.0, '乙组：提供 H₂O 和 {C¹⁸O₂}'],
+        [27.2, 31.6, '其他条件相同，分析两组释放的 O₂'],
+        [31.8, 36.6, '甲组 O₂ 中 ¹⁸O 的比例，和水中的一样'],
+        [36.8, 41.4, '乙组 O₂ 也只跟着水，不跟着 CO₂'],
+        [41.6, 47.4, '结论：光合作用释放的 O₂ {全部来自水}'],
+      ],
+      ev: [[1.0, 'pop'], [5.0, 'tick'], [9.4, 'tick'], [18.2, 'pop'], [22.8, 'pop'], [27.4, 'bubble', .5], [32.0, 'ding', .6], [41.8, 'chime']],
+      draw(ctx, u, t) {
+        note(ctx, '（示意数据）');
+        // 开头：同位素的说明
+        if (t < 18.0) {
+          const a = vis(t, .4, 18.0);
+          title(ctx, '同位素标记法', 960, 200, { size: 60, color: C.purple, alpha: a * seg(t, 4.8, 5.6) });
+          if (t > 9.2) {
+            const b = seg(t, 9.2, 10) * a;
+            [['¹⁶O', '普通的氧', C.ink, 560], ['¹⁸O', '稳定同位素，较重', C.red, 1360]].forEach(([s, d, c, x]) => {
+              circle(ctx, x, 440, 90, { fill: '#FFFFFF', color: c, w: 5, alpha: b });
+              txt(ctx, s, x, 440, { size: 60, bold: true, color: c, alpha: b });
+              txt(ctx, d, x, 580, { size: 32, bold: true, color: c, alpha: b });
+            });
+            txt(ctx, '化学性质相同', 960, 440, { size: 32, color: C.sub, alpha: b });
+          }
+          if (t > 13.8) label(ctx, '没有放射性；按质量不同来检测', 960, 720, { size: 34, bold: true, color: C.purple, border: C.purple, alpha: seg(t, 13.8, 14.6) * a });
+          return;
+        }
+        const a0 = seg(t, 18, 18.8);
+        const G = [
+          { x: 480, t0: 18.0, name: '甲组', w: 'H₂{¹⁸O}', c: 'CO₂', fill: C.redL },
+          { x: 1440, t0: 22.6, name: '乙组', w: 'H₂O', c: 'C{¹⁸O}₂', fill: C.blueL },
+        ];
+        G.forEach((g, i) => {
+          const a = seg(t, g.t0, g.t0 + .8); if (a <= 0) return;
+          card(ctx, g.x - 400, 110, 800, 440, { title: g.name, titleFill: g.fill, alpha: a });
+          rich(ctx, '提供 ' + g.w + ' 和 ' + g.c, g.x - 120, 215, { size: 36, bold: true, hl: C.red, alpha: a });
+          s113Algae(ctx, g.x - 120, 530, { w: 240, h: 230, seed: 11 + i, alpha: a });
+          txt(ctx, '小球藻（示意）', g.x + 150, 500, { size: 26, color: C.sub, align: 'left', alpha: a });
+          const ko = seg(t, 27.4 + i * .5, 28.6 + i * .5);
+          if (ko > 0) {
+            arrow(ctx, g.x - 120, 360, lerp(g.x - 120, g.x + 120, ko), lerp(360, 280, ko), { color: C.purple, w: 5, head: 22 });
+            txt(ctx, '释放 O₂', g.x + 150, 280, { size: 34, bold: true, color: C.purple, align: 'left', alpha: ko });
+          }
+          if (t > 31.8 + i * 5) {
+            const b = seg(t, 31.8 + i * 5, 32.6 + i * 5);
+            txt(ctx, '¹⁸O ' + s113Pct(S113_RK[i].o2), g.x + 150, 340, { size: 34, bold: true, color: C.red, align: 'left', alpha: b });
+          }
+        });
+        // 下：数据表
+        const TX = 330, TY = 600, cw = [200, 340, 340, 380];
+        const rows = [['', '水中 ¹⁸O', 'CO₂ 中 ¹⁸O', '释放的 O₂ 中 ¹⁸O']].concat(S113_RK.map((g, i) => [g.name, s113Pct(g.w), s113Pct(g.c), t > 31.8 + i * 5 ? s113Pct(g.o2) : '？']));
+        const kRow = (t > 18 ? 1 : 0) + seg(t, 18.4, 19.2) + seg(t, 23, 23.8);
+        ctx.save(); ctx.globalAlpha *= a0;
+        table(ctx, TX, TY, rows, { colW: cw, rowH: 76, size: 32, k: kRow / 3 });
+        ctx.restore();
+        txt(ctx, '¹⁸O 占全部氧原子的比例（示意数据）', TX + 1260, TY + 228 + 34, { size: 26, color: C.sub, align: 'right', alpha: a0 });
+        if (t > 31.8 && t < 41.6) {
+          const i = t < 36.8 ? 1 : 2, a = vis(t, 31.8 + (i - 1) * 5, i === 1 ? 36.8 : 41.6);
+          hlBox(ctx, TX + 200, TY + i * 76 + 4, 340, 68, { color: C.blue, w: 5, alpha: a });
+          hlBox(ctx, TX + 880, TY + i * 76 + 4, 380, 68, { color: C.blue, w: 5, alpha: a });
+        }
+        if (t > 41.6) label(ctx, 'O₂ 中的氧全部来自 H₂O', 960, 870, { size: 40, bold: true, color: C.purple, border: C.purple, alpha: seg(t, 41.6, 42.4) });
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '卡尔文的实验', dur: 52,
+      caps: [
+        [0.6, 4.6, '20 世纪 40 年代，美国的{卡尔文}等人'],
+        [4.8, 9.0, '用 ¹⁴C 标记的 {¹⁴CO₂} 供小球藻进行光合作用'],
+        [9.2, 13.2, '¹⁴C 有{放射性}，可以追踪它的去向'],
+        [13.4, 17.8, '在不同时刻停止反应，检测哪些化合物含 ¹⁴C'],
+        [18.0, 22.4, '只过几秒：¹⁴C 主要出现在 {C₃} 中'],
+        [22.6, 26.8, '时间越长，C₅ 和{糖类}中的 ¹⁴C 越多'],
+        [27.0, 31.4, '谁先带上 ¹⁴C，谁就在途径的前面'],
+        [31.6, 36.2, '碳的途径：¹⁴CO₂→¹⁴C₃→(¹⁴CH₂O)'],
+        [36.4, 41.0, 'C₅ 又与 CO₂ 结合，循环往复'],
+        [41.2, 46.0, '这个循环后来被称为{卡尔文循环}'],
+        [46.2, 51.4, '柱高来自简化模型，只看先后顺序（示意）'],
+      ],
+      ev: [[1.0, 'pop'], [5.0, 'whoosh', .4], [9.4, 'zap', .3], [13.6, 'tick'], [18.2, 'pop'], [22.8, 'pop'], [24.8, 'pop'], [31.8, 'ding'], [41.4, 'chime', .6]],
+      draw(ctx, u, t) {
+        note(ctx, '（示意：简化模型）');
+        // 左：实验装置（31.6 秒后换成循环图）
+        const aL = seg(t, .4, 1.2) * (1 - seg(t, 35.4, 36.2));
+        if (aL > 0) {
+          ctx.save(); ctx.globalAlpha *= aL;
+          s113Algae(ctx, 400, 700, { w: 300, h: 290, seed: 21 });
+          txt(ctx, '小球藻（示意）', 400, 740, { size: 26, color: C.sub });
+          s113Sun(ctx, 160, 200);
+          s113Ray(ctx, [200, 250], [290, 420]);
+          ctx.restore();
+          if (t > 4.8) {
+            const a = seg(t, 4.8, 5.6) * aL;
+            arrow(ctx, 680, 260, 480, 500, { color: C.red, w: 6, head: 26, alpha: a });
+            txt(ctx, '¹⁴CO₂', 700, 230, { size: 44, bold: true, color: C.red, align: 'left', alpha: a });
+          }
+          if (t > 9.2 && t < 18) {
+            const a = vis(t, 9.2, 18) * aL;
+            const r = rng(3);
+            for (let j = 0; j < 6; j++) { const g = r() * 6.28, d = 70 + r() * 50; line(ctx, 400 + Math.cos(g) * 60, 590 + Math.sin(g) * 40, 400 + Math.cos(g) * d * 1.6, 590 + Math.sin(g) * d, { color: C.red, w: 3, dash: [6, 6], alpha: a * .8 }); }
+            txt(ctx, '放射性', 560, 650, { size: 30, bold: true, color: C.red, align: 'left', alpha: a });
+          }
+          if (t > 13.4) {
+            const ts = t < 18 ? 0 : t < 22.6 ? 2 : t < 24.6 ? 10 : 60;
+            readout(ctx, '取样时刻', ts ? ts + ' s' : '—', 250, 820, { size: 32, alpha: seg(t, 13.4, 14) * aL });
+          }
+        }
+        // 右：¹⁴C 分布柱状图
+        const X0 = 900, BASE = 590, HM = 360;
+        if (t > 13.4) {
+          const a = seg(t, 13.4, 14.2);
+          line(ctx, X0, BASE, 1840, BASE, { color: C.axis, w: 3, alpha: a });
+          line(ctx, X0, BASE, X0, BASE - HM - 20, { color: C.axis, w: 3, alpha: a });
+          [0, 50, 100].forEach(v => { txt(ctx, v + '', X0 - 14, BASE - v / 100 * HM, { size: 26, align: 'right', color: C.sub, alpha: a }); line(ctx, X0, BASE - v / 100 * HM, X0 + 10, BASE - v / 100 * HM, { color: C.axis, w: 3, alpha: a }); });
+          txt(ctx, '各化合物中 ¹⁴C 所占比例 / %', X0 + 10, 150, { size: 28, bold: true, align: 'left', alpha: a });
+          s113Legend(ctx, 1400, 150, { alpha: a });
+          const T0 = [18.0, 22.6, 24.6];
+          S113_SAMPLES.forEach((s, i) => {
+            const k = seg(t, T0[i], T0[i] + 1); if (k <= 0) return;
+            const gx = X0 + 50 + i * 310;
+            s113Bars(ctx, gx, BASE, s.v, HM, { k });
+            txt(ctx, s.t + ' 秒', gx + 119, BASE + 34, { size: 30, bold: true, alpha: k });
+          });
+          if (t > 18 && t < 22.6) hlBox(ctx, X0 + 40, BASE - HM - 30, 90, HM + 36, { color: C.blue, w: 4, alpha: vis(t, 18.6, 22.6) });
+          if (t > 27 && t < 31.6) {
+            const a2 = vis(t, 27, 31.6);
+            arrow(ctx, X0 + 60, 650, X0 + 870, 650, { color: C.gray, w: 4, alpha: a2 });
+            txt(ctx, '时间', X0 + 900, 650, { size: 28, color: C.sub, align: 'left', alpha: a2 });
+            txt(ctx, '先：C₃　　→　　后：C₅、糖类', X0 + 465, 700, { size: 32, bold: true, color: C.ink, alpha: a2 });
+          }
+        }
+        if (t > 31.6) {
+          const a = seg(t, 31.6, 32.4);
+          rect(ctx, 900, 660, 940, 110, { fill: C.redL, color: C.red, w: 4, r: 16, alpha: a });
+          txt(ctx, '¹⁴CO₂ → ¹⁴C₃ → (¹⁴CH₂O)', 1370, 715, { size: 48, bold: true, color: C.red, alpha: a });
+          txt(ctx, '碳的转移途径', 1370, 810, { size: 30, bold: true, color: C.sub, alpha: a });
+        }
+        if (t > 36.2) {
+          const a = seg(t, 36.2, 37.2);
+          calvinCycle(ctx, 420, 580, 160, { energy: false, size: 40, alpha: a, phase: t > 37.2 ? t : null });
+          if (t > 41.2) tag(ctx, '卡尔文循环', 420, 330, { color: C.green, size: 34, alpha: seg(t, 41.2, 41.8) });
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '拼成两个阶段', dur: 38,
+      caps: [
+        [0.6, 4.6, '把这些发现拼在一起看'],
+        [4.8, 9.2, '类囊体薄膜上：水的光解，放出 O₂'],
+        [9.4, 13.6, '1954 年{阿尔农}发现：光照下叶绿体能合成 ATP'],
+        [13.8, 18.2, '叶绿体基质中：CO₂ 经 C₃ 转化为糖类'],
+        [18.4, 22.8, '前一阶段为后一阶段提供 ATP 和 NADPH'],
+        [23.0, 27.6, '它们就是{光反应}与{暗反应}，下一集细讲'],
+        [27.8, 32.6, '¹⁸O 示踪氧：H₂O → O₂'],
+        [32.8, 37.4, '¹⁴C 示踪碳：CO₂ → C₃ → 糖类'],
+      ],
+      ev: [[1.0, 'pop'], [5.0, 'bubble', .5], [9.6, 'tick'], [14.0, 'whoosh', .4], [18.6, 'whoosh', .4], [23.2, 'ding'], [28.0, 'tick'], [33.0, 'tick']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const SX = 430, SY = 400;
+        const aS = seg(t, 4.8, 5.6);
+        const geo = thylakoidSac(ctx, SX, SY, 520, 180, { alpha: aS, glow: t > 4.8 ? .5 + .5 * Math.sin(t * 4) : 0 });
+        if (aS > 0) {
+          ctx.save(); ctx.globalAlpha *= aS;
+          s113Ray(ctx, [140, 150], [210, geo.top - 12]);
+          s113Ray(ctx, [260, 150], [330, geo.top - 12]);
+          txt(ctx, '光', 120, 130, { size: 32, bold: true, color: C.orange });
+          arrow(ctx, 150, 590, 230, 470, { color: C.blue, w: 5 });
+          txt(ctx, 'H₂O', 130, 625, { size: 36, bold: true, color: C.blue });
+          arrow(ctx, 540, 320, 600, 180, { color: C.purple, w: 5 });
+          txt(ctx, 'O₂', 625, 170, { size: 36, bold: true, color: C.purple, align: 'left' });
+          ctx.restore();
+          txt(ctx, '类囊体薄膜', SX, SY + 128, { size: 28, color: C.sub, alpha: aS });
+        }
+        if (t > 9.4) label(ctx, 'ADP + Pi → ATP（光下）', 500, 610, { size: 30, bold: true, color: C.green, border: C.green, alpha: seg(t, 9.4, 10.2) });
+        const cx = 1380, cy = 420, r = 170, aC = seg(t, 13.8, 14.6);
+        const A = calvinCycle(ctx, cx, cy, r, { energy: false, names: false, size: 38, alpha: aC, phase: t > 14.6 ? t : null });
+        if (aC > 0) txt(ctx, '叶绿体基质', cx, cy, { size: 30, bold: true, color: C.sub, alpha: aC });
+        const k1 = seg(t, 18.4, 19.8), k2 = seg(t, 20.2, 21.4);
+        if (k1 > 0) {
+          arrow(ctx, 700, A.atpIn[1], lerp(700, A.atpIn[0] - 8, k1), A.atpIn[1], { color: C.red, w: 6, head: 26 });
+          txt(ctx, 'ATP、NADPH', 955, A.atpIn[1] + 40, { size: 30, bold: true, color: C.red, alpha: k1 });
+        }
+        if (k2 > 0) {
+          arrow(ctx, A.adpOut[0] - 8, A.adpOut[1], lerp(A.adpOut[0] - 8, 700, k2), A.adpOut[1], { color: C.purple, w: 6, head: 26, dash: [16, 10] });
+          txt(ctx, 'ADP、Pi、NADP⁺', 955, A.adpOut[1] - 40, { size: 30, bold: true, color: C.purple, alpha: k2 });
+        }
+        if (t > 23.0) {
+          const a = seg(t, 23, 23.8);
+          tag(ctx, '光反应', SX, SY, { color: C.orange, size: 36, alpha: a });
+          tag(ctx, '暗反应', cx, cy - 70, { color: C.blue, size: 34, alpha: a });
+        }
+        if (t > 27.8) rich(ctx, '¹⁸O 示踪氧：H₂{¹⁸O} → {¹⁸O}₂', 960, 790, { size: 38, bold: true, hl: C.purple, alpha: seg(t, 27.8, 28.6) });
+        if (t > 32.8) rich(ctx, '¹⁴C 示踪碳：{¹⁴C}O₂ → {¹⁴C}₃ → ({¹⁴C}H₂O)', 960, 864, { size: 38, bold: true, hl: C.red, alpha: seg(t, 32.8, 33.6) });
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '例子检验', dur: 28,
+      caps: [
+        [0.6, 5.0, '例：给小球藻提供 H₂¹⁸O 和 CO₂，光照片刻'],
+        [5.2, 9.2, '¹⁸O 最先出现在哪种产物里？'],
+        [9.4, 13.4, '答：O₂——水的光解直接放出 ¹⁸O₂'],
+        [13.6, 18.0, '若改供 ¹⁴CO₂，光照 2 秒后取样'],
+        [18.2, 22.4, '模型算得：约 76% 的 ¹⁴C 在 C₃ 中'],
+        [22.6, 27.4, 'C₃ 最多，说明 CO₂ 先被固定成 C₃'],
+      ],
+      ev: [[1.0, 'pop'], [9.6, 'ding', .6], [13.8, 'pop'], [18.4, 'tick'], [22.8, 'ding', .6]],
+      draw(ctx, u, t) {
+        const a1 = seg(t, .4, 1.2);
+        card(ctx, 100, 110, 1720, 360, { title: '问题 1', titleFill: C.purpleL, alpha: a1 });
+        rich(ctx, '提供 H₂{¹⁸O} 和 CO₂，光照片刻：{¹⁸O} 最先出现在哪种产物？', 150, 220, { size: 34, bold: true, hl: C.red, align: 'left', alpha: a1 });
+        if (t > 5.2) {
+          const a = seg(t, 5.2, 6);
+          ['O₂', '(CH₂O)', 'C₃'].forEach((s, i) => tag(ctx, s, 400 + i * 300, 310, { color: C.gray, size: 32, alpha: a }));
+        }
+        if (t > 9.4) {
+          const a = seg(t, 9.4, 10.2);
+          hlBox(ctx, 330, 275, 140, 70, { color: C.purple, w: 5, alpha: a });
+          s113Ok(ctx, 510, 312, 22, { alpha: a });
+          rich(ctx, 'H₂{¹⁸O} →（光解）→ {¹⁸O}₂：水的光解直接放出', 1000, 400, { size: 32, bold: true, hl: C.purple, align: 'left', alpha: a });
+          txt(ctx, '（短时间内）', 1120, 310, { size: 28, color: C.sub, align: 'left', alpha: a });
+        }
+        if (t > 13.6) {
+          const a = seg(t, 13.6, 14.4);
+          card(ctx, 100, 510, 1720, 380, { title: '问题 2', titleFill: C.redL, alpha: a });
+          rich(ctx, '改供 {¹⁴C}O₂，光照 2 秒后取样：哪种化合物的 {¹⁴C} 最多？', 150, 620, { size: 34, bold: true, hl: C.red, align: 'left', alpha: a });
+        }
+        if (t > 18.2) {
+          const k = seg(t, 18.2, 19.4), v = S113_SAMPLES[0].v;
+          s113Bars(ctx, 260, 830, v, 140, { k, bw: 80, gap: 30 });
+          S113_BARN.forEach((n, i) => txt(ctx, n, 260 + i * 110 + 40, 860, { size: 26, bold: true, color: S113_BARC[i], alpha: k }));
+          txt(ctx, '2 秒时 ¹⁴C 的分布（%，模型）', 650, 760, { size: 28, color: C.sub, align: 'left', alpha: k });
+          if (k >= 1) txt(ctx, 'C₃ ' + v[0] + '%，C₅ ' + v[1] + '%，糖类 ' + v[2] + '%', 650, 815, { size: 32, bold: true, align: 'left' });
+        }
+        if (t > 22.6) {
+          const a = seg(t, 22.6, 23.4);
+          s113Ok(ctx, 1290, 700, 22, { alpha: a });
+          txt(ctx, 'CO₂ 先被固定成 C₃', 1330, 700, { size: 34, bold: true, color: C.green, align: 'left', alpha: a });
+        }
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 28,
+      caps: [
+        [0.6, 4.8, '错误一：希尔反应证明了 O₂ 全部来自水'],
+        [5.0, 9.6, '它只说明离体叶绿体能光解水、放出氧气'],
+        [9.8, 13.8, '错误二：¹⁸O 和 ¹⁴C 都有放射性'],
+        [14.0, 18.4, '¹⁸O 是稳定同位素；¹⁴C 才有放射性'],
+        [18.6, 22.6, '错误三：CO₂ 中的碳先进入 C₅'],
+        [22.8, 27.4, '应先进入 C₃：CO₂ 与 C₅ 结合，形成 C₃'],
+      ],
+      ev: [[0.8, 'pop'], [5.2, 'tick'], [10.0, 'pop'], [14.2, 'tick'], [18.8, 'pop'], [23.0, 'tick']],
+      draw(ctx, u, t) {
+        const rows = [
+          { y: 130, t0: .6, t1: 5.0, tag: '错误一', bad: '希尔反应证明了 O₂ 中的氧全部来自水', good: '只说明离体叶绿体能光解水放氧；氧的来源由 ¹⁸O 实验证明' },
+          { y: 390, t0: 9.8, t1: 14.0, tag: '错误二', bad: '¹⁸O 和 ¹⁴C 都有放射性', good: '¹⁸O 是稳定同位素，按质量检测；¹⁴C 有放射性' },
+          { y: 650, t0: 18.6, t1: 22.8, tag: '错误三', bad: 'CO₂ 中的碳先进入 C₅', good: '先进入 C₃：CO₂ + C₅ → 2C₃（CO₂ 的固定）' },
+        ];
+        rows.forEach(r => {
+          const a = seg(t, r.t0, r.t0 + .6); if (a <= 0) return;
+          card(ctx, 100, r.y, 1720, 220, { alpha: a });
+          tag(ctx, r.tag, 200, r.y + 60, { color: C.red, size: 30, alpha: a });
+          txt(ctx, r.bad, 300, r.y + 60, { size: 36, bold: true, align: 'left', alpha: a });
+          s113No(ctx, 1740, r.y + 60, 22, { alpha: a });
+          const b = seg(t, r.t1, r.t1 + .6); if (b <= 0) return;
+          s113Ok(ctx, 210, r.y + 155, 24, { alpha: b });
+          txt(ctx, r.good, 300, r.y + 155, { size: 34, color: C.green, bold: true, align: 'left', alpha: b });
+        });
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 22,
+      caps: [
+        [0.6, 4.8, '希尔：离体叶绿体光下放氧，即希尔反应'],
+        [5.0, 9.2, '鲁宾和卡门：¹⁸O 标记，O₂ 全部来自水'],
+        [9.4, 13.6, '卡尔文：¹⁴C 标记，查明碳的转移途径'],
+        [13.8, 17.6, '阿尔农：光照下叶绿体能合成 ATP'],
+        [17.8, 21.6, '同位素标记，是追踪物质去向的好方法'],
+      ],
+      ev: [[0.8, 'chime'], [17.9, 'ding', .6]],
+      draw(ctx, u, t) {
+        title(ctx, '光合作用的探索历程', 960, 130, { size: 60, alpha: seg(t, .3, 1) });
+        const rows = [
+          [0.6, '1937', '希尔', '离体叶绿体 + 铁盐，光下放出 O₂（希尔反应）', C.green],
+          [5.0, '1941', '鲁宾和卡门', 'H₂¹⁸O / C¹⁸O₂ 两组对照：O₂ 全部来自水', C.purple],
+          [9.4, '40 年代', '卡尔文', '¹⁴CO₂ → ¹⁴C₃ → (¹⁴CH₂O)：卡尔文循环', C.red],
+          [13.8, '1954', '阿尔农', '光照下叶绿体可合成 ATP', C.orange],
+        ];
+        line(ctx, 250, 240, 250, 240 + 3 * 130, { color: C.gray, w: 4, alpha: seg(t, .4, 1) });
+        rows.forEach(([t0, y, n, s, c], i) => {
+          const a = seg(t, t0, t0 + .7); if (a <= 0) return;
+          const yy = 240 + i * 130;
+          dot(ctx, 250, yy, 14, { fill: c, alpha: a });
+          txt(ctx, y, 220, yy, { size: 30, bold: true, color: c, align: 'right', alpha: a });
+          txt(ctx, n, 290, yy, { size: 34, bold: true, color: c, align: 'left', alpha: a });
+          txt(ctx, s, 560, yy, { size: 32, align: 'left', alpha: a });
+        });
+        if (t > 17.8) label(ctx, '同位素标记法：追踪 O、C 等元素的去向', 960, 830, { size: 38, bold: true, color: C.purple, border: C.purple, alpha: seg(t, 17.8, 18.6) });
+      },
+    },
+  ],
+
+  sandbox: {
+    title: '重做三个经典实验', hint: '选择实验：希尔反应拨开关；¹⁸O 实验调两种原料的标记比例；¹⁴C 实验拖取样时刻或点「播放」（均为简化示意）',
+    controls: [
+      { key: 'mode', label: '实验', type: 'select', options: [['hill', '希尔反应'], ['ruben', '鲁宾和卡门（¹⁸O）'], ['calvin', '卡尔文（¹⁴C）']], value: 'hill' },
+      { key: 'light', label: '光照', type: 'toggle', value: true, hidden: P => P.mode !== 'hill' },
+      { key: 'iron', label: '加入铁盐（氧化剂）', type: 'toggle', value: true, hidden: P => P.mode !== 'hill' },
+      { key: 'co2', label: '通入 CO₂', type: 'toggle', value: false, hidden: P => P.mode !== 'hill' },
+      { key: 'w18', label: '水中 18O 比例（%）', min: .2, max: 1, step: .05, value: .7, hidden: P => P.mode !== 'ruben' },
+      { key: 'c18', label: 'CO₂ 中 18O 比例（%）', min: .2, max: 1, step: .05, value: .2, hidden: P => P.mode !== 'ruben' },
+      { key: 'ts', label: '取样时刻（秒）', min: 0, max: 120, step: 1, value: 2, hidden: P => P.mode !== 'calvin' },
+    ],
+    buttons: [
+      { label: '重新开始计量', action(P, S) { S.o2 = 0; S.t = 0; return S; }, hidden: P => P.mode !== 'hill' },
+      { label: '从 0 秒播放', action(P, S) { P.ts = 0; S.play = true; return S; }, hidden: P => P.mode !== 'calvin' },
+      { label: '取样 2 秒', action(P, S) { P.ts = 2; S.play = false; return S; }, hidden: P => P.mode !== 'calvin' },
+    ],
+    init(P) { return { t: 0, o2: 0, play: false, pt: 0 }; },
+    update(P, S, dt) {
+      const h = Math.min(dt, .05);
+      S.t += h;
+      if (P.mode === 'hill' && P.light && P.iron) S.o2 = Math.min(99, S.o2 + h * 3);
+      if (P.mode === 'calvin' && S.play) {
+        S.pt = (S.pt || 0) + h * 10;                // 播放：画面 1 秒 = 模型 10 秒
+        P.ts = Math.min(120, Math.round(S.pt));
+        if (P.ts >= 120) { S.play = false; S.pt = 0; }
+      } else S.pt = P.ts;
+      return S;
+    },
+    draw(ctx, P, S) {
+      if (P.mode === 'hill') {
+        schematic(ctx);
+        const on = P.light && P.iron;
+        if (!P.light) rect(ctx, 340, 160, 360, 640, { fill: C.grayL, color: C.gray, w: 3, r: 16 });
+        s113Tube(ctx, 520, 260, S.t, { len: 440, w: 150, bub: on, rate: 6, seed: 7 });
+        if (P.light) { s113Sun(ctx, 230, 190); s113Ray(ctx, [270, 240], [430, 380]); s113Ray(ctx, [290, 205], [460, 330]); }
+        else txt(ctx, '黑暗', 520, 130, { size: 32, bold: true, color: C.gray });
+        if (on) { arrow(ctx, 520, 240, 520, 120, { color: C.purple, w: 5 }); txt(ctx, 'O₂', 560, 110, { size: 38, bold: true, color: C.purple, align: 'left' }); }
+        txt(ctx, '叶绿体悬浮液', 520, 760, { size: 28, color: C.sub });
+        const X = 960;
+        card(ctx, X, 140, 880, 680, { title: '当前条件', titleFill: C.greenL });
+        s113Row(ctx, X + 40, 240, '光照', P.light ? '{有}' : '{无}', { hl: P.light ? C.orange : C.gray });
+        s113Row(ctx, X + 40, 310, '铁盐', P.iron ? '{加入}' : '{未加}', { hl: P.iron ? C.brown : C.gray });
+        s113Row(ctx, X + 40, 380, 'CO₂', P.co2 ? '{通入}' : '{没有}', { hl: P.co2 ? C.blue : C.gray });
+        s113Row(ctx, X + 40, 470, '放氧', on ? '{有 O₂ 放出}' : '{无 O₂}', { hl: on ? C.purple : C.gray });
+        txt(ctx, '已放出 O₂（相对量）', X + 40, 560, { size: 28, bold: true, align: 'left', color: C.sub });
+        rect(ctx, X + 40, 590, 800, 40, { fill: '#FFFFFF', color: C.gray, w: 2, r: 8 });
+        rect(ctx, X + 40, 590, 800 * S.o2 / 99, 40, { fill: C.purple, color: null, r: 8 });
+        const msg = !P.light ? '没有光：水不能光解' : !P.iron ? '没有氧化剂接受电子：不放氧（示意）' : P.co2 ? '有无 CO₂，放氧都一样' : '没有 CO₂ 也能放氧';
+        txt(ctx, msg, X + 440, 700, { size: 30, bold: true, color: C.ink });
+        txt(ctx, '（简化示意，按教材结论）', X + 440, 770, { size: 26, color: C.sub });
+      } else if (P.mode === 'ruben') {
+        note(ctx, '（示意：O₂ 中的氧全部来自水）');
+        const w = +P.w18, c = +P.c18, o2 = w;
+        const X0 = 260, BASE = 720, HM = 460, mx = 1;
+        line(ctx, X0, BASE, 1340, BASE, { color: C.axis, w: 3 });
+        line(ctx, X0, BASE, X0, BASE - HM - 20, { color: C.axis, w: 3 });
+        [0, .5, 1].forEach(v => { txt(ctx, v.toFixed(1), X0 - 14, BASE - v / mx * HM, { size: 26, align: 'right', color: C.sub }); });
+        txt(ctx, '¹⁸O 占氧原子的比例 / %', X0, 180, { size: 28, bold: true, align: 'left' });
+        const bars = [['水', w, C.blue, null], ['CO₂', c, C.teal, null], ['释放的 O₂（实测规律）', o2, C.purple, null]];
+        bars.forEach(([n, v, col], i) => {
+          const bx = X0 + 80 + i * 340, hh = v / mx * HM;
+          rect(ctx, bx, BASE - hh, 180, hh, { fill: bioLight(col), color: col, w: 4 });
+          txt(ctx, v.toFixed(2) + '%', bx + 90, BASE - hh - 26, { size: 30, bold: true, color: col });
+          txt(ctx, n, bx + 90, BASE + 36, { size: 28, bold: true, color: col });
+        });
+        // 「若 O₂ 来自 CO₂」的预测：虚线框
+        const px = X0 + 80 + 2 * 340, ph = c / mx * HM;
+        rect(ctx, px - 20, BASE - ph, 220, ph, { color: C.red, w: 4, dash: [12, 8] });
+        const X = 1420;
+        card(ctx, X, 160, 440, 640, { title: '对比', titleFill: C.purpleL });
+        lines(ctx, ['实线柱：O₂ 实际的', '¹⁸O 比例 = 水中的', '', '红虚线：假如 O₂ 来自', 'CO₂，应有的比例', '', '两者不同时，看谁', '和实测相符'], X + 30, 260, { size: 28, lh: 64, align: 'left' });
+        txt(ctx, '自然界的氧约含 0.20% ¹⁸O', 800, 830, { size: 28, color: C.sub });
+      } else {
+        note(ctx, '（示意：简化模型）');
+        const ts = +P.ts, v = s113At(ts);
+        const X0 = 260, BASE = 700, HM = 440;
+        line(ctx, X0, BASE, 1100, BASE, { color: C.axis, w: 3 });
+        line(ctx, X0, BASE, X0, BASE - HM - 20, { color: C.axis, w: 3 });
+        [0, 50, 100].forEach(p => txt(ctx, p + '', X0 - 14, BASE - p / 100 * HM, { size: 26, align: 'right', color: C.sub }));
+        txt(ctx, '各化合物中 ¹⁴C 所占比例 / %', X0, 180, { size: 28, bold: true, align: 'left' });
+        if (v) {
+          s113Bars(ctx, X0 + 90, BASE, v, HM, { bw: 160, gap: 70 });
+          S113_BARN.forEach((n, i) => txt(ctx, n, X0 + 90 + i * 230 + 80, BASE + 36, { size: 30, bold: true, color: S113_BARC[i] }));
+        } else txt(ctx, '0 秒：还没有 ¹⁴C 进入化合物', 680, 450, { size: 32, bold: true, color: C.sub });
+        readout(ctx, '取样时刻', ts + ' s', X0 + 300, 820, { size: 32 });
+        const X = 1220;
+        card(ctx, X, 160, 640, 640, { title: '¹⁴C 的去向', titleFill: C.redL });
+        txt(ctx, '¹⁴CO₂ → ¹⁴C₃ → (¹⁴CH₂O)', X + 320, 280, { size: 38, bold: true, color: C.red });
+        let rank = '—';
+        if (v) { const ord = [0, 1, 2].sort((a, b) => v[b] - v[a]); rank = '最多：' + S113_BARN[ord[0]]; }
+        txt(ctx, rank, X + 320, 380, { size: 34, bold: true });
+        lines(ctx, ['取样越早，¹⁴C 越集中在 C₃', '时间越长，C₅、糖类越多', '', '播放：画面 1 秒 = 模型 10 秒', '柱高只看先后，不是实测值'], X + 40, 470, { size: 28, lh: 60, align: 'left' });
+      }
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

@@ -1,0 +1,770 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>探究影响酶活性的条件 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG123 探究影响酶活性的条件（高中生物学 · 必修 1《分子与细胞》第 5 章第 1 节 探究·实践）
+ * 承接 SWG013（酶的特性：温度、pH 曲线已讲）。本集只讲「怎样用实验探究」：
+ * 问题引入 → 理清变量 → 温度：淀粉酶 + 碘液 → 为什么先保温再混合、为什么不用斐林试剂
+ * → 为什么温度实验不选过氧化氢酶 → pH：过氧化氢酶 + 气泡 / 卫生香 → 温度梯度与最适条件曲线 → 常见错误 → 小结
+ * 沙盒：选实验（温度·淀粉酶 / 温度·过氧化氢酶 / pH·过氧化氢酶），调条件、选加样顺序，记录数据点连成曲线。
+ * 数据模型（示意）：本例淀粉酶最适温度设为约 60 ℃，相对速率取 90-SWG013.js 的 enzRelT(T, 60)；
+ * 淀粉按一级反应分解 ds/dt = −k·rel·s，k = 1 /min；剩余淀粉 s < e⁻² ≈ 0.135 记为「碘液不再变蓝」，
+ * 所以「不变蓝所需时间」= 2 ÷ rel（min）。过氧化氢受热自身分解速率取 0.03·e^((T−20)/23.5)（相对值，示意）。 */
+
+/* ---------- 字幕自动排时：每句 ≈ 字数 ÷ 4.5 + 0.6 秒，句间留 0.2 秒 ---------- */
+function s123Caps(list, t0 = .6) {
+  let t = t0; const caps = [], at = [];
+  list.forEach(it => {
+    const s = Array.isArray(it) ? it[0] : it, pre = Array.isArray(it) ? it[1] : 0;
+    t += pre;
+    const n = s.replace(/[{}]/g, '').length, d = Math.max(2.0, n / 4.5 + .6);
+    caps.push([+t.toFixed(2), +(t + d).toFixed(2), s]); at.push(+t.toFixed(2)); t += d + .2;
+  });
+  return { caps, at, dur: Math.ceil(t + .5) };
+}
+
+const S123K1 = s123Caps([
+  '酶的活性会受{温度}和 {pH} 的影响',
+  '这个结论，怎样用实验来证明？',
+  '今天一起设计：{探究影响酶活性的条件}',
+]);
+const S123K2 = s123Caps([
+  '以温度为例：{自变量}是温度',
+  '{因变量}是酶的活性',
+  '酶活性看不见，用反应的快慢来反映',
+  '比如一定时间内底物还剩多少',
+  '其他条件都是{无关变量}，要相同且适宜',
+  '如酶和底物的量、反应时间',
+]);
+const S123K3 = s123Caps([
+  '取 3 支试管，各加 2 mL 可溶性淀粉溶液',
+  '另取 3 支，各加 1 mL 淀粉酶溶液',
+  '分别放入冰水、约 60 ℃ 热水和沸水中',
+  '保温 5 min，使两种溶液都达到设定温度',
+  '再把同一温度下的两种溶液{混合}',
+  '在原来的温度下，继续保温 5 min',
+  '各滴入 2 滴{碘液}，观察颜色',
+  ['冰水组和沸水组{变蓝}，60 ℃ 组{不变蓝}', .3],
+  '60 ℃ 时淀粉被分解，酶的活性较高',
+  '0 ℃ 和 100 ℃ 时，淀粉几乎没被分解',
+]);
+const S123K4 = s123Caps([
+  '为什么要{先保温、再混合}？',
+  '酶一接触淀粉，反应马上开始',
+  '先混合再保温，降温途中已经在反应了',
+  ['检测为什么用碘液，不用斐林试剂？', .3],
+  '斐林试剂要 50～65 ℃ 水浴加热',
+  '加热会改变各组的温度，干扰结果',
+]);
+const S123K5 = s123Caps([
+  '能不能用过氧化氢酶来探究温度？',
+  '看对照：不加酶，过氧化氢受热也会分解',
+  '温度越高，它自身分解得越快',
+  '测到的气泡，是两部分{之和}',
+  '分不清哪些来自酶，哪些来自受热',
+  '温度直接影响了{底物}，结果不可靠',
+  '所以探究温度，一般不选过氧化氢酶',
+]);
+const S123K6 = s123Caps([
+  '探究 pH 的影响，改用{过氧化氢酶}',
+  '3 支试管各滴入 2 滴肝脏研磨液',
+  '分别加入 1 mL 蒸馏水、盐酸、NaOH 溶液',
+  '再各加入 2 mL 过氧化氢溶液',
+  '顺序不能反：{先调 pH，再加底物}',
+  ['加蒸馏水的一组，产生{大量气泡}', .3],
+  '伸入带火星的卫生香，卫生香{复燃}',
+  '加盐酸、NaOH 的两组，气泡很少',
+  '过酸、过碱，酶的活性降低甚至失活',
+]);
+const S123K7 = s123Caps([
+  '只做 3 组，能说最适温度就是 60 ℃ 吗？',
+  '不能，只能说 60 ℃ 时活性较高',
+  '设置一系列温度，每隔 {10 ℃} 一组',
+  '记录碘液不再变蓝所需的时间',
+  '时间越短，反应越快，酶活性越高',
+  '把结果描点，连成曲线',
+  '在峰值附近{缩小梯度}，再测一轮',
+  '曲线最高点对应{最适温度}',
+  '探究 pH 也一样，可以找到{最适 pH}',
+]);
+const S123K8 = s123Caps([
+  '错误一：先把酶和淀粉混合，再去保温',
+  '错误二：探究温度，选用过氧化氢酶',
+  '错误三：先加过氧化氢，再调 pH',
+  '错误四：3 组中 60 ℃ 最好，就说最适 60 ℃',
+]);
+const S123K9 = s123Caps([
+  '温度：淀粉酶 + 淀粉，{碘液}检测',
+  '先分别保温，再混合',
+  'pH：过氧化氢酶 + 过氧化氢，看{气泡}和卫生香',
+  '先调 pH，再加底物',
+  '用梯度实验找{最适条件}',
+]);
+
+/* ---------- 颜色与数据 ---------- */
+const S123_STARCH = C.grayL, S123_STARCH_E = C.gray;            // 淀粉溶液（无色，示意用浅灰）
+const S123_ENZ = C.greenL, S123_ENZ_E = C.green;                // 淀粉酶溶液
+const S123_IOD = chemMix(C.goldL, C.brownL, .55), S123_IOD_E = C.brown;   // 碘液本色（棕黄）
+const S123_BLUE = chemMix(C.blue, C.purple, .3), S123_BLUE_E = chemMix(C.blue, C.ink, .3);  // 淀粉遇碘变蓝
+const S123_LIVER = C.brownL;
+const S123_TOPT = 60;                                           // 本例淀粉酶最适温度（设定）
+const s123Rel = T => enzRelT(T, S123_TOPT);
+const s123Heat = T => .03 * Math.exp((T - 20) / 23.5);          // 过氧化氢受热自身分解（相对值，示意）
+const s123Time = T => 2 / s123Rel(T);                            // 碘液不再变蓝所需时间（min）
+/* 第 7 段：两轮梯度 */
+const S123_R1 = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100].map(T => { const tm = s123Time(T); return { T, tm, over: tm > 30, r: tm > 30 ? 0 : 2 / tm }; });
+const S123_R2 = [54, 56, 58, 62, 64, 66].map(T => { const tm = s123Time(T); return { T, tm, r: 2 / tm }; });
+const s123Fmt = d => d.over ? '＞30' : d.tm.toFixed(1);
+
+/* ---------- 本集小部件 ---------- */
+/** 水浴：kind 'ice' | 'warm' | 'boil'。先画浴，再画试管，最后调用返回的 front(ctx) */
+function s123Bath(ctx, x, y, kind, t, o = {}) {
+  const B = aldWaterBath(ctx, x, y, { w: o.w || 380, h: o.h || 250, level: .7, hot: kind === 'boil' ? 1 : kind === 'warm' ? .45 : 0, t, alpha: o.alpha });
+  return {
+    B, front(c) {
+      B.front(c);
+      c.save(); if (o.alpha != null) c.globalAlpha *= o.alpha;
+      if (kind === 'ice') {
+        (o.ice || [[-158, 10, 0.2], [0, 6, -.25], [158, 14, .3]]).forEach(([dx, dy, r]) => {
+          c.save(); c.translate(x + dx, B.waterY + dy); c.rotate(r);
+          rect(c, -24, -18, 48, 40, { fill: C.bg, color: C.blue, w: 3, r: 6 }); c.restore();
+        });
+      }
+      if (kind === 'boil') bubbles(c, x - (o.w || 380) / 2 + 20, B.waterY, (o.w || 380) - 40, y - B.waterY - 10, t, { rate: 10, r: 6, speed: 110, seed: 5, color: C.waterEdge });
+      c.restore();
+    },
+  };
+}
+function s123Ice(ctx, x, y, s, a = 1) {   // 雪花记号
+  for (let i = 0; i < 3; i++) { const th = i * Math.PI / 3; line(ctx, x - Math.cos(th) * s, y - Math.sin(th) * s, x + Math.cos(th) * s, y + Math.sin(th) * s, { color: C.blue, w: 4, alpha: a }); }
+}
+function s123Arrow(ctx, x, y, w, a = 1) { arrow(ctx, x, y, x + w, y, { color: C.sub, w: 4, head: 16, alpha: a }); }
+/** 小型「温度—时间」示意图 */
+function s123TempPlot(ctx, x, y, w, h, kind, k, a = 1) {
+  const A = axes({ x, y, w, h, xr: [0, 10], yr: [0, 30], xstep: 5, ystep: 10, grid: false, xlabel: '时间/min', ylabel: '温度/℃', numSize: 24 });
+  ctx.save(); ctx.globalAlpha *= a;
+  A.draw(ctx);
+  const f = kind === 'good' ? (v => v < 5 ? 20 * Math.exp(-v / .9) : 0) : (v => 20 * Math.exp(-v / .9));
+  const mixT = kind === 'good' ? 5 : 0;
+  // 反应进行区间（混合之后）
+  const pts = []; for (let i = 0; i <= 200; i++) { const v = i / 20; pts.push([A.X(v), A.Y(f(v))]); }
+  polyPart(ctx, pts, k, { color: C.blue, w: 5 });
+  if (k > .1) {
+    const xm = A.X(mixT);
+    line(ctx, xm, A.Y(0), xm, A.Y(28), { color: C.orange, w: 3, dash: [8, 8] });
+    label(ctx, '混合', xm + 10, A.Y(28) - 4, { size: 26, bold: true, color: C.orange, align: 'left' });
+  }
+  if (kind === 'bad' && k > .6) {
+    const sh = []; for (let i = 0; i <= 40; i++) { const v = i / 20 * 1.4; sh.push([A.X(v), A.Y(f(v))]); }
+    sh.push([A.X(2.8), A.Y(0)], [A.X(0), A.Y(0)]);
+    poly(ctx, sh, { close: true, fill: C.redL, color: null, alpha: .7 * seg(k, .6, 1) });
+    polyPart(ctx, pts, 1, { color: C.blue, w: 5 });
+  }
+  ctx.restore();
+  return A;
+}
+
+const EPISODE = {
+  id: 'SWG123', title: '探究影响酶活性的条件', subtitle: '温度与 pH 的探究实验设计',
+  subject: '生物学', stage: '高中', grade: '高一·必修1', outline: 'SWG-E8',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）·必修 1「分子与细胞」·细胞的代谢：说明酶活性受到环境因素（如 pH 和温度等）的影响；教学提示中的探究活动「探究影响酶活性的条件」（要点摘要，条目编号待核）',
+  music: { seed: 123 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: S123K1.dur, caps: S123K1.caps,
+      ev: [[S123K1.at[1] + .4, 'pop'], [S123K1.at[2] + .4, 'chime']],
+      draw(ctx, u, t) {
+        const A = S123K1.at;
+        schematic(ctx);
+        const a1 = seg(t, .3, 1.1), fade = 1 - .6 * seg(t, A[2], A[2] + .8);
+        ctx.save(); ctx.globalAlpha *= fade;
+        enzRateChart(ctx, 170, 230, 620, 420, { axis: 'T', numEvery: 2, alpha: a1, series: [{ kind: 'amylase', k: seg(t, .5, 2.2) }] });
+        enzRateChart(ctx, 1080, 230, 620, 420, { axis: 'pH', numEvery: 2, alpha: a1, series: [{ kind: 'catalase', k: seg(t, 1, 2.7) }] });
+        txt(ctx, '温度', 480, 175, { size: 36, bold: true, color: C.blue, alpha: a1 });
+        txt(ctx, 'pH', 1390, 175, { size: 36, bold: true, color: C.green, alpha: a1 });
+        ctx.restore();
+        if (t > A[1]) {
+          const a = seg(t, A[1], A[1] + .6);
+          txt(ctx, '？', 960, 440, { size: 120, bold: true, color: C.orange, alpha: a * fade });
+          txt(ctx, '曲线从哪里来？', 960, 790, { size: 40, bold: true, color: C.orange, alpha: a * fade });
+        }
+        if (t > A[2]) {
+          const a = seg(t, A[2], A[2] + .8);
+          card(ctx, 460, 330, 1000, 220, { fill: C.bg, color: C.green, alpha: a });
+          txt(ctx, '探究影响酶活性的条件', 960, 410, { size: 64, bold: true, color: C.green, alpha: a });
+          txt(ctx, '温度 · pH', 960, 490, { size: 36, color: C.sub, alpha: a });
+        }
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '理清变量', dur: S123K2.dur, caps: S123K2.caps,
+      ev: [[S123K2.at[0] + .3, 'pop'], [S123K2.at[1] + .3, 'pop'], [S123K2.at[4] + .3, 'pop']],
+      draw(ctx, u, t) {
+        const A = S123K2.at;
+        const cols = [
+          [A[0], '自变量', '人为改变的条件', ['温度'], C.orange, C.orangeL],
+          [A[1], '因变量', '随自变量变化的结果', ['酶的活性', '（用反应快慢反映）'], C.blue, C.blueL],
+          [A[4], '无关变量', '相同且适宜', ['酶的量、底物的量', '反应时间、pH……'], C.gray, C.grayL],
+        ];
+        cols.forEach(([t0, h, s, body, c, cl], i) => {
+          if (t < t0) return;
+          const a = seg(t, t0, t0 + .8), x = 150 + i * 560;
+          card(ctx, x, 170, 500, 380, { title: h, titleFill: cl, alpha: a });
+          txt(ctx, s, x + 250, 290, { size: 28, color: C.sub, alpha: a });
+          body.forEach((b, j) => txt(ctx, b, x + 250, 390 + j * 60, { size: j === 0 ? 40 : 28, bold: j === 0, color: j === 0 ? c : C.sub, alpha: a }));
+          if (i < 2 && t > cols[i + 1][0]) s123Arrow(ctx, x + 510, 380, 40, seg(t, cols[i + 1][0], cols[i + 1][0] + .6));
+        });
+        if (t > A[2]) {
+          const a = seg(t, A[2], A[2] + .8);
+          ctx.save(); ctx.globalAlpha *= a;
+          // 一支试管：剩余淀粉越少，说明反应越快
+          const T1 = testTube(ctx, 820, 640, { len: 230, w: 60, level: .55, liquid: S123_BLUE, edge: S123_BLUE_E });
+          const T2 = testTube(ctx, 1100, 640, { len: 230, w: 60, level: .55, liquid: S123_IOD, edge: S123_IOD_E });
+          txt(ctx, '仍有大量淀粉', 640, 720, { size: 28, align: 'right', color: C.blue, bold: true });
+          txt(ctx, '淀粉已被分解', 1160, 720, { size: 28, align: 'left', color: C.brown, bold: true });
+          txt(ctx, '反应慢', 640, 770, { size: 28, align: 'right' });
+          txt(ctx, '反应快', 1160, 770, { size: 28, align: 'left' });
+          ctx.restore();
+          if (t > A[3]) label(ctx, '加碘液后（示意）', 960, 610, { size: 26, color: C.sub, alpha: seg(t, A[3], A[3] + .6) });
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '温度：淀粉酶 + 碘液', dur: S123K3.dur, caps: S123K3.caps,
+      ev: [[S123K3.at[2] + .4, 'pop'], [S123K3.at[4] + .6, 'click'], [S123K3.at[6] + 1, 'pop'], [S123K3.at[7] + .4, 'ding']],
+      draw(ctx, u, t) {
+        const A = S123K3.at;
+        const baths = [['ice', '冰水', '0 ℃', C.blue], ['warm', '热水', '约 60 ℃', C.orange], ['boil', '沸水', '100 ℃', C.red]];
+        const BX = [360, 960, 1560], BY = 800;
+        const aB = seg(t, A[2], A[2] + .9);
+        baths.forEach(([kind, nm, tv, c], i) => {
+          const x = BX[i];
+          let F = null;
+          if (aB > 0) F = s123Bath(ctx, x, BY, kind, t, { alpha: aB });
+          // 淀粉管（左）与酶管（右）
+          const mixK = seg(t, A[4], A[4] + 1.6);
+          const aS = seg(t, .4 + i * .25, 1.1 + i * .25), aE = seg(t, A[1], A[1] + .7 + i * .2);
+          const blueK = i === 1 ? 0 : seg(t, A[7] + i * .2, A[7] + 1.2 + i * .2);
+          const iodK = seg(t, A[6] + .8, A[6] + 1.6);
+          let liq = S123_STARCH, edge = S123_STARCH_E;
+          if (mixK > .5) { liq = chemMix(S123_STARCH, S123_ENZ, .4); edge = S123_ENZ_E; }
+          if (iodK > 0) { liq = chemMix(liq, S123_IOD, iodK); edge = S123_IOD_E; }
+          if (blueK > 0) { liq = chemMix(S123_IOD, S123_BLUE, blueK); edge = S123_BLUE_E; }
+          const xs = x - 80, xe = x + 80;
+          testTube(ctx, xs, 430, { len: 300, w: 64, level: .32 + .14 * mixK, liquid: liq, edge, alpha: aS });
+          if (aE > 0 && mixK < 1) {
+            ctx.save(); ctx.globalAlpha *= aE * (1 - mixK);
+            testTube(ctx, xe, 430 - 60 * mixK, { len: 300, w: 64, level: .2 * (1 - mixK) + .02, liquid: S123_ENZ, edge: S123_ENZ_E, tilt: -40 * mixK });
+            ctx.restore();
+          }
+          if (mixK > 0 && mixK < 1) curveArrow(ctx, xe, 380, xs + 20, 400, { color: C.green, w: 4, bend: -.4, alpha: vis(mixK, 0, 1) });
+          if (F) F.front(ctx);
+          if (i === 0 && t > .4 && t < A[4]) {
+            const a = seg(t, .6, 1.2) * (1 - seg(t, A[4] - .5, A[4]));
+            label(ctx, '淀粉溶液', xs - 40, 480, { size: 26, color: C.sub, align: 'right', alpha: a });
+          }
+          if (i === 0 && t > A[1] && t < A[4]) {
+            const a = seg(t, A[1], A[1] + .7) * (1 - seg(t, A[4] - .5, A[4]));
+            label(ctx, '淀粉酶', xe + 40, 480, { size: 26, color: C.green, align: 'left', alpha: a });
+          }
+          // 浴名与温度
+          if (aB > 0) {
+            txt(ctx, nm + ' ' + tv, x, 170, { size: 36, bold: true, color: c, alpha: aB });
+            if (kind === 'ice') s123Ice(ctx, x - 140, 170, 16, aB);
+          }
+          // 计时
+          if (t > A[3] && t < A[4] + .5) tag(ctx, '保温 5 min', x, 240, { color: C.gray, size: 26, alpha: vis(t, A[3], A[4] + .5) });
+          if (t > A[5] && t < A[6] + .4) tag(ctx, '再保温 5 min', x, 240, { color: C.gray, size: 26, alpha: vis(t, A[5], A[6] + .4) });
+          // 滴碘液
+          if (t > A[6] && t < A[6] + 3) {
+            const tt = t - A[6], drop = tt < .5 ? 0 : Math.min(1, (tt - .5) / 1);
+            dropper(ctx, xs, 360, { len: 140, fill: .45, drop: tt < 2 ? drop : 0, fall: 60, squeeze: drop < .5 ? drop * 2 : 0, edge: C.brown, alpha: vis(t, A[6], A[6] + 3) });
+          }
+          if (t > A[6] && t < A[7] + .3 && i === 2) txt(ctx, '碘液', 1760, 300, { size: 30, bold: true, color: C.brown, alpha: vis(t, A[6], A[7] + .3) });
+          // 结果
+          if (t > A[7]) {
+            const a = seg(t, A[7] + i * .2 + .6, A[7] + i * .2 + 1.2);
+            const ok = i === 1;
+            label(ctx, ok ? '不变蓝' : '变蓝', x + 70, 600, { size: 32, bold: true, color: ok ? C.brown : C.blue, border: ok ? C.brown : C.blue, align: 'left', alpha: a });
+          }
+          if (t > A[8]) {
+            const a = seg(t, A[8] + (i === 1 ? 0 : 2.6), A[8] + (i === 1 ? .7 : 3.3));
+            txt(ctx, i === 1 ? '淀粉已被分解' : '淀粉几乎未分解', x, 860, { size: 30, bold: true, color: i === 1 ? C.green : C.sub, alpha: a });
+          }
+        });
+        if (t > A[2]) note(ctx, '（本例淀粉酶最适温度约 60 ℃）');
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '先保温再混合 · 用碘液', dur: S123K4.dur, caps: S123K4.caps,
+      ev: [[S123K4.at[2] + .5, 'thud', .5], [S123K4.at[4] + .3, 'pop']],
+      draw(ctx, u, t) {
+        const A = S123K4.at;
+        schematic(ctx);
+        const partB = t > A[3];
+        const aA = 1 - seg(t, A[3] - .4, A[3] + .1);
+        if (aA > 0) {
+          ctx.save(); ctx.globalAlpha *= aA;
+          const a0 = seg(t, .3, 1);
+          txt(ctx, '冰水组（0 ℃）', 960, 120, { size: 34, bold: true, color: C.blue, alpha: a0 });
+          // 左：正确
+          txt(ctx, '先分别保温，再混合', 520, 200, { size: 32, bold: true, color: C.green, alpha: a0 });
+          checkMark(ctx, 820, 200, 36, { alpha: a0 });
+          s123TempPlot(ctx, 200, 280, 640, 420, 'good', seg(t, A[1], A[1] + 2), a0);
+          if (t > A[1] + 1.5) txt(ctx, '混合时已是 0 ℃', 520, 820, { size: 30, bold: true, color: C.green, alpha: seg(t, A[1] + 1.5, A[1] + 2.2) });
+          // 右：错误
+          if (t > A[2]) {
+            const a = seg(t, A[2], A[2] + .7);
+            txt(ctx, '先混合，再保温', 1400, 200, { size: 32, bold: true, color: C.red, alpha: a });
+            crossMark(ctx, 1660, 200, 34, { alpha: a });
+            s123TempPlot(ctx, 1080, 280, 640, 420, 'bad', seg(t, A[2] + .2, A[2] + 2.4), a);
+            if (t > A[2] + 2) txt(ctx, '降到 0 ℃ 之前，淀粉已被分解一部分', 1400, 820, { size: 30, bold: true, color: C.red, alpha: seg(t, A[2] + 2, A[2] + 2.7) });
+          }
+          if (t > A[0] + .5 && t < A[2]) txt(ctx, '室温约 20 ℃', 960, 330, { size: 26, color: C.sub, alpha: seg(t, A[0] + .5, A[0] + 1) });
+          ctx.restore();
+        }
+        if (partB) {
+          const a = seg(t, A[3], A[3] + .8);
+          ctx.save(); ctx.globalAlpha *= a;
+          card(ctx, 160, 180, 760, 560, { title: '斐林试剂', titleFill: C.redL });
+          card(ctx, 1000, 180, 760, 560, { title: '碘液', titleFill: C.blueL });
+          ctx.restore();
+          if (t > A[4]) {
+            const b = seg(t, A[4], A[4] + .8);
+            const F = s123Bath(ctx, 420, 650, 'warm', t, { w: 300, h: 210, alpha: b });
+            testTube(ctx, 420, 360, { len: 250, w: 60, level: .4, liquid: C.blueL, edge: C.blue, alpha: b });
+            F.front(ctx);
+            txt(ctx, '50～65 ℃', 640, 450, { size: 34, bold: true, color: C.red, align: 'left', alpha: b });
+            txt(ctx, '水浴加热', 640, 500, { size: 30, align: 'left', alpha: b });
+          }
+          if (t > A[5]) {
+            const b = seg(t, A[5], A[5] + .8);
+            txt(ctx, '0 ℃ 组被加热，酶又能起作用', 540, 700, { size: 28, bold: true, color: C.red, alpha: b });
+            crossMark(ctx, 840, 260, 34, { alpha: b });
+            testTube(ctx, 1240, 330, { len: 250, w: 60, level: .4, liquid: S123_BLUE, edge: S123_BLUE_E, alpha: b });
+            lines(ctx, ['室温下直接滴加', '不改变温度', '淀粉遇碘变蓝'], 1340, 420, { size: 30, align: 'left', lh: 54, alpha: b });
+            checkMark(ctx, 1680, 260, 36, { alpha: b });
+          }
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '为什么不选过氧化氢酶', dur: S123K5.dur, caps: S123K5.caps,
+      ev: [[S123K5.at[1] + 1, 'bubble', .5], [S123K5.at[3] + .5, 'tick'], [S123K5.at[6] + .4, 'ding']],
+      draw(ctx, u, t) {
+        const A = S123K5.at;
+        schematic(ctx);
+        // 左：90 ℃ 水浴中的对照管（不加酶）
+        const a0 = seg(t, .3, 1);
+        const F = s123Bath(ctx, 360, 800, 'boil', t, { w: 400, h: 250, alpha: a0 });
+        const gasC = tau => tau < A[1] ? 0 : .45;
+        catTube(ctx, 360, 430, { len: 300, w: 64, level: .38, liquid: C.water, t, gas: gasC, maxRate: 20, seed: 3, alpha: a0 });
+        F.front(ctx);
+        txt(ctx, '约 90 ℃ 水浴', 360, 170, { size: 32, bold: true, color: C.red, alpha: a0 });
+        txt(ctx, '过氧化氢溶液（不加酶）', 440, 240, { size: 28, bold: true, color: C.ink, alpha: a0 });
+        if (t > A[1]) label(ctx, '也有气泡', 140, 600, { size: 28, bold: true, color: C.blue, alpha: seg(t, A[1] + 1, A[1] + 1.6) });
+        if (t > A[2]) {
+          const a = seg(t, A[2], A[2] + .6);
+          catTube(ctx, 700, 470, { len: 300, w: 64, level: .38, liquid: C.water, t, gas: .03, maxRate: 20, seed: 8, alpha: a });
+          txt(ctx, '常温', 700, 820, { size: 30, bold: true, alpha: a });
+          txt(ctx, '几乎没有', 700, 865, { size: 26, color: C.sub, alpha: a });
+        }
+        // 右：速率曲线
+        if (t > A[2]) {
+          const a = seg(t, A[2], A[2] + .8);
+          const Ax = axes({ x: 900, y: 230, w: 860, h: 520, xr: [0, 100], yr: [0, 1.4], xstep: 10, ystep: 7, grid: false, xlabel: '温度/℃', ylabel: '产生 O₂ 的速率', numSize: 24 });
+          ctx.save(); ctx.globalAlpha *= a;
+          Ax.draw(ctx);
+          Ax.plot(ctx, s123Heat, { color: C.orange, w: 5, dash: DASHES[1], k: seg(t, A[2] + .3, A[2] + 2), samples: 200 });
+          const eF = v => enzRelT(v, 37);
+          if (t > A[3]) {
+            Ax.plot(ctx, eF, { color: C.green, w: 5, dash: DASHES[2], k: seg(t, A[3], A[3] + 1.5), samples: 300 });
+            Ax.plot(ctx, v => Math.min(1.38, eF(v) + s123Heat(v)), { color: C.ink, w: 6, k: seg(t, A[3] + 1.2, A[3] + 3), samples: 300 });
+          }
+          txt(ctx, '过氧化氢受热分解', 1520, 300, { size: 26, bold: true, color: C.orange, align: 'left', alpha: seg(t, A[2] + 1.5, A[2] + 2) });
+          if (t > A[3]) {
+            txt(ctx, '酶催化', Ax.X(27), Ax.Y(1.02), { size: 26, bold: true, color: C.green, align: 'right', alpha: seg(t, A[3] + 1, A[3] + 1.5) });
+            txt(ctx, '测到的总速率', Ax.X(47), Ax.Y(.78), { size: 26, bold: true, color: C.ink, align: 'left', alpha: seg(t, A[3] + 2.5, A[3] + 3) });
+          }
+          ctx.restore();
+          if (t > A[4]) {
+            const b = seg(t, A[4], A[4] + .7);
+            ctx.save(); ctx.globalAlpha *= b;
+            rect(ctx, Ax.X(70), Ax.Y(1.38), Ax.X(100) - Ax.X(70), Ax.Y(0) - Ax.Y(1.38), { fill: C.redL, color: null, alpha: .45 });
+            ctx.restore();
+            label(ctx, '高温时气泡多，并非酶活性高', Ax.X(62), Ax.Y(1.3), { size: 26, bold: true, color: C.red, align: 'right', alpha: b });
+          }
+        }
+        if (t > A[5]) {
+          const a = seg(t, A[5], A[5] + .8);
+          rich(ctx, '自变量（温度）直接影响{底物}的分解', 1330, 840, { size: 32, bold: true, hl: C.red, alpha: a });
+        }
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: 'pH：过氧化氢酶 + 卫生香', dur: S123K6.dur, caps: S123K6.caps,
+      ev: [[S123K6.at[1] + .9, 'pop'], [S123K6.at[3] + .8, 'bubble', .6], [S123K6.at[6] + 1.2, 'success'], [S123K6.at[7] + .3, 'tick']],
+      draw(ctx, u, t) {
+        const A = S123K6.at;
+        const TX = [330, 690, 1050], names = [['蒸馏水', C.blue], ['盐酸', C.red], ['NaOH 溶液', C.purple]];
+        // 顺序条
+        const steps = [['肝脏研磨液', C.brown, A[1]], ['调 pH 的溶液', C.purple, A[2]], ['过氧化氢溶液', C.blue, A[3]]];
+        steps.forEach(([s, c, t0], i) => {
+          if (t < t0) return;
+          const a = seg(t, t0, t0 + .6), x = 200 + i * 400;
+          tag(ctx, (i + 1) + '. ' + s, x + 140, 120, { color: c, size: 28, alpha: a });
+          if (i > 0) s123Arrow(ctx, x - 70, 120, 60, a);
+        });
+        if (t > A[4]) hlBox(ctx, 120, 82, 1240, 78, { color: C.orange, alpha: seg(t, A[4], A[4] + .6) });
+        TX.forEach((x, i) => {
+          const aT = seg(t, .3 + i * .2, 1 + i * .2);
+          const lv = .1 * seg(t, A[1] + .6, A[1] + 1.4) + .12 * seg(t, A[2] + .6, A[2] + 1.4) + .2 * seg(t, A[3] + .6, A[3] + 1.6);
+          const add = A[3] + 1.4, strong = i === 0;
+          const gas = tau => tau < add ? 0 : (strong ? 1 : .1);
+          const lit = strong && t > A[6] + .8 ? seg(t, A[6] + .8, A[6] + 2) : 0;
+          const showSp = t > A[6] && (strong || t > A[7]);
+          catTube(ctx, x, 330, { len: 340, w: 76, level: lv, liquid: chemMix(C.water, S123_LIVER, .5), edge: C.brown, t, gas, maxRate: 26, foam: strong, seed: 11 + i, alpha: aT,
+            splint: showSp ? { state: lit > 0 ? 'flame' : 'ember', k: strong ? .3 + .7 * lit : .2, depth: 50 * seg(t, strong ? A[6] : A[7], (strong ? A[6] : A[7]) + .8), ang: 62, len: 190 } : null });
+          circle(ctx, x, 720, 26, { fill: C.grayL, color: C.ink, w: 3, alpha: aT });
+          txt(ctx, String(i + 1), x, 721, { size: 30, bold: true, alpha: aT });
+          if (t > A[2]) txt(ctx, names[i][0], x, 780, { size: 30, bold: true, color: names[i][1], alpha: seg(t, A[2] + i * .3, A[2] + i * .3 + .6) });
+          // 滴管
+          const dropAt = [A[1], A[2], A[3]], dropCol = [C.brown, names[i][1], C.blue];
+          dropAt.forEach((t0, j) => {
+            if (t < t0 || t > t0 + 2.4) return;
+            const tt = t - t0, d = tt < .4 ? 0 : Math.min(1, (tt - .4) / 1);
+            dropper(ctx, x, 250, { len: 150, fill: .45, drop: tt < 1.6 ? d : 0, fall: 80, squeeze: d < .5 ? d * 2 : 0, edge: dropCol[j], alpha: vis(t, t0, t0 + 2.4) });
+          });
+          // 结果
+          if (t > A[5] && strong) label(ctx, '大量气泡', x, 850, { size: 30, bold: true, color: C.red, border: C.red, alpha: seg(t, A[5], A[5] + .6) });
+          if (t > A[7] && !strong) label(ctx, '气泡很少', x, 850, { size: 30, bold: true, color: C.gray, border: C.gray, alpha: seg(t, A[7] + (i - 1) * .4, A[7] + (i - 1) * .4 + .6) });
+        });
+        if (t > A[6] && t < A[8]) txt(ctx, '带火星的卫生香', 520, 205, { size: 26, color: C.brown, bold: true, align: 'left', alpha: vis(t, A[6], A[8]) });
+        if (t > A[6] + 1.6) tag(ctx, '复燃', TX[0] - 150, 300, { color: C.red, size: 28, alpha: seg(t, A[6] + 1.6, A[6] + 2.2) });
+        // 右侧结论
+        if (t > A[8]) {
+          const a = seg(t, A[8], A[8] + .8);
+          card(ctx, 1320, 260, 540, 400, { title: '结论', titleFill: C.greenL, alpha: a });
+          ctx.save(); ctx.globalAlpha *= a;
+          lines(ctx, ['过氧化氢酶在中性附近', '活性较高；'], 1350, 380, { size: 30, align: 'left', lh: 50 });
+          rich(ctx, '{过酸、过碱}使酶活性', 1350, 510, { size: 30, align: 'left', hl: C.red });
+          txt(ctx, '降低甚至失活', 1350, 560, { size: 30, align: 'left' });
+          ctx.restore();
+        }
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '梯度实验 · 最适条件', dur: S123K7.dur, caps: S123K7.caps,
+      ev: [[S123K7.at[2] + .4, 'pop'], [S123K7.at[5] + .4, 'tick'], [S123K7.at[6] + .5, 'pop'], [S123K7.at[7] + .4, 'ding']],
+      draw(ctx, u, t) {
+        const A = S123K7.at;
+        note(ctx, '（示意数据：由设定的模型算出）');
+        // 开头：三组结果 → 问号
+        if (t < A[2]) {
+          const a = seg(t, .3, 1) * (1 - seg(t, A[2] - .5, A[2]));
+          ctx.save(); ctx.globalAlpha *= a;
+          [[0, '变蓝', C.blue], [60, '不变蓝', C.brown], [100, '变蓝', C.blue]].forEach(([T, s, c], i) => {
+            const x = 560 + i * 400;
+            testTube(ctx, x, 300, { len: 260, w: 64, level: .5, liquid: i === 1 ? S123_IOD : S123_BLUE, edge: i === 1 ? S123_IOD_E : S123_BLUE_E });
+            txt(ctx, T + ' ℃', x, 640, { size: 34, bold: true });
+            txt(ctx, s, x, 690, { size: 30, color: c, bold: true });
+          });
+          if (t > A[0] + 1) txt(ctx, '？', 1560, 450, { size: 110, bold: true, color: C.orange });
+          if (t > A[1]) rich(ctx, '最适温度可能是 50 ℃、65 ℃……{不一定}正好 60 ℃', 960, 800, { size: 32, bold: true, hl: C.orange, alpha: seg(t, A[1], A[1] + .7) });
+          ctx.restore();
+          return;
+        }
+        const a0 = seg(t, A[2], A[2] + .8), aTb = a0 * (1 - seg(t, A[8], A[8] + .6));
+        const Ax = axes({ x: 160, y: 200, w: 900, h: 520, xr: [0, 100], yr: [0, 1.2], xstep: 10, ystep: 6, grid: false, xlabel: '温度/℃', ylabel: '反应速率（相对值）', numSize: 24 });
+        ctx.save(); ctx.globalAlpha *= a0; Ax.draw(ctx); ctx.restore();
+        // 表格
+        const nShow = Math.floor(clamp((t - A[3]) / 3.2, 0, 1) * S123_R1.length + .001);
+        const rows = [['温度/℃', '不变蓝所需时间/min']].concat(S123_R1.map(d => [String(d.T), s123Fmt(d)]));
+        ctx.save(); ctx.globalAlpha *= aTb;
+        if (t > A[3] && aTb > 0) table(ctx, 1220, 150, rows.slice(0, 1 + nShow), { colW: [180, 330], rowH: 56, head: true, size: 28, hlRow: t > A[7] ? 7 : -1 });
+        ctx.restore();
+        if (t > A[4]) {
+          const b = seg(t, A[4], A[4] + .7) * aTb;
+          txt(ctx, '速率 ∝ 1 ÷ 时间', 1475, 860, { size: 30, bold: true, color: C.blue, alpha: b });
+        }
+        // 第一轮描点
+        const nPts = t > A[4] ? Math.floor(clamp((t - A[4]) / 2.5, 0, 1) * S123_R1.length + .001) : 0;
+        S123_R1.slice(0, nPts).forEach(d => {
+          circle(ctx, Ax.X(d.T), Ax.Y(d.r), 11, d.over ? { fill: C.bg, color: C.blue, w: 4 } : { fill: C.blue, color: C.bg, w: 3 });
+        });
+        if (t > A[5]) {
+          const pts = S123_R1.map(d => [Ax.X(d.T), Ax.Y(d.r)]);
+          polyPart(ctx, pts, seg(t, A[5], A[5] + 1.8), { color: C.blue, w: 4, dash: [10, 8] });
+        }
+        // 第二轮：峰值附近缩小梯度
+        if (t > A[6]) {
+          const b = seg(t, A[6], A[6] + .7);
+          rect(ctx, Ax.X(50), Ax.Y(1.15), Ax.X(70) - Ax.X(50), Ax.Y(0) - Ax.Y(1.15), { fill: C.orangeL, color: C.orange, w: 3, dash: [8, 6], alpha: b * .8 });
+          const m = Math.floor(clamp((t - A[6] - .6) / 2, 0, 1) * S123_R2.length + .001);
+          S123_R2.slice(0, m).forEach(d => {
+            ctx.save(); ctx.translate(Ax.X(d.T), Ax.Y(d.r)); ctx.rotate(Math.PI / 4);
+            rect(ctx, -9, -9, 18, 18, { fill: C.orange, color: C.bg, w: 2 }); ctx.restore();
+          });
+          S123_R1.filter(d => d.T >= 50 && d.T <= 70).forEach(d => circle(ctx, Ax.X(d.T), Ax.Y(d.r), 11, { fill: C.blue, color: C.bg, w: 3 }));
+          label(ctx, '再测：每隔 2 ℃', Ax.X(78), Ax.Y(1.1), { size: 26, bold: true, color: C.orange, align: 'left', alpha: b });
+        }
+        if (t > A[7]) {
+          const b = seg(t, A[7], A[7] + .8);
+          Ax.plot(ctx, s123Rel, { color: C.green, w: 5, k: b, samples: 300 });
+          line(ctx, Ax.X(60), Ax.Y(1), Ax.X(60), Ax.Y(0), { color: C.gray, w: 3, dash: [10, 8], alpha: b });
+          label(ctx, '最适温度', Ax.X(60), Ax.Y(0) - 34, { size: 26, bold: true, alpha: b });
+        }
+        if (t > A[8]) {
+          const b = seg(t, A[8] + .5, A[8] + 1.2);
+          enzRateChart(ctx, 1260, 260, 520, 380, { axis: 'pH', numEvery: 2, alpha: b, series: [{ kind: 'catalase', k: seg(t, A[8] + .3, A[8] + 1.8) }], opt: t > A[8] + 1.8 });
+          txt(ctx, 'pH 梯度 → 最适 pH', 1520, 180, { size: 30, bold: true, color: C.green, alpha: b });
+        }
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: S123K8.dur, caps: S123K8.caps,
+      ev: S123K8.at.map(a => [a + .3, 'tick']),
+      draw(ctx, u, t) {
+        const A = S123K8.at;
+        const rows = [
+          ['先混合，再保温', '先分别保温到设定温度，再混合'],
+          ['探究温度用过氧化氢酶', '过氧化氢受热分解，改用淀粉酶'],
+          ['先加过氧化氢，再调 pH', '先加酶和调 pH 的溶液，再加底物'],
+          ['3 组中 60 ℃ 最好 → 最适 60 ℃', '只说明 60 ℃ 较适宜；缩小梯度再测'],
+        ];
+        rows.forEach(([w, r], i) => {
+          if (t < A[i]) return;
+          const a = seg(t, A[i], A[i] + .7), y = 150 + i * 185;
+          card(ctx, 120, y, 1680, 160, { alpha: a });
+          crossMark(ctx, 185, y + 50, 32, { alpha: a });
+          txt(ctx, w, 230, y + 50, { size: 32, bold: true, align: 'left', color: C.red, alpha: a });
+          const b = seg(t, A[i] + 1.4, A[i] + 2);
+          checkMark(ctx, 185, y + 112, 32, { alpha: b });
+          txt(ctx, r, 230, y + 112, { size: 30, align: 'left', color: C.green, bold: true, alpha: b });
+        });
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: S123K9.dur, caps: S123K9.caps,
+      ev: [[S123K9.at[0] + .3, 'pop'], [S123K9.at[2] + .3, 'pop'], [S123K9.at[4] + .3, 'success']],
+      draw(ctx, u, t) {
+        const A = S123K9.at;
+        const a1 = seg(t, A[0], A[0] + .7), a3 = seg(t, A[2], A[2] + .7);
+        card(ctx, 140, 150, 790, 520, { title: '探究温度', titleFill: C.orangeL, alpha: a1 });
+        ctx.save(); ctx.globalAlpha *= a1;
+        txt(ctx, '淀粉酶 + 淀粉', 535, 290, { size: 36, bold: true });
+        txt(ctx, '冰水 · 约 60 ℃ · 沸水', 535, 360, { size: 30, color: C.sub });
+        rich(ctx, '检测：{碘液}（不用斐林试剂）', 535, 440, { size: 30, bold: true, hl: C.blue });
+        ctx.restore();
+        if (t > A[1]) rich(ctx, '{先分别保温，再混合}', 535, 560, { size: 34, bold: true, hl: C.orange, alpha: seg(t, A[1], A[1] + .7) });
+        card(ctx, 990, 150, 790, 520, { title: '探究 pH', titleFill: C.greenL, alpha: a3 });
+        ctx.save(); ctx.globalAlpha *= a3;
+        txt(ctx, '过氧化氢酶 + 过氧化氢', 1385, 290, { size: 36, bold: true });
+        txt(ctx, '蒸馏水 · 盐酸 · NaOH 溶液', 1385, 360, { size: 30, color: C.sub });
+        rich(ctx, '观察：{气泡}、卫生香复燃', 1385, 440, { size: 30, bold: true, hl: C.blue });
+        ctx.restore();
+        if (t > A[3]) rich(ctx, '{先调 pH，再加底物}', 1385, 560, { size: 34, bold: true, hl: C.orange, alpha: seg(t, A[3], A[3] + .7) });
+        if (t > A[4]) {
+          const a = seg(t, A[4], A[4] + .8);
+          card(ctx, 460, 720, 1000, 120, { fill: C.greenL, color: C.green, alpha: a });
+          txt(ctx, '缩小梯度，找最适温度、最适 pH', 960, 780, { size: 38, bold: true, color: C.green, alpha: a });
+        }
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: '设计你的酶活性探究实验（示意）',
+    hint: '选实验、调条件、选加样顺序，点「开始实验」；再点「记录这一组」，多做几组连成曲线。1 秒 ≈ 1 min（示意）',
+    controls: [
+      { key: 'mode', label: '实验', type: 'select', options: [['T', '温度 · 淀粉酶 + 淀粉'], ['H', '温度 · 过氧化氢酶 + H₂O₂'], ['P', 'pH · 过氧化氢酶 + H₂O₂']], value: 'T' },
+      { key: 'T', label: '温度', min: 0, max: 100, step: 5, value: 60, unit: '℃', fmt: v => String(Math.round(v)), hidden: P => P.mode === 'P' },
+      { key: 'pH', label: 'pH', min: 1, max: 13, step: 1, value: 7, fmt: v => String(Math.round(v)), hidden: P => P.mode !== 'P' },
+      { key: 'order', label: '加样顺序', type: 'select', options: [['ok', '先处理条件，再混合'], ['bad', '先混合，再处理条件']], value: 'ok' },
+      { key: 'ref', label: '显示参考曲线', type: 'toggle', value: false },
+    ],
+    buttons: [
+      { label: '开始实验', action(P, S) { return s123SbStart(P, S); } },
+      { label: '记录这一组', action(P, S) { return s123SbRecord(P, S); } },
+      { label: '清空记录', action(P, S) { S.rec[P.mode] = []; return S; } },
+      { label: '示例：一键做一组梯度', action(P, S) { return s123SbAuto(P, S); } },
+    ],
+    init(P) { return s123SbStart(P, { rec: { T: [], H: [], P: [] } }); },
+    update(P, S, dt) {
+      dt = Math.min(dt, .1);
+      const key = P.mode + '|' + P.T + '|' + P.pH + '|' + P.order;
+      if (key !== S.key) s123SbStart(P, S);
+      s123SbStep(P, S, dt);
+      return S;
+    },
+    draw(ctx, P, S) { s123SbDraw(ctx, P, S); },
+  },
+};
+
+/* ---------------- 沙盒模型 ---------------- */
+function s123SbStart(P, S) {
+  S.key = P.mode + '|' + P.T + '|' + P.pH + '|' + P.order;
+  S.tau = 0; S.s = 1; S.live = 1; S.o2 = 0; S.o2c = 0; S.rate = 0; S.rateC = 0; S.done = false;
+  return S;
+}
+/** 当前反应体系的实际条件（加样顺序错误时，先在室温 / 中性下反应一段，再逐渐到设定值） */
+function s123SbCond(P, tau) {
+  if (P.order !== 'bad') return { T: P.T, pH: P.pH };
+  return { T: P.T + (20 - P.T) * Math.exp(-tau / .8), pH: tau < .6 ? 7 : P.pH };
+}
+function s123SbStep(P, S, dt) {
+  if (S.done) return;
+  const sub = 4, h = dt / sub;
+  for (let i = 0; i < sub; i++) {
+    const c = s123SbCond(P, S.tau);
+    if (P.mode === 'T') {
+      const kin = { T: S123_TOPT, pH: 7 };
+      S.rate = s123Rel(c.T) * S.live;
+      S.s *= Math.exp(-1 * S.rate * h);
+      S.live *= Math.exp(-enzDenatRate(kin, c.T, 7) * h);
+    } else {
+      const T = P.mode === 'H' ? c.T : 25, pH = P.mode === 'P' ? c.pH : 7;
+      const e = ENZ_KINDS.catalase;
+      S.rate = enzRelT(T, e.T) * enzRelPH(pH, e.pH) * S.live + s123Heat(T);
+      S.rateC = s123Heat(T);
+      S.o2 += S.rate * h; S.o2c += S.rateC * h;
+      S.live *= Math.exp(-enzDenatRate(e, T, pH) * h);
+    }
+    S.tau += h;
+  }
+  if (S.tau >= 5) { S.tau = 5; S.done = true; }
+}
+function s123SbMeasure(P, S) {
+  if (P.mode === 'T') return 1 - S.s;                 // 5 min 内被分解的淀粉比例
+  return S.o2 / 5;                                    // 5 min 内平均产生 O₂ 的速率（相对值）
+}
+function s123SbRecord(P, S) {
+  if (!S.done) return S;
+  const x = P.mode === 'P' ? P.pH : P.T, arr = S.rec[P.mode];
+  const y = s123SbMeasure(P, S);
+  const j = arr.findIndex(p => p[0] === x && p[2] === P.order);
+  if (j >= 0) arr[j] = [x, y, P.order]; else arr.push([x, y, P.order]);
+  arr.sort((a, b) => a[0] - b[0]);
+  return S;
+}
+function s123SbAuto(P, S) {
+  const xs = P.mode === 'P' ? [1, 3, 5, 7, 9, 11, 13] : [0, 20, 40, 50, 60, 70, 80, 100];
+  const keep = { T: P.T, pH: P.pH };
+  xs.forEach(x => {
+    if (P.mode === 'P') P.pH = x; else P.T = x;
+    const R = s123SbStart(P, { rec: S.rec });
+    for (let i = 0; i < 60; i++) s123SbStep(P, R, .1);
+    s123SbRecord(P, R);
+  });
+  P.T = keep.T; P.pH = keep.pH;
+  s123SbStart(P, S);
+  return S;
+}
+function s123SbDraw(ctx, P, S) {
+  note(ctx, '（示意：模型数据）');
+  const mode = P.mode, c = s123SbCond(P, S.tau);
+  // 左：装置
+  const x0 = 420;
+  if (mode === 'T') {
+    const kind = P.T <= 5 ? 'ice' : P.T >= 95 ? 'boil' : 'warm';
+    const F = s123Bath(ctx, x0, 760, kind, S.tau * 3, { w: 420, h: 260, ice: [[-160, 10, .2], [-95, 18, -.25], [150, 12, .3]] });
+    let liq = chemMix(S123_STARCH, S123_ENZ, .4), edge = S123_ENZ_E;
+    if (S.done) { const b = clamp((S.s - .08) / .5); liq = chemMix(S123_IOD, S123_BLUE, b); edge = b > .5 ? S123_BLUE_E : S123_IOD_E; }
+    testTube(ctx, x0, 380, { len: 320, w: 72, level: .42, liquid: liq, edge });
+    F.front(ctx);
+    txt(ctx, '水浴 ' + Math.round(P.T) + ' ℃', x0, 170, { size: 34, bold: true, color: C.orange });
+    txt(ctx, '体系温度 ' + Math.round(c.T) + ' ℃', x0, 222, { size: 28, color: C.sub });
+    txt(ctx, S.done ? (S.s > .135 ? '滴碘液：变蓝' : '滴碘液：不变蓝') : '反应中…（结束后滴碘液）', x0, 830, { size: 30, bold: true, color: S.done ? (S.s > .135 ? C.blue : C.brown) : C.sub });
+    txt(ctx, '剩余淀粉约 ' + Math.round(S.s * 100) + '%', x0, 880, { size: 28 });
+  } else {
+    const hot = mode === 'H';
+    const T = hot ? P.T : 25;
+    const kind = T <= 5 ? 'ice' : T >= 95 ? 'boil' : 'warm';
+    let F = null;
+    if (hot) F = s123Bath(ctx, x0, 760, kind, S.tau * 3, { w: 460, h: 260 });
+    const g1 = clamp(S.rate / 1.1), g2 = clamp(S.rateC / 1.1);
+    const tm = S.tau * 4;
+    catTube(ctx, hot ? x0 - 100 : x0, 360, { len: 320, w: 72, level: .45, liquid: chemMix(C.water, S123_LIVER, .5), edge: C.brown, t: tm, gas: S.done ? 0 : g1, foam: g1 > .6 && !S.done, seed: 4,
+      splint: hot ? null : { state: S.done && g1 > .5 ? 'flame' : 'ember', k: S.done && g1 > .5 ? 1 : .25, depth: 40, len: 180, ang: 50 } });
+    if (hot) catTube(ctx, x0 + 110, 360, { len: 320, w: 72, level: .45, liquid: C.water, t: tm, gas: S.done ? 0 : g2, seed: 9 });
+    if (F) F.front(ctx);
+    txt(ctx, hot ? '水浴 ' + Math.round(P.T) + ' ℃（体系 ' + Math.round(c.T) + ' ℃）' : 'pH ' + Math.round(P.pH) + (P.order === 'bad' && S.tau < .6 ? '（尚未调好，约 7）' : ''), x0, 170, { size: 30, bold: true, color: hot ? C.orange : C.purple });
+    txt(ctx, hot ? '左：加酶   右：不加酶（对照）' : '过氧化氢 + 肝脏研磨液', x0, 222, { size: 26, color: C.sub });
+    txt(ctx, '产生 O₂ 的速率（相对）' + S.rate.toFixed(2), x0, 830, { size: 28, bold: true });
+    if (hot) txt(ctx, '其中受热自身分解 ' + S.rateC.toFixed(2), x0, 880, { size: 28, color: C.orange, bold: true });
+    else txt(ctx, S.done ? (g1 > .5 ? '卫生香复燃' : '卫生香不复燃') : '反应中…', x0, 880, { size: 28, bold: true, color: S.done && g1 > .5 ? C.red : C.sub });
+  }
+  // 进度条
+  rect(ctx, 120, 110, 600, 24, { fill: C.bg, color: C.gray, w: 3, r: 8 });
+  rect(ctx, 123, 113, 594 * S.tau / 5, 18, { fill: C.teal, color: null, r: 6 });
+  txt(ctx, (S.done ? '已结束 ' : '') + S.tau.toFixed(1) + ' / 5 min', 740, 122, { size: 26, align: 'left' });
+  // 右：记录图
+  const isP = mode === 'P';
+  const Ax = axes({ x: 1000, y: 230, w: 740, h: 480, xr: isP ? [0, 14] : [0, 100], yr: [0, 1.2], xstep: isP ? 1 : 10, ystep: 6, grid: false,
+    xlabel: isP ? '\\rm{pH}' : '温度/℃', ylabel: mode === 'T' ? '5 min 内淀粉分解比例' : '产生 O₂ 的速率（相对）', numSize: 24 });
+  Ax.draw(ctx);
+  if (P.ref) {
+    if (mode === 'T') Ax.plot(ctx, T => 1 - Math.exp(-5 * s123Rel(T)), { color: C.gray, w: 3, dash: [6, 8], samples: 200 });
+    else if (mode === 'H') { Ax.plot(ctx, T => Math.min(1.19, enzRelT(T, 37) + s123Heat(T)), { color: C.gray, w: 3, dash: [6, 8], samples: 200 }); Ax.plot(ctx, s123Heat, { color: C.orange, w: 3, dash: DASHES[1], samples: 200 }); }
+    else Ax.plot(ctx, v => enzRelPH(v, 7), { color: C.gray, w: 3, dash: [6, 8], samples: 200 });
+  }
+  const arr = S.rec[mode];
+  const good = arr.filter(p => p[2] === 'ok'), bad = arr.filter(p => p[2] === 'bad');
+  if (good.length > 1) poly(ctx, good.map(p => [Ax.X(p[0]), Ax.Y(Math.min(1.18, p[1]))]), { color: C.blue, w: 4 });
+  good.forEach(p => circle(ctx, Ax.X(p[0]), Ax.Y(Math.min(1.18, p[1])), 11, { fill: C.blue, color: C.bg, w: 3 }));
+  bad.forEach(p => { const X = Ax.X(p[0]), Y = Ax.Y(Math.min(1.18, p[1])); line(ctx, X - 10, Y - 10, X + 10, Y + 10, { color: C.red, w: 5 }); line(ctx, X + 10, Y - 10, X - 10, Y + 10, { color: C.red, w: 5 }); });
+  txt(ctx, '● 顺序正确', 1040, 790, { size: 26, color: C.blue, bold: true, align: 'left' });
+  txt(ctx, '× 顺序错误', 1260, 790, { size: 26, color: C.red, bold: true, align: 'left' });
+  txt(ctx, '已记录 ' + arr.length + ' 组', 1480, 790, { size: 26, color: C.sub, align: 'left' });
+  let tip = '';
+  if (mode === 'H' && P.T >= 70) tip = '高温下不加酶的对照管也冒泡：温度直接影响底物';
+  else if (mode === 'T' && P.order === 'bad' && (P.T <= 10 || P.T >= 90)) tip = '先混合：降温 / 升温途中淀粉已被分解一部分';
+  else if (mode === 'P' && P.order === 'bad' && Math.abs(P.pH - 7) > 2) tip = '先加底物：调 pH 之前已产生不少气泡';
+  if (tip) txt(ctx, tip, 1400, 860, { size: 28, bold: true, color: C.red });
+}
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

@@ -1,0 +1,680 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>植物体细胞杂交 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG047 植物体细胞杂交（高中生物学 · 选择性必修 3《生物技术与工程》）
+ * 结构：问题引入（番茄与马铃薯、生殖隔离）→ ① 酶解去壁得原生质体 → ② 人工诱导原生质体融合（膜的流动性；AA、BB、AB 都会出现，要筛选）
+ *       → ③ 再生细胞壁（融合完成的标志）→ 组织培养成杂种植株（全能性）→ 流程、原理与意义（打破生殖隔离）
+ *       → 番茄—马铃薯的染色体组 → 例子检验（原创数字）→ 常见错误 → 小结
+ * 只讲教材原理层面，不给任何实验操作参数。细胞、植株都是几何示意（图库 90-SWG047.js）。
+ * 数字：番茄二倍体 2n = 24（x = 12）；栽培马铃薯同源四倍体 4n = 48（x = 12）。
+ *   体细胞杂交：24 + 48 = 72 条，2 + 4 = 6 个染色体组（异源六倍体）。
+ *   假设二者能有性杂交：配子 12 + 24 = 36 条，1 + 2 = 3 个染色体组。
+ *   例子（原创）：甲 2n = 16、乙 2n = 10，都是二倍体 → 杂种 26 条、4 个染色体组；假设有性杂交 8 + 5 = 13 条、2 个染色体组且互不同源。
+ * 沙盒「诱导融合」用 rng 真模拟：随机两两配对，每对以 0.6 的概率融合（示意值），统计 AA、BB、AB 与未融合的个数。 */
+
+/* ---------- 字幕自动排时 ---------- */
+function sg47Caps(list, t0 = 0.6) {
+  let t = t0; const out = [];
+  list.forEach(it => {
+    const s = Array.isArray(it) ? it[0] : it, extra = Array.isArray(it) ? it[1] : 0;
+    const d = Math.max(1.9, capPlain(s).length / 5.0 + 0.5) + extra;
+    out.push([+t.toFixed(1), +(t + d).toFixed(1), s]); t += d + 0.2;
+  });
+  return out;
+}
+const sg47End = caps => caps[caps.length - 1][1];
+const SG47A = (caps, i) => caps[i][0];
+const SG47B = (caps, i) => caps[i][1];
+
+/* ---------- 数字（真算） ---------- */
+const SG47_T = { x: 12, p: 2 }, SG47_P = { x: 12, p: 4 };                 // 番茄、马铃薯
+const SG47_TN = SG47_T.x * SG47_T.p, SG47_PN = SG47_P.x * SG47_P.p;       // 24、48
+const SG47_HN = SG47_TN + SG47_PN, SG47_HG = SG47_T.p + SG47_P.p;         // 72、6
+const SG47_SN = SG47_TN / 2 + SG47_PN / 2, SG47_SG = SG47_T.p / 2 + SG47_P.p / 2; // 36、3
+const SG47_JA = { x: 8, p: 2 }, SG47_YI = { x: 5, p: 2 };                 // 例子：甲 2n=16，乙 2n=10
+const SG47_EXN = SG47_JA.x * SG47_JA.p + SG47_YI.x * SG47_YI.p;           // 26
+const SG47_EXG = SG47_JA.p + SG47_YI.p;                                   // 4
+const SG47_EXS = SG47_JA.x + SG47_YI.x;                                   // 13
+const SG47_PLOIDY = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十'];
+
+/* ---------- 诱导融合的随机模拟（沙盒和第 3 段共用） ---------- */
+function sg47FuseSim(nA, nB, seed, p = 0.6) {
+  const R = rng(seed), arr = [];
+  for (let i = 0; i < nA; i++) arr.push('A');
+  for (let i = 0; i < nB; i++) arr.push('B');
+  for (let i = arr.length - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); [arr[i], arr[j]] = [arr[j], arr[i]]; }
+  const items = [], cnt = { AA: 0, BB: 0, AB: 0, A: 0, B: 0 };
+  for (let i = 0; i < arr.length; i += 2) {
+    if (i + 1 < arr.length && R() < p) {
+      const pair = [arr[i], arr[i + 1]].sort(), key = pair.join('');
+      cnt[key]++; items.push({ fused: true, kinds: pair, key });
+    } else {
+      cnt[arr[i]]++; items.push({ fused: false, kinds: [arr[i]] });
+      if (i + 1 < arr.length) { cnt[arr[i + 1]]++; items.push({ fused: false, kinds: [arr[i + 1]] }); }
+    }
+  }
+  return { items, cnt };
+}
+
+/* ---------- 小工具 ---------- */
+function sg47Box(ctx, s, x, y, w, h, o = {}) {
+  const col = o.color || C.ink;
+  rect(ctx, x - w / 2, y - h / 2, w, h, { r: 14, fill: o.fill || '#FFFFFF', color: col, w: 4, alpha: o.alpha });
+  txt(ctx, s, x, y + 1, { size: o.size || 30, bold: true, color: col, alpha: o.alpha, maxW: w - 16 });
+}
+function sg47ErrRow(ctx, y, t, t0, t1, tagS, wrong, right) {
+  const a = seg(t, t0, t0 + .6); if (a <= 0) return;
+  tag(ctx, tagS, 200, y + 40, { color: C.red, size: 30, alpha: a });
+  txt(ctx, '✗ ' + wrong, 310, y + 40, { size: 36, bold: true, align: 'left', color: C.red, alpha: a });
+  const b = seg(t, t1, t1 + .6); if (b <= 0) return;
+  txt(ctx, '✓ ' + right, 310, y + 104, { size: 34, bold: true, align: 'left', color: C.green, alpha: b });
+}
+function sg47Grp(sp, p, n) { const g = []; for (let i = 0; i < p; i++) g.push({ sp, n }); return g; }
+
+/* ---------- 字幕 ---------- */
+const SG47C1 = sg47Caps([
+  '番茄在地上结果，马铃薯在地下长块茎',
+  '能不能让一株植物同时带有两者的遗传物质？',
+  '番茄和马铃薯是两个不同的物种',
+  '物种之间存在{生殖隔离}',
+  '靠有性杂交，很难得到可育的后代',
+  '换个思路：不用花粉，让{体细胞}直接融合',
+  ['这就是{植物体细胞杂交}', .4],
+]);
+const SG47C2 = sg47Caps([
+  '先看两种植物的体细胞',
+  '每个细胞外面都有一层{细胞壁}',
+  '细胞壁挡在外面，两个细胞没法融合',
+  '细胞壁的主要成分是{纤维素}和{果胶}',
+  '所以用{纤维素酶}和{果胶酶}来处理',
+  '酶具有专一性：只分解细胞壁',
+  '去掉细胞壁，剩下的部分叫{原生质体}',
+  ['没有细胞壁约束，原生质体呈球形', .4],
+]);
+const SG47C3 = sg47Caps([
+  '原生质体一般不会自己融合，要{人工诱导}',
+  '物理法：{电融合法}、{离心法}等',
+  '化学法：{聚乙二醇（PEG）融合法}',
+  '以及{高 Ca²⁺—高 pH 融合法}等',
+  '两个原生质体靠近、接触',
+  '细胞膜融合，两个细胞变成一个',
+  '依据的原理：{细胞膜具有流动性}',
+  '可是融合是随机的',
+  '除了 A 与 B，还有 A 与 A、B 与 B',
+  ['所以要{筛选}出 A—B 融合的杂种细胞', .4],
+]);
+const SG47C4 = sg47Caps([
+  '融合后的原生质体会重新长出细胞壁',
+  '{再生出细胞壁}，标志着融合完成',
+  '这样就得到了{杂种细胞}',
+  '接着用{植物组织培养}技术',
+  '杂种细胞经{脱分化}，形成{愈伤组织}',
+  '愈伤组织经{再分化}，发育成{杂种植株}',
+  ['依据的原理：{植物细胞的全能性}', .4],
+]);
+const SG47C5 = sg47Caps([
+  '把整个过程连起来看',
+  '去壁，诱导融合，再生细胞壁',
+  '脱分化、再分化，得到杂种植株',
+  '前一半靠{细胞膜的流动性}',
+  '后一半靠{植物细胞的全能性}',
+  '最大的意义：{打破生殖隔离}',
+  ['实现{远缘杂交育种}，培育植物新品种', .4],
+]);
+const SG47C6 = sg47Caps([
+  '再从染色体看番茄—马铃薯杂种',
+  '番茄是二倍体，体细胞有 {24} 条染色体',
+  '栽培马铃薯是四倍体，有 {48} 条',
+  '杂种细胞含有双方{全部}的染色体',
+  '24 加 48，一共 {72} 条',
+  '染色体组：2 加 4，是 {6} 个',
+  '所以杂种植株是{异源六倍体}',
+  '每条染色体都有同源染色体，一般可育',
+  '若二者能有性杂交：12 加 24 是 36 条',
+  '只有 3 个染色体组，联会紊乱，不育',
+  ['不过杂种植株并没有如愿地上结番茄、地下长马铃薯', 0],
+]);
+const SG47C7 = sg47Caps([
+  '换一组数字练一练',
+  '甲、乙都是二倍体：甲 2n=16，乙 2n=10',
+  '体细胞杂交：直接相加',
+  '16 加 10，杂种细胞有 {26} 条染色体',
+  '2 加 2，含 {4} 个染色体组：异源四倍体',
+  '若能有性杂交：配子 8 加 5，是 13 条',
+  ['2 个染色体组互不同源，不能正常联会', .4],
+]);
+const SG47C8 = sg47Caps([
+  '错误一：用胰蛋白酶去除细胞壁',
+  '应该用纤维素酶和果胶酶',
+  '错误二：原生质体一融合，就算完成了',
+  '再生出细胞壁，才标志融合完成',
+  '错误三：杂种的染色体数取两者的一半',
+  ['应该是两个体细胞的染色体数相加', .4],
+]);
+const SG47C9 = sg47Caps([
+  '去壁：纤维素酶和果胶酶，得到原生质体',
+  '融合：物理法或化学法诱导，靠膜的流动性',
+  '再生细胞壁后组织培养，靠细胞的全能性',
+  '染色体数、染色体组数：两亲本相加',
+  ['打破生殖隔离，实现远缘杂交育种', .6],
+]);
+// 字幕长度修正：第 6 段最后一句过长，拆成两句
+SG47C6.pop();
+(function () {
+  let t = SG47C6[SG47C6.length - 1][1] + 0.2;
+  ['可惜杂种植株没有如愿表现', '「地上结番茄、地下长马铃薯」'].forEach((s, i) => {
+    const d = Math.max(1.9, capPlain(s).length / 5.0 + 0.5) + (i === 1 ? .5 : 0);
+    SG47C6.push([+t.toFixed(1), +(t + d).toFixed(1), s]); t += d + 0.2;
+  });
+})();
+
+/* ---------- 第 3 段：底部三种融合（固定示例） ---------- */
+const SG47_TYPES = [
+  { kinds: ['A', 'A'], name: 'A—A 融合', ok: false },
+  { kinds: ['B', 'B'], name: 'B—B 融合', ok: false },
+  { kinds: ['A', 'B'], name: 'A—B 融合（杂种细胞）', ok: true },
+];
+
+const EPISODE = {
+  id: 'SWG047', title: '植物体细胞杂交', subtitle: '去壁、融合、再生细胞壁、培养成杂种植株',
+  subject: '生物学', stage: '高中', grade: '高二·选择性必修3', outline: 'SWG-23.2',
+  std: '《普通高中生物学课程标准（2017 年版 2025 年修订）》选择性必修 3「生物技术与工程」4.1 植物细胞工程：概述植物体细胞杂交是将不同植物体细胞原生质体在一定条件下融合成杂种细胞，继而培育成新植物体的技术（按通行表述摘要，修订版原文措辞待核）',
+  music: { seed: 47 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '番茄和马铃薯', dur: sg47End(SG47C1) + .6, caps: SG47C1,
+      ev: [[SG47A(SG47C1, 0) + .3, 'pop'], [SG47A(SG47C1, 3) + .3, 'thud'], [SG47A(SG47C1, 5) + .5, 'whoosh', .6], [SG47A(SG47C1, 6) + .2, 'chime']],
+      draw(ctx, u, t) {
+        const c = SG47C1;
+        const a0 = seg(t, .3, 1.3);
+        pshPlant(ctx, 360, 600, 340, { kind: 'tomato', label: '番茄', alpha: a0 });
+        pshPlant(ctx, 1560, 600, 340, { kind: 'potato', label: '马铃薯', alpha: a0 });
+        if (t > SG47A(c, 1)) {
+          const a = vis(t, SG47A(c, 1), SG47B(c, 1) + .3);
+          if (a > 0) txt(ctx, '一株植物，兼有两者的遗传物质？', 960, 200, { size: 40, bold: true, color: C.purple, alpha: a });
+        }
+        // 生殖隔离：两物种之间的屏障
+        if (t > SG47A(c, 2)) {
+          const a = seg(t, SG47A(c, 2), SG47A(c, 2) + .6) * (1 - seg(t, SG47A(c, 5), SG47A(c, 5) + .5));
+          if (a > 0) {
+            txt(ctx, '物种甲', 360, 160, { size: 32, bold: true, color: C.red, alpha: a });
+            txt(ctx, '物种乙', 1560, 160, { size: 32, bold: true, color: C.blue, alpha: a });
+            const b = seg(t, SG47A(c, 3), SG47A(c, 3) + .6) * a;
+            line(ctx, 960, 260, 960, 760, { color: C.red, w: 6, dash: [18, 12], alpha: b });
+            tag(ctx, '生殖隔离', 960, 230, { color: C.red, size: 34, alpha: b });
+            const k = seg(t, SG47A(c, 4), SG47A(c, 4) + 1.2) * a;
+            if (k > 0) {
+              curveArrow(ctx, [560, 360], [760, 300], [1340, 380], { color: C.gold, w: 5, dash: [12, 10], alpha: k });
+              txt(ctx, '花粉（有性杂交）', 760, 420, { size: 30, bold: true, color: C.gold, alpha: k });
+              if (k > .8) txt(ctx, '✗', 1000, 330, { size: 80, bold: true, color: C.red });
+            }
+          }
+        }
+        // 体细胞直接融合
+        if (t > SG47A(c, 5)) {
+          const a = seg(t, SG47A(c, 5), SG47A(c, 5) + .6);
+          const k = seg(t, SG47A(c, 5) + .8, SG47B(c, 5));
+          pshFuse(ctx, 960, 520, 70, k, { alpha: a, gap: 300 });
+          txt(ctx, '番茄的体细胞', 760, 650, { size: 28, bold: true, color: C.red, alpha: a * (1 - k) });
+          txt(ctx, '马铃薯的体细胞', 1170, 650, { size: 28, bold: true, color: C.blue, alpha: a * (1 - k) });
+        }
+        if (t > SG47A(c, 6)) title(ctx, '植物体细胞杂交', 960, 180, { size: 68, color: C.purple, alpha: seg(t, SG47A(c, 6), SG47A(c, 6) + .6) });
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '① 去除细胞壁', dur: sg47End(SG47C2) + .6, caps: SG47C2,
+      ev: [[SG47A(SG47C2, 1) + .2, 'pop'], [SG47A(SG47C2, 4) + .3, 'bubble', .6], [SG47A(SG47C2, 6) + .2, 'ding']],
+      draw(ctx, u, t) {
+        const c = SG47C2;
+        schematic(ctx);
+        const a0 = seg(t, .3, 1.2);
+        const wall = 1 - seg(t, SG47A(c, 4) + .6, SG47B(c, 5));
+        const round = seg(t, SG47A(c, 6), SG47A(c, 7) + 1);
+        const xs = [560, 1360], kinds = ['A', 'B'], cy = 460;
+        const names = ['番茄细胞（A）', '马铃薯细胞（B）'], pnames = ['原生质体 A', '原生质体 B'];
+        xs.forEach((x, i) => {
+          pshCell(ctx, x, cy, 165, { wall, round, kind: kinds[i], letter: true, alpha: a0 });
+          const sw = seg(t, SG47A(c, 6), SG47A(c, 6) + .6);
+          txt(ctx, names[i], x, 215, { size: 34, bold: true, color: i ? C.blue : C.red, alpha: a0 * (1 - sw) });
+          txt(ctx, pnames[i], x, 215, { size: 34, bold: true, color: C.orange, alpha: sw });
+        });
+        if (t > SG47A(c, 1)) {
+          const a = seg(t, SG47A(c, 1), SG47A(c, 1) + .5) * (1 - seg(t, SG47A(c, 6), SG47A(c, 6) + .5));
+          if (a > 0) {
+            leaderLabel(ctx, '细胞壁', 560 - 178, 380, 190, 330, { size: 32, color: C.brown, alpha: a, bold: true });
+            leaderLabel(ctx, '细胞膜', 560 - 150, 560, 190, 640, { size: 32, color: C.orange, alpha: a, bold: true });
+          }
+        }
+        if (t > SG47A(c, 2) && t < SG47A(c, 4) + .4) {
+          const a = vis(t, SG47A(c, 2), SG47A(c, 4) + .4);
+          arrow(ctx, 790, 460, 900, 460, { color: C.gray, w: 5, alpha: a });
+          arrow(ctx, 1130, 460, 1020, 460, { color: C.gray, w: 5, alpha: a });
+          txt(ctx, '?', 960, 462, { size: 64, bold: true, color: C.gray, alpha: a });
+        }
+        if (t > SG47A(c, 3)) {
+          const a = seg(t, SG47A(c, 3), SG47A(c, 3) + .6);
+          rich(ctx, '细胞壁的主要成分：{纤维素} 和 {果胶}', 960, 760, { size: 36, bold: true, hl: C.brown, alpha: a });
+        }
+        if (t > SG47A(c, 4)) {
+          const a = seg(t, SG47A(c, 4), SG47A(c, 4) + .6);
+          tag(ctx, '纤维素酶 + 果胶酶', 960, 330, { color: C.green, size: 32, alpha: a });
+          arrow(ctx, 880, 360, 770, 410, { color: C.green, w: 5, alpha: a }); arrow(ctx, 1040, 360, 1150, 410, { color: C.green, w: 5, alpha: a });
+          // 酶的小颗粒在两细胞周围
+          const R = rng(5);
+          for (let i = 0; i < 14; i++) {
+            const x = xs[i % 2], ang = R() * Math.PI * 2, rr = 215 + R() * 25;
+            const px = x + Math.cos(ang) * rr, py = cy + Math.sin(ang) * rr * 0.86;
+            ctx.save(); ctx.translate(px, py); ctx.rotate(ang);
+            poly(ctx, [[-9, 8], [0, -10], [9, 8]], { close: true, fill: C.greenL, color: C.green, w: 3, alpha: a * (1 - seg(t, SG47A(c, 6), SG47A(c, 6) + .6)) });
+            ctx.restore();
+          }
+          txt(ctx, '（酶的专一性：只分解细胞壁）', 960, 830, { size: 30, color: C.sub, alpha: seg(t, SG47A(c, 5), SG47A(c, 5) + .6) });
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '② 人工诱导原生质体融合', dur: sg47End(SG47C3) + .6, caps: SG47C3,
+      ev: [[SG47A(SG47C3, 1) + .2, 'tick'], [SG47A(SG47C3, 2) + .2, 'tick'], [SG47A(SG47C3, 5) + .4, 'swish'], [SG47A(SG47C3, 8) + .3, 'pop'], [SG47A(SG47C3, 9) + .3, 'ding']],
+      draw(ctx, u, t) {
+        const c = SG47C3;
+        schematic(ctx);
+        const lower = seg(t, SG47A(c, 7), SG47A(c, 7) + .8);   // 后半段：上方内容压缩，下方出现三种融合
+        // 左：诱导方法
+        const am = seg(t, SG47A(c, 0), SG47A(c, 0) + .6);
+        card(ctx, 70, 110, 720, 440, { title: '人工诱导的方法', alpha: am });
+        if (t > SG47A(c, 1)) {
+          const a = seg(t, SG47A(c, 1), SG47A(c, 1) + .5);
+          tag(ctx, '物理法', 110, 225, { color: C.blue, size: 30, align: 'left', alpha: a });
+          txt(ctx, '电融合法、离心法等', 270, 225, { size: 32, bold: true, align: 'left', alpha: a });
+        }
+        if (t > SG47A(c, 2)) {
+          const a = seg(t, SG47A(c, 2), SG47A(c, 2) + .5);
+          tag(ctx, '化学法', 110, 330, { color: C.orange, size: 30, align: 'left', alpha: a });
+          txt(ctx, '聚乙二醇（PEG）融合法', 270, 330, { size: 32, bold: true, align: 'left', alpha: a });
+          const b = seg(t, SG47A(c, 3), SG47A(c, 3) + .5);
+          txt(ctx, '高 Ca²⁺—高 pH 融合法等', 270, 400, { size: 32, bold: true, align: 'left', alpha: b });
+        }
+        if (t > SG47A(c, 6)) {
+          const a = seg(t, SG47A(c, 6), SG47A(c, 6) + .5);
+          rect(ctx, 100, 450, 660, 72, { r: 12, fill: C.purpleL, color: C.purple, w: 3, alpha: a });
+          txt(ctx, '原理：细胞膜具有流动性', 430, 487, { size: 34, bold: true, color: C.purple, alpha: a });
+        }
+        // 右：融合过程
+        const k = seg(t, SG47A(c, 4), SG47B(c, 5) + .4, x => x);
+        const af = seg(t, .4, 1.2);
+        pshFuse(ctx, 1320, 330, 100, k, { letter: true, alpha: af, gap: 380 });
+        const lab = k < .55 ? ['原生质体 A', '原生质体 B'] : null;
+        if (lab) {
+          txt(ctx, lab[0], 1320 - 190 + k * 60, 500, { size: 30, bold: true, color: C.red, alpha: af * (1 - seg(k, .4, .55)) });
+          txt(ctx, lab[1], 1320 + 190 - k * 60, 500, { size: 30, bold: true, color: C.blue, alpha: af * (1 - seg(k, .4, .55)) });
+        } else txt(ctx, '融合的原生质体', 1320, 520, { size: 30, bold: true, color: C.purple, alpha: seg(k, .6, .8) });
+        // 下：三种融合结果
+        if (lower > 0) {
+          const xs = [480, 960, 1440];
+          SG47_TYPES.forEach((ty, i) => {
+            const a = seg(t, SG47A(c, 8) + (i === 2 ? -1.6 : i * .5), SG47A(c, 8) + (i === 2 ? -1 : i * .5 + .6));
+            if (a <= 0) return;
+            pshFuse(ctx, xs[i], 700, 46, 1, { kinds: ty.kinds, alpha: a });
+            txt(ctx, ty.name, xs[i], 810, { size: 30, bold: true, color: ty.ok ? C.green : C.sub, alpha: a });
+          });
+          const b = seg(t, SG47A(c, 9), SG47A(c, 9) + .6);
+          hlBox(ctx, 1440 - 200, 620, 400, 220, { color: C.green, alpha: b });
+          if (b > 0) txt(ctx, '✓ 筛选', 1700, 700, { size: 34, bold: true, color: C.green, alpha: b });
+          line(ctx, 160, 600, 1760, 600, { color: C.grid, w: 2, alpha: lower });
+        }
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '③ 再生细胞壁，培养成植株', dur: sg47End(SG47C4) + .6, caps: SG47C4,
+      ev: [[SG47A(SG47C4, 1) + .2, 'ding'], [SG47A(SG47C4, 4) + .3, 'pop'], [SG47A(SG47C4, 5) + .3, 'pop'], [SG47A(SG47C4, 6) + .2, 'chime']],
+      draw(ctx, u, t) {
+        const c = SG47C4;
+        schematic(ctx);
+        const a0 = seg(t, .3, 1.1);
+        const wall = seg(t, SG47A(c, 0) + .3, SG47B(c, 0));
+        pshFuse(ctx, 270, 420, 82, 1, { wall, alpha: a0, letter: true });
+        if (t > SG47A(c, 1)) {
+          const a = seg(t, SG47A(c, 1), SG47A(c, 1) + .6);
+          leaderLabel(ctx, '新长出的细胞壁', 270 + 128, 420 - 70, 300, 200, { size: 30, color: C.green, bold: true, alpha: a });
+          hlBox(ctx, 120, 260, 300, 320, { color: C.green, alpha: a });
+        }
+        if (t > SG47A(c, 2)) txt(ctx, '杂种细胞', 270, 630, { size: 34, bold: true, color: C.purple, alpha: seg(t, SG47A(c, 2), SG47A(c, 2) + .5) });
+        if (t > SG47A(c, 3)) {
+          const a = seg(t, SG47A(c, 3), SG47A(c, 3) + .6);
+          txt(ctx, '植物组织培养', 1090, 170, { size: 36, bold: true, color: C.teal, alpha: a });
+          line(ctx, 520, 210, 1700, 210, { color: C.teal, w: 3, alpha: a });
+        }
+        // 脱分化 → 愈伤组织
+        if (t > SG47A(c, 4)) {
+          const a = seg(t, SG47A(c, 4), SG47A(c, 4) + .6);
+          arrow(ctx, 440, 420, 600, 420, { color: C.gray, w: 5, alpha: a });
+          txt(ctx, '脱分化', 520, 380, { size: 30, bold: true, color: C.orange, alpha: a });
+          pshCulture(ctx, 780, 600, { content: 'callus', k: seg(t, SG47A(c, 4) + .4, SG47B(c, 4)), label: '愈伤组织', alpha: a });
+        }
+        // 再分化 → 试管苗 → 杂种植株
+        if (t > SG47A(c, 5)) {
+          const a = seg(t, SG47A(c, 5), SG47A(c, 5) + .6);
+          arrow(ctx, 900, 420, 1060, 420, { color: C.gray, w: 5, alpha: a });
+          txt(ctx, '再分化', 980, 380, { size: 30, bold: true, color: C.blue, alpha: a });
+          pshCulture(ctx, 1240, 600, { content: 'shoot', k: seg(t, SG47A(c, 5) + .4, SG47B(c, 5)), label: '试管苗', alpha: a });
+          const b = seg(t, SG47B(c, 5) - .8, SG47B(c, 5));
+          arrow(ctx, 1360, 420, 1460, 420, { color: C.gray, w: 5, alpha: b });
+          pshPlant(ctx, 1620, 560, 260, { kind: 'hybrid', under: 90, alpha: b });
+          txt(ctx, '杂种植株', 1620, 700, { size: 32, bold: true, color: C.purple, alpha: b });
+        }
+        if (t > SG47A(c, 6)) {
+          const a = seg(t, SG47A(c, 6), SG47A(c, 6) + .6);
+          rect(ctx, 560, 770, 1140, 76, { r: 12, fill: C.tealL, color: C.teal, w: 3, alpha: a });
+          txt(ctx, '原理：植物细胞的全能性', 1130, 809, { size: 34, bold: true, color: C.teal, alpha: a });
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '流程、原理与意义', dur: sg47End(SG47C5) + .6, caps: SG47C5,
+      ev: [[SG47A(SG47C5, 1) + .2, 'tick'], [SG47A(SG47C5, 2) + .2, 'tick'], [SG47A(SG47C5, 5) + .2, 'ding']],
+      draw(ctx, u, t) {
+        const c = SG47C5;
+        const X = [210, 650, 1090, 1530], bw = 300, bh = 76;
+        const k1 = t < SG47A(c, 1) ? seg(t, .4, 1.2) * .999 : 1 + segL(t, SG47A(c, 1), SG47B(c, 1)) * 3;   // 第一行逐框
+        const k2 = segL(t, SG47A(c, 2), SG47B(c, 2)) * 2;                                                  // 第二行逐框
+        // 第一行
+        const step = (i, a) => clamp(k1 - i) * a;
+        sg47Box(ctx, '番茄细胞', X[0], 170, bw, bh, { color: C.red, alpha: step(0, 1) });
+        sg47Box(ctx, '马铃薯细胞', X[0], 290, bw, bh, { color: C.blue, alpha: step(0, 1) });
+        if (step(1, 1) > 0) {
+          const a = step(1, 1);
+          arrow(ctx, X[0] + bw / 2 + 6, 170, X[1] - bw / 2 - 6, 170, { color: C.gray, w: 4, alpha: a });
+          arrow(ctx, X[0] + bw / 2 + 6, 290, X[1] - bw / 2 - 6, 290, { color: C.gray, w: 4, alpha: a });
+          txt(ctx, '酶解去壁', (X[0] + X[1]) / 2, 230, { size: 28, bold: true, color: C.green, alpha: a });
+          sg47Box(ctx, '原生质体 A', X[1], 170, bw, bh, { color: C.orange, fill: C.goldL, alpha: a });
+          sg47Box(ctx, '原生质体 B', X[1], 290, bw, bh, { color: C.orange, fill: C.goldL, alpha: a });
+        }
+        if (step(2, 1) > 0) {
+          const a = step(2, 1);
+          arrow(ctx, X[1] + bw / 2 + 6, 170, X[2] - bw / 2 - 6, 222, { color: C.gray, w: 4, alpha: a });
+          arrow(ctx, X[1] + bw / 2 + 6, 290, X[2] - bw / 2 - 6, 238, { color: C.gray, w: 4, alpha: a });
+          txt(ctx, '诱导融合', (X[1] + X[2]) / 2, 140, { size: 28, bold: true, color: C.purple, alpha: a });
+          sg47Box(ctx, '融合的原生质体', X[2], 230, bw, bh, { color: C.purple, alpha: a });
+        }
+        if (step(3, 1) > 0) {
+          const a = step(3, 1);
+          arrow(ctx, X[2] + bw / 2 + 6, 230, X[3] - bw / 2 - 6, 230, { color: C.gray, w: 4, alpha: a });
+          txt(ctx, '再生细胞壁', (X[2] + X[3]) / 2, 190, { size: 28, bold: true, color: C.green, alpha: a });
+          sg47Box(ctx, '杂种细胞', X[3], 230, bw, bh, { color: C.purple, fill: C.purpleL, alpha: a });
+        }
+        // 第二行（从右往左）
+        if (k2 > 0) {
+          const a = clamp(k2);
+          arrow(ctx, X[3], 230 + bh / 2 + 4, X[3], 440 - bh / 2 - 4, { color: C.gray, w: 4, alpha: a });
+          txt(ctx, '脱分化', X[3] + 30, 335, { size: 28, bold: true, color: C.orange, align: 'left', alpha: a });
+          sg47Box(ctx, '愈伤组织', X[3], 440, bw, bh, { color: C.brown, fill: C.goldL, alpha: a });
+          const b = clamp(k2 - 1);
+          arrow(ctx, X[3] - bw / 2 - 6, 440, X[2] + bw / 2 + 6, 440, { color: C.gray, w: 4, alpha: b });
+          txt(ctx, '再分化', (X[2] + X[3]) / 2, 400, { size: 28, bold: true, color: C.blue, alpha: b });
+          sg47Box(ctx, '杂种植株', X[2], 440, bw, bh, { color: C.green, fill: C.greenL, alpha: b });
+        }
+        // 原理：括号
+        if (t > SG47A(c, 3)) {
+          const a = seg(t, SG47A(c, 3), SG47A(c, 3) + .6);
+          poly(ctx, [[X[1] - 40, 345], [X[1] - 40, 370], [X[2] + 40, 370], [X[2] + 40, 345]], { color: C.purple, w: 4, alpha: a });
+          tag(ctx, '细胞膜的流动性', (X[1] + X[2]) / 2 - 60, 410, { color: C.purple, size: 30, alpha: a });
+        }
+        if (t > SG47A(c, 4)) {
+          const a = seg(t, SG47A(c, 4), SG47A(c, 4) + .6);
+          poly(ctx, [[X[2] - 150, 495], [X[2] - 150, 520], [X[3] + 150, 520], [X[3] + 150, 495]], { color: C.teal, w: 4, alpha: a });
+          tag(ctx, '植物细胞的全能性', (X[2] + X[3]) / 2, 565, { color: C.teal, size: 30, alpha: a });
+        }
+        if (t > SG47A(c, 5)) {
+          const a = seg(t, SG47A(c, 5), SG47A(c, 5) + .6);
+          rect(ctx, 260, 660, 1400, 190, { r: 16, fill: C.orangeL, color: C.orange, w: 4, alpha: a });
+          txt(ctx, '意义：打破生殖隔离', 960, 715, { size: 44, bold: true, color: C.orange, alpha: a });
+          const b = seg(t, SG47A(c, 6), SG47A(c, 6) + .6);
+          txt(ctx, '实现远缘杂交育种，培育植物新品种', 960, 795, { size: 38, bold: true, color: C.ink, alpha: b });
+        }
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '番茄—马铃薯：染色体组', dur: sg47End(SG47C6) + .6, caps: SG47C6,
+      ev: [[SG47A(SG47C6, 4) + .3, 'ding'], [SG47A(SG47C6, 5) + .3, 'ding'], [SG47A(SG47C6, 9) + .3, 'thud']],
+      draw(ctx, u, t) {
+        const c = SG47C6;
+        schematic(ctx);
+        const ko = { n: 12, gap: 21, rowH: 54, w: 9 };
+        const cyK = 400;
+        // 番茄
+        const aT = seg(t, SG47A(c, 1), SG47A(c, 1) + .6);
+        if (aT > 0) {
+          fml(ctx, '番茄\\,2n=24', 310, 170, { size: 42, align: 'center', alpha: aT });
+          pshKaryo(ctx, 310, cyK, sg47Grp('A', 2), { ...ko, alpha: aT, tags: 26 });
+          txt(ctx, '二倍体：2 个染色体组', 310, 620, { size: 30, bold: true, color: C.red, alpha: aT });
+        }
+        const aP = seg(t, SG47A(c, 2), SG47A(c, 2) + .6);
+        if (aP > 0) {
+          txt(ctx, '+', 570, cyK, { size: 60, bold: true, alpha: aP });
+          fml(ctx, '马铃薯\\,4n=48', 830, 170, { size: 42, align: 'center', alpha: aP });
+          pshKaryo(ctx, 830, cyK, sg47Grp('B', 4), { ...ko, alpha: aP, tags: 26 });
+          txt(ctx, '四倍体：4 个染色体组', 830, 620, { size: 30, bold: true, color: C.blue, alpha: aP });
+        }
+        const aH = seg(t, SG47A(c, 3), SG47A(c, 3) + .6);
+        if (aH > 0) {
+          arrow(ctx, 1080, cyK, 1190, cyK, { color: C.gray, w: 5, alpha: aH });
+          txt(ctx, '杂种细胞', 1470, 170, { size: 40, bold: true, color: C.purple, alpha: aH });
+          pshKaryo(ctx, 1470, cyK, sg47Grp('A', 2).concat(sg47Grp('B', 4)), { ...ko, alpha: aH, k: seg(t, SG47A(c, 3), SG47B(c, 3)) * 6, tags: 26 });
+        }
+        if (t > SG47A(c, 4)) {
+          const a = seg(t, SG47A(c, 4), SG47A(c, 4) + .5);
+          fml(ctx, `24+48=${SG47_HN}\\,(条)`, 1470, 615, { size: 42, align: 'center', alpha: a });
+        }
+        if (t > SG47A(c, 5)) {
+          const a = seg(t, SG47A(c, 5), SG47A(c, 5) + .5);
+          txt(ctx, `2 + 4 = ${SG47_HG} 个染色体组`, 1470, 672, { size: 34, bold: true, color: C.purple, alpha: a });
+        }
+        if (t > SG47A(c, 6)) {
+          const a = seg(t, SG47A(c, 6), SG47A(c, 6) + .5);
+          tag(ctx, '异源六倍体', 1470, 730, { color: C.purple, size: 32, alpha: a });
+        }
+        if (t > SG47A(c, 7)) {
+          const a = seg(t, SG47A(c, 7), SG47A(c, 7) + .5);
+          txt(ctx, '番茄 2 组成对、马铃薯 4 组成对 → 一般可育', 640, 700, { size: 30, bold: true, color: C.green, alpha: a });
+        }
+        if (t > SG47A(c, 8)) {
+          const a = seg(t, SG47A(c, 8), SG47A(c, 8) + .5);
+          rect(ctx, 160, 780, 1600, 130, { r: 14, fill: C.grayL, color: C.gray, w: 3, alpha: a });
+          txt(ctx, `对比（假设能有性杂交）：配子 12 + 24 = ${SG47_SN} 条`, 960, 818, { size: 32, bold: true, color: C.ink, alpha: a });
+          const b = seg(t, SG47A(c, 9), SG47A(c, 9) + .5);
+          txt(ctx, `${SG47_SG} 个染色体组：番茄那一组没有同源染色体 → 联会紊乱，不育`, 960, 872, { size: 30, bold: true, color: C.red, alpha: b });
+        }
+        if (t > SG47A(c, 10)) {
+          const a = vis(t, SG47A(c, 10), 1e9);
+          rect(ctx, 0, 70, W, 845, { fill: '#FFFFFF', color: null, alpha: a });
+          pshPlant(ctx, 960, 520, 300, { kind: 'hybrid', under: 150, alpha: a });
+          txt(ctx, '番茄？', 1130, 330, { size: 36, bold: true, color: C.red, alpha: a });
+          txt(ctx, '马铃薯？', 1150, 610, { size: 36, bold: true, color: C.brown, alpha: a });
+          txt(ctx, '两套遗传物质相互影响，性状不是简单相加', 960, 790, { size: 34, bold: true, color: C.sub, alpha: seg(t, SG47A(c, 11), SG47A(c, 11) + .6) });
+        }
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '例子检验', dur: sg47End(SG47C7) + .6, caps: SG47C7,
+      ev: [[SG47A(SG47C7, 3) + .3, 'ding'], [SG47A(SG47C7, 4) + .3, 'ding'], [SG47A(SG47C7, 6) + .3, 'thud']],
+      draw(ctx, u, t) {
+        const c = SG47C7;
+        if (t < SG47A(c, 1) + .6) title(ctx, '算一算：杂种细胞有几条染色体？', 960, 480, { size: 60, color: C.purple, alpha: seg(t, .3, 1) * (1 - seg(t, SG47A(c, 1), SG47A(c, 1) + .5)) });
+        const a1 = seg(t, SG47A(c, 1), SG47A(c, 1) + .6);
+        if (a1 > 0) {
+          fml(ctx, '甲：2n=16', 640, 160, { size: 46, align: 'center', color: C.red, alpha: a1 });
+          fml(ctx, '乙：2n=10', 1280, 160, { size: 46, align: 'center', color: C.blue, alpha: a1 });
+          txt(ctx, '（都是二倍体）', 960, 220, { size: 30, color: C.sub, alpha: a1 });
+        }
+        // 左：体细胞杂交
+        if (t > SG47A(c, 2)) {
+          const a = seg(t, SG47A(c, 2), SG47A(c, 2) + .6);
+          card(ctx, 90, 260, 840, 600, { title: '体细胞杂交', alpha: a });
+          const kg = seg(t, SG47A(c, 3) - .2, SG47A(c, 3) + 1.6) * 4;
+          pshKaryo(ctx, 510, 470, sg47Grp('A', 2, 8).concat(sg47Grp('B', 2, 5)), { n: 8, gap: 34, rowH: 48, w: 10, k: kg, alpha: a });
+          const s47src = `{16}+{10}={${SG47_EXN}}\\,{(条)}`;
+          const s1 = Math.round(seg(t, SG47A(c, 3), SG47A(c, 3) + 1.4, x => x) * fmlCount(s47src));
+          fml(ctx, s47src, 510, 650, { size: 44, align: 'center', show: s1 });
+          if (t > SG47A(c, 4)) {
+            const b = seg(t, SG47A(c, 4), SG47A(c, 4) + .6);
+            txt(ctx, `2 + 2 = ${SG47_EXG} 个染色体组`, 510, 730, { size: 34, bold: true, color: C.purple, alpha: b });
+            tag(ctx, '异源四倍体，一般可育', 510, 800, { color: C.green, size: 30, alpha: b });
+          }
+        }
+        // 右：有性杂交（假设）
+        if (t > SG47A(c, 5)) {
+          const a = seg(t, SG47A(c, 5), SG47A(c, 5) + .6);
+          card(ctx, 990, 260, 840, 600, { title: '有性杂交（假设能进行）', alpha: a });
+          pshKaryo(ctx, 1410, 470, [{ sp: 'A', n: 8 }, { sp: 'B', n: 5 }], { n: 8, gap: 34, rowH: 48, w: 10, alpha: a });
+          fml(ctx, `8+5=${SG47_EXS}\\,(条)`, 1410, 650, { size: 44, align: 'center', alpha: a });
+          if (t > SG47A(c, 6)) {
+            const b = seg(t, SG47A(c, 6), SG47A(c, 6) + .6);
+            txt(ctx, '2 个染色体组，互不同源', 1410, 730, { size: 34, bold: true, color: C.purple, alpha: b });
+            tag(ctx, '不能正常联会：不育', 1410, 800, { color: C.red, size: 30, alpha: b });
+          }
+        }
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: sg47End(SG47C8) + .6, caps: SG47C8,
+      ev: [[SG47A(SG47C8, 0) + .2, 'thud'], [SG47A(SG47C8, 2) + .2, 'thud'], [SG47A(SG47C8, 4) + .2, 'thud']],
+      draw(ctx, u, t) {
+        const c = SG47C8;
+        sg47ErrRow(ctx, 130, t, SG47A(c, 0), SG47A(c, 1), '错误一', '用胰蛋白酶去除细胞壁', '用纤维素酶和果胶酶（胰蛋白酶用于分散动物细胞）');
+        sg47ErrRow(ctx, 380, t, SG47A(c, 2), SG47A(c, 3), '错误二', '原生质体融合了，就算完成', '杂种细胞再生出细胞壁，才标志融合完成');
+        sg47ErrRow(ctx, 630, t, SG47A(c, 4), SG47A(c, 5), '错误三', '杂种染色体数 = 两者之和的一半', `两亲本体细胞相加：如 24 + 48 = ${SG47_HN}`);
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: sg47End(SG47C9) + .8, caps: SG47C9,
+      ev: [[SG47A(SG47C9, 0) + .2, 'pop'], [SG47A(SG47C9, 1) + .2, 'pop'], [SG47A(SG47C9, 2) + .2, 'pop'], [SG47A(SG47C9, 3) + .2, 'pop'], [SG47A(SG47C9, 4) + .2, 'chime']],
+      draw(ctx, u, t) {
+        const c = SG47C9;
+        title(ctx, '植物体细胞杂交', 960, 150, { alpha: seg(t, .3, 1), color: C.purple });
+        const rows = [
+          ['去壁', '纤维素酶 + 果胶酶 → 原生质体', C.green],
+          ['融合', '物理法 / 化学法诱导；细胞膜的流动性', C.purple],
+          ['成株', '再生细胞壁（融合完成）→ 组织培养；全能性', C.teal],
+          ['计数', '染色体数、染色体组数：两亲本相加', C.blue],
+          ['意义', '打破生殖隔离，实现远缘杂交育种', C.orange],
+        ];
+        rows.forEach((r, i) => {
+          const a = seg(t, SG47A(c, i), SG47A(c, i) + .6); if (a <= 0) return;
+          const y = 270 + i * 120;
+          tag(ctx, r[0], 360, y, { color: r[2], size: 34, alpha: a });
+          txt(ctx, r[1], 460, y, { size: 38, bold: true, align: 'left', alpha: a });
+        });
+      },
+    },
+  ],
+  sandbox: {
+    title: '体细胞杂交：融合与染色体计数',
+    hint: '「诱导融合」看随机融合会得到哪几种细胞；「染色体计数」改两亲本的染色体组，看杂种细胞',
+    controls: [
+      { key: 'mode', label: '模式', type: 'select', options: [['fuse', '诱导融合'], ['count', '染色体计数']], value: 'fuse' },
+      { key: 'nA', label: '原生质体 A 个数', min: 6, max: 30, step: 2, value: 16, hidden: P => P.mode !== 'fuse' },
+      { key: 'nB', label: '原生质体 B 个数', min: 6, max: 30, step: 2, value: 16, hidden: P => P.mode !== 'fuse' },
+      { key: 'onlyAB', label: '只突出 A—B 杂种细胞', type: 'toggle', value: false, hidden: P => P.mode !== 'fuse' },
+      { key: 'xa', label: '甲：每个染色体组的条数', min: 3, max: 12, step: 1, value: 12, hidden: P => P.mode !== 'count' },
+      { key: 'pa', label: '甲：染色体组数', min: 2, max: 4, step: 1, value: 2, hidden: P => P.mode !== 'count' },
+      { key: 'xb', label: '乙：每个染色体组的条数', min: 3, max: 12, step: 1, value: 12, hidden: P => P.mode !== 'count' },
+      { key: 'pb', label: '乙：染色体组数', min: 2, max: 4, step: 1, value: 4, hidden: P => P.mode !== 'count' },
+    ],
+    buttons: [
+      { label: '诱导融合（再做一次）', hidden: P => P.mode !== 'fuse', action(P, S) { S.seed++; S.k = 0; return S; } },
+    ],
+    init(P) { return { seed: 1, k: 0 }; },
+    update(P, S, dt) { S.k = Math.min(1, S.k + dt * 0.8); },
+    draw(ctx, P, S) {
+      note(ctx, '（示意）');
+      if (P.mode === 'count') {
+        const xa = Math.round(P.xa), pa = Math.round(P.pa), xb = Math.round(P.xb), pb = Math.round(P.pb);
+        const rows = pa + pb, rowH = Math.min(44, 400 / rows), gap = 20;
+        const ko = { n: 12, gap, rowH, w: 8, len: rowH * 0.82 };
+        const cy = 420;
+        fml(ctx, `甲\\,${pa}n=${xa * pa}`, 330, 150, { size: 40, align: 'center', color: C.red });
+        pshKaryo(ctx, 330, cy, sg47Grp('A', pa, xa), ko);
+        txt(ctx, '+', 590, cy, { size: 56, bold: true });
+        fml(ctx, `乙\\,${pb}n=${xb * pb}`, 850, 150, { size: 40, align: 'center', color: C.blue });
+        pshKaryo(ctx, 850, cy, sg47Grp('B', pb, xb), ko);
+        arrow(ctx, 1100, cy, 1200, cy, { color: C.gray, w: 5 });
+        txt(ctx, '杂种细胞', 1480, 150, { size: 38, bold: true, color: C.purple });
+        pshKaryo(ctx, 1480, cy, sg47Grp('A', pa, xa).concat(sg47Grp('B', pb, xb)), ko);
+        const N = xa * pa + xb * pb, G = pa + pb;
+        txt(ctx, `${xa * pa} + ${xb * pb} = ${N} 条染色体`, 1480, 680, { size: 34, bold: true });
+        txt(ctx, `${pa} + ${pb} = ${G} 个染色体组：异源${SG47_PLOIDY[G]}倍体`, 1480, 735, { size: 32, bold: true, color: C.purple });
+        const odd = pa % 2 === 1 || pb % 2 === 1;
+        txt(ctx, odd ? '有的染色体组找不到同源的配对 → 联会紊乱，一般不育' : '每个染色体组都有同源的一组配对 → 一般可育',
+          960, 820, { size: 30, bold: true, color: odd ? C.red : C.green });
+        txt(ctx, `甲：${SG47_PLOIDY[pa]}倍体　　乙：${SG47_PLOIDY[pb]}倍体（同一物种内的染色体组彼此同源）`, 960, 880, { size: 26, color: C.sub });
+        return;
+      }
+      // 诱导融合模拟
+      const nA = Math.round(P.nA), nB = Math.round(P.nB);
+      const sim = sg47FuseSim(nA, nB, S.seed);
+      const cols = 10, cw = 118, ch = 112, x0 = 150, y0 = 150;
+      const kk = easeIO(S.k);
+      sim.items.forEach((it, i) => {
+        const cx = x0 + (i % cols) * cw + cw / 2, cy = y0 + Math.floor(i / cols) * ch + ch / 2;
+        const dim2 = P.onlyAB && !(it.fused && it.key === 'AB') ? .25 : 1;
+        if (it.fused) pshFuse(ctx, cx, cy, 32, kk, { kinds: it.kinds, gap: 70, alpha: dim2 });
+        else { circle(ctx, cx, cy, 32, { fill: C.goldL, color: C.orange, w: 4, alpha: dim2 }); pshNucleus(ctx, cx, cy, 12, it.kinds[0], { alpha: dim2 }); }
+      });
+      const c = sim.cnt, fused = c.AA + c.BB + c.AB;
+      const rx = 1380;
+      txt(ctx, `第 ${S.seed} 次诱导`, rx, 170, { size: 34, bold: true, align: 'left' });
+      readout(ctx, 'A—A 融合', `${c.AA} 个`, rx, 250, { size: 30, minW: 400 });
+      readout(ctx, 'B—B 融合', `${c.BB} 个`, rx, 330, { size: 30, minW: 400 });
+      readout(ctx, 'A—B 杂种细胞', `${c.AB} 个`, rx, 410, { size: 30, minW: 400, color: C.green });
+      readout(ctx, '未融合', `${c.A + c.B} 个`, rx, 490, { size: 30, minW: 400 });
+      if (fused > 0) txt(ctx, `杂种细胞占融合细胞的 ${fmt(c.AB / fused * 100, 0)}%`, rx, 580, { size: 30, bold: true, color: C.green, align: 'left' });
+      lines(ctx, ['融合是随机的：', '要从中筛选出 A—B 杂种细胞', '（每对相邻细胞融合的概率', '  设为 0.6，只作示意）'], rx, 660, { size: 28, color: C.sub, align: 'left', lh: 44 });
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

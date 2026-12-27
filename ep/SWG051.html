@@ -1,0 +1,751 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>重组 DNA 技术的基本工具 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG051 重组 DNA 技术的基本工具（高中生物学 · 选择性必修 3《生物技术与工程》）
+ * 结构：问题引入（三种工具）→ 限制酶：识别与切割 → 黏性末端与平末端 → DNA 连接酶 → 载体（质粒的条件）
+ *       → 例子：数一数切点和片段 → 常见错误 → 小结
+ * 与 SWG029（基因工程的基本操作程序）衔接：那一集用「形状」示意黏性末端，本集下沉到序列层面。
+ * 只讲教材原理层面，不给实验操作参数。序列都是本集原创的示意序列；识别序列、切点按通行教材
+ * （EcoRⅠ G↓AATTC、BamHⅠ G↓GATCC、HindⅢ A↓AGCTT、SmaⅠ CCC↓GGG）。切点、片段数由 rdtCuts / rdtFrags 真算。 */
+
+/* ---------- 字幕自动排时 ---------- */
+function s51Caps(list, t0 = 0.6) {
+  let t = t0; const out = [];
+  list.forEach(it => {
+    const s = Array.isArray(it) ? it[0] : it, extra = Array.isArray(it) ? it[1] : 0;
+    const d = Math.max(1.9, capPlain(s).length / 5.0 + 0.6) + extra;
+    out.push([+t.toFixed(1), +(t + d).toFixed(1), s]); t += d + 0.2;
+  });
+  return out;
+}
+const s51End = caps => caps[caps.length - 1][1];
+const S51A = (caps, i) => caps[i][0];
+const S51B = (caps, i) => caps[i][1];
+
+/* ---------- 示意序列（原创）与真算 ---------- */
+const S51_SEQ1 = 'TGCAGGAATTCTCAGT';            // 限制酶识别：GAATTC 在第 5 位起
+const S51_STICKY = 'AGAATTCT', S51_BLUNT = 'ACCCGGGT';
+const S51_LIG = 'TCAGCGGAATTCTACGGA';           // 左半来自 DNA 甲、右半来自 DNA 乙，在 EcoRⅠ 切口处连接
+const S51_EX = 'TACGAATTCAGTCCGTAGAATTCGCA';    // 例题
+const S51_SB = {
+  a: S51_EX,
+  b: 'AGGATCCTAGAATTCGTAAGCTTCGA',
+  c: 'TCCCGGGATGAATTCACCCGGGTAGT',
+};
+const S51_C1 = rdtCuts(S51_SEQ1, ['E']);
+const S51_CS = rdtCuts(S51_STICKY, ['E']), S51_CB = rdtCuts(S51_BLUNT, ['S']);
+const S51_CL = rdtCuts(S51_LIG, ['E']);
+const S51_CEX = rdtCuts(S51_EX, ['E']);
+const S51_FEX = rdtFrags(S51_EX, S51_CEX);
+const S51_NCIRC = rdtSites(S51_EX, 'E', true).length;
+// 自检
+(function s51SelfTest() {
+  const ok = S51_C1.length === 1 && S51_C1[0].p === 5 && S51_C1[0].t === 6 && S51_C1[0].b === 10 &&
+    S51_CB.length === 1 && S51_CB[0].blunt && !S51_CS[0].blunt &&
+    S51_CL.length === 1 && S51_CL[0].t === 7 && S51_CL[0].b === 11 &&
+    S51_CEX.length === 2 && S51_FEX.length === 3 && S51_NCIRC === 2 &&
+    S51_EX.slice(S51_CEX[0].t, S51_CEX[0].b) === 'AATT' &&
+    rdtSites(S51_SB.b, 'B').length === 1 && rdtSites(S51_SB.b, 'H').length === 1 && rdtSites(S51_SB.b, 'E').length === 1 &&
+    rdtSites(S51_SB.c, 'S').length === 2 && rdtSites(S51_SB.a, 'S').length === 0;
+  if (!ok) throw new Error('SWG051 自检失败');
+})();
+
+/* ---------- 本集小部件 ---------- */
+// 工具图标：'knife' 分子手术刀、'needle' 分子缝合针、'truck' 分子运输车（几何简笔）
+function s51Icon(ctx, kind, x, y, s, o = {}) {
+  const a = o.alpha == null ? 1 : o.alpha; if (a <= 0) return;
+  ctx.save(); ctx.globalAlpha *= a; ctx.translate(x, y);
+  if (kind === 'knife') {
+    ctx.rotate(-.35);
+    rect(ctx, -s * .5, -s * .07, s * .55, s * .14, { r: 6, fill: C.blueL, color: C.blue, w: 4 });
+    poly(ctx, [[s * .05, -s * .07], [s * .28, -s * .07], [s * .52, s * .02], [s * .05, s * .07]], { close: true, fill: C.grayL, color: C.ink, w: 4 });
+  } else if (kind === 'needle') {
+    ctx.rotate(-.5);
+    line(ctx, -s * .45, 0, s * .45, 0, { color: C.ink, w: 6 });
+    rect(ctx, -s * .42, -7, s * .12, 14, { r: 7, color: C.ink, w: 3, fill: '#FFFFFF' });
+    ctx.rotate(.5);
+    const ex = -s * .45 * Math.cos(-.5) + s * .06, ey = -s * .45 * Math.sin(-.5) - s * .02;
+    ctx.beginPath(); ctx.moveTo(ex, ey); ctx.bezierCurveTo(ex - s * .3, ey + s * .1, ex - s * .1, ey + s * .4, ex - s * .4, ey + s * .38);
+    ctx.lineWidth = 4; ctx.strokeStyle = C.teal; ctx.stroke();
+  } else {
+    rect(ctx, -s * .5, -s * .3, s * .62, s * .44, { r: 6, fill: C.orangeL, color: C.orange, w: 4 });
+    rect(ctx, s * .14, -s * .14, s * .32, s * .28, { r: 8, fill: '#FFFFFF', color: C.orange, w: 4 });
+    circle(ctx, -s * .3, s * .2, s * .1, { fill: C.ink, color: C.ink, w: 2 });
+    circle(ctx, s * .3, s * .2, s * .1, { fill: C.ink, color: C.ink, w: 2 });
+    circle(ctx, -s * .19, -s * .08, s * .13, { color: C.ink, w: 4 });
+    circle(ctx, -s * .19, -s * .08, s * .07, { color: C.ink, w: 3 });
+  }
+  ctx.restore();
+}
+const S51_TOOLS = [
+  { k: 'knife', n: '分子手术刀', f: '限制酶', f2: '（限制性内切核酸酶）', col: C.blue },
+  { k: 'needle', n: '分子缝合针', f: 'DNA 连接酶', f2: '', col: C.teal },
+  { k: 'truck', n: '分子运输车', f: '载体', f2: '（如质粒）', col: C.orange },
+];
+function s51ToolCard(ctx, i, x, y, w, h, a, hlOn) {
+  if (a <= 0) return;
+  const T = S51_TOOLS[i];
+  rect(ctx, x, y, w, h, { r: 18, fill: '#FFFFFF', color: hlOn ? T.col : '#AEB5BF', w: hlOn ? 5 : 3, alpha: a });
+  s51Icon(ctx, T.k, x + w / 2, y + 110, 150, { alpha: a });
+  txt(ctx, T.n, x + w / 2, y + 230, { size: 32, color: C.sub, alpha: a });
+  txt(ctx, T.f, x + w / 2, y + 290, { size: 40, bold: true, color: T.col, alpha: a });
+  if (T.f2) txt(ctx, T.f2, x + w / 2, y + 345, { size: 28, color: C.sub, alpha: a });
+}
+// 错误—正确两行
+function s51ErrRow(ctx, y, t, t0, t1, tagS, wrong, right) {
+  const a = seg(t, t0, t0 + .6); if (a <= 0) return;
+  tag(ctx, tagS, 200, y + 40, { color: C.red, size: 30, alpha: a });
+  txt(ctx, '✗ ' + wrong, 310, y + 40, { size: 36, bold: true, align: 'left', color: C.red, alpha: a });
+  const b = seg(t, t1, t1 + .6); if (b <= 0) return;
+  txt(ctx, '✓ ' + right, 310, y + 104, { size: 34, bold: true, align: 'left', color: C.green, alpha: b });
+}
+// 质粒（载体）示意：复制原点、标记基因、三个限制酶切点
+const S51_PL = { ori: [292, 332], mark: [110, 200], sites: [['E', 18], ['B', 44], ['H', 70]] };
+function s51Plasmid(ctx, cx, cy, R, o = {}) {
+  const a = o.alpha == null ? 1 : o.alpha; if (a <= 0) return;
+  const hl = o.hl || {};
+  const parts = [
+    { s0: S51_PL.ori[0], s1: S51_PL.ori[1], color: C.gray, fill: hl.ori ? C.grayL : null },
+    { s0: S51_PL.mark[0], s1: S51_PL.mark[1], color: C.orange, dir: 1 },
+  ];
+  gepArc(ctx, cx, cy, R, 0, 360, { hh: o.hh || 40, parts, chev: 14, chevW: 4, sw: 5, alpha: a });
+  const sz = o.size || 28;
+  S51_PL.sites.forEach(([k, ang]) => {
+    const t = ang * Math.PI / 180, rr = R + (o.hh || 40) / 2 + 4;
+    gepSite(ctx, cx + rr * Math.sin(t), cy - rr * Math.cos(t), k, { ang: t - Math.PI / 2, active: !!hl.sites, size: 26, alpha: a });
+  });
+  if (o.labels) {
+    const rl = R + 70;
+    const L = (s, ang, col, k) => {
+      if (k <= 0) return;
+      const t = ang * Math.PI / 180;
+      txt(ctx, s, cx + rl * Math.sin(t), cy - rl * Math.cos(t), { size: sz, bold: true, color: col, align: Math.sin(t) > .3 ? 'left' : Math.sin(t) < -.3 ? 'right' : 'center', alpha: a * k });
+    };
+    L('复制原点', 312, C.gray, o.labels.ori == null ? 1 : o.labels.ori);
+    L('标记基因', 155, C.orange, o.labels.mark == null ? 1 : o.labels.mark);
+  }
+  if (hl.ori) arcArrow(ctx, cx, cy, R - 60, deg(292 - 90), deg(332 - 90), { color: C.gray, w: 4, alpha: a });
+}
+// 小环：用于「自我复制」1→2
+function s51MiniRing(ctx, x, y, r, a) {
+  if (a <= 0) return;
+  gepArc(ctx, x, y, r, 0, 360, { hh: 16, sw: 3, parts: [{ s0: S51_PL.ori[0], s1: S51_PL.ori[1], color: C.gray }, { s0: S51_PL.mark[0], s1: S51_PL.mark[1], color: C.orange }], alpha: a });
+}
+
+/* ---------- 字幕 ---------- */
+const CAP1 = s51Caps([
+  '要把一个基因从一种生物搬到另一种生物',
+  '得先把它剪下来，再接到别的 DNA 上',
+  '还要有东西把它运进受体细胞',
+  '这就需要三种基本工具',
+  '分子手术刀：限制性内切核酸酶，简称限制酶',
+  '分子缝合针：DNA 连接酶',
+  '分子运输车：载体',
+]);
+const CAP2 = s51Caps([
+  '限制酶主要是从原核生物中分离纯化出来的',
+  '它能识别双链 DNA 上{特定的核苷酸序列}',
+  '以 EcoRⅠ 为例，它识别的序列是 {GAATTC}',
+  '在这段 DNA 上找一找 GAATTC',
+  '再看另一条链：从它的 5′ 端读',
+  '读出来也是 GAATTC，两条链相同',
+  'EcoRⅠ 在 {G 和 A 之间}切开每一条链',
+  '断开的是链上的{磷酸二酯键}',
+  '两条链的切口位置是错开的',
+  ['切开后，两端各露出一段单链 AATT', .3],
+  '这样的末端叫{黏性末端}',
+  '大多数限制酶的识别序列由 6 个核苷酸组成',
+  '也有少数是 4 个、8 个或其他数量',
+]);
+const CAP3 = s51Caps([
+  '再看另一种限制酶：SmaⅠ',
+  '它识别 CCCGGG，在中间的 C 和 G 之间切',
+  '两条链在同一个位置断开',
+  '切出的末端是平齐的，叫{平末端}',
+  '在识别序列中心轴线两侧切开：黏性末端',
+  '在中心轴线处切开：平末端',
+  '不同限制酶的识别序列和切点一般不同',
+]);
+const CAP4 = s51Caps([
+  '两个 DNA 都用 EcoRⅠ 切开（只画需要的一段）',
+  '它们的黏性末端，碱基能互补配对',
+  '靠{氢键}，两段先「粘」在一起',
+  '但两条链上各还留着一个缺口',
+  ['{DNA 连接酶}把缺口处的磷酸二酯键连上', .8],
+  '两段 DNA 连成了一个重组 DNA 分子',
+  '常用的 DNA 连接酶有两类',
+  'E.coli DNA 连接酶：只能连接黏性末端',
+  'T4 DNA 连接酶：黏性末端、平末端都能连',
+  '但它连接平末端的效率相对较低',
+]);
+const CAP5 = s51Caps([
+  '要把目的基因送进受体细胞，还需要{载体}',
+  '常用的载体是{质粒}',
+  '质粒是小型环状双链 DNA，在拟核 DNA 之外',
+  '作为载体，质粒要具备几个条件',
+  '① 能在受体细胞中自我复制，要有复制原点',
+  '或者整合到受体 DNA 上，随之同步复制',
+  '② 有一个至多个{限制酶切割位点}',
+  '供外源 DNA 片段插入其中',
+  '③ 有特殊的{标记基因}，如抗生素抗性基因',
+  '便于重组 DNA 分子的筛选',
+  '噬菌体、动植物病毒等也可以作载体',
+  '实际使用的质粒大多经过人工改造',
+]);
+const CAP6 = s51Caps([
+  '例：一段线性 DNA 如图，用 EcoRⅠ 处理',
+  '先找 GAATTC：一共有 2 处',
+  '每处都切开，得到 3 个片段',
+  '线性 DNA：n 个切点，得到 n＋1 个片段',
+  '如果这是一个环状 DNA 呢？',
+  '2 个切点，只得到 2 个片段',
+  '中间片段的两端，都是 AATT 黏性末端',
+]);
+const CAP7 = s51Caps([
+  '错误一：限制酶切断的是碱基间的氢键',
+  '断开的是每条链上的磷酸二酯键',
+  '错误二：DNA 连接酶连接的是氢键',
+  '连接的也是磷酸二酯键',
+  '错误三：DNA 连接酶和 DNA 聚合酶一样',
+  '连接酶连接两个 DNA 片段，不是加单个核苷酸',
+]);
+const CAP8 = s51Caps([
+  '限制酶：识别特定序列，切开磷酸二酯键',
+  '切出黏性末端或平末端',
+  'DNA 连接酶：把 DNA 片段连起来',
+  '载体：能复制、有切点、有标记基因',
+]);
+
+/* ---------- 版式常量 ---------- */
+const S51_CW1 = 72, S51_X1 = 960 - S51_SEQ1.length * S51_CW1 / 2, S51_Y1 = 330;
+const S51_CWL = 70, S51_XL = 960 - S51_LIG.length * S51_CWL / 2, S51_YL = 330;
+const S51_CWX = 58, S51_XX = 960 - S51_EX.length * S51_CWX / 2, S51_YX = 300;
+const s51FragOf = (s, i) => { let f = 0; S51_CEX.forEach(q => { if (i >= (s === 0 ? q.t : q.b)) f++; }); return f; };
+const s51LigCol = (s, i) => (s === 0 ? i < S51_CL[0].t : i < S51_CL[0].b) ? C.ink : C.purple;
+
+const EPISODE = {
+  id: 'SWG051', title: '重组 DNA 技术的基本工具', subtitle: '限制酶、DNA 连接酶与载体',
+  subject: '生物学', stage: '高中', grade: '高二·选择性必修3', outline: 'SWG-24.1',
+  std: '《普通高中生物学课程标准（2017 年版 2025 年修订）》选择性必修 3「生物技术与工程」概念 5 基因工程：5.1 重组 DNA 技术——阐明 DNA 重组技术的实现需要利用限制性内切核酸酶、DNA 连接酶和载体三种基本工具（按通行表述摘要，修订版原文措辞待核）',
+  music: { seed: 51 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '三种基本工具', dur: s51End(CAP1) + .6, caps: CAP1,
+      ev: [[S51A(CAP1, 1) + .4, 'swish'], [S51A(CAP1, 4) + .2, 'pop'], [S51A(CAP1, 5) + .2, 'pop'], [S51A(CAP1, 6) + .2, 'pop']],
+      draw(ctx, u, t) {
+        const c = CAP1;
+        note(ctx, '（示意）');
+        // 上：基因从供体 DNA 剪下 → 接到另一个 DNA 上 → 运进受体细胞
+        const a0 = seg(t, .4, 1.1);
+        const cut = seg(t, S51A(c, 1), S51A(c, 1) + 1.2);
+        txt(ctx, '供体生物的 DNA', 420, 130, { size: 30, bold: true, color: C.sub, alpha: a0 });
+        gepFrag(ctx, 140, 330 - 30 * cut, 230, { kL: null, kR: cut > 0 ? 'E' : undefined, alpha: a0 });
+        gepFrag(ctx, 330 + 70 * cut, 510 + 70 * cut, 230 - 40 * cut, { kL: cut > 0 ? 'E' : undefined, kR: cut > 0 ? 'E' : undefined, parts: [{ s0: 320, s1: 600, color: C.purple, dir: 1 }], alpha: a0 });
+        gepFrag(ctx, 510 + 140 * cut, 700, 230, { kL: cut > 0 ? 'E' : undefined, kR: null, alpha: a0 });
+        txt(ctx, '目的基因', 420 + 70 * cut, 300 - 40 * cut, { size: 28, bold: true, color: C.purple, alpha: a0 });
+        const b = seg(t, S51A(c, 1) + 1.4, S51A(c, 1) + 2.2);
+        if (b > 0) {
+          arrow(ctx, 760, 230, 900, 230, { color: C.ink, w: 4, alpha: b });
+          gepArc(ctx, 1050, 230, 90, 0, 360, { hh: 26, sw: 4, parts: [{ s0: -30, s1: 30, color: C.purple, dir: 1 }, { s0: 110, s1: 200, color: C.orange }], alpha: b });
+          txt(ctx, '接到载体上', 1050, 370, { size: 28, bold: true, color: C.sub, alpha: b });
+        }
+        const d = seg(t, S51A(c, 2), S51A(c, 2) + .8);
+        if (d > 0) {
+          arrow(ctx, 1190, 230, 1330, 230, { color: C.ink, w: 4, alpha: d });
+          gepRod(ctx, 1560, 230, 380, { color: C.brown, alpha: d });
+          gepArc(ctx, 1640, 230, 34, 0, 360, { hh: 12, sw: 3, parts: [{ s0: -30, s1: 30, color: C.purple }], alpha: d });
+          txt(ctx, '受体细胞', 1560, 370, { size: 28, bold: true, color: C.brown, alpha: d });
+        }
+        // 下：三种工具
+        const e = seg(t, S51A(c, 3), S51A(c, 3) + .6);
+        if (e > 0) txt(ctx, '三种基本工具', 960, 450, { size: 40, bold: true, alpha: e });
+        [0, 1, 2].forEach(i => {
+          const k = seg(t, S51A(c, 4 + i), S51A(c, 4 + i) + .6);
+          s51ToolCard(ctx, i, 160 + i * 560, 500, 480, 390, k, t > S51A(c, 4 + i) && t < S51B(c, 4 + i) + .2);
+        });
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '限制酶：识别与切割', dur: s51End(CAP2) + .6, caps: CAP2,
+      ev: [[S51A(CAP2, 3) + 2.4, 'ding'], [S51A(CAP2, 6) + .4, 'click'], [S51A(CAP2, 9) + .3, 'swish'], [S51A(CAP2, 10) + .2, 'chime']],
+      draw(ctx, u, t) {
+        const c = CAP2, cw = S51_CW1, x0 = S51_X1, y0 = S51_Y1, P = S51_C1[0];
+        note(ctx, '（示意）');
+        const tCut = S51A(c, 6) + .6, tSpread = S51A(c, 9);
+        const cutOn = t > S51A(c, 7);
+        const sp = 150 * seg(t, tSpread, tSpread + 1.4);
+        const inSite = (s, i) => i >= P.p && i < P.p + 6;
+        const focus = seg(t, S51A(c, 3) + 2.2, S51A(c, 3) + 2.7) * (1 - seg(t, S51A(c, 8), S51A(c, 8) + .5));
+        const g = rdtDuplex(ctx, x0, y0, S51_SEQ1, {
+          cw, cuts: cutOn ? [{ t: P.t, b: P.b }] : [], spread: sp,
+          fade: (s, i) => inSite(s, i) ? 1 : 1 - .45 * focus,
+          alpha: seg(t, .4, 1),
+        });
+        const yBT = g.yBackTop, yBB = g.yBackBot;
+        // 扫描框（第 4 句）：从左往右逐格移动，停在 GAATTC
+        const s0 = S51A(c, 3);
+        if (t > s0 && t < S51A(c, 6)) {
+          const pos = Math.min(P.p, Math.floor((t - s0) / .42)), found = pos === P.p;
+          rect(ctx, x0 + pos * cw + 3, yBT - 14, 6 * cw - 6, yBB - yBT + 28, { r: 10, color: found ? C.red : C.gray, w: 4, dash: found ? null : [10, 8] });
+          if (found) label(ctx, 'GAATTC', x0 + (P.p + 3) * cw, yBT - 44, { size: 30, bold: true, color: C.red, border: C.red });
+        }
+        // 下方：两条链从各自 5′ 端读（第 3–6 句）
+        const pa = seg(t, S51A(c, 2), S51A(c, 2) + .6) * (1 - seg(t, S51A(c, 6) - .2, S51A(c, 6) + .3));
+        if (pa > 0) {
+          card(ctx, 360, 520, 1200, 380, { title: 'EcoRⅠ 的识别序列（放大）', titleFill: C.blueL, alpha: pa });
+          const gx = 960 - 3 * 64;
+          const gg = rdtDuplex(ctx, gx, 730, 'GAATTC', { cw: 64, alpha: pa });
+          const r1 = seg(t, S51A(c, 2) + .8, S51A(c, 2) + 1.6) * pa;
+          if (r1 > 0) {
+            arrow(ctx, gx, gg.yBackTop - 26, gx + 6 * 64, gg.yBackTop - 26, { color: C.blue, w: 5, alpha: r1 });
+            txt(ctx, '上链 5′→3′：GAATTC', gx - 60, gg.yTop, { size: 30, bold: true, color: C.blue, align: 'right', alpha: r1 });
+          }
+          const r2 = seg(t, S51A(c, 4), S51A(c, 4) + .8) * pa;
+          if (r2 > 0) {
+            arrow(ctx, gx + 6 * 64, gg.yBackBot + 26, gx, gg.yBackBot + 26, { color: C.orange, w: 5, alpha: r2 });
+            txt(ctx, '下链 5′→3′：' + (t > S51A(c, 5) ? 'GAATTC' : '……'), gx + 6 * 64 + 60, gg.yBot, { size: 30, bold: true, color: C.orange, align: 'left', alpha: r2 });
+          }
+        }
+        // 切口（第 7 句起）：红色虚线折线 —— 上链在 G|A 之间，下链在 A|G 之间
+        const ca = seg(t, S51A(c, 6), tCut) * (1 - seg(t, tSpread, tSpread + .4));
+        if (ca > 0) {
+          const xt = x0 + P.t * cw, xb = x0 + P.b * cw;
+          polyPart(ctx, [[xt, yBT - 30], [xt, y0], [xb, y0], [xb, yBB + 30]], ca, { color: C.red, w: 5, dash: [12, 8] });
+          if (ca > .9) label(ctx, 'G↓AATTC', xt - 20, yBT - 50, { size: 30, bold: true, color: C.red, border: C.red, align: 'right' });
+        }
+        // 磷酸二酯键断开（第 8 句）
+        const bk = seg(t, S51A(c, 7), S51A(c, 7) + .5) * (1 - seg(t, tSpread, tSpread + .4));
+        if (bk > 0) {
+          const xt = x0 + P.t * cw, xb = x0 + P.b * cw;
+          circle(ctx, xt, yBT, 22, { color: C.red, w: 4, alpha: bk });
+          circle(ctx, xb, yBB, 22, { color: C.red, w: 4, alpha: bk });
+          leaderLabel(ctx, '磷酸二酯键断开', xb + 22, yBB + 8, xb + 140, yBB + 70, { color: C.red, bold: true, alpha: bk });
+          txt(ctx, '骨架上的圆点 ● 表示相邻核苷酸之间的磷酸二酯键（示意）', 960, 620, { size: 28, color: C.sub, alpha: bk });
+        }
+        // 错开 + 黏性末端
+        const st = seg(t, S51A(c, 8), S51A(c, 8) + .5);
+        if (st > 0 && t < tSpread + .3) {
+          const xt = x0 + P.t * cw, xb = x0 + P.b * cw;
+          arrow(ctx, xt, y0, xb, y0, { color: C.red, w: 4, both: true, alpha: st });
+          label(ctx, '错开', (xt + xb) / 2, y0 + 2, { size: 28, bold: true, color: C.red, alpha: st });
+        }
+        const so = seg(t, tSpread + 1.2, tSpread + 1.8);
+        if (so > 0) {
+          const xa = g.X(0, P.t) - cw / 2, xb2 = g.X(0, P.b - 1) + cw / 2;
+          line(ctx, xa, yBT - 30, xb2, yBT - 30, { color: C.blue, w: 4, alpha: so });
+          txt(ctx, '露出单链 5′-AATT', (xa + xb2) / 2, yBT - 60, { size: 28, bold: true, color: C.blue, alpha: so });
+          const xc = g.X(1, P.t) - cw / 2, xd = g.X(1, P.b - 1) + cw / 2;
+          line(ctx, xc, yBB + 30, xd, yBB + 30, { color: C.blue, w: 4, alpha: so });
+          txt(ctx, '露出单链 5′-AATT（从右往左读）', (xc + xd) / 2, yBB + 62, { size: 28, bold: true, color: C.blue, alpha: so });
+        }
+        const sk = seg(t, S51A(c, 10), S51A(c, 10) + .6);
+        if (sk > 0) {
+          tag(ctx, '黏性末端', g.X(0, P.t) - 80, 640, { color: C.blue, size: 34, alpha: sk });
+          tag(ctx, '黏性末端', g.X(1, P.b) + 80, 640, { color: C.blue, size: 34, alpha: sk });
+          txt(ctx, '两段单链的碱基能互补配对', 960, 720, { size: 30, color: C.sub, alpha: sk });
+        }
+        const nk = seg(t, S51A(c, 11), S51A(c, 11) + .6);
+        if (nk > 0) {
+          rect(ctx, 360, 780, 1200, 100, { r: 14, fill: C.grayL, color: C.gray, w: 3, alpha: nk });
+          txt(ctx, '识别序列：大多数为 6 个核苷酸', 960, 812, { size: 32, bold: true, alpha: nk });
+          txt(ctx, '少数为 4 个、8 个或其他数量', 960, 852, { size: 28, color: C.sub, alpha: seg(t, S51A(c, 12), S51A(c, 12) + .6) });
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '黏性末端与平末端', dur: s51End(CAP3) + .6, caps: CAP3,
+      ev: [[S51A(CAP3, 2) + .3, 'click'], [S51A(CAP3, 3) + .2, 'ding'], [S51A(CAP3, 6) + .2, 'pop']],
+      draw(ctx, u, t) {
+        const c = CAP3, cw = 64;
+        note(ctx, '（示意）');
+        const panels = [
+          { x: 100, seq: S51_STICKY, cut: S51_CS[0], k: 'E', head: 'EcoRⅠ：G↓AATTC', sp: 90, show: 0, end: '黏性末端', why: '在中心轴线两侧切开', cIdx: 4 },
+          { x: 1000, seq: S51_BLUNT, cut: S51_CB[0], k: 'S', head: 'SmaⅠ：CCC↓GGG', sp: 90 * seg(t, S51A(c, 2), S51A(c, 2) + 1.2), show: S51A(c, 0), end: '平末端', why: '在中心轴线处切开', cIdx: 5 },
+        ];
+        panels.forEach((p, j) => {
+          const a = j === 0 ? seg(t, .3, .9) : seg(t, p.show, p.show + .6);
+          if (a <= 0) return;
+          const col = RDT_ENZ[p.k].color;
+          card(ctx, p.x, 100, 820, 500, { title: p.head, titleFill: bioLight(col), alpha: a });
+          const x0 = p.x + 410 - 4 * cw;
+          const hasCut = j === 0 || t > S51A(c, 1) + 1.6;
+          const g = rdtDuplex(ctx, x0, 330, p.seq, { cw, cuts: hasCut ? [{ t: p.cut.t, b: p.cut.b }] : [], spread: hasCut ? p.sp : 0, alpha: a });
+          if (j === 1 && t > S51A(c, 1) && t < S51A(c, 2) + .2) {
+            const xx = x0 + p.cut.t * cw, k = seg(t, S51A(c, 1) + .5, S51A(c, 1) + 1.2);
+            polyPart(ctx, [[xx, g.yBackTop - 30], [xx, g.yBackBot + 30]], k, { color: C.red, w: 5, dash: [12, 8] });
+          }
+          // 中心轴线
+          const ax = seg(t, S51A(c, p.cIdx), S51A(c, p.cIdx) + .6);
+          if (ax > 0) {
+            const xm = x0 + 4 * cw;
+            line(ctx, xm, g.yBackTop - 36, xm, g.yBackBot + 36, { color: C.gray, w: 3, dash: [6, 6], alpha: ax });
+            txt(ctx, '中心轴线', xm, g.yBackTop - 58, { size: 26, color: C.sub, alpha: ax });
+            txt(ctx, p.why, p.x + 410, 565, { size: 30, bold: true, color: col, alpha: ax });
+          }
+          const ea = j === 0 ? seg(t, .6, 1.2) : seg(t, S51A(c, 3), S51A(c, 3) + .6);
+          if (ea > 0) tag(ctx, p.end, p.x + 410, 505, { color: col, size: 32, alpha: ea });
+        });
+        // 表：几种限制酶
+        const tk = seg(t, S51A(c, 6), S51A(c, 6) + 1.2);
+        if (tk > 0) {
+          table(ctx, 360, 640, [
+            ['限制酶', '识别序列及切点', '切出的末端'],
+            ['EcoRⅠ', 'G↓AATTC', '黏性末端'],
+            ['BamHⅠ', 'G↓GATCC', '黏性末端'],
+            ['SmaⅠ', 'CCC↓GGG', '平末端'],
+          ], { colW: [360, 480, 360], rowH: 60, size: 30, k: tk });
+        }
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: 'DNA 连接酶', dur: s51End(CAP4) + .6, caps: CAP4,
+      ev: [[S51A(CAP4, 1) + .6, 'click'], [S51A(CAP4, 4) + 1.4, 'pop'], [S51A(CAP4, 4) + 3.0, 'pop'], [S51A(CAP4, 5) + .2, 'chime']],
+      draw(ctx, u, t) {
+        const c = CAP4, cw = S51_CWL, x0 = S51_XL, y0 = S51_YL, P = S51_CL[0];
+        note(ctx, '（示意）');
+        const sp = 300 * (1 - seg(t, S51A(c, 1) + .3, S51A(c, 2) + .3));
+        const tL = S51A(c, 4);
+        const s1 = seg(t, tL + .9, tL + 1.5), s2 = seg(t, tL + 2.5, tL + 3.1);
+        const top = seg(t, S51A(c, 6) - .2, S51A(c, 6) + .4);   // 第 7 句起整体上移、缩小让出下方
+        const g = rdtDuplex(ctx, x0, y0, S51_LIG, {
+          cw, cuts: [{ t: P.t, b: P.b }], spread: sp, backColor: s51LigCol,
+          alpha: seg(t, .3, .9) * (1 - top),
+        });
+        // 连接后的缺口：上链、下链分别连上（自己画，便于一前一后）
+        const nickTop = [x0 + P.t * cw, g.yBackTop], nickBot = [x0 + P.b * cw, g.yBackBot];
+        const al = 1 - top;
+        if (al > 0) {
+          [[nickTop, s1], [nickBot, s2]].forEach(([q, k]) => {
+            if (k <= 0) return;
+            line(ctx, q[0] - cw / 2 + 4, q[1], q[0] + cw / 2 - 4, q[1], { color: C.red, w: 6, alpha: k * al });
+            circle(ctx, q[0], q[1], 10, { fill: C.red, color: '#FFFFFF', w: 2, alpha: k * al });
+          });
+          const la = seg(t, .3, .9) * (1 - seg(t, S51A(c, 1), S51A(c, 1) + .5));
+          txt(ctx, 'DNA 甲（EcoRⅠ 切开）', x0 + 3.5 * cw - 150, 160, { size: 30, bold: true, color: C.ink, alpha: la * al });
+          txt(ctx, 'DNA 乙（EcoRⅠ 切开）', x0 + 14.5 * cw + 150, 160, { size: 30, bold: true, color: C.purple, alpha: la * al });
+          // 氢键说明
+          const hb = seg(t, S51A(c, 2), S51A(c, 2) + .6) * (1 - seg(t, S51A(c, 3), S51A(c, 3) + .4));
+          if (hb > 0) {
+            rect(ctx, x0 + P.t * cw + 2, g.yTop - 36, (P.b - P.t) * cw - 4, g.yBot - g.yTop + 72, { r: 10, color: C.blue, w: 4, alpha: hb * al });
+            leaderLabel(ctx, '碱基互补配对（氢键）', x0 + P.b * cw, y0, x0 + P.b * cw + 200, y0 + 180, { color: C.blue, bold: true, alpha: hb * al });
+          }
+          // 缺口
+          const nk = seg(t, S51A(c, 3), S51A(c, 3) + .5) * (1 - seg(t, tL + .6, tL + 1));
+          if (nk > 0) {
+            circle(ctx, nickTop[0], nickTop[1], 24, { color: C.red, w: 4, dash: [6, 5], alpha: nk * al });
+            circle(ctx, nickBot[0], nickBot[1], 24, { color: C.red, w: 4, dash: [6, 5], alpha: nk * al });
+            label(ctx, '缺口', nickTop[0], nickTop[1] - 50, { size: 30, bold: true, color: C.red, alpha: nk * al });
+            label(ctx, '缺口', nickBot[0], nickBot[1] + 50, { size: 30, bold: true, color: C.red, alpha: nk * al });
+          }
+          // 连接酶移动
+          if (t > tL - .2 && t < S51A(c, 6)) {
+            const la2 = seg(t, tL - .2, tL + .3) * (1 - seg(t, S51B(c, 4), S51B(c, 4) + .4));
+            const k1 = seg(t, tL, tL + .9), k2 = seg(t, tL + 1.6, tL + 2.5);
+            const p0 = [nickTop[0] - 300, nickTop[1] - 60], p1 = [nickTop[0], nickTop[1] - 34], p2 = [nickBot[0], nickBot[1] - 34];
+            const q = k2 > 0 ? lerp2(p1, p2, k2) : lerp2(p0, p1, k1);
+            rdtLigase(ctx, q[0], q[1] - 20, 64, { alpha: la2 * al, size: 28 });
+          }
+          if (s1 > 0) leaderLabel(ctx, '磷酸二酯键', nickTop[0] + 10, nickTop[1] - 8, nickTop[0] + 180, nickTop[1] - 70, { color: C.red, bold: true, alpha: s1 * al });
+          if (s2 > 0) leaderLabel(ctx, '磷酸二酯键', nickBot[0] + 10, nickBot[1] + 8, nickBot[0] + 180, nickBot[1] + 70, { color: C.red, bold: true, alpha: s2 * al });
+          const rd = seg(t, S51A(c, 5), S51A(c, 5) + .6);
+          if (rd > 0) tag(ctx, '重组 DNA 分子', 960, 620, { color: C.purple, size: 36, alpha: rd * al });
+          const lg = seg(t, .6, 1.2) * (1 - seg(t, S51A(c, 5), S51A(c, 5) + .4));
+          if (lg > 0) {
+            line(ctx, 520, 820, 580, 820, { color: C.ink, w: 5, alpha: lg * al }); dot(ctx, 550, 820, 6, { color: C.ink, alpha: lg * al });
+            txt(ctx, '骨架上的圆点：磷酸二酯键', 600, 820, { size: 28, color: C.sub, align: 'left', alpha: lg * al });
+            line(ctx, 1110, 805, 1110, 835, { color: C.gray, w: 3, alpha: lg * al }); line(ctx, 1120, 805, 1120, 835, { color: C.gray, w: 3, alpha: lg * al });
+            txt(ctx, '灰色短线：氢键（示意）', 1145, 820, { size: 28, color: C.sub, align: 'left', alpha: lg * al });
+          }
+        }
+        // 两类连接酶
+        if (top > 0) {
+          title(ctx, '常用的 DNA 连接酶', 960, 160, { size: 52, alpha: top });
+          const cards = [
+            { x: 160, n: 'E.coli DNA 连接酶', src: '来源：大肠杆菌', ci: 7, st: '✓', bl: '✗', note: '' },
+            { x: 1000, n: 'T4 DNA 连接酶', src: '来源：T4 噬菌体', ci: 8, st: '✓', bl: '✓', note: '连接平末端的效率相对较低' },
+          ];
+          cards.forEach(q => {
+            const a = seg(t, S51A(c, q.ci), S51A(c, q.ci) + .6); if (a <= 0) return;
+            card(ctx, q.x, 230, 760, 640, { title: q.n, titleFill: C.tealL, alpha: a });
+            rdtLigase(ctx, q.x + 380, 380, 90, { label: false, alpha: a });
+            txt(ctx, q.src, q.x + 380, 470, { size: 28, color: C.sub, alpha: a });
+            const ok = s => s === '✓';
+            txt(ctx, q.st + ' 黏性末端', q.x + 380, 560, { size: 40, bold: true, color: ok(q.st) ? C.green : C.red, alpha: a });
+            txt(ctx, q.bl + ' 平末端', q.x + 380, 650, { size: 40, bold: true, color: ok(q.bl) ? C.green : C.red, alpha: a });
+            if (q.note) {
+              const b = seg(t, S51A(c, 9), S51A(c, 9) + .6);
+              txt(ctx, '（' + q.note + '）', q.x + 380, 730, { size: 30, bold: true, color: C.gold, alpha: a * b });
+            }
+          });
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '载体：质粒', dur: s51End(CAP5) + .6, caps: CAP5,
+      ev: [[S51A(CAP5, 1) + .3, 'pop'], [S51A(CAP5, 4) + .2, 'tick'], [S51A(CAP5, 6) + .2, 'tick'], [S51A(CAP5, 8) + .2, 'tick']],
+      draw(ctx, u, t) {
+        const c = CAP5;
+        note(ctx, '（示意）');
+        // 左：细菌、拟核 DNA 与质粒（第 1–4 句）
+        const ba = seg(t, .3, 1) * (1 - seg(t, S51A(c, 4) - .4, S51A(c, 4)));
+        if (ba > 0) {
+          gepRod(ctx, 440, 430, 640, { h: 300, color: C.brown, alpha: ba });
+          // 拟核 DNA：缠绕的细线
+          ctx.save(); ctx.globalAlpha *= ba;
+          ctx.beginPath();
+          for (let i = 0; i <= 120; i++) {
+            const th = i / 120 * Math.PI * 2, r = 70 + 22 * Math.sin(th * 5);
+            const x = 370 + r * 1.5 * Math.cos(th), y = 420 + r * .8 * Math.sin(th);
+            if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+          }
+          ctx.lineWidth = 4; ctx.strokeStyle = C.ink; ctx.stroke(); ctx.restore();
+          txt(ctx, '拟核 DNA', 370, 330, { size: 28, bold: true, color: C.ink, alpha: ba });
+          const pa = seg(t, S51A(c, 1), S51A(c, 1) + .6) * ba;
+          [[620, 360], [650, 490], [560, 520]].forEach(([x, y]) => circle(ctx, x, y, 26, { color: C.orange, w: 5, alpha: pa }));
+          if (pa > 0) leaderLabel(ctx, '质粒', 650, 490, 720, 640, { color: C.orange, bold: true, alpha: pa });
+          txt(ctx, '细菌（示意）', 440, 650, { size: 28, color: C.brown, bold: true, alpha: ba });
+        }
+        // 右：放大的质粒
+        const pl = seg(t, S51A(c, 1) + .4, S51A(c, 1) + 1.2);
+        const hlOri = t > S51A(c, 4) && t < S51A(c, 6);
+        const hlSite = t > S51A(c, 6) && t < S51A(c, 8);
+        const hlMark = t > S51A(c, 8) && t < S51A(c, 10);
+        if (pl > 0) {
+          s51Plasmid(ctx, 1340, 440, 220, { alpha: pl, hl: { ori: hlOri, sites: t > S51A(c, 6) }, labels: { ori: seg(t, S51A(c, 4), S51A(c, 4) + .5), mark: seg(t, S51A(c, 8), S51A(c, 8) + .5) } });
+          txt(ctx, '质粒（放大）', 1340, 440, { size: 32, bold: true, alpha: pl });
+          txt(ctx, '小型环状双链 DNA', 1340, 484, { size: 26, color: C.sub, alpha: seg(t, S51A(c, 2), S51A(c, 2) + .6) });
+          if (hlSite) {
+            const k = seg(t, S51A(c, 7), S51A(c, 7) + .8);
+            gepFrag(ctx, 1640, 1820, 150, { kL: 'E', kR: 'E', parts: [{ s0: 1630, s1: 1830, color: C.purple, dir: 1 }], alpha: k });
+            txt(ctx, '外源 DNA 片段', 1730, 210, { size: 26, bold: true, color: C.purple, alpha: k });
+            curveArrow(ctx, [1640, 170], [1560, 200], [1490, 240], { color: C.purple, w: 4, alpha: k });
+          }
+          if (hlMark) {
+            const k = seg(t, S51A(c, 8), S51A(c, 8) + .6);
+            txt(ctx, '如四环素抗性基因、氨苄青霉素抗性基因', 1340, 860, { size: 28, color: C.orange, bold: true, alpha: k });
+          }
+        }
+        // 左：条件清单（第 4 句起）
+        const la = seg(t, S51A(c, 3), S51A(c, 3) + .6);
+        if (la > 0 && t > S51A(c, 4) - .4) {
+          const items = [
+            { ci: 4, h: '① 能自我复制', d1: '有复制原点', d2: '或整合到受体 DNA 上同步复制', col: C.gray, d2i: 5 },
+            { ci: 6, h: '② 有一个至多个限制酶切割位点', d1: '供外源 DNA 片段插入', d2: '', col: C.blue, d2i: 7 },
+            { ci: 8, h: '③ 有特殊的标记基因', d1: '便于重组 DNA 分子的筛选', d2: '', col: C.orange, d2i: 9 },
+          ];
+          items.forEach((q, i) => {
+            const a = seg(t, S51A(c, q.ci), S51A(c, q.ci) + .6); if (a <= 0) return;
+            const y = 170 + i * 200, on = t > S51A(c, q.ci) && t < S51A(c, q.ci + 2);
+            rect(ctx, 80, y, 820, 170, { r: 14, fill: on ? bioLight(q.col) : '#FFFFFF', color: q.col, w: on ? 5 : 3, alpha: a });
+            txt(ctx, q.h, 110, y + 45, { size: 34, bold: true, color: q.col === C.gray ? C.ink : q.col, align: 'left', alpha: a });
+            const b = seg(t, S51A(c, q.d2i), S51A(c, q.d2i) + .6);
+            txt(ctx, q.d1, 130, y + 100, { size: 30, align: 'left', color: C.ink, alpha: a * (q.d2 ? 1 : b) });
+            if (q.d2) txt(ctx, q.d2, 130, y + 140, { size: 28, align: 'left', color: C.sub, alpha: a * b });
+          });
+          // 复制：1 → 2
+          if (hlOri) {
+            const k = seg(t, S51A(c, 4) + .6, S51A(c, 4) + 1.6);
+            s51MiniRing(ctx, 1000, 820, 40, seg(t, S51A(c, 4) + .3, S51A(c, 4) + .8));
+            if (k > 0) { arrow(ctx, 1060, 820, 1130, 820, { color: C.ink, w: 4, alpha: k }); s51MiniRing(ctx, 1190, 820, 40, k); s51MiniRing(ctx, 1290, 820, 40, k); }
+          }
+        }
+        // 其他载体
+        const ov = seg(t, S51A(c, 10), S51A(c, 10) + .6);
+        if (ov > 0) {
+          rect(ctx, 80, 780, 820, 110, { r: 14, fill: C.grayL, color: C.gray, w: 3, alpha: ov });
+          txt(ctx, '其他载体：噬菌体、动植物病毒等', 490, 815, { size: 30, bold: true, alpha: ov });
+          txt(ctx, '实用的质粒大多是在天然质粒基础上改造的', 490, 860, { size: 26, color: C.sub, alpha: seg(t, S51A(c, 11), S51A(c, 11) + .6) });
+        }
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '例子：数切点与片段', dur: s51End(CAP6) + .6, caps: CAP6,
+      ev: [[S51A(CAP6, 1) + .4, 'ding'], [S51A(CAP6, 2) + .3, 'swish'], [S51A(CAP6, 5) + .3, 'pop']],
+      draw(ctx, u, t) {
+        const c = CAP6, cw = S51_CWX, x0 = S51_XX, y0 = S51_YX;
+        note(ctx, '（示意）');
+        const sites = rdtSites(S51_EX, 'E');
+        const cutOn = t > S51A(c, 2);
+        const sp = 90 * seg(t, S51A(c, 2), S51A(c, 2) + 1.2);
+        const ha = seg(t, S51A(c, 1), S51A(c, 1) + .6) * (1 - seg(t, S51A(c, 2), S51A(c, 2) + .3));
+        const mid = seg(t, S51A(c, 6), S51A(c, 6) + .6);
+        const g = rdtDuplex(ctx, x0, y0, S51_EX, {
+          cw, cuts: cutOn ? S51_CEX.map(q => ({ t: q.t, b: q.b })) : [], spread: sp, size: 28, endSize: 26,
+          hl: ha > 0 ? sites.map(p => ({ i0: p, i1: p + 6, color: C.red, alpha: ha })) : [],
+          fade: (s, i) => mid > 0 ? 1 - .55 * mid * (s51FragOf(s, i) === 1 ? 0 : 1) : 1,
+          alpha: seg(t, .3, .9),
+        });
+        if (ha > 0) readout(ctx, '识别位点', '2 处', 960, 520, { size: 34, alpha: ha });
+        // 片段标号
+        const fa = seg(t, S51A(c, 2) + 1, S51A(c, 2) + 1.6);
+        if (fa > 0) S51_FEX.forEach((f, i) => {
+          const xm = (g.X(0, f.t0) + g.X(0, f.t1 - 1)) / 2;
+          tag(ctx, '片段 ' + (i + 1), xm, 160, { color: C.ink, size: 28, alpha: fa });
+        });
+        if (mid > 0) {
+          const f = S51_FEX[1];
+          txt(ctx, '两端都是 AATT 黏性末端（单链从 5′ 端读）', 960, 470, { size: 30, bold: true, color: C.blue, alpha: mid });
+        }
+        // 下：线性 vs 环状
+        const la = seg(t, S51A(c, 3), S51A(c, 3) + .6);
+        if (la > 0) {
+          card(ctx, 160, 560, 760, 330, { title: '线性 DNA', titleFill: C.blueL, alpha: la });
+          const xs = [240, 440, 640, 840], y = 720;
+          [[240, 420], [460, 620], [660, 840]].forEach(([a, b], i) => {
+            line(ctx, a, y, b, y, { color: SERIES[i], w: 8, alpha: la, dash: DASHES[i] });
+          });
+          [440, 640].forEach(x => line(ctx, x, y - 30, x, y + 30, { color: C.red, w: 4, alpha: la }));
+          fml(ctx, 'n\\text{ 个切点 → }n+1\\text{ 个片段}', 540, 820, { size: 40, alpha: la });
+        }
+        const ca = seg(t, S51A(c, 4), S51A(c, 4) + .6);
+        if (ca > 0) {
+          card(ctx, 1000, 560, 760, 330, { title: '环状 DNA', titleFill: C.orangeL, alpha: ca });
+          const cx = 1380, cy = 715, R = 75;
+          const k = seg(t, S51A(c, 5), S51A(c, 5) + .8);
+          const angs = [30, 200];
+          [[angs[0], angs[1]], [angs[1], angs[0] + 360]].forEach(([a0, a1], i) => {
+            const off = 14 * k, am = (a0 + a1) / 2 * Math.PI / 180;
+            const ox = off * Math.sin(am), oy = -off * Math.cos(am);
+            ctx.save(); ctx.globalAlpha *= ca;
+            ctx.beginPath(); ctx.arc(cx + ox, cy + oy, R, deg(a0 - 90 + 4), deg(a1 - 90 - 4));
+            ctx.lineWidth = 8; ctx.strokeStyle = SERIES[i]; ctx.setLineDash(DASHES[i]); ctx.stroke(); ctx.restore();
+          });
+          angs.forEach(a => { const r = a * Math.PI / 180; line(ctx, cx + (R - 26) * Math.sin(r), cy - (R - 26) * Math.cos(r), cx + (R + 26) * Math.sin(r), cy - (R + 26) * Math.cos(r), { color: C.red, w: 4, alpha: ca }); });
+          if (k > 0) fml(ctx, 'n\\text{ 个切点 → }n\\text{ 个片段}', 1380, 840, { size: 40, alpha: k });
+        }
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: s51End(CAP7) + .6, caps: CAP7,
+      ev: [[S51A(CAP7, 0) + .2, 'thud'], [S51A(CAP7, 2) + .2, 'thud'], [S51A(CAP7, 4) + .2, 'thud']],
+      draw(ctx, u, t) {
+        const c = CAP7;
+        s51ErrRow(ctx, 130, t, S51A(c, 0), S51A(c, 1), '错误一', '限制酶切断的是碱基之间的氢键', '限制酶断开的是每条链上的磷酸二酯键');
+        s51ErrRow(ctx, 380, t, S51A(c, 2), S51A(c, 3), '错误二', 'DNA 连接酶连接的是氢键', '连接的是磷酸二酯键（末端配对才靠氢键）');
+        s51ErrRow(ctx, 630, t, S51A(c, 4), S51A(c, 5), '错误三', 'DNA 连接酶和 DNA 聚合酶作用一样', '连接酶连接 DNA 片段；聚合酶把单个核苷酸连到链上');
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: s51End(CAP8) + .8, caps: CAP8,
+      ev: [[S51A(CAP8, 0) + .2, 'pop'], [S51A(CAP8, 2) + .2, 'pop'], [S51A(CAP8, 3) + .2, 'chime']],
+      draw(ctx, u, t) {
+        const c = CAP8;
+        title(ctx, '重组 DNA 技术的基本工具', 960, 150, { alpha: seg(t, .3, 1) });
+        const rows = [
+          ['识别特定核苷酸序列', '切开磷酸二酯键', '→ 黏性末端 / 平末端'],
+          ['连接磷酸二酯键', 'E.coli：只连黏性末端', 'T4：黏性、平末端都能连'],
+          ['能自我复制（复制原点）', '一个至多个限制酶切点', '有标记基因，便于筛选'],
+        ];
+        const ci = [[0, 1], [2, 2], [3, 3]];
+        [0, 1, 2].forEach(i => {
+          const a = seg(t, S51A(c, ci[i][0]), S51A(c, ci[i][0]) + .6);
+          const x = 160 + i * 560;
+          if (a <= 0) return;
+          rect(ctx, x, 230, 480, 650, { r: 18, fill: '#FFFFFF', color: S51_TOOLS[i].col, w: 4, alpha: a });
+          s51Icon(ctx, S51_TOOLS[i].k, x + 240, 330, 140, { alpha: a });
+          txt(ctx, S51_TOOLS[i].f, x + 240, 450, { size: 40, bold: true, color: S51_TOOLS[i].col, alpha: a });
+          rows[i].forEach((s, j) => {
+            const b = i === 0 && j === 2 ? seg(t, S51A(c, 1), S51A(c, 1) + .6) : 1;
+            txt(ctx, s, x + 240, 550 + j * 90, { size: 30, color: C.ink, alpha: a * b, maxW: 440 });
+          });
+        });
+      },
+    },
+  ],
+
+  /* ---------- 沙盒 ---------- */
+  sandbox: {
+    title: '用限制酶切一段 DNA', hint: '选一段 DNA 和限制酶，点「切开」，数一数切点、片段和末端类型（序列为示意）',
+    controls: [
+      { key: 'seq', label: 'DNA 序列', type: 'select', reset: true, options: [['a', '序列甲'], ['b', '序列乙'], ['c', '序列丙']], value: 'a' },
+      { key: 'enz', label: '限制酶', type: 'select', reset: true, options: [['E', 'EcoRⅠ（G↓AATTC）'], ['B', 'BamHⅠ（G↓GATCC）'], ['H', 'HindⅢ（A↓AGCTT）'], ['S', 'SmaⅠ（CCC↓GGG）'], ['EB', 'EcoRⅠ + BamHⅠ']], value: 'E' },
+      { key: 'circ', label: '把它看成环状 DNA', type: 'toggle', value: false },
+    ],
+    buttons: [
+      { label: '切开', action(P, S) { S.play = true; return S; } },
+      { label: '复原', action(P, S) { S.k = 0; S.play = false; return S; } },
+    ],
+    init(P) { return { k: 0, play: false }; },
+    update(P, S, dt) {
+      if (S.play) { S.k = Math.min(1, S.k + Math.min(dt, .05) / 1.2); if (S.k >= 1) S.play = false; }
+      return S;
+    },
+    draw(ctx, P, S) {
+      note(ctx, '（示意）');
+      const seq = S51_SB[String(P.seq)] || S51_EX, ek = String(P.enz), keys = ek === 'EB' ? ['E', 'B'] : [ek];
+      const cuts = rdtCuts(seq, keys), cw = S51_CWX, x0 = 960 - seq.length * cw / 2;
+      const k = S.k;
+      const g = rdtDuplex(ctx, x0, 290, seq, {
+        cw, size: 28, endSize: 26, cuts: k > 0 ? cuts.map(q => ({ t: q.t, b: q.b })) : [], spread: 70 * easeIO(k),
+        hl: k > 0 ? [] : cuts.map(q => ({ i0: q.p, i1: q.p + 6, color: RDT_ENZ[q.key].color })),
+      });
+      if (k <= 0) cuts.forEach(q => label(ctx, RDT_ENZ[q.key].name, x0 + (q.p + 3) * cw, g.yBackTop - 40, { size: 26, bold: true, color: RDT_ENZ[q.key].color, border: RDT_ENZ[q.key].color }));
+      // 结果
+      rect(ctx, 160, 520, 1600, 370, { r: 16, fill: '#FFFFFF', color: '#AEB5BF', w: 3 });
+      const n = cuts.length;
+      const L = (s, y, o = {}) => txt(ctx, s, 200, y, Object.assign({ size: 32, align: 'left' }, o));
+      const where = cuts.map(q => q.p + 1).join('、');
+      L('识别位点：' + (n ? n + ' 处（从左数第 ' + where + ' 个碱基起）' : '没有找到识别序列'), 570, { bold: true });
+      if (!n) { L('这种限制酶不切这段 DNA', 640, { color: C.sub }); }
+      else {
+        const ends = keys.filter(kk => cuts.some(q => q.key === kk)).map(kk => {
+          const q = cuts.find(z => z.key === kk);
+          return RDT_ENZ[kk].name + '：' + (q.blunt ? '平末端' : '黏性末端（露出 5′-' + seq.slice(q.t, q.b) + '）');
+        });
+        L('末端：' + ends.join('；'), 640, { size: 30, maxW: 1520 });
+      }
+      const circN = keys.reduce((s, kk) => s + rdtSites(seq, kk, true).length, 0);
+      const lin = n + 1, cir = circN === 0 ? 1 : circN;
+      const c1 = P.circ ? C.sub : C.blue, c2 = P.circ ? C.orange : C.sub;
+      L('看成线性 DNA：' + n + ' 个切点 → ' + lin + ' 个片段' + (n === 0 ? '（仍是原来的 1 个）' : ''), 720, { bold: !P.circ, color: c1 });
+      L('看成环状 DNA：' + circN + ' 个切点 → ' + cir + ' 个' + (circN === 0 ? '（仍是 1 个环）' : circN === 1 ? '（切开成 1 个线性片段）' : '片段'), 790, { bold: !!P.circ, color: c2 });
+      if (k > 0 && k < 1) L('切开中……', 850, { color: C.sub, size: 28 });
+      if (k >= 1 && n) L('片段长度（上链核苷酸数）：' + rdtFrags(seq, cuts).map(f => f.top.length).join('、'), 850, { size: 28, color: C.sub });
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

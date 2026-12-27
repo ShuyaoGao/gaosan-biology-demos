@@ -1,0 +1,646 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>兴奋在神经元之间的传递 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG024 兴奋在神经元之间的传递（高中生物学 · 选择性必修 1《稳态与调节》）
+ * 结构：问题引入 → 突触的结构 → 传递过程 → 信号转换 → 单向传递 → 突触延搁 → 规范表述 → 例子检验 → 常见错误 → 小结
+ * 与 SWG006（兴奋在神经纤维上的传导）衔接：同样的紫色前一个神经元、青色后一个神经元、金色细胞膜、+ 红 − 蓝。
+ * 突触放大图、递质释放与结合全部由 swgSynGeo / swgSynState / swgSynapse（90-SWG024.js）按模型时间 tau 计算（示意，大大放慢）。
+ * 第 6 段：两路距离相同（各 1140 px），兴奋速度相同（380 px/s，示意），经过突触的一路在突触处多停 1.6 s（示意的突触延搁），
+ *          到达时刻真算：无突触 3.0 s，有突触 4.6 s。 */
+
+/* ---------- 共用 ---------- */
+function s24pw(t, pts) {
+  if (t <= pts[0][0]) return pts[0][1];
+  for (let i = 1; i < pts.length; i++) if (t <= pts[i][0]) return lerp(pts[i - 1][1], pts[i][1], (t - pts[i - 1][0]) / (pts[i][0] - pts[i - 1][0]));
+  return pts[pts.length - 1][1];
+}
+// 刺激电极（示意）：竖直细针 + 折线闪电
+function s24Stim(ctx, x, yTip, o = {}) {
+  const al = o.alpha == null ? 1 : o.alpha; if (al <= 0) return;
+  const L = o.len || 110;
+  ctx.save(); ctx.globalAlpha *= al;
+  line(ctx, x, yTip - L, x, yTip, { color: C.ink, w: 4 });
+  circle(ctx, x, yTip, 5, { fill: C.ink, color: null });
+  if (o.flash) poly(ctx, [[x + 16, yTip - L + 16], [x + 40, yTip - L + 44], [x + 24, yTip - L + 48], [x + 48, yTip - L + 80]], { color: C.orange, w: 5 });
+  txt(ctx, o.text || '刺激', x - 14, yTip - L + 20, { size: 28, bold: true, color: C.orange, align: 'right' });
+  ctx.restore();
+}
+// 记录点：小三角 + 字母
+function s24Probe(ctx, x, yTip, s, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  const c = o.color || C.ink;
+  poly(ctx, [[x - 13, yTip - 24], [x + 13, yTip - 24], [x, yTip]], { close: true, fill: c, color: null });
+  txt(ctx, s, x, yTip - 50, { size: 38, bold: true, color: c, font: 'math', italic: true });
+  ctx.restore();
+}
+// 膜电位-时间坐标（示意）：只标 0 线
+function s24Axes(x, y, w, h, tr, yr) {
+  const ax = axes({ x, y, w, h, xr: tr, yr, xstep: 100, ystep: 100, grid: false, ticks: false, nums: false, xlabel: '', ylabel: '', origin: false });
+  ax.draw2 = (ctx, yname) => {
+    arrow(ctx, x, y + h + 6, x, y - 20, { color: C.axis, w: 3.5, head: 18 });
+    arrow(ctx, x - 6, y + h, x + w + 24, y + h, { color: C.axis, w: 3.5, head: 18 });
+    line(ctx, x, ax.Y(0), x + w, ax.Y(0), { color: C.gray, w: 3, dash: DASHES[1] });
+    txt(ctx, '0', x - 14, ax.Y(0), { size: 26, color: C.sub, align: 'right', font: 'math' });
+    txt(ctx, yname || '膜电位（示意）', x + 14, y - 22, { size: 26, color: C.sub, align: 'left' });
+    txt(ctx, '时间', x + w + 18, y + h + 34, { size: 26, color: C.sub, align: 'right' });
+  };
+  return ax;
+}
+// 依次出现的标注进度：times 为各项出现时刻
+const s24K = (t, times) => times.reduce((k, a) => k + seg(t, a, a + .6), 0);
+
+/* ---------- 几何 ---------- */
+const S24_G1 = swgSynGeo({ cx: 1430, cy: 715, H: 110, axL: 1170 });
+const S24_G2 = swgSynGeo({ cx: 900, cy: 500, H: 220 });
+const S24_G3 = swgSynGeo({ cx: 820, cy: 500, H: 220, axL: 110 });
+const S24_G4 = swgSynGeo({ cx: 900, cy: 330, H: 150 });
+const S24_G5 = swgSynGeo({ cx: 820, cy: 480, H: 200, axL: 130 });
+const S24_G9 = swgSynGeo({ cx: 900, cy: 540, H: 170 });
+
+// 第 3 段：段内时间 → 模型时间 tau（兴奋到达突触小体为 0）
+const S24_TAU3 = t => s24pw(t, [[3.0, 0], [9.0, .9], [9.2, .9], [13.6, 1.75], [18.0, 2.0], [22.6, 2.3], [32.0, 3.15], [37.0, 3.6], [42.0, 4.6], [46, 4.9]]);
+// 突触后膜电位（示意）：受体结合比例超过一半左右时，后膜由内负外正变为内正外负
+const s24PostV = bound => -1 + 1.6 * clamp((bound - .3) / .5);
+
+/* ---------- 第 6 段：突触延搁（示意数字） ---------- */
+const S24_V = 380, S24_D = 1.6, S24_XA = 420, S24_XB = 1560, S24_T0 = 4.8;
+const S24_KX = 240 + 640 + 18;                         // 下面一路：前一个神经元的突触小体中心 x
+const S24_ARR1 = (S24_XB - S24_XA) / S24_V;            // 无突触一路到达 b：3.0 s
+const S24_ARR2 = S24_ARR1 + S24_D;                     // 有突触一路到达 b′：4.6 s
+function s24Track2X(tt) {                              // 出发后 tt 秒，下面一路兴奋所在的 x
+  const d1 = S24_KX - S24_XA, t1 = d1 / S24_V;
+  if (tt <= t1) return S24_XA + S24_V * tt;
+  if (tt <= t1 + S24_D) return S24_KX;
+  return Math.min(S24_XB, S24_KX + S24_V * (tt - t1 - S24_D));
+}
+
+/* ---------- 第 8 段：三个神经元 ---------- */
+const S24_N1 = 200, S24_N2 = 722, S24_N3 = 1344, S24_Y8 = 420;
+const S24_PA = 430, S24_PB = 840, S24_PC = 1060, S24_PD = 1520;
+
+/* ---------- 沙盒 ---------- */
+const S24_SB = swgSynGeo({ cx: 880, cy: 350, H: 170, axL: 330 });
+const S24_AP = { rise: .4, fall: 1.2 };
+const S24_WIN = 8, S24_TRAVEL = 1.0;
+function s24SbPost(P, S, t) {
+  let v = -1, st = null;
+  if (S.pre != null && t - S.pre >= S24_TRAVEL) {
+    st = swgSynState(S24_SB, t - S.pre - S24_TRAVEL, { block: !!P.block, noClear: !!P.noClear, refill: true });
+    v = P.type === 'inh' ? -1 - .3 * clamp(st.bound / .6) : s24PostV(st.bound);
+  }
+  if (S.post != null) v = Math.max(v, apShape(t - S.post, S24_AP));
+  return { v, st };
+}
+
+const EPISODE = {
+  id: 'SWG024', title: '兴奋在神经元之间的传递', subtitle: '突触的结构与传递过程',
+  subject: '生物学', stage: '高中', grade: '高二·选择性必修1', outline: 'SWG-14.4',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）·选择性必修 1 稳态与调节：阐明神经冲动在突触处的传递通常通过化学传递方式完成',
+  music: { seed: 24 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 20,
+      caps: [
+        [0.6, 5.0, '兴奋在一个神经元上，可以沿神经纤维传导'],
+        [5.2, 9.0, '可一个反射，往往要经过好几个神经元'],
+        [9.2, 13.4, '相邻两个神经元并不是直接连在一起的'],
+        [13.6, 19.4, '兴奋怎样从一个神经元{传到下一个}？'],
+      ],
+      ev: [[1.0, 'whoosh', .5], [9.4, 'pop'], [13.8, 'chime']],
+      draw(ctx, u, t) {
+        const a = seg(t, .3, 1);
+        const A = swgSynNeuron(ctx, 260, 430, 700, { alpha: a, hl: t > 1 && t < 9 ? 'axon' : null });
+        const bx = A.nextX(16, 46);
+        swgSynNeuron(ctx, bx, 430, 600, { color: C.teal, fill: C.tealL, noLeft: true, alpha: a });
+        txt(ctx, '神经元 A', 260, 590, { size: 30, bold: true, color: C.purple, alpha: a });
+        txt(ctx, '神经元 B', bx, 590, { size: 30, bold: true, color: C.teal, alpha: a });
+        // 冲动沿 A 的轴突传到末梢
+        if (t > 1.0) {
+          const x = lerp(260, A.knob[0], seg(t, 1.0, 4.4, k => k));
+          impulseDot(ctx, x, 430, { alpha: t < 4.4 ? 1 : .5 + .5 * Math.abs(Math.sin(t * 3)) });
+        }
+        if (t > 9.2) {
+          const b = seg(t, 9.2, 10);
+          hlBox(ctx, A.knob[0] - 50, 370, bx - A.knob[0] + 50, 120, { color: C.orange, w: 5, alpha: b });
+          line(ctx, A.knob[0] + 10, 490, 1300, 590, { color: C.orange, w: 3, dash: DASHES[2], alpha: b });
+          card(ctx, 1120, 560, 640, 340, { alpha: b });
+          swgSynapse(ctx, S24_G1, { alpha: b, post: false });
+          txt(ctx, '放大（示意）', 1190, 600, { size: 26, color: C.sub, align: 'left', alpha: b });
+          txt(ctx, '有缝隙', 1430, 880 - 6, { size: 28, bold: true, color: C.orange, alpha: b });
+        }
+        if (t > 13.6) {
+          txt(ctx, '？', (A.knob[0] + bx) / 2, 320, { size: 72, bold: true, color: C.orange, alpha: seg(t, 13.6, 14.2) });
+          title(ctx, '兴奋在神经元之间的传递', 640, 760, { size: 56, color: C.purple, alpha: seg(t, 13.8, 14.8) });
+        }
+        note(ctx, '（示意）');
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '突触的结构', dur: 38,
+      caps: [
+        [0.6, 4.8, '把两个神经元相接的地方放大'],
+        [5.0, 9.2, '轴突末梢膨大，形成{突触小体}'],
+        [9.4, 14.4, '小体内有{突触小泡}，泡内是{神经递质}'],
+        [14.6, 18.8, '突触小体与下一个神经元相对的膜'],
+        [19.0, 22.6, '叫{突触前膜}'],
+        [22.8, 27.4, '下一个神经元与之相对的膜，叫{突触后膜}'],
+        [27.6, 31.8, '两层膜之间的缝隙，叫{突触间隙}'],
+        [32.0, 37.4, '这三部分合起来，构成{突触}'],
+      ],
+      ev: [[1, 'whoosh', .5], [5.2, 'pop'], [9.6, 'pop'], [19.2, 'pop'], [23, 'pop'], [27.8, 'pop'], [32.2, 'ding']],
+      draw(ctx, u, t) {
+        const g = S24_G2;
+        if (t < 3.4) {
+          const a = Math.min(seg(t, .3, 1), 1 - seg(t, 2.6, 3.4));
+          const A = swgSynNeuron(ctx, 300, 480, 600, { alpha: a });
+          swgSynNeuron(ctx, A.nextX(16, 46), 480, 560, { color: C.teal, fill: C.tealL, noLeft: true, alpha: a });
+          hlBox(ctx, A.knob[0] - 50, 420, 140, 120, { color: C.orange, w: 5, alpha: a * seg(t, 1, 1.6) });
+        }
+        const a = seg(t, 2.8, 3.8);
+        const hl = t > 5 && t < 9.4 ? 'knob' : t > 9.4 && t < 14.4 ? 'ves' : t > 14.6 && t < 22.6 ? 'pre' : t > 22.8 && t < 27.4 ? 'post' : t > 27.6 && t < 31.8 ? 'gap' : null;
+        swgSynapse(ctx, g, { alpha: a, labels: ['knob', 'ves', 'nt', 'pre', 'post', 'gap'], labelK: s24K(t, [5.0, 9.4, 11.6, 19.0, 22.8, 27.6]), hl });
+        // 右侧卡片
+        if (t > 19.0) {
+          const c = seg(t, 19.0, 19.8);
+          card(ctx, 1420, 160, 440, 600, { title: '突触', titleFill: C.purpleL, alpha: c });
+          const rows = [['突触前膜', 19.0, C.purple], ['突触间隙', 27.6, C.orange], ['突触后膜', 22.8, C.teal]];
+          rows.forEach((r, i) => {
+            const b = seg(t, r[1], r[1] + .7); if (b <= 0) return;
+            txt(ctx, r[0], 1640, 290 + i * 90, { size: 38, bold: true, color: r[2], alpha: b });
+          });
+          if (t > 22.8) txt(ctx, '（细胞体膜或树突膜）', 1640, 560, { size: 26, color: C.sub, alpha: seg(t, 23.6, 24.4) });
+          if (t > 32.0) {
+            const b = seg(t, 32, 32.8);
+            line(ctx, 1500, 240, 1500, 520, { color: C.ink, w: 3, alpha: b });
+            line(ctx, 1500, 240, 1520, 240, { color: C.ink, w: 3, alpha: b });
+            line(ctx, 1500, 520, 1520, 520, { color: C.ink, w: 3, alpha: b });
+            tag(ctx, '合起来 = 突触', 1640, 660, { color: C.purple, size: 34, alpha: b });
+            hlBox(ctx, g.xPre - 40, g.cy - g.H - 120, g.xPost - g.xPre + 100, 2 * g.H + 200, { color: C.purple, w: 5, alpha: b });
+          }
+        }
+        note(ctx, '（示意）');
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '传递过程', dur: 46,
+      caps: [
+        [0.6, 4.6, '兴奋传到轴突末梢，突触小体兴奋'],
+        [4.8, 9.0, '突触小泡向突触前膜移动'],
+        [9.2, 13.6, '与前膜融合，以{胞吐}的方式释放神经递质'],
+        [13.8, 18.0, '神经递质经突触间隙{扩散}到后膜'],
+        [18.2, 22.6, '与突触后膜上的{受体}结合'],
+        [22.8, 27.4, '后膜对离子的通透性改变，如 Na⁺ 内流'],
+        [27.6, 32.0, '后膜电位变化，下一个神经元{兴奋}'],
+        [32.2, 37.0, '随后，神经递质与受体分开'],
+        [37.2, 42.0, '并迅速被{降解}或{回收}进细胞'],
+        [42.2, 45.6, '以免持续发挥作用'],
+      ],
+      ev: [[1, 'whoosh', .5], [9.6, 'bubble', .6], [18.4, 'click'], [23, 'zap', .4], [27.8, 'ding'], [37.4, 'swish', .5]],
+      draw(ctx, u, t) {
+        const g = S24_G3, tau = t < 3.0 ? -1 : S24_TAU3(t);
+        const st = swgSynState(g, tau);
+        const preExc = t < 3.0 ? seg(t, 2.6, 3.0) : 1 - seg(t, 20, 23);
+        const postV = t > 27.6 ? s24PostV(st.bound) : null;
+        const al = seg(t, .3, 1);
+        swgSynapse(ctx, g, { st, alpha: al, preExc, postV, labels: ['rec'], labelK: seg(t, 18.2, 18.8), hl: t > 18.2 && t < 22.6 ? 'rec' : null });
+        // 冲动沿轴突传来
+        if (t > .6 && t < 3.2) impulseDot(ctx, lerp(g.axL + 20, g.neckX + 20, seg(t, .6, 3.0, k => k)), g.cy, { alpha: vis(t, .6, 3.2, .2) });
+        if (t > .6 && t < 4.8) tag(ctx, '兴奋传到', g.axL + 140, g.cy - 90, { color: C.orange, size: 28, alpha: vis(t, .6, 4.8) });
+        // Na⁺ 内流（后膜上下两段）
+        if (t > 22.8 && t < 27.6) {
+          const b = vis(t, 22.8, 27.6), k = ((t - 22.8) * .55) % 1;
+          for (const y of [g.cy - g.H - 55, g.cy + g.H + 55]) {
+            arrow(ctx, g.xPost - 60, y, g.xPost + 80, y, { color: C.orange, w: 5, head: 20, alpha: b });
+            circle(ctx, lerp(g.xPost - 60, g.xPost + 70, k), y, 8, { fill: C.orange, color: null, alpha: b });
+            label(ctx, 'Na⁺', g.xPost + 92, y, { size: 28, bold: true, color: C.orange, align: 'left', alpha: b, pad: 4 });
+          }
+        }
+        if (t > 37.2 && t < 42.4) {
+          const b = vis(t, 37.2, 42.4);
+          label(ctx, '回收', g.xPre - 70, g.cy - g.H * .82, { size: 28, bold: true, color: C.purple, alpha: b });
+          label(ctx, '降解', g.cx - 60, g.cy + g.H + 150, { size: 28, bold: true, color: C.gray, alpha: b });
+        }
+        // 右侧步骤
+        card(ctx, 1320, 120, 560, 760, { title: '传递过程', titleFill: C.orangeL, alpha: al });
+        const steps = [['突触小泡移向前膜', 4.8], ['胞吐，释放神经递质', 9.2], ['扩散通过突触间隙', 13.8], ['与后膜上的受体结合', 18.2], ['后膜电位变化', 22.8], ['递质与受体分开', 32.2], ['被降解或回收', 37.2]];
+        steps.forEach((s, i) => {
+          const b = seg(t, s[1], s[1] + .7); if (b <= 0) return;
+          const nx = i + 1 < steps.length ? steps[i + 1][1] : 99;
+          const cur = t >= s[1] && t < nx;
+          const y = 240 + i * 90;
+          circle(ctx, 1370, y, 22, { fill: cur ? C.orange : C.gray, color: null, alpha: b });
+          txt(ctx, String(i + 1), 1370, y + 1, { size: 26, bold: true, color: '#FFFFFF', alpha: b });
+          txt(ctx, s[0], 1410, y, { size: 32, bold: cur, color: cur ? C.ink : C.sub, align: 'left', alpha: b });
+        });
+        note(ctx, '（示意，已放慢）');
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '信号的转换', dur: 22,
+      caps: [
+        [0.6, 4.6, '在突触处，信号的形式变了两次'],
+        [4.8, 9.2, '在突触前膜：{电信号}→{化学信号}'],
+        [9.4, 13.8, '在突触后膜：{化学信号}→{电信号}'],
+        [14.0, 21.4, '整个突触：电信号→化学信号→电信号'],
+      ],
+      ev: [[5, 'pop'], [9.6, 'pop'], [14.2, 'ding']],
+      draw(ctx, u, t) {
+        const g = S24_G4, al = seg(t, .3, 1);
+        const hl = t > 4.8 && t < 9.4 ? 'pre' : t > 9.4 && t < 14 ? 'post' : null;
+        swgSynapse(ctx, g, { alpha: al, hl, labels: ['pre', 'post'], labelK: 2 * al });
+        const bx = [420, 960, 1500], by = 760, bw = 330, bh = 110;
+        const boxes = [['电信号', C.purple, C.purpleL, 4.8], ['化学信号', C.orange, C.orangeL, 6.2], ['电信号', C.teal, C.tealL, 10.6]];
+        boxes.forEach((b, i) => {
+          const a = seg(t, b[3], b[3] + .7); if (a <= 0) return;
+          rect(ctx, bx[i] - bw / 2, by - bh / 2, bw, bh, { fill: b[2], color: b[1], w: 5, r: 18, alpha: a });
+          txt(ctx, b[0], bx[i], by, { size: 44, bold: true, color: b[1], alpha: a });
+        });
+        const arr = [[0, 5.5, '突触前膜', g.xPre], [1, 9.6, '突触后膜', g.xPost]];
+        arr.forEach(([i, t0, s, xm]) => {
+          const a = seg(t, t0, t0 + .7); if (a <= 0) return;
+          const x1 = bx[i] + bw / 2 + 12, x2 = bx[i + 1] - bw / 2 - 12;
+          arrow(ctx, x1, by, x2, by, { color: C.ink, w: 6, head: 26, alpha: a });
+          label(ctx, s, (x1 + x2) / 2, by - 50, { size: 28, bold: true, color: C.ink, alpha: a });
+          line(ctx, (x1 + x2) / 2, by - 76, xm + 4, g.cy + g.H + 40, { color: C.gray, w: 3, dash: DASHES[2], alpha: a });
+        });
+        if (t > 14.0) hlBox(ctx, bx[0] - bw / 2 - 24, by - bh / 2 - 90, bx[2] - bx[0] + bw + 48, bh + 114, { color: C.orange, w: 5, alpha: seg(t, 14, 14.8) });
+        note(ctx, '（示意）');
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '单向传递', dur: 30,
+      caps: [
+        [0.6, 4.8, '如果反过来，刺激突触后的神经元呢？'],
+        [5.0, 9.4, '兴奋传到突触后膜，却没有递质可以释放'],
+        [9.6, 14.0, '神经递质只存在于{突触小泡}中'],
+        [14.2, 18.6, '只能由{突触前膜}释放，作用于{突触后膜}'],
+        [18.8, 23.2, '所以兴奋在神经元之间只能{单向传递}'],
+        [23.4, 29.4, '从一个神经元的轴突，传到下一个神经元'],
+      ],
+      ev: [[1.4, 'zap', .6], [5.4, 'thud', .5], [9.8, 'pop'], [14.4, 'pop'], [19, 'ding'], [23.6, 'whoosh', .5]],
+      draw(ctx, u, t) {
+        const g = S24_G5, al = seg(t, .3, 1);
+        const vP = t < 1.4 ? -1 : apShape(t - 1.6, { rise: .8, fall: 6 });
+        const hl = t > 9.6 && t < 14 ? 'ves' : t > 14.2 && t < 18.6 ? ['pre', 'post'] : null;
+        swgSynapse(ctx, g, { alpha: al, postV: vP, hl, labels: ['ves', 'pre', 'post'], labelK: s24K(t, [9.6, 14.2, 14.6]) });
+        const sx = g.xPost + 250;
+        s24Stim(ctx, sx, g.cy - g.postH + 70, { alpha: seg(t, .6, 1.2) * (1 - seg(t, 18.8, 19.6)), flash: t > 1.4 && t < 2.4, len: 150 });
+        // 反方向：过不去
+        if (t > 5.0 && t < 18.8) {
+          const b = vis(t, 5.0, 18.8);
+          arrow(ctx, g.xPost + 110, g.cy + g.H + 140, g.xPre - 150, g.cy + g.H + 140, { color: C.red, w: 6, head: 26, dash: DASHES[1], alpha: b });
+          okMark(ctx, g.cx, g.cy + g.H + 140, false, { r: 30, alpha: b * seg(t, 6, 6.6) });
+          txt(ctx, '不能传回', g.xPre - 170, g.cy + g.H + 140, { size: 30, bold: true, color: C.red, align: 'right', alpha: b });
+        }
+        // 右侧卡片：原因
+        if (t > 9.6) {
+          const c = seg(t, 9.6, 10.4);
+          card(ctx, 1360, 150, 500, 470, { title: '原因', titleFill: C.redL, alpha: c });
+          const rows = [['递质只存在于突触小泡中', 9.6], ['只能由突触前膜释放', 14.2], ['作用于突触后膜', 15.4]];
+          rows.forEach((r, i) => txt(ctx, r[0], 1400, 270 + i * 90, { size: 32, align: 'left', alpha: seg(t, r[1], r[1] + .7) }));
+          if (t > 18.8) tag(ctx, '单向传递', 1610, 545, { color: C.purple, size: 36, alpha: seg(t, 18.8, 19.6) });
+        }
+        if (t > 18.8) {
+          const b = seg(t, 18.8, 19.6);
+          arrow(ctx, g.xPre - 150, g.cy + g.H + 140, g.xPost + 110, g.cy + g.H + 140, { color: C.green, w: 7, head: 30, alpha: b });
+          okMark(ctx, g.cx, g.cy + g.H + 140 - 50, true, { r: 26, alpha: b });
+        }
+        if (t > 23.4) {
+          const b = seg(t, 23.4, 24.2);
+          card(ctx, 1360, 660, 500, 200, { alpha: b });
+          txt(ctx, '轴突 → 突触小体', 1610, 720, { size: 32, bold: true, color: C.purple, alpha: b });
+          txt(ctx, '→ 下一个神经元', 1610, 800, { size: 32, bold: true, color: C.teal, alpha: b });
+        }
+        note(ctx, '（示意）');
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '突触延搁', dur: 26,
+      caps: [
+        [0.6, 4.6, '兴奋经过突触，要经过信号的转换'],
+        [4.8, 9.4, '比一比：距离相同，一路有突触，一路没有'],
+        [9.6, 14.4, '经过突触的那一路，兴奋{晚到}一些'],
+        [14.6, 19.0, '兴奋在突触处的传递比在神经纤维上慢'],
+        [19.2, 25.4, '这种现象叫{突触延搁}'],
+      ],
+      ev: [[S24_T0, 'zap', .5], [S24_T0 + S24_ARR1, 'tick'], [S24_T0 + S24_ARR2, 'tick'], [19.4, 'ding']],
+      draw(ctx, u, t) {
+        const al = seg(t, .3, 1), tt = t - S24_T0;
+        const y1 = 280, y2 = 610;
+        swgSynNeuron(ctx, 240, y1, 1400, { alpha: al });
+        const A = swgSynNeuron(ctx, 240, y2, 640, { alpha: al });
+        swgSynNeuron(ctx, A.nextX(16, 46), y2, 600, { color: C.teal, fill: C.tealL, noLeft: true, alpha: al });
+        txt(ctx, '无突触', 560, y1 - 60, { size: 30, bold: true, color: C.sub, align: 'left', alpha: al });
+        txt(ctx, '有一个突触', 560, y2 - 60, { size: 30, bold: true, color: C.sub, align: 'left', alpha: al });
+        for (const [y, s1, s2] of [[y1, 'a', 'b'], [y2, 'a′', 'b′']]) {
+          s24Probe(ctx, S24_XA, y - 12, s1, { alpha: al });
+          s24Probe(ctx, S24_XB, y - 12, s2, { alpha: al });
+        }
+        if (t > 4.8) {
+          const b = seg(t, 4.8, 5.4);
+          line(ctx, S24_XA, y1 + 110, S24_XB, y1 + 110, { color: C.gray, w: 3, alpha: b });
+          line(ctx, S24_XA, y2 + 110, S24_XB, y2 + 110, { color: C.gray, w: 3, alpha: b });
+          for (const y of [y1 + 110, y2 + 110]) { line(ctx, S24_XA, y - 14, S24_XA, y + 14, { color: C.gray, w: 3, alpha: b }); line(ctx, S24_XB, y - 14, S24_XB, y + 14, { color: C.gray, w: 3, alpha: b }); }
+          label(ctx, '距离相同', 1210, y1 + 110, { size: 28, color: C.sub, alpha: b });
+          label(ctx, '距离相同', 1210, y2 + 110, { size: 28, color: C.sub, alpha: b });
+        }
+        if (tt > 0) {
+          const x1 = Math.min(S24_XB, S24_XA + S24_V * tt), x2 = s24Track2X(tt);
+          impulseDot(ctx, x1, y1);
+          const inDelay = x2 === S24_KX && tt < S24_ARR2;
+          impulseDot(ctx, x2, y2, { alpha: inDelay ? .55 + .45 * Math.abs(Math.sin(t * 4)) : 1 });
+          if (inDelay || (tt > (S24_KX - S24_XA) / S24_V && tt < (S24_KX - S24_XA) / S24_V + S24_D + .6)) label(ctx, '信号转换', S24_KX + 40, y2 - 100, { size: 28, bold: true, color: C.orange });
+          if (tt >= S24_ARR1) tag(ctx, '先到', S24_XB + 120, y1, { color: C.green, size: 30, alpha: seg(tt, S24_ARR1, S24_ARR1 + .4) });
+          if (tt >= S24_ARR2) tag(ctx, '晚到', S24_XB + 120, y2, { color: C.red, size: 30, alpha: seg(tt, S24_ARR2, S24_ARR2 + .4) });
+        }
+        // 时间轴（示意）
+        if (t > 9.6) {
+          const b = seg(t, 9.6, 10.4), X = s => 360 + s * 220, y = 850;
+          arrow(ctx, X(0) - 10, y, X(5.4), y, { color: C.axis, w: 3.5, head: 18, alpha: b });
+          txt(ctx, '时间（示意）', X(5.4) + 10, y, { size: 26, color: C.sub, align: 'left', alpha: b });
+          txt(ctx, '出发', X(0), y + 36, { size: 26, color: C.sub, alpha: b });
+          line(ctx, X(0), y - 12, X(0), y + 12, { color: C.axis, w: 3, alpha: b });
+          dot(ctx, X(S24_ARR1), y, 11, { fill: C.green, color: null, alpha: b });
+          dot(ctx, X(S24_ARR2), y, 11, { fill: C.red, color: null, alpha: b });
+          txt(ctx, 'b 到达', X(S24_ARR1), y + 36, { size: 26, color: C.green, bold: true, alpha: b });
+          txt(ctx, 'b′ 到达', X(S24_ARR2), y + 36, { size: 26, color: C.red, bold: true, alpha: b });
+          if (t > 19.2) {
+            const c = seg(t, 19.2, 20);
+            line(ctx, X(S24_ARR1), y - 30, X(S24_ARR2), y - 30, { color: C.orange, w: 5, alpha: c });
+            line(ctx, X(S24_ARR1), y - 42, X(S24_ARR1), y - 18, { color: C.orange, w: 4, alpha: c });
+            line(ctx, X(S24_ARR2), y - 42, X(S24_ARR2), y - 18, { color: C.orange, w: 4, alpha: c });
+            txt(ctx, '突触延搁', (X(S24_ARR1) + X(S24_ARR2)) / 2, y - 62, { size: 30, bold: true, color: C.orange, alpha: c });
+          }
+        }
+        note(ctx, '（示意，时间已放大）');
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '规范表述', dur: 22,
+      caps: [
+        [0.6, 4.6, '突触由突触前膜、突触间隙、突触后膜构成'],
+        [4.8, 9.0, '递质经胞吐释放，扩散后与受体结合'],
+        [9.2, 13.2, '信号转换：电信号→化学信号→电信号'],
+        [13.4, 17.6, '兴奋在神经元之间只能{单向传递}'],
+        [17.8, 21.6, '传递速度比在神经纤维上慢'],
+      ],
+      ev: [[.8, 'pop'], [5, 'pop'], [9.4, 'pop'], [13.6, 'pop'], [18, 'ding']],
+      draw(ctx, u, t) {
+        card(ctx, 200, 120, 1520, 760, { title: '兴奋在神经元之间的传递', titleFill: C.purpleL, alpha: seg(t, .3, 1) });
+        const rows = [
+          ['结构', '突触前膜、突触间隙、突触后膜', C.purple],
+          ['过程', '递质经胞吐释放 → 扩散 → 与受体结合', C.orange],
+          ['信号', '电信号 → 化学信号 → 电信号', C.teal],
+          ['方向', '单向：递质只能由前膜释放，作用于后膜', C.red],
+          ['速度', '比在神经纤维上慢（突触延搁）', C.green],
+        ];
+        const t0 = [.6, 4.8, 9.2, 13.4, 17.8];
+        rows.forEach((r, i) => {
+          const a = seg(t, t0[i], t0[i] + .8); if (a <= 0) return;
+          const y = 250 + i * 130;
+          tag(ctx, r[0], 300, y, { color: r[2], size: 34, alpha: a, align: 'left' });
+          txt(ctx, r[1], 470, y, { size: 40, bold: true, align: 'left', alpha: a });
+        });
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '例子检验', dur: 28,
+      caps: [
+        [0.6, 4.8, '考考你：三个神经元依次相连'],
+        [5.0, 9.4, '在中间神经元轴突上的 c 点给刺激'],
+        [9.6, 14.0, 'a、b、d 三点中，哪些能检测到兴奋？'],
+        [14.2, 18.6, 'b 与 c 在同一个神经元上，能检测到'],
+        [18.8, 23.0, '兴奋经突触传到 d，也能检测到'],
+        [23.2, 27.6, 'a 检测不到：兴奋不能逆着突触传回'],
+      ],
+      ev: [[6, 'zap', .6], [15.8, 'ding', .6], [21.9, 'ding', .6], [23.6, 'thud', .5]],
+      draw(ctx, u, t) {
+        const al = seg(t, .3, 1), y = S24_Y8;
+        const n2hl = t > 14.2 ? 'all' : null;
+        swgSynNeuron(ctx, S24_N1, y, 420, { alpha: al });
+        swgSynNeuron(ctx, S24_N2, y, 520, { color: C.teal, fill: C.tealL, noLeft: true, alpha: al, hl: n2hl });
+        swgSynNeuron(ctx, S24_N3, y, 360, { color: C.blue, fill: C.blueL, noLeft: true, alpha: al, hl: t > 21.8 ? 'all' : null });
+        txt(ctx, '①', S24_N1, y + 110, { size: 34, bold: true, color: C.purple, alpha: al });
+        txt(ctx, '②', S24_N2, y + 110, { size: 34, bold: true, color: C.teal, alpha: al });
+        txt(ctx, '③', S24_N3, y + 110, { size: 34, bold: true, color: C.blue, alpha: al });
+        s24Probe(ctx, S24_PA, y - 12, 'a', { alpha: seg(t, 1, 1.6) });
+        s24Probe(ctx, S24_PB, y - 12, 'b', { alpha: seg(t, 1, 1.6) });
+        s24Probe(ctx, S24_PD, y - 12, 'd', { alpha: seg(t, 1, 1.6) });
+        s24Stim(ctx, S24_PC, y - 12, { alpha: seg(t, 5, 5.6), flash: t > 6 && t < 7, text: '刺激 c', len: 130 });
+        if (t > 9.6 && t < 14.2) {
+          const b = vis(t, 9.6, 14.2);
+          for (const x of [S24_PA, S24_PB, S24_PD]) txt(ctx, '？', x, y - 130, { size: 48, bold: true, color: C.orange, alpha: b });
+          txt(ctx, '想一想，再往下看', 960, 720, { size: 40, bold: true, color: C.sub, alpha: b });
+        }
+        // 向左：c → b → 细胞体，到前一个突触为止
+        if (t > 14.2 && t < 18.8) {
+          const x = lerp(S24_PC, S24_N2 - 40, seg(t, 14.2, 16.4, k => k));
+          impulseDot(ctx, x, y, { alpha: vis(t, 14.2, 18.8, .3) });
+        }
+        // 向右：c → 突触小体 → 停顿 → ③
+        if (t > 14.2 && t < 23.2) {
+          const kx = S24_N2 + 520 + 18;
+          const x = t < 18.8 ? lerp(S24_PC, kx, seg(t, 14.2, 15.2, k => k)) : t < 20.8 ? kx : lerp(kx + 84, S24_N3 + 360, seg(t, 20.8, 22.6, k => k));
+          impulseDot(ctx, x, y, { alpha: vis(t, 14.2, 23.2, .3) * (t > 18.8 && t < 20.8 ? .55 + .45 * Math.abs(Math.sin(t * 4)) : 1) });
+        }
+        if (t > 15.8) okMark(ctx, S24_PB, y - 150, true, { r: 26, alpha: seg(t, 15.8, 16.4) });
+        if (t > 21.9) okMark(ctx, S24_PD, y - 150, true, { r: 26, alpha: seg(t, 21.9, 22.5) });
+        if (t > 23.2) {
+          const b = seg(t, 23.2, 24);
+          okMark(ctx, S24_PA, y - 150, false, { r: 26, alpha: b });
+          const jx = S24_N1 + 420 + 18 + 30;
+          arrow(ctx, S24_N2 - 30, y + 180, jx - 120, y + 180, { color: C.red, w: 5, head: 24, dash: DASHES[1], alpha: b });
+          okMark(ctx, jx - 10, y + 180, false, { r: 24, alpha: b });
+          txt(ctx, '兴奋不能从 ② 传回 ①', 960, 760, { size: 38, bold: true, color: C.red, alpha: b });
+        }
+        if (t > 18.8 && t < 23.2) txt(ctx, '经过突触：稍有延搁', 960, 760, { size: 38, bold: true, color: C.teal, alpha: vis(t, 18.8, 23.2) });
+        note(ctx, '（示意）');
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 28,
+      caps: [
+        [0.6, 4.8, '错误一：神经递质进入下一个神经元？'],
+        [5.0, 9.2, '不对！递质与{受体}结合，并不进入细胞'],
+        [9.6, 13.8, '错误二：递质靠{主动运输}释放出来？'],
+        [14.0, 18.4, '不对！是{胞吐}，需要消耗能量'],
+        [18.8, 23.0, '错误三：递质一定使下一个神经元兴奋？'],
+        [23.2, 27.6, '不一定，也可能使它受到{抑制}'],
+      ],
+      ev: [[.8, 'pop'], [5.2, 'tick'], [9.8, 'pop'], [14.2, 'tick'], [19, 'pop'], [23.4, 'tick']],
+      draw(ctx, u, t) {
+        const g = S24_G9;
+        if (t < 9.4) {
+          const al = vis(t, 0, 9.4);
+          ctx.save(); ctx.globalAlpha *= al;
+          tag(ctx, '错误一', 140, 130, { color: C.red, size: 32, align: 'left' });
+          swgSynapse(ctx, g, { st: swgSynState(g, 2.6), labels: ['rec'], labelK: seg(t, 5, 5.6), hl: t > 5 ? 'rec' : null });
+          if (t < 5.0) {
+            const b = seg(t, 1.2, 1.8);
+            curveArrow(ctx, [g.xPost - 6, g.rec[1].y], [g.xPost + 120, g.rec[1].y - 120], [g.xPost + 260, g.rec[1].y - 10], { color: C.red, w: 5, dash: DASHES[1], alpha: b });
+            okMark(ctx, g.xPost + 180, g.rec[1].y - 150, false, { r: 30, alpha: b });
+          } else {
+            const b = seg(t, 5, 5.8);
+            okMark(ctx, 1500, 300, true, { r: 30, alpha: b });
+            txt(ctx, '与受体结合', 1560, 300, { size: 34, bold: true, color: C.green, align: 'left', alpha: b });
+            txt(ctx, '不进入细胞', 1560, 370, { size: 34, bold: true, color: C.green, align: 'left', alpha: b });
+          }
+          ctx.restore();
+        } else if (t < 18.6) {
+          const al = vis(t, 9.4, 18.6);
+          ctx.save(); ctx.globalAlpha *= al;
+          tag(ctx, '错误二', 140, 130, { color: C.red, size: 32, align: 'left' });
+          swgSynapse(ctx, g, { st: swgSynState(g, 1.25), hl: t > 14 ? 'pre' : null, labels: ['pre'], labelK: 1 });
+          if (t < 14.0) {
+            txt(ctx, '主动运输？', 1560, 300, { size: 40, bold: true, color: C.red, alpha: seg(t, 10, 10.6) });
+            okMark(ctx, 1560, 390, false, { r: 30, alpha: seg(t, 11, 11.6) });
+          } else {
+            const b = seg(t, 14, 14.8);
+            tag(ctx, '胞吐', 1560, 300, { color: C.green, size: 40, alpha: b });
+            txt(ctx, '需要消耗能量', 1560, 390, { size: 32, bold: true, color: C.green, alpha: b });
+            txt(ctx, '（线粒体供能）', 1560, 450, { size: 28, color: C.sub, alpha: b });
+          }
+          ctx.restore();
+        } else {
+          const a0 = seg(t, 18.6, 19.4);
+          tag(ctx, '错误三', 140, 130, { color: C.red, size: 32, align: 'left', alpha: a0 });
+          txt(ctx, '递质一定使下一个神经元兴奋？', 960, 220, { size: 46, bold: true, alpha: a0 });
+          if (t > 23.2) {
+            const b = seg(t, 23.2, 24), b2 = seg(t, 24, 24.8);
+            card(ctx, 260, 330, 620, 440, { title: '兴奋性递质', titleFill: C.orangeL, alpha: b });
+            txt(ctx, '下一个神经元', 570, 500, { size: 36, alpha: b });
+            txt(ctx, '兴奋', 570, 600, { size: 48, bold: true, color: C.orange, alpha: b });
+            card(ctx, 1040, 330, 620, 440, { title: '抑制性递质', titleFill: C.blueL, alpha: b2 });
+            txt(ctx, '下一个神经元', 1350, 500, { size: 36, alpha: b2 });
+            txt(ctx, '受到抑制', 1350, 600, { size: 48, bold: true, color: C.blue, alpha: b2 });
+            txt(ctx, '（更难产生兴奋）', 1350, 690, { size: 28, color: C.sub, alpha: b2 });
+          } else okMark(ctx, 960, 500, false, { r: 50, alpha: seg(t, 20.5, 21.1) });
+        }
+        note(ctx, '（示意）');
+      },
+    },
+    /* 10 ----------------------------------------------------------- */
+    {
+      name: '小结', dur: 16,
+      caps: [
+        [0.6, 4.4, '突触由前膜、间隙、后膜三部分构成'],
+        [4.6, 8.4, '递质经胞吐释放，与后膜上的受体结合'],
+        [8.6, 12.0, '电信号→化学信号→电信号'],
+        [12.2, 15.6, '兴奋在突触处{单向传递}，而且较慢'],
+      ],
+      ev: [[.8, 'chime']],
+      draw(ctx, u, t) {
+        title(ctx, '兴奋在神经元之间的传递', 960, 170, { size: 60, color: C.purple, alpha: seg(t, .3, 1) });
+        const items = [['突触：突触前膜 + 突触间隙 + 突触后膜', C.purple], ['递质经胞吐释放，与后膜上的受体结合', C.orange], ['电信号 → 化学信号 → 电信号', C.teal], ['单向传递，且比在神经纤维上慢', C.red]];
+        const t0 = [.6, 4.6, 8.6, 12.2];
+        items.forEach((it, i) => {
+          const a = seg(t, t0[i], t0[i] + .8); if (a <= 0) return;
+          const y = 330 + i * 120;
+          circle(ctx, 360, y, 28, { fill: it[1], color: null, alpha: a });
+          txt(ctx, String(i + 1), 360, y + 1, { size: 30, bold: true, color: '#FFFFFF', alpha: a });
+          txt(ctx, it[0], 420, y, { size: 42, bold: true, align: 'left', alpha: a });
+        });
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: '突触传递演示', hint: '点按钮刺激突触前或突触后的神经元；切换递质类型、阻断受体、让递质不能被清除，看突触后膜怎样变化（示意，已放慢）',
+    controls: [
+      { key: 'type', label: '递质类型', type: 'select', options: [['exc', '兴奋性递质'], ['inh', '抑制性递质']], value: 'exc' },
+      { key: 'block', label: '药物占据受体', type: 'toggle', value: false },
+      { key: 'noClear', label: '递质不能被降解或回收', type: 'toggle', value: false },
+      { key: 'spd', label: '播放速度', min: .5, max: 1.5, step: .1, value: 1, fmt: v => fmtFixed(v, 1) + '×' },
+    ],
+    buttons: [
+      { label: '刺激突触前神经元', action(P, S) { S.pre = S.t; S.hist = []; return S; } },
+      { label: '刺激突触后神经元', action(P, S) { S.post = S.t; S.hist = []; return S; } },
+      { label: '全部复位', action(P, S) { return { t: 0, pre: null, post: null, hist: [] }; } },
+    ],
+    init(P) { return { t: 0, pre: -0.2, post: null, hist: [] }; },
+    update(P, S, dt) {
+      S.t += Math.min(dt, .1) * P.spd;
+      const pv = S.pre == null ? -1 : apShape(S.t - S.pre - S24_TRAVEL, S24_AP);
+      S.hist.push([S.t, pv, s24SbPost(P, S, S.t).v]);
+      while (S.hist.length && S.t - S.hist[0][0] > S24_WIN) S.hist.shift();
+      return S;
+    },
+    draw(ctx, P, S) {
+      const g = S24_SB, t = S.t;
+      const tauPre = S.pre == null ? -1 : t - S.pre - S24_TRAVEL;
+      const pr = s24SbPost(P, S, t);
+      const preExc = tauPre >= 0 && tauPre < 2.4 ? 1 - clamp((tauPre - 1.6) / .8) : 0;
+      swgSynapse(ctx, g, { st: pr.st, preExc, postV: pr.v, block: !!P.block, labels: ['knob', 'ves', 'pre', 'post', 'rec'] });
+      if (S.pre != null && t - S.pre >= 0 && t - S.pre < S24_TRAVEL) impulseDot(ctx, lerp(g.axL + 20, g.neckX + 20, (t - S.pre) / S24_TRAVEL), g.cy);
+      if (S.post != null && t - S.post < 1.2) s24Stim(ctx, g.xPost + 230, g.cy - g.postH + 60, { flash: true, alpha: 1 - (t - S.post) / 1.2, len: 120 });
+      // 读数卡
+      card(ctx, 1340, 100, 520, 500, { title: '突触后膜' });
+      const v = pr.v, nb = pr.st ? Math.round(pr.st.bound * g.rec.length) : 0;
+      txt(ctx, v > 0 ? '内正外负（兴奋）' : v < -1.05 ? '内负外正，更负（抑制）' : '内负外正', 1600, 220, { size: 32, bold: true, color: v > 0 ? C.red : C.blue });
+      txt(ctx, '与递质结合的受体：' + nb + ' / ' + g.rec.length, 1600, 300, { size: 30 });
+      const msg = P.block ? ['受体被药物占据，', '递质无法结合，兴奋传不过去'] :
+        P.noClear ? ['递质不能被清除，', '持续作用于突触后膜'] :
+        P.type === 'inh' ? ['抑制性递质：', '后膜更难产生兴奋'] : ['刺激突触后神经元时，', '兴奋不能传回突触前'];
+      txt(ctx, msg[0], 1600, 410, { size: 28, color: C.sub });
+      txt(ctx, msg[1], 1600, 460, { size: 28, color: C.sub });
+      txt(ctx, '（示意）', 1600, 545, { size: 26, color: C.sub });
+      // 曲线
+      const ax = s24Axes(240, 700, 1080, 180, [0, S24_WIN], [-1.5, 1]);
+      ax.draw2(ctx, '膜电位（示意）');
+      const t0 = t - S24_WIN;
+      const p1 = S.hist.map(h => ax.P([h[0] - t0, h[1]])), p2 = S.hist.map(h => ax.P([h[0] - t0, h[2]]));
+      if (p1.length > 1) ax.clip(ctx, () => { poly(ctx, p1, { color: C.purple, w: 5 }); poly(ctx, p2, { color: C.teal, w: 5, dash: DASHES[1] }); });
+      line(ctx, 1400, 740, 1470, 740, { color: C.purple, w: 5 });
+      txt(ctx, '突触小体', 1490, 740, { size: 28, color: C.purple, align: 'left', bold: true });
+      line(ctx, 1400, 820, 1470, 820, { color: C.teal, w: 5, dash: DASHES[1] });
+      txt(ctx, '突触后膜', 1490, 820, { size: 28, color: C.teal, align: 'left', bold: true });
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

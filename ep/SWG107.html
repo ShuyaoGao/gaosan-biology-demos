@@ -1,0 +1,654 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>观察蝗虫精母细胞减数分裂装片 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG107 观察蝗虫精母细胞减数分裂装片（高中生物学 · 必修2 第2章第1节 探究·实践）
+ * 结构：问题引入 → 为什么选雄性动物的精巢 → 材料与步骤 → 低倍镜找分裂细胞 → 判断依据 → 减数分裂Ⅰ各时期
+ *       → 减数分裂Ⅱ各时期 → 例子检验 → 常见错误 → 小结
+ * 衔接：减数分裂过程（示意图）在 SWG004 讲过；高倍镜操作在 SWG104 讲过；装片观察画风同 SWG054（根尖有丝分裂）。
+ *       橡皮泥建模（SWG-E15）在 SWG126，这里不讲。
+ * 细胞画面：engine/kit/90-SWG107.js（lcmCell / lcmField，染色后的样子，示意）；只画 3 对同源染色体（2N = 6，示意，
+ *       真实蝗虫的染色体更多）。第 1 段示意图复用 90-SWG004.js 的 meiosisCellP，蝗虫复用 90-SWC031.js 的 swcGrasshopper。
+ * 真算：各细胞的染色体数、有无同源染色体、有无染色单体由 lcmInfo 按规则给出；画面里的染色体条数与之一致（N = 3）。 */
+
+/* ---------- 共用 ---------- */
+const S107_N = 3;                                           // 示意：3 对同源染色体
+const S107_COL = { P1: C.blue, M1: C.orange, A1: C.green, T1: C.purple, P2: C.blue, M2: C.orange, A2: C.green, T2: C.purple, SD: C.brown, MM: C.red, MA: C.red, IN: C.gray };
+/** 段内时间 → 值：K = [[t, v]…]，段间缓动 */
+function s107K(t, K) {
+  if (t <= K[0][0]) return K[0][1];
+  for (let i = 1; i < K.length; i++) if (t <= K[i][0]) return lerp(K[i - 1][1], K[i][1], easeIO((t - K[i - 1][0]) / (K[i][0] - K[i - 1][0])));
+  return K[K.length - 1][1];
+}
+/* 第 1、4 段：整片视野（成团的细胞：左上初级精母细胞，右上次级精母细胞，左下精细胞，右下精子，中央精原细胞） */
+const S107_F4 = lcmField(1074, { R: 540, fixed: [{ x: -250, y: -175, r: 47, st: 'M1', rot: 0.1 }] });
+const S107_F4T = 0;                                                // 要移到视野中央的分裂细胞
+const S107_F4C = [S107_F4.cells[S107_F4T].x, S107_F4.cells[S107_F4T].y];
+/* 第 6 段：初级精母细胞那一团（高倍） */
+const S107_F6 = lcmField(1076, { R: 300, patches: [{ c: [0, 0], r: 44, st: [['P1', 5], ['M1', 2]] }],
+  fixed: [{ x: -60, y: -56, r: 46, st: 'P1', rot: 0.2 }, { x: 60, y: -58, r: 46, st: 'M1', rot: -0.1 }, { x: -62, y: 62, r: 44, st: 'A1', rot: 0.1 }, { x: 64, y: 60, r: 44, st: 'T1', rot: -0.15 }] });
+const S107_F6I = [0, 1, 2, 3];
+/* 第 7 段：次级精母细胞那一团（高倍） */
+const S107_F7 = lcmField(1077, { R: 300, patches: [{ c: [0, 0], r: 34, st: [['P2', 3], ['M2', 2], ['SD', 1]] }],
+  fixed: [{ x: -46, y: -44, r: 35, st: 'P2', rot: 0.3 }, { x: 46, y: -46, r: 35, st: 'M2', rot: -0.1 }, { x: -48, y: 48, r: 34, st: 'A2', rot: 0.1 }, { x: 50, y: 46, r: 34, st: 'T2', rot: -0.2 }] });
+const S107_F7I = [0, 1, 2, 3];
+/* 第 8 段：例子（甲乙丙丁）的判断结果由规则给出 */
+const S107_EX = ['M1', 'M2', 'A1', 'A2'].map(st => ({ st, info: lcmInfo(st, S107_N) }));
+/* 沙盒随机抽题用的时期 */
+const S107_QUIZ = ['P1', 'M1', 'A1', 'T1', 'P2', 'M2', 'A2', 'T2', 'MM', 'MA'];
+
+/** 显微镜视野：在 microscopeView 里画 lcmField。k 放大系数，c 视野中心对应的装片点 */
+function s107View(ctx, F, cx, cy, R, k, c, o = {}) {
+  microscopeView(ctx, cx, cy, R, g => {
+    lcmFieldDraw(g, F, cx, cy, { k, c, view: R, hl: o.hl, L: 24 });
+    if (o.dim) { g.save(); g.globalAlpha = o.dim; g.fillStyle = C.gray; g.fillRect(cx - R, cy - R, 2 * R, 2 * R); g.restore(); }
+  }, { alpha: o.alpha, label: o.label });
+}
+/** 视野里某细胞的屏幕坐标 */
+function s107Pos(F, i, cx, cy, k, c) { const cl = F.cells[i]; return [cx + (cl.x - c[0]) * k, cy + (cl.y - c[1]) * k, cl.r * k]; }
+/** 装片（俯视示意） */
+function s107Slide(ctx, x, y, a = 1) {
+  ctx.save(); ctx.globalAlpha *= a;
+  rect(ctx, x - 330, y - 100, 660, 200, { fill: chemMix('#FFFFFF', C.tealL, 0.5), color: C.teal, w: 4, r: 6 });
+  rect(ctx, x - 250, y - 100, 160, 200, { fill: C.grayL, color: C.gray, w: 3 });
+  txt(ctx, '标签', x - 170, y, { size: 28, color: C.sub, bold: true });
+  rect(ctx, x - 40, y - 86, 172, 172, { fill: chemMix('#FFFFFF', C.blueL, 0.4), color: C.blue, w: 3 });
+  ctx.beginPath(); ctx.ellipse(x + 46, y, 52, 30, 0.4, 0, Math.PI * 2); ctx.fillStyle = chemMix(C.purpleL, C.purple, 0.45); ctx.fill();
+  ctx.restore();
+}
+
+const EPISODE = {
+  id: 'SWG107', title: '观察蝗虫精母细胞减数分裂装片', subtitle: '先低倍找细胞，再高倍认时期',
+  subject: '生物学', stage: '高中', grade: '高一·必修2', outline: 'SWG-E14',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）·必修 2 遗传与进化 3.2.1：阐明减数分裂产生染色体数量减半的精细胞或卵细胞……；教学提示：观察蝗虫精母细胞减数分裂固定装片（待核）',
+  music: { seed: 107 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 20,
+      caps: [
+        [0.6, 4.4, '之前用{示意图}学过减数分裂的各个时期'],
+        [4.6, 8.6, '真实的细胞里，也能看到这些时期吗？'],
+        [8.8, 13.2, '去哪里找正在减数分裂的细胞？'],
+        [13.4, 19.4, '今天观察{蝗虫精母细胞减数分裂装片}'],
+      ],
+      ev: [[1.0, 'pop'], [4.8, 'whoosh', .5], [9.0, 'swish', .6], [13.6, 'chime']],
+      draw(ctx, u, t) {
+        note(ctx, '（示意）');
+        const A = vis(t, 0.4, 8.7, 0.5);
+        if (A > 0) {
+          ctx.save(); ctx.globalAlpha *= A;
+          [[1.6, '前期Ⅰ'], [2.6, '中期Ⅰ'], [3.6, '后期Ⅰ'], [6.6, '中期Ⅱ']].forEach(([p, s], i) => {
+            const a = seg(t, 0.6 + i * 0.3, 1.1 + i * 0.3); if (a <= 0) return;
+            const x = 250 + i * 330;
+            meiosisCellP(ctx, x, 330, i === 3 ? 70 : 95, p, { n: 4, alpha: a });
+            txt(ctx, s, x, 480, { size: 32, bold: true, alpha: a });
+          });
+          tag(ctx, '示意图', 250, 120, { color: C.gray, size: 30, alpha: seg(t, 1.5, 2.2) });
+          if (t > 4.6) {
+            const b = seg(t, 4.6, 5.4);
+            s107View(ctx, S107_F4, 760, 730, 150, 0.55, [-200, -150], { alpha: b });
+            txt(ctx, '显微镜下？', 980, 730, { size: 40, bold: true, color: C.purple, alpha: b, align: 'left' });
+          }
+          ctx.restore();
+        }
+        if (t > 8.8) {
+          const a = seg(t, 8.8, 9.6);
+          const g = swcGrasshopper(ctx, 470, 470, 560, { dir: 1, alpha: a });
+          txt(ctx, '雄性蝗虫（示意）', 470, 720, { size: 32, bold: true, alpha: a });
+          if (t > 10.4) {
+            const b = seg(t, 10.4, 11.2), ab = g.abdomen;
+            ctx.save(); ctx.globalAlpha *= b;
+            ctx.beginPath(); ctx.ellipse(ab[0] - 20, ab[1] - 8, 70, 26, 0.08, 0, Math.PI * 2);
+            ctx.fillStyle = C.orangeL; ctx.fill(); ctx.strokeStyle = C.orange; ctx.lineWidth = 4; ctx.stroke();
+            ctx.restore();
+            leaderLabel(ctx, '精巢', ab[0] - 20, ab[1] - 30, ab[0] - 60, 220, { size: 32, color: C.orange, bold: true, alpha: b, align: 'right' });
+          }
+          if (t > 13.4) {
+            const b = seg(t, 13.4, 14.2);
+            arrow(ctx, 860, 470, 1020, 470, { color: C.orange, w: 5, alpha: b });
+            s107View(ctx, S107_F4, 1360, 450, 300, 0.62, [0, 0], { alpha: b });
+            txt(ctx, '精巢装片（低倍，示意）', 1360, 800, { size: 30, bold: true, color: C.purple, alpha: b });
+          }
+        }
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '为什么选雄性动物的精巢', dur: 34,
+      caps: [
+        [0.6, 5.0, '减数分裂发生在{有性生殖器官}里'],
+        [5.2, 9.6, '为什么选{雄性}动物的{精巢}，不选卵巢？'],
+        [9.8, 14.4, '①精巢里形成的精子{数量多}，远多于卵细胞'],
+        [14.6, 19.4, '容易找到处于各个时期的分裂细胞'],
+        [19.6, 24.6, '②多数动物卵巢中，减数分裂{没有进行彻底}'],
+        [24.8, 29.6, '与精子结合时，才完成{减数分裂Ⅱ}'],
+        [29.8, 33.6, '蝗虫精母细胞的染色体{较大}、{数目较少}'],
+      ],
+      ev: [[1.0, 'pop'], [5.4, 'tick'], [10.0, 'pop'], [19.8, 'pop'], [25.0, 'tick'], [30.0, 'ding', .6]],
+      draw(ctx, u, t) {
+        note(ctx, '（示意）');
+        const a0 = seg(t, 0.4, 1.0);
+        // 两栏：精巢 | 卵巢
+        card(ctx, 80, 110, 860, 660, { title: '雄性：精巢', titleFill: C.blueL, alpha: a0 });
+        card(ctx, 980, 110, 860, 660, { title: '雌性：卵巢', titleFill: C.pinkL, alpha: a0 });
+        if (t > 5.2 && t < 9.8) {
+          const b = vis(t, 5.2, 9.8);
+          txt(ctx, '选它', 510, 440, { size: 44, bold: true, color: C.blue, alpha: b });
+          txt(ctx, '不选它？', 1410, 440, { size: 44, bold: true, color: C.sub, alpha: b });
+        }
+        // ① 精巢：1 个初级精母细胞 → 4 个精细胞 → 4 个精子；视野里大量分裂细胞
+        if (t > 9.8) {
+          const b = seg(t, 9.8, 10.6);
+          ctx.save(); ctx.globalAlpha *= b;
+          lcmCell(ctx, 170, 300, 46, 'M1', { L: 30 });
+          arrow(ctx, 232, 300, 300, 300, { color: C.ink, w: 4 });
+          for (let i = 0; i < 4; i++) sperm(ctx, 420 + (i % 2) * 190, 245 + (i >> 1) * 110, { s: 40, t });
+          txt(ctx, '1 个初级精母细胞 → 4 个精子', 510, 420, { size: 30, bold: true });
+          txt(ctx, '精巢里不断形成大量精子', 510, 470, { size: 30, color: C.blue, bold: true });
+          ctx.restore();
+          if (t > 14.6) {
+            const c = seg(t, 14.6, 15.4);
+            s107View(ctx, S107_F4, 330, 630, 115, 0.95, [-200, -150], { alpha: c });
+            txt(ctx, '视野里：许多细胞', 480, 610, { size: 30, bold: true, color: C.blue, alpha: c, align: 'left' });
+            txt(ctx, '处在不同的时期', 480, 660, { size: 30, bold: true, color: C.blue, alpha: c, align: 'left' });
+          }
+        }
+        // ② 卵巢：减数分裂没有进行彻底
+        if (t > 19.6) {
+          const b = seg(t, 19.6, 20.4);
+          ctx.save(); ctx.globalAlpha *= b;
+          txt(ctx, '1 个初级卵母细胞 → 1 个卵细胞', 1410, 230, { size: 30, bold: true });
+          txt(ctx, '（另有极体）数量少得多', 1410, 278, { size: 28, color: C.sub });
+          const steps = [['卵巢中：减数分裂停在中途', C.ink], ['排出：初级或次级卵母细胞', C.ink], ['与精子结合时', C.pink], ['才完成减数分裂Ⅱ', C.pink]];
+          const T0 = [20.0, 21.6, 25.0, 26.2];
+          steps.forEach(([s, col], i) => {
+            const d = seg(t, T0[i], T0[i] + 0.6);
+            const y = 370 + i * 96;
+            rect(ctx, 1110, y - 34, 600, 68, { fill: i >= 2 ? C.pinkL : C.grayL, color: col, w: 3, r: 10, alpha: d });
+            txt(ctx, s, 1410, y, { size: 30, bold: true, color: col, alpha: d });
+            if (i > 0) arrow(ctx, 1410, y - 60, 1410, y - 36, { color: C.sub, w: 4, alpha: d });
+          });
+          txt(ctx, '→ 很难看到完整的过程', 1410, 720, { size: 30, bold: true, color: C.red, alpha: seg(t, 27.4, 28.2) });
+          ctx.restore();
+        }
+        if (t > 29.8) {
+          const c = seg(t, 29.8, 30.6);
+          rect(ctx, 360, 800, 1200, 100, { fill: C.greenL, color: C.green, w: 4, r: 14, alpha: c });
+          txt(ctx, '蝗虫精母细胞：染色体较大、数目较少，便于观察', 960, 850, { size: 34, bold: true, color: C.green, alpha: c });
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '材料与步骤', dur: 24,
+      caps: [
+        [0.6, 4.8, '材料：已经固定、染色的{永久装片}'],
+        [5.0, 9.6, '①{低倍镜}下识别初级、次级精母细胞和精细胞'],
+        [9.8, 14.2, '②{高倍镜}下看染色体的{形态、位置和数目}'],
+        [14.4, 18.8, '③画出减Ⅰ、减Ⅱ的中期和后期细胞图'],
+        [19.0, 23.4, '装片里的细胞已经{死亡}，不会再分裂'],
+      ],
+      ev: [[1.0, 'pop'], [5.2, 'tick'], [10.0, 'tick'], [14.6, 'tick'], [19.2, 'ding', .6]],
+      draw(ctx, u, t) {
+        note(ctx, '（示意）');
+        s107Slide(ctx, 520, 300, seg(t, 0.4, 1.1));
+        txt(ctx, '蝗虫精母细胞减数分裂装片', 520, 460, { size: 32, bold: true, alpha: seg(t, 0.8, 1.4) });
+        txt(ctx, '（永久装片：已固定、染色）', 520, 510, { size: 28, color: C.sub, alpha: seg(t, 1.2, 1.8) });
+        const S = [
+          [5.0, '① 低倍镜', '识别初级精母细胞、次级精母细胞、精细胞', C.blue],
+          [9.8, '② 高倍镜', '观察染色体的形态、位置和数目', C.purple],
+          [14.4, '③ 绘图', '减数分裂Ⅰ、Ⅱ的中期和后期细胞', C.green],
+        ];
+        S.forEach(([t0, h, s, col], i) => {
+          const a = seg(t, t0, t0 + 0.7); if (a <= 0) return;
+          const y = 170 + i * 200;
+          card(ctx, 1000, y, 840, 170, { alpha: a, color: col });
+          tag(ctx, h, 1120, y + 48, { color: col, size: 32, alpha: a });
+          txt(ctx, s, 1040, y + 115, { size: 30, bold: true, align: 'left', alpha: a });
+        });
+        if (t > 19.0) {
+          const a = seg(t, 19.0, 19.8);
+          rect(ctx, 140, 640, 760, 150, { fill: C.orangeL, color: C.orange, w: 4, r: 14, alpha: a });
+          txt(ctx, '看到的是一个个「定格」的细胞', 520, 690, { size: 32, bold: true, color: C.orange, alpha: a });
+          txt(ctx, '要比较不同的细胞来推断过程', 520, 744, { size: 30, alpha: a });
+        }
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '低倍镜下找分裂细胞', dur: 32,
+      caps: [
+        [0.6, 4.8, '先在{低倍镜}下观察精巢装片'],
+        [5.0, 9.6, '细胞{大小}不同：{初级精母细胞}最大'],
+        [9.8, 14.0, '{次级精母细胞}较小，{精细胞}更小'],
+        [14.2, 18.4, '还能看到有细长尾的{精子}'],
+        [18.6, 23.4, '找一个染色体清楚的分裂细胞，移到视野中央'],
+        [23.6, 27.8, '换{高倍镜}，调节细准焦螺旋'],
+        [28.0, 31.4, '细胞变大，染色体清楚可见'],
+      ],
+      ev: [[1.0, 'swish', .5], [5.2, 'tick'], [10.0, 'tick'], [14.4, 'tick'], [18.8, 'whoosh', .5], [23.8, 'click', .6], [28.2, 'pop']],
+      draw(ctx, u, t) {
+        note(ctx, '（示意）');
+        const cx = 600, cy = 490, R = 380;
+        const c = [s107K(t, [[18.8, 0], [21.6, S107_F4C[0]]]), s107K(t, [[18.8, 0], [21.6, S107_F4C[1]]])];
+        const k = s107K(t, [[23.8, 0.66], [26.2, 2.9]]);
+        const hl = t > 18.6 && t < 23.8 ? { [S107_F4T]: C.orange } : null;
+        s107View(ctx, S107_F4, cx, cy, R, k, c, { alpha: seg(t, 0.3, 1.0), hl, dim: k > 2 ? 0.06 : 0 });
+        // 低倍时标出各团细胞
+        if (t > 5.0 && t < 18.6) {
+          const L = [[5.0, '初级精母细胞', [-260, -180], C.blue], [9.8, '次级精母细胞', [240, -200], C.green], [11.4, '精细胞', [-250, 230], C.brown], [14.2, '精子', [260, 240], C.purple]];
+          L.forEach(([t0, s, p, col]) => {
+            const a = seg(t, t0, t0 + 0.6) * vis(t, 0, 18.6, 0.4);
+            const x = cx + p[0] * k, y = cy + p[1] * k;
+            label(ctx, s, x, y, { size: 30, bold: true, color: col, border: col, alpha: a });
+          });
+        }
+        tag(ctx, k < 1.5 ? '低倍镜：10× 物镜' : '高倍镜：40× 物镜', 1440, 130, { color: k < 1.5 ? C.blue : C.purple, size: 32, alpha: seg(t, 0.6, 1.2) });
+        // 右侧：三种细胞的大小比较（同一比例）
+        if (t > 5.0 && t < 18.6) {
+          const a = vis(t, 5.0, 18.6);
+          card(ctx, 1060, 210, 800, 600, { title: '比一比大小（同一比例）', titleFill: C.grayL, alpha: a });
+          ctx.save(); ctx.globalAlpha *= a;
+          const rows = [[5.0, 'P1', 46, '初级精母细胞', C.blue], [9.8, 'M2', 36, '次级精母细胞', C.green], [11.4, 'SD', 26, '精细胞', C.brown]];
+          rows.forEach(([t0, st, r, s, col], i) => {
+            const b = seg(t, t0, t0 + 0.6), y = 340 + i * 150;
+            lcmCell(ctx, 1200, y, r * 1.5, st, { L: 36, alpha: b });
+            txt(ctx, s, 1320, y, { size: 32, bold: true, color: col, align: 'left', alpha: b });
+          });
+          if (t > 14.2) {
+            const b = seg(t, 14.2, 14.8);
+            sperm(ctx, 1220, 750, { s: 34, t, dir: 1, alpha: b });
+            txt(ctx, '精子（变形后）', 1320, 750, { size: 32, bold: true, color: C.purple, align: 'left', alpha: b });
+          }
+          ctx.restore();
+        }
+        if (t > 18.6) {
+          const a = seg(t, 18.6, 19.4);
+          card(ctx, 1060, 210, 800, 440, { title: '换高倍镜', titleFill: C.purpleL, alpha: a });
+          ['① 分裂细胞移到视野中央', '② 转动转换器，换高倍物镜', '③ 只调细准焦螺旋'].forEach((s, i) => {
+            const b = seg(t, [18.8, 23.8, 25.4][i], [19.4, 24.4, 26.0][i]);
+            txt(ctx, s, 1100, 320 + i * 100, { size: 34, bold: true, color: i === 2 ? C.purple : C.ink, align: 'left', alpha: b });
+          });
+          if (t > 28.0) {
+            const b = seg(t, 28.0, 28.6);
+            txt(ctx, '这个细胞：成对的染色体', 1460, 720, { size: 32, bold: true, color: C.orange, alpha: b });
+            txt(ctx, '排在细胞中央', 1460, 770, { size: 32, bold: true, color: C.orange, alpha: b });
+          }
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '判断依据', dur: 30,
+      caps: [
+        [0.6, 4.6, '怎样判断细胞所处的时期？看{染色体}'],
+        [4.8, 9.0, '①{形态}：是否成对？含不含染色单体？'],
+        [9.2, 13.6, '②{位置}：散乱？在赤道板？移向两极？'],
+        [13.8, 18.0, '③{数目}：和体细胞相比，是否减半？'],
+        [18.2, 23.4, '装片中{形状、大小相同}的两条，是同源染色体'],
+        [23.6, 29.2, '有同源染色体配对的，是{减数分裂Ⅰ}'],
+      ],
+      ev: [[1.0, 'pop'], [5.0, 'tick'], [9.4, 'tick'], [14.0, 'tick'], [18.4, 'pop'], [23.8, 'ding', .6]],
+      draw(ctx, u, t) {
+        note(ctx, '（示意：2N = 6）');
+        const A = seg(t, 0.4, 1.1);
+        const g1 = lcmCell(ctx, 300, 430, 190, 'M1', { L: 120, plate: t > 9.2, alpha: A });
+        const g2 = lcmCell(ctx, 760, 430, 150, 'M2', { L: 120, plate: t > 9.2, alpha: A });
+        txt(ctx, '细胞甲', 300, 180, { size: 32, bold: true, alpha: A });
+        txt(ctx, '细胞乙', 760, 180, { size: 32, bold: true, alpha: A });
+        if (t > 9.2) {
+          const a = seg(t, 9.2, 9.8);
+          label(ctx, '虚线：赤道板', 530, 620, { size: 28, color: C.teal, bold: true, alpha: a });
+        }
+        if (t > 13.8) {
+          const a = seg(t, 13.8, 14.4);
+          txt(ctx, '6 条', 300, 690, { size: 36, bold: true, color: C.purple, alpha: a });
+          txt(ctx, '3 条', 760, 690, { size: 36, bold: true, color: C.purple, alpha: a });
+          txt(ctx, '（体细胞 6 条）', 530, 760, { size: 28, color: C.sub, alpha: a });
+        }
+        if (t > 18.2) {
+          const a = seg(t, 18.2, 18.9);
+          for (let j = 0; j < S107_N; j++) {
+            const p = g1.chromos[2 * j], q = g1.chromos[2 * j + 1], hh = 120 * LCM_LEN[j] * 0.62 / 2 + 16;
+            rect(ctx, p[0] - 26, p[1] - hh, q[0] - p[0] + 52, 2 * hh, { color: C.orange, w: 4, r: 10, alpha: seg(t, 18.4 + j * 0.5, 18.9 + j * 0.5) });
+          }
+          txt(ctx, '3 对同源染色体', 300, 740, { size: 30, bold: true, color: C.orange, alpha: a });
+          txt(ctx, '3 条各不相同', 760, 740, { size: 30, bold: true, color: C.blue, alpha: seg(t, 19.4, 20.0) });
+        }
+        // 右侧：三条依据
+        card(ctx, 1040, 130, 820, 640, { title: '判断依据：染色体的……', titleFill: C.blueL, alpha: A });
+        const P = [
+          [4.8, '形态', '成对（四分体）？含染色单体？', C.blue],
+          [9.2, '位置', '散乱 / 赤道板上或两侧 / 移向两极', C.teal],
+          [13.8, '数目', '与体细胞（2N）比较', C.purple],
+        ];
+        P.forEach(([t0, h, s, col], i) => {
+          const a = seg(t, t0, t0 + 0.6); if (a <= 0) return;
+          const y = 270 + i * 120;
+          tag(ctx, h, 1130, y, { color: col, size: 32, alpha: a });
+          txt(ctx, s, 1210, y, { size: 30, bold: true, align: 'left', alpha: a });
+        });
+        if (t > 23.6) {
+          const a = seg(t, 23.6, 24.3);
+          rect(ctx, 1080, 620, 740, 120, { fill: C.orangeL, color: C.orange, w: 4, r: 12, alpha: a });
+          txt(ctx, '甲：同源染色体成对 → 减数分裂Ⅰ', 1450, 655, { size: 30, bold: true, color: C.orange, alpha: a });
+          txt(ctx, '乙：没有同源染色体 → 减数分裂Ⅱ', 1450, 705, { size: 30, bold: true, color: C.blue, alpha: seg(t, 25.4, 26.0) });
+        }
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '减数分裂Ⅰ', dur: 34,
+      caps: [
+        [0.6, 4.6, '高倍镜下，先看较大的{初级精母细胞}'],
+        [4.8, 9.4, '{前期Ⅰ}：同源染色体两两配对，形成{四分体}'],
+        [9.6, 14.4, '{中期Ⅰ}：同源染色体成对排列在{赤道板两侧}'],
+        [14.6, 19.4, '{后期Ⅰ}：同源染色体{分离}，移向两极'],
+        [19.6, 24.4, '每条染色体仍含{两条染色单体}'],
+        [24.6, 29.4, '{末期Ⅰ}：细胞一分为二，成为次级精母细胞'],
+        [29.6, 33.4, '每个次级精母细胞：染色体{减半}，6 → 3'],
+      ],
+      ev: [[1.0, 'pop'], [5.0, 'tick'], [9.8, 'tick'], [14.8, 'tick'], [19.8, 'tick'], [24.8, 'tick'], [29.8, 'ding', .6]],
+      draw(ctx, u, t) {
+        note(ctx, '（示意：视野经挑选，2N = 6）');
+        const cx = 520, cy = 490, R = 380, k = 2.4;
+        const order = [[4.8, 0], [9.6, 1], [14.6, 2], [24.6, 3]];
+        let cur = -1; order.forEach(([t0, i]) => { if (t >= t0) cur = i; });
+        const hl = cur >= 0 ? { [S107_F6I[cur]]: C.orange } : null;
+        s107View(ctx, S107_F6, cx, cy, R, k, [0, 0], { alpha: seg(t, 0.3, 1.0), hl });
+        if (cur < 0) { txt(ctx, '高倍镜：40× 物镜', 1460, 470, { size: 34, bold: true, color: C.purple, alpha: seg(t, 0.8, 1.4) }); return; }
+        const st = S107_F6.cells[S107_F6I[cur]].st, t0 = order[cur][0], a = seg(t, t0, t0 + 0.6);
+        const p = s107Pos(S107_F6, S107_F6I[cur], cx, cy, k, [0, 0]);
+        line(ctx, p[0] + p[2] * 1.3, p[1], 1040, 450, { color: C.orange, w: 3, dash: [10, 8], alpha: a });
+        card(ctx, 1040, 120, 820, 700, { alpha: a });
+        ctx.save(); ctx.globalAlpha *= a;
+        tag(ctx, LCM_NAMES[st], 1450, 180, { color: S107_COL[st], size: 38 });
+        const G = lcmCell(ctx, 1450, 430, st[0] === 'A' || st[0] === 'T' ? 165 : 190, st, { L: 130, seed: S107_F6.cells[S107_F6I[cur]].seed, plate: st === 'M1', spindle: st === 'M1' || st === 'A1' });
+        const D = {
+          P1: ['同源染色体联会', '形成 3 个四分体'],
+          M1: ['同源染色体成对', '排列在赤道板两侧'],
+          A1: ['同源染色体分离，移向两极', '着丝粒不分裂，每极 3 条'],
+          T1: ['细胞缢裂成两个', '每个细胞 3 条，各含两条单体'],
+        }[st];
+        D.forEach((s, i) => txt(ctx, s, 1450, 690 + i * 54, { size: 32, bold: i === 0, color: i === 0 ? S107_COL[st] : C.ink }));
+        if (st === 'A1' && t > 19.6) {
+          const b = seg(t, 19.6, 20.4);
+          const q = G.chromos[0];
+          ctx.save(); ctx.globalAlpha *= b; hlBox(ctx, q[0] - 26, q[1] - 46, 120, 92, { color: C.green }); ctx.restore();
+          leaderLabel(ctx, '两条染色单体', q[0] + 40, q[1] - 46, q[0] + 60, 250, { size: 28, bold: true, color: C.green, alpha: b, align: 'left' });
+        }
+        if (st === 'T1' && t > 29.6) {
+          const b = seg(t, 29.6, 30.2);
+          rect(ctx, 1110, 590, 680, 70, { fill: C.purpleL, color: C.purple, w: 3, r: 10, alpha: b });
+          txt(ctx, '染色体数目减半发生在减数分裂Ⅰ', 1450, 625, { size: 30, bold: true, color: C.purple, alpha: b });
+        }
+        ctx.restore();
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '减数分裂Ⅱ', dur: 30,
+      caps: [
+        [0.6, 4.6, '再看较小的{次级精母细胞}'],
+        [4.8, 9.4, '{前期Ⅱ}：染色体散乱分布，{没有同源染色体}'],
+        [9.6, 14.2, '{中期Ⅱ}：着丝粒排列在{赤道板上}'],
+        [14.4, 19.2, '{后期Ⅱ}：着丝粒分裂，姐妹染色单体分开'],
+        [19.4, 24.0, '{末期Ⅱ}：形成两个{精细胞}'],
+        [24.2, 29.4, '1 个初级精母细胞 → 4 个精细胞 → 变形成精子'],
+      ],
+      ev: [[1.0, 'pop'], [5.0, 'tick'], [9.8, 'tick'], [14.6, 'tick'], [19.6, 'tick'], [24.4, 'ding', .6]],
+      draw(ctx, u, t) {
+        note(ctx, '（示意：视野经挑选，2N = 6）');
+        const cx = 520, cy = 490, R = 380, k = 2.9;
+        const order = [[4.8, 0], [9.6, 1], [14.4, 2], [19.4, 3]];
+        let cur = -1; order.forEach(([t0, i]) => { if (t >= t0 && t < 24.2) cur = i; });
+        const hl = cur >= 0 ? { [S107_F7I[cur]]: C.orange } : null;
+        s107View(ctx, S107_F7, cx, cy, R, k, [0, 0], { alpha: seg(t, 0.3, 1.0), hl });
+        if (t < 4.8) { txt(ctx, '细胞比初级精母细胞小', 1460, 470, { size: 34, bold: true, color: C.green, alpha: seg(t, 0.8, 1.4) }); return; }
+        if (cur >= 0) {
+          const st = S107_F7.cells[S107_F7I[cur]].st, t0 = order[cur][0], a = seg(t, t0, t0 + 0.6);
+          const p = s107Pos(S107_F7, S107_F7I[cur], cx, cy, k, [0, 0]);
+          line(ctx, p[0] + p[2] * 1.3, p[1], 1040, 450, { color: C.orange, w: 3, dash: [10, 8], alpha: a });
+          card(ctx, 1040, 120, 820, 700, { alpha: a });
+          ctx.save(); ctx.globalAlpha *= a;
+          tag(ctx, LCM_NAMES[st], 1450, 180, { color: S107_COL[st], size: 38 });
+          lcmCell(ctx, 1450, 430, st[0] === 'A' || st[0] === 'T' ? 130 : 150, st, { L: 130, seed: S107_F7.cells[S107_F7I[cur]].seed, plate: st === 'M2', spindle: st === 'M2' || st === 'A2' });
+          const D = {
+            P2: ['3 条染色体，散乱分布', '没有同源染色体'],
+            M2: ['着丝粒排列在赤道板上', '每条含两条染色单体'],
+            A2: ['着丝粒分裂，单体分开', '每极 3 条，不含染色单体'],
+            T2: ['细胞缢裂成两个精细胞', '每个精细胞 3 条染色体'],
+          }[st];
+          D.forEach((s, i) => txt(ctx, s, 1450, 690 + i * 54, { size: 32, bold: i === 0, color: i === 0 ? S107_COL[st] : C.ink }));
+          ctx.restore();
+          return;
+        }
+        // 小结链：初级精母细胞 → 2 个次级 → 4 个精细胞 → 4 个精子
+        const a = seg(t, 24.2, 24.9);
+        card(ctx, 1040, 120, 820, 700, { title: '一个初级精母细胞的去向', titleFill: C.greenL, alpha: a });
+        ctx.save(); ctx.globalAlpha *= a;
+        lcmCell(ctx, 1450, 270, 56, 'M1', { L: 36 });
+        txt(ctx, '初级精母细胞', 1600, 270, { size: 28, bold: true, align: 'left' });
+        arrow(ctx, 1450, 336, 1450, 380, { color: C.sub, w: 4 });
+        [1370, 1530].forEach(x => lcmCell(ctx, x, 430, 44, 'M2', { L: 36 }));
+        txt(ctx, '2 个次级', 1600, 430, { size: 28, bold: true, align: 'left' });
+        arrow(ctx, 1450, 484, 1450, 528, { color: C.sub, w: 4, alpha: seg(t, 25.2, 25.8) });
+        [1260, 1390, 1520, 1650].forEach(x => lcmCell(ctx, x, 570, 32, 'SD', { alpha: seg(t, 25.4, 26.0) }));
+        txt(ctx, '4 个精细胞', 1450, 630, { size: 28, bold: true, alpha: seg(t, 25.4, 26.0) });
+        arrow(ctx, 1450, 660, 1450, 700, { color: C.sub, w: 4, alpha: seg(t, 26.6, 27.2) });
+        [1220, 1370, 1520, 1670].forEach(x => sperm(ctx, x + 30, 755, { s: 34, t, alpha: seg(t, 26.8, 27.4) }));
+        ctx.restore();
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '例子检验', dur: 32,
+      caps: [
+        [0.6, 5.0, '检验：某装片中的 4 个细胞（体细胞 6 条）'],
+        [5.2, 9.6, '说出各自的时期，以及细胞中的染色体数'],
+        [9.8, 15.0, '甲：同源染色体成对排在赤道板两侧 → {中期Ⅰ}'],
+        [15.2, 20.4, '乙：3 条排在赤道板上，无同源 → {中期Ⅱ}'],
+        [20.6, 25.8, '丙：每极 3 条，都含两条单体 → {后期Ⅰ}'],
+        [26.0, 31.4, '丁：每极 3 条，不含单体 → {后期Ⅱ}'],
+      ],
+      ev: [[1.0, 'pop'], [5.4, 'tick'], [10.0, 'ding', .5], [15.4, 'ding', .5], [20.8, 'ding', .5], [26.2, 'ding', .5]],
+      draw(ctx, u, t) {
+        note(ctx, '（示意：2N = 6）');
+        const xs = [260, 720, 1180, 1640], rs = [150, 120, 150, 120], names = ['甲', '乙', '丙', '丁'], rots = [0.12, -0.2, -0.1, 0.18];
+        S107_EX.forEach((e, i) => {
+          const a = seg(t, 0.6 + i * 0.3, 1.2 + i * 0.3);
+          lcmCell(ctx, xs[i], 400, rs[i], e.st, { L: 100, rot: rots[i], seed: 80 + i, alpha: a });
+          txt(ctx, names[i], xs[i], 170, { size: 40, bold: true, alpha: a });
+          const t0 = [9.8, 15.2, 20.6, 26.0][i], b = seg(t, t0, t0 + 0.6);
+          if (b <= 0) {
+            if (t > 5.2) txt(ctx, '？', xs[i], 640, { size: 48, bold: true, color: C.sub, alpha: seg(t, 5.4, 6.0) });
+            return;
+          }
+          tag(ctx, e.info.stage, xs[i], 630, { color: S107_COL[e.st], size: 34, alpha: b });
+          txt(ctx, `染色体 ${e.info.chr} 条`, xs[i], 700, { size: 30, bold: true, alpha: b });
+          txt(ctx, e.info.homo ? '有同源染色体' : '无同源染色体', xs[i], 748, { size: 28, color: e.info.homo ? C.orange : C.blue, alpha: b });
+          txt(ctx, e.info.sis ? '含染色单体' : '不含染色单体', xs[i], 792, { size: 28, color: C.sub, alpha: b });
+          if (i === 0 || i === 2) { const g = seg(t, t0 + 0.3, t0 + 0.9); txt(ctx, '初级精母细胞', xs[i], 850, { size: 28, bold: true, color: C.blue, alpha: g }); }
+          else { const g = seg(t, t0 + 0.3, t0 + 0.9); txt(ctx, '次级精母细胞', xs[i], 850, { size: 28, bold: true, color: C.green, alpha: g }); }
+        });
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 30,
+      caps: [
+        [0.6, 4.8, '错误一：后期Ⅰ和后期Ⅱ分不清'],
+        [5.0, 9.8, '看每一极：含单体是后期Ⅰ，不含是后期Ⅱ'],
+        [10.0, 14.4, '错误二：精巢里的分裂细胞都在减数分裂？'],
+        [14.6, 19.6, '{精原细胞}进行有丝分裂：同源染色体{不配对}'],
+        [19.8, 24.0, '错误三：盯住一个细胞，等它继续分裂？'],
+        [24.2, 29.4, '细胞已死亡，要比较{不同细胞}来推断过程'],
+      ],
+      ev: [[1.0, 'thud', .4], [5.2, 'ding', .5], [10.2, 'thud', .4], [14.8, 'ding', .5], [20.0, 'thud', .4], [24.4, 'ding', .5]],
+      draw(ctx, u, t) {
+        note(ctx, '（示意：2N = 6）');
+        const A1 = vis(t, 0.4, 10.0, 0.4), A2 = vis(t, 10.0, 19.8, 0.4), A3 = seg(t, 19.8, 20.4);
+        if (A1 > 0) {
+          ctx.save(); ctx.globalAlpha *= A1;
+          const g1 = lcmCell(ctx, 480, 440, 170, 'A1', { L: 130, seed: 91 });
+          const g2 = lcmCell(ctx, 1440, 440, 150, 'A2', { L: 130, seed: 92 });
+          const box = (g, nn) => { const P = g.chromos.slice(0, nn), xs = P.map(p => p[0]), ys = P.map(p => p[1]); return [Math.min(...xs) - 24, Math.min(...ys) - 30, Math.max(...xs) - Math.min(...xs) + 104, Math.max(...ys) - Math.min(...ys) + 60]; };
+          txt(ctx, '后期Ⅰ', 480, 170, { size: 38, bold: true, color: C.green });
+          txt(ctx, '后期Ⅱ', 1440, 170, { size: 38, bold: true, color: C.green });
+          if (t > 5.0) {
+            const b = seg(t, 5.0, 5.7);
+            ctx.save(); ctx.globalAlpha *= b; hlBox(ctx, ...box(g1, S107_N), { color: C.orange }); hlBox(ctx, ...box(g2, S107_N), { color: C.orange }); ctx.restore();
+            txt(ctx, '每条含两条染色单体', 480, 720, { size: 32, bold: true, color: C.orange, alpha: b });
+            txt(ctx, '同源染色体分离', 480, 772, { size: 30, alpha: b });
+            txt(ctx, '每条只是一条（不含单体）', 1440, 720, { size: 32, bold: true, color: C.orange, alpha: b });
+            txt(ctx, '姐妹染色单体分开', 1440, 772, { size: 30, alpha: b });
+          }
+          ctx.restore();
+        }
+        if (A2 > 0) {
+          ctx.save(); ctx.globalAlpha *= A2;
+          lcmCell(ctx, 480, 440, 200, 'MM', { L: 130, seed: 93, plate: true });
+          lcmCell(ctx, 1440, 440, 200, 'M1', { L: 130, seed: 94, plate: true });
+          txt(ctx, '精原细胞：有丝分裂中期', 480, 170, { size: 34, bold: true, color: C.red });
+          txt(ctx, '初级精母细胞：中期Ⅰ', 1440, 170, { size: 34, bold: true, color: C.orange });
+          if (t > 14.6) {
+            const b = seg(t, 14.6, 15.3);
+            txt(ctx, '6 条，着丝粒都在赤道板上', 480, 720, { size: 32, bold: true, color: C.red, alpha: b });
+            txt(ctx, '同源染色体不配对', 480, 772, { size: 30, alpha: b });
+            txt(ctx, '同源染色体成对，在赤道板两侧', 1440, 720, { size: 32, bold: true, color: C.orange, alpha: b });
+            txt(ctx, '形成四分体', 1440, 772, { size: 30, alpha: b });
+          }
+          ctx.restore();
+        }
+        if (A3 > 0) {
+          ctx.save(); ctx.globalAlpha *= A3;
+          lcmCell(ctx, 300, 330, 130, 'M1', { L: 90, seed: 95 });
+          crossMark(ctx, 300, 560, 50);
+          txt(ctx, '一直盯着它？它不会再变了', 300, 640, { size: 30, bold: true, color: C.red });
+          if (t > 24.2) {
+            const b = seg(t, 24.2, 24.9);
+            const S = ['P1', 'M1', 'A1', 'T1', 'M2', 'A2'], X = [700, 900, 1100, 1310, 1520, 1720];
+            S.forEach((st, i) => {
+              const c = seg(t, 24.4 + i * 0.35, 24.9 + i * 0.35);
+              lcmCell(ctx, X[i], 330, st[1] === '2' ? 52 : 64, st, { L: 44, seed: 96 + i, alpha: c });
+              txt(ctx, LCM_NAMES[st], X[i], 440, { size: 28, bold: true, color: S107_COL[st], alpha: c });
+              if (i < S.length - 1) arrow(ctx, X[i] + 74, 520, X[i + 1] - 74, 520, { color: C.sub, w: 3, alpha: c });
+            });
+            checkMark(ctx, 1210, 620, 50, { alpha: b });
+            txt(ctx, '找不同细胞，按时期排一排', 1210, 700, { size: 32, bold: true, color: C.green, alpha: b });
+          }
+          ctx.restore();
+        }
+      },
+    },
+    /* 10 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 20,
+      caps: [
+        [0.6, 4.8, '选雄性动物精巢：分裂细胞多，过程完整'],
+        [5.0, 9.2, '先低倍找分裂细胞，再换高倍认时期'],
+        [9.4, 14.0, '依据染色体的{形态、位置和数目}来判断'],
+        [14.2, 19.4, '有同源染色体配对：减Ⅰ；没有：减Ⅱ'],
+      ],
+      ev: [[1.0, 'pop'], [5.2, 'pop'], [9.6, 'pop'], [14.4, 'success', .6]],
+      draw(ctx, u, t) {
+        card(ctx, 160, 130, 1600, 720, { title: '观察蝗虫精母细胞减数分裂装片', titleFill: C.blueL, alpha: seg(t, 0.3, 0.9) });
+        const L = [
+          [0.6, '材料', '雄性动物精巢：精子多，减数分裂过程完整', C.blue],
+          [5.0, '方法', '低倍镜找分裂细胞 → 移到中央 → 换高倍镜', C.teal],
+          [9.4, '依据', '染色体的形态、位置、数目', C.purple],
+          [14.2, '区分', '有同源染色体配对 → 减数分裂Ⅰ；没有 → 减数分裂Ⅱ', C.orange],
+        ];
+        L.forEach(([t0, h, s, col], i) => {
+          const a = seg(t, t0, t0 + 0.7); if (a <= 0) return;
+          const y = 290 + i * 135;
+          tag(ctx, h, 300, y, { color: col, size: 34, alpha: a });
+          txt(ctx, s, 400, y, { size: 34, bold: true, align: 'left', alpha: a });
+        });
+      },
+    },
+  ],
+  sandbox: {
+    title: '认一认：装片里的细胞（2N 可调）',
+    hint: '「按时期看」：选时期、拨同源染色体对数；「随机认一个」：点按钮抽一个细胞，先自己判断，再打开「显示答案」',
+    controls: [
+      { key: 'mode', label: '模式', type: 'select', options: [['see', '按时期看'], ['quiz', '随机认一个']], value: 'see' },
+      { key: 'st', label: '时期', type: 'select', options: LCM_KEYS.map(k => [k, LCM_NAMES[k]]), value: 'M1', hidden: P => P.mode !== 'see' },
+      { key: 'N', label: '同源染色体对数 N', min: 2, max: 4, step: 1, value: 3 },
+      { key: 'rot', label: '细胞朝向（度）', min: -60, max: 60, step: 5, value: 0 },
+      { key: 'aux', label: '画赤道板和纺锤丝', type: 'toggle', value: false },
+      { key: 'ans', label: '显示答案', type: 'toggle', value: false, hidden: P => P.mode !== 'quiz' },
+    ],
+    buttons: [
+      { label: '随机抽一个细胞', hidden: P => P.mode !== 'quiz', action(P, S) { S.k = (S.k || 0) + 1; const r = rng(1070 + S.k * 7); S.qst = S107_QUIZ[Math.floor(r() * S107_QUIZ.length)]; S.qrot = Math.round((r() - 0.5) * 80); P.ans = false; return S; } },
+    ],
+    init(P) { return { k: 0, qst: 'A1', qrot: 20 }; },
+    draw(ctx, P, S) {
+      const quiz = P.mode === 'quiz', st = quiz ? S.qst : P.st, N = Math.round(P.N);
+      const rot = ((quiz ? S.qrot : 0) + P.rot) * Math.PI / 180;
+      const small = ['P2', 'M2', 'A2', 'T2', 'SD'].includes(st);
+      const r = st === 'SD' ? 120 : small ? 200 : 250;
+      const big = st[0] === 'A' || st[0] === 'T' || st === 'MA';
+      lcmCell(ctx, 600, 500, big ? r * 0.85 : r, st, { N, L: 120, rot, seed: 107 + N, plate: P.aux, spindle: P.aux });
+      note(ctx, '（示意）');
+      const I = lcmInfo(st, N);
+      card(ctx, 1150, 130, 700, 720, { title: quiz ? '判断一下' : '这个细胞', titleFill: C.blueL });
+      if (quiz && !P.ans) {
+        ['它处于哪个时期？', '是什么细胞？', '有几条染色体？', '有没有同源染色体？'].forEach((s, i) => txt(ctx, s, 1200, 280 + i * 90, { size: 32, bold: true, align: 'left' }));
+        txt(ctx, `（体细胞 ${2 * N} 条）`, 1200, 640, { size: 30, color: C.sub, align: 'left' });
+        return;
+      }
+      const rows = [
+        ['时期', I.stage, S107_COL[st] || C.ink],
+        ['细胞', I.cell.replace('（正在分成两个）', ''), C.ink],
+        ['染色体数', `${I.chr} 条（体细胞 ${2 * N}）`, C.purple],
+        ['同源染色体', I.homo ? (I.syn ? '有，且配对' : '有，不配对') : '没有', I.homo ? C.orange : C.blue],
+        ['染色单体', I.sis ? '有' : '没有', C.ink],
+      ];
+      rows.forEach(([h, s, col], i) => {
+        const y = 260 + i * 92;
+        txt(ctx, h, 1200, y, { size: 30, color: C.sub, align: 'left' });
+        txt(ctx, s, 1420, y, { size: 32, bold: true, color: col, align: 'left' });
+      });
+      txt(ctx, I.pos, 1500, 750, { size: 28, bold: true, color: C.teal });
+      if (st === 'T1' || st === 'T2' || st[0] === 'A' || st === 'MA') txt(ctx, '（后期、末期按整个细胞计数）', 1500, 800, { size: 26, color: C.sub });
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

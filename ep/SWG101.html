@@ -1,0 +1,617 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>动物细胞培养 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG101 动物细胞培养（高中生物学 · 选择性必修 3《生物技术与工程》）
+ * 结构：问题引入（定义）→ 取材与分散 → 贴壁生长与接触抑制 → 原代培养与传代培养 → 培养条件
+ *       → 示意模型算一算 → 干细胞培养及应用 → 常见错误 → 小结
+ * 按教材原理层面讲：流程、原理、示意图；不给超出教材的操作参数、配方。
+ * 细胞都是原创几何示意（engine/kit/90-SWG101.js 的 acu* 部件；培养瓶复用 90-SWG048.js 的 mabFlask；
+ * 离心管复用 90-SWG021.js；干细胞与分化细胞复用 90-SWG075.js；早期胚胎复用 90-SWG049.js）。
+ * 数字来自 acuGrowSim 的贴壁生长示意模型（rng 真抽样）。 */
+
+/* ---------- 预计算：示意模型 ---------- */
+const S101_SEED = 4, S101_N0 = 15, S101_P = .45;
+const S101_SIM = acuGrowSim(S101_SEED, { n0: S101_N0, steps: 18, p: S101_P });  // 种子 4：第 15 步铺满（8 个种子里铺满步数 12~21，中位约 15，属典型）
+const S101_CAP = S101_SIM.cap, S101_FULL = S101_SIM.full;
+const S101_MAXFREE = Math.max(...S101_SIM.free);
+const S101_PEAK = S101_SIM.free.indexOf(S101_MAXFREE);
+const S101_SPLIT = 18, S101_N2 = Math.round(S101_SIM.counts[S101_SPLIT] / 2);
+const S101_SIM2 = acuGrowSim(S101_SEED + 100, { n0: S101_N2, steps: 12, p: S101_P });
+const S101_FULL2 = S101_SIM2.full;
+// 全程曲线：[步, 细胞数, 能分裂的细胞数]
+const S101_CURVE = S101_SIM.counts.map((c, s) => [s, c, S101_SIM.free[s]])
+  .concat(S101_SIM2.counts.map((c, s) => [S101_SPLIT + s, c, S101_SIM2.free[s]]).slice(1));
+// 每步增加的细胞数（用于说明「先快后慢」）
+const S101_INC = S101_SIM.counts.map((c, s) => s ? c - S101_SIM.counts[s - 1] : 0);
+const S101_FASTEST = S101_INC.indexOf(Math.max(...S101_INC));
+
+/* ---------- 本集小部件 ---------- */
+function s101Ok(ctx, x, y, s = 20, o = {}) { poly(ctx, [[x - s, y], [x - s * .3, y + s * .7], [x + s, y - s * .8]], { color: o.color || C.green, w: 7, alpha: o.alpha }); }
+function s101No(ctx, x, y, s = 18, o = {}) { const c = o.color || C.red; line(ctx, x - s, y - s, x + s, y + s, { color: c, w: 7, alpha: o.alpha }); line(ctx, x + s, y - s, x - s, y + s, { color: c, w: 7, alpha: o.alpha }); }
+function s101Box(ctx, s, x, y, w, o = {}) {
+  const h = o.h || 72, a = o.alpha == null ? 1 : o.alpha; if (a <= 0) return;
+  ctx.save(); ctx.globalAlpha *= a;
+  rect(ctx, x - w / 2, y - h / 2, w, h, { fill: o.fill || '#FFFFFF', color: o.color || C.gray, w: 4, r: 14 });
+  ctx.restore();
+  txt(ctx, s, x, y, { size: o.size || 30, bold: true, color: o.tcolor || o.color || C.ink, alpha: a });
+}
+// 侧视培养瓶底上的一层贴壁细胞：n 个，k 铺展程度；lift 0~1 细胞变圆脱离瓶底
+function s101Layer(ctx, f, n, o = {}) {
+  const r = o.r || 13, x0 = f.x0 + r * 2 + 6, x1 = f.x1 - r * 2 - 6, by = o.by;
+  for (let i = 0; i < n; i++) {
+    const x = n === 1 ? (x0 + x1) / 2 : lerp(x0, x1, i / (n - 1));
+    const lf = o.lift || 0;
+    acuCellSide(ctx, x + (lf ? Math.sin(i * 2.1) * 10 * lf : 0), by, r, { spread: o.spread == null ? 1 : o.spread, lift: lf * (20 + (i * 37) % 50), alpha: o.alpha });
+  }
+}
+// 悬浮在培养液里的圆细胞（侧视）
+function s101Float(ctx, f, n, seed, o = {}) {
+  const r = rng(seed), rr = o.r || 13;
+  for (let i = 0; i < n; i++) {
+    const x = lerp(f.x0 + 24, f.x1 - 24, r()), y = lerp(f.liquidY + 22, o.by - 24, r());
+    acuCellSide(ctx, x, y + rr, rr, { alpha: o.alpha });
+  }
+}
+// 大框里的侧视培养液与瓶底（第 3 段）
+function s101Tank(ctx, x, y, w, h, o = {}) {
+  rect(ctx, x, y, w, h, { fill: C.pinkL, color: null, alpha: o.alpha });
+  line(ctx, x, y, x + w, y, { color: C.pink, w: 3, alpha: o.alpha });
+  line(ctx, x - 6, y + h, x + w + 6, y + h, { color: C.gray, w: 6, alpha: o.alpha });
+}
+// 曲线图（第 6 段与沙盒共用）
+function s101Axes(x, y, w, h, xmax) {
+  return axes({ x, y, w, h, xr: [0, xmax], yr: [0, 350], xstep: 4, ystep: 50, xlabel: '步', ylabel: '细胞数（个）', numSize: 24 });
+}
+
+const EPISODE = {
+  id: 'SWG101', title: '动物细胞培养', subtitle: '贴壁生长、接触抑制与传代培养',
+  subject: '生物学', stage: '高中', grade: '高二·选择性必修3', outline: 'SWG-23.3',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）选择性必修 3「生物技术与工程」概念 4.2 动物细胞工程：阐明动物细胞培养是让动物细胞在适宜条件下生长和增殖的技术，简述干细胞在生物医学工程中的应用价值（按通行表述摘要，条目编号与原文措辞待核）',
+  music: { seed: 101 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 22,
+      caps: [
+        [0.6, 4.8, '新药上市前，要先看它对细胞有没有毒性'],
+        [5.0, 9.6, '能不能让动物细胞{离开身体}，在瓶子里生活？'],
+        [9.8, 14.6, '这就是{动物细胞培养}'],
+        [14.8, 21.4, '它是细胞融合、核移植等{动物细胞工程}的基础'],
+      ],
+      ev: [[1.0, 'pop'], [5.2, 'tick'], [10.0, 'ding', .6], [15.0, 'chime']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const a1 = seg(t, .4, 1.2);
+        person(ctx, 260, 720, { h: 360, pose: t > 5 ? 'think' : 'point', t, alpha: a1 });
+        const f = mabFlask(ctx, 640, 640, { w: 320, h: 180, level: .5, alpha: a1 });
+        if (t > 5) {
+          const a = seg(t, 5, 5.8);
+          s101Layer(ctx, f, 6, { by: 636, r: 14, alpha: a });
+          txt(ctx, '在体外生活、增殖？', 640, 400, { size: 34, bold: true, color: C.green, alpha: a });
+        }
+        txt(ctx, '待测药物', 640, 700, { size: 28, bold: true, color: C.sub, alpha: a1 * (1 - seg(t, 4.8, 5.4)) });
+        if (t > 9.8) {
+          const a = seg(t, 9.8, 10.6);
+          card(ctx, 1000, 110, 820, 330, { title: '动物细胞培养', titleFill: C.greenL, alpha: a });
+          lines(ctx, ['从动物体中取出相关的组织，', '将它{分散成单个细胞}，然后在', '{适宜的培养条件}下，让这些细胞', '{生长和增殖}的技术'], 1040, 210, { size: 32, bold: true, lh: 56, align: 'left', hl: C.green, alpha: seg(t, 10.2, 11) });
+        }
+        if (t > 14.8) {
+          const a = seg(t, 14.8, 15.6);
+          txt(ctx, '动物细胞工程常用的技术', 1410, 500, { size: 30, bold: true, alpha: a });
+          s101Box(ctx, '动物细胞融合', 1230, 600, 330, { color: C.blue, alpha: seg(t, 15.4, 16) });
+          s101Box(ctx, '动物细胞核移植', 1590, 600, 330, { color: C.purple, alpha: seg(t, 15.8, 16.4) });
+          s101Box(ctx, '动物细胞培养', 1410, 720, 690, { color: C.green, fill: C.greenL, size: 34, h: 84, alpha: seg(t, 16.6, 17.4) });
+          txt(ctx, '基础', 1410, 810, { size: 30, bold: true, color: C.green, alpha: seg(t, 17.4, 18) });
+          [1230, 1590].forEach(x => arrow(ctx, x, 676, x, 640, { color: C.green, w: 4, head: 14, alpha: seg(t, 17.4, 18) }));
+        }
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '取材与分散', dur: 34,
+      caps: [
+        [0.6, 4.8, '第一步：从动物体中取出相关的{组织}'],
+        [5.0, 9.4, '把组织块剪碎'],
+        [9.6, 14.6, '再用{胰蛋白酶}、{胶原蛋白酶}等处理一段时间'],
+        [14.8, 19.6, '酶分解细胞之间的蛋白质，细胞彼此分开'],
+        [19.8, 24.6, '分散成{单个细胞}，制成{细胞悬液}'],
+        [24.8, 29.6, '转入培养瓶，在适宜条件下培养'],
+        [29.8, 33.4, '分散开，细胞才能与培养液{充分接触}'],
+      ],
+      ev: [[1.0, 'pop'], [5.6, 'click'], [7.2, 'click'], [10.4, 'bubble', .5], [15.2, 'whoosh', .4], [25.2, 'pop']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const X = 520, Y = 480;
+        // 培养皿（俯视）
+        circle(ctx, X, Y, 360, { fill: '#FFFFFF', color: C.gray, w: 5 });
+        circle(ctx, X, Y, 340, { fill: C.grayL, color: C.gray, w: 3 });
+        const enz = seg(t, 10.2, 12.2);
+        if (enz > 0) circle(ctx, X, Y, 340, { fill: C.pinkL, color: null, alpha: enz });
+        const cut = seg(t, 5.4, 8.8), disp = seg(t, 14.8, 19.4);
+        acuTissue(ctx, X, Y, 320, { cut, disp, scatter: 130, seed: 3 });
+        if (t > 5 && t < 9.6) eqScissors(ctx, X + lerp(-60, 60, segL(t, 5.4, 8.8)), Y - 40, { s: 2.4, open: .5 + .5 * Math.sin(t * 6), alpha: vis(t, 5, 9.6) });
+        if (t > 9.6 && t < 13.6) dropper(ctx, X + 30, 160, { len: 180, squeeze: seg(t, 10, 10.8), fill: .4, drop: segL(t, 10.2, 11.6), fall: 150, alpha: vis(t, 9.6, 13.6) });
+        if (t > 9.6) label(ctx, '胰蛋白酶等', X + 230, 150, { size: 28, color: C.pink, bold: true, alpha: seg(t, 9.6, 10.2) * (1 - seg(t, 19.4, 20)) });
+        if (t > 14.8 && t < 19.8) {
+          const a = seg(t, 14.8, 15.4) * (1 - seg(t, 17.6, 18.4));
+          leaderLabel(ctx, '细胞之间的蛋白质', X + 96, Y + 112, X + 140, Y + 250, { size: 28, color: C.brown, bold: true, alpha: a });
+        }
+        if (t > 19.8) {
+          const a = seg(t, 19.8, 20.6);
+          tag(ctx, '细胞悬液：单个细胞悬浮在液体中', X, 886, { color: C.green, size: 28, alpha: a });
+        }
+        // 右侧：步骤清单
+        const st = [['① 取动物组织', .6], ['② 剪碎组织块', 5.0], ['③ 用胰蛋白酶、胶原蛋白酶等处理', 9.6], ['④ 分散成单个细胞，制成细胞悬液', 19.8], ['⑤ 转入培养瓶，在适宜条件下培养', 24.8]];
+        st.forEach(([s, t0], i) => {
+          const on = t >= t0 && (i === st.length - 1 || t < st[i + 1][1]);
+          txt(ctx, s, 1000, 150 + i * 66, { size: 30, bold: true, align: 'left', color: on ? C.green : C.ink, alpha: seg(t, t0, t0 + .6) });
+        });
+        if (t > 24.8) {
+          const a = seg(t, 24.8, 25.6);
+          const f = mabFlask(ctx, 1380, 840, { w: 420, h: 200, level: .62, alpha: a });
+          s101Float(ctx, f, 9, 21, { by: 836, r: 13, alpha: a });
+          arrow(ctx, 900, 720, 1120, 740, { color: C.gray, w: 5, alpha: a });
+          txt(ctx, '培养瓶（侧视）', 1380, 560, { size: 28, bold: true, color: C.sub, alpha: a });
+        }
+        if (t > 29.8) tag(ctx, '与培养液充分接触', 1630, 560, { color: C.blue, size: 28, alpha: seg(t, 29.8, 30.6) });
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '贴壁生长与接触抑制', dur: 36,
+      caps: [
+        [0.6, 5.0, '体外培养的细胞：有的{悬浮}在培养液中生长'],
+        [5.2, 9.8, '大多数则需要贴附在某些基质表面——{贴壁生长}'],
+        [10.0, 14.8, '细胞贴壁后铺展开，不断分裂增殖'],
+        [15.0, 20.2, '当细胞铺满瓶壁、表面{相互接触}时'],
+        [20.4, 25.0, '细胞通常会{停止分裂增殖}'],
+        [25.2, 29.8, '这种现象叫{接触抑制}'],
+        [30.0, 35.4, '所以贴壁细胞通常只铺成{一层}'],
+      ],
+      ev: [[1.0, 'pop'], [6.6, 'tick'], [10.4, 'bubble', .5], [20.6, 'thud', .5], [25.4, 'ding', .6], [30.2, 'chime']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        if (t < 10.2) {
+          const A = vis(t, 0, 10.2);
+          card(ctx, 100, 110, 820, 720, { title: '悬浮生长', titleFill: C.blueL, alpha: A });
+          card(ctx, 1000, 110, 820, 720, { title: '贴壁生长', titleFill: C.greenL, alpha: A * seg(t, 5.0, 5.8) });
+          s101Tank(ctx, 160, 220, 700, 520, { alpha: A });
+          [[260, 330], [420, 500], [560, 300], [700, 560], [330, 640], [600, 690], [780, 400]].forEach(([x, y], i) => {
+            acuCellSide(ctx, x, y + 30 + 10 * Math.sin(t * 1.3 + i), 30, { alpha: A });
+          });
+          txt(ctx, '悬浮在培养液中', 510, 790, { size: 28, bold: true, color: C.blue, alpha: A });
+          if (t > 5) {
+            const a = A * seg(t, 5.0, 5.8);
+            s101Tank(ctx, 1060, 220, 700, 520, { alpha: a });
+            const fall = seg(t, 5.6, 7.6), spr = seg(t, 7.4, 9.6);
+            [[1150, 330], [1290, 460], [1420, 300], [1560, 520], [1680, 380]].forEach(([x, y], i) => {
+              acuCellSide(ctx, x, 740, 30, { lift: (740 - y - 30) * (1 - fall), spread: spr, alpha: a });
+            });
+            txt(ctx, '贴附在瓶壁上，铺展开', 1410, 790, { size: 28, bold: true, color: C.green, alpha: a });
+            tag(ctx, '大多数细胞', 1640, 170, { color: C.green, size: 28, alpha: seg(t, 6.6, 7.4) });
+          }
+          return;
+        }
+        const a = seg(t, 10.2, 11);
+        const step = S101_FULL * segL(t, 10.6, 19.8);
+        const S = S101_SIM;
+        acuDish(ctx, 540, 490, 370, { S, step, round: 1 - seg(t, 10.2, 11.2), hlBlocked: t > 20.4 ? 1 : 0, alpha: a });
+        txt(ctx, '培养瓶底（俯视）', 540, 100, { size: 28, bold: true, color: C.sub, alpha: a });
+        const sI = Math.floor(step + 1e-9);
+        readout(ctx, '细胞数', `${S.counts[sI]}`, 1000, 200, { minW: 420, alpha: a });
+        readout(ctx, '旁边有空位、还能分裂', `${S.free[sI]}`, 1000, 290, { minW: 420, vcolor: C.blue, alpha: a });
+        txt(ctx, `（示意模型：第 ${sI} 步）`, 1000, 360, { size: 26, color: C.sub, align: 'left', alpha: a });
+        if (t > 20.4) {
+          const b = seg(t, 20.4, 21.2);
+          acuCellTop(ctx, 1040, 450, 30, { hl: C.orange, alpha: b });
+          txt(ctx, '四周都已接触：不再分裂', 1090, 450, { size: 30, bold: true, color: C.orange, align: 'left', alpha: b });
+        }
+        if (t > 25.2) {
+          const b = seg(t, 25.2, 26);
+          rect(ctx, 1000, 520, 820, 100, { fill: C.orangeL, color: C.orange, w: 4, r: 16, alpha: b });
+          rich(ctx, '接触抑制：细胞相互接触 → 停止分裂增殖', 1410, 570, { size: 32, bold: true, hl: C.orange, alpha: b });
+        }
+        if (t > 30) {
+          const b = seg(t, 30, 30.8);
+          s101Tank(ctx, 1020, 680, 780, 140, { alpha: b });
+          for (let i = 0; i < 9; i++) acuCellSide(ctx, 1066 + i * 86, 820, 23, { spread: 1, alpha: b });
+          txt(ctx, '侧视：一层细胞（示意）', 1410, 870, { size: 28, bold: true, color: C.green, alpha: b });
+        }
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '原代培养与传代培养', dur: 34,
+      caps: [
+        [0.6, 5.0, '铺满之后，要{分瓶}继续培养'],
+        [5.2, 10.0, '贴壁细胞：重新用{胰蛋白酶}等处理，使之分散'],
+        [10.2, 14.8, '再用{离心法}收集，制成细胞悬液，分瓶培养'],
+        [15.0, 19.4, '悬浮培养的细胞，直接用离心法收集'],
+        [19.6, 24.4, '分瓶之前的细胞培养，叫{原代培养}'],
+        [24.6, 29.2, '分瓶之后的细胞培养，叫{传代培养}'],
+        [29.4, 33.4, '分瓶后，细胞又有了增殖的空间'],
+      ],
+      ev: [[1.0, 'pop'], [5.6, 'bubble', .5], [10.6, 'whoosh', .5], [12.8, 'pop'], [19.8, 'ding', .6], [24.8, 'ding', .6]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        // ① 铺满的瓶
+        const f1 = mabFlask(ctx, 270, 560, { w: 320, h: 180, level: .55, alpha: seg(t, .3, 1) });
+        const lift = seg(t, 6.0, 9.4), gone = seg(t, 12.4, 13.2);
+        s101Layer(ctx, f1, 7, { by: 556, r: 13, spread: 1 - seg(t, 5.6, 7.6), lift, alpha: 1 - gone });
+        txt(ctx, '铺满（接触抑制）', 270, 300, { size: 28, bold: true, color: C.orange, alpha: seg(t, .6, 1.2) });
+        if (t > 5.2) label(ctx, '加胰蛋白酶等', 270, 620, { size: 28, color: C.pink, bold: true, alpha: seg(t, 5.2, 5.8) });
+        // ② 离心收集
+        if (t > 10.2) {
+          const a = seg(t, 10.2, 11);
+          arrow(ctx, 500, 460, 600, 460, { color: C.gray, w: 5, alpha: a });
+          phgCentTube(ctx, 720, 230, { w: 110, h: 360, level: .2, pellet: seg(t, 11, 12.6) * .55, label: '离心收集', labelSize: 28, alpha: a });
+          if (t > 12.8) {
+            const b = seg(t, 12.8, 13.6);
+            arrow(ctx, 820, 460, 920, 460, { color: C.gray, w: 5, alpha: b });
+            txt(ctx, '制成细胞悬液', 720, 690, { size: 28, bold: true, color: C.green, alpha: b });
+          }
+        }
+        if (t > 15) {
+          const a = seg(t, 15, 15.8);
+          tag(ctx, '悬浮培养的细胞：直接离心收集', 720, 150, { color: C.blue, size: 28, alpha: a });
+          arrow(ctx, 720, 178, 720, 218, { color: C.blue, w: 4, head: 14, alpha: a });
+        }
+        // ③ 分瓶
+        if (t > 13) {
+          const a = seg(t, 13, 13.8), grow = seg(t, 29.4, 32.6);
+          [1180, 1560].forEach((x, j) => {
+            const f = mabFlask(ctx, x, 560, { w: 280, h: 170, level: .55, alpha: a });
+            s101Layer(ctx, f, 3 + Math.round(grow * 2), { by: 556, r: 13, spread: seg(t, 13.6, 15), alpha: a });
+          });
+          txt(ctx, '分瓶（1 瓶 → 2 瓶）', 1370, 190, { size: 28, bold: true, color: C.ink, alpha: a });
+          curveArrow(ctx, [950, 440], [990, 360], [1030, 420], { color: C.gray, w: 5, alpha: a });
+          curveArrow(ctx, [950, 410], [1250, 140], [1500, 375], { color: C.gray, w: 5, alpha: a });
+          if (t > 29.4) tag(ctx, '有空间，继续分裂增殖', 1370, 660, { color: C.green, size: 28, alpha: seg(t, 29.4, 30.2) });
+        }
+        // 定义
+        if (t > 19.6) {
+          const a = seg(t, 19.6, 20.4);
+          card(ctx, 100, 730, 820, 150, { title: '原代培养', titleFill: C.orangeL, alpha: a });
+          txt(ctx, '分瓶之前的细胞培养（初次培养）', 510, 830, { size: 30, bold: true, alpha: a });
+        }
+        if (t > 24.6) {
+          const a = seg(t, 24.6, 25.4);
+          card(ctx, 1000, 730, 820, 150, { title: '传代培养', titleFill: C.greenL, alpha: a });
+          txt(ctx, '分瓶之后的细胞培养', 1410, 830, { size: 30, bold: true, alpha: a });
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '培养条件', dur: 42,
+      caps: [
+        [0.6, 4.6, '细胞在体外生活，需要模拟体内的环境'],
+        [4.8, 9.6, '① 营养：合成培养基，通常还要加入{血清}等天然成分'],
+        [9.8, 14.6, '② {无菌、无毒}：培养液和用具灭菌，无菌操作'],
+        [14.8, 19.6, '定期更换培养液，清除{代谢物}，防止危害细胞'],
+        [19.8, 24.8, '③ 温度、pH 和渗透压适宜，与体内相近'],
+        [25.0, 27.6, '哺乳动物细胞多以 36.5±0.5 ℃ 为宜'],
+        [27.8, 30.0, 'pH 多为 7.2～7.4'],
+        [30.2, 35.0, '④ 气体环境：{95% 空气}加{5% CO₂}'],
+        [35.2, 38.4, '{O₂} 是细胞代谢所必需的'],
+        [38.6, 41.6, '{CO₂} 的主要作用是维持培养液的 pH'],
+      ],
+      ev: [[1.0, 'pop'], [5.0, 'tick'], [10.0, 'tick'], [20.0, 'tick'], [30.4, 'tick'], [38.8, 'ding', .6]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const cw = 570, ch = 370, G = [[100, 110], [700, 110], [100, 500], [700, 500]];
+        const T = [4.8, 9.8, 19.8, 30.2];
+        const titles = ['① 营养', '② 无菌、无毒的环境', '③ 温度、pH 和渗透压', '④ 气体环境'];
+        const fills = [C.goldL, C.blueL, C.redL, C.tealL];
+        G.forEach(([x, y], i) => card(ctx, x, y, cw, ch, { title: titles[i], titleFill: fills[i], alpha: seg(t, T[i], T[i] + .7) }));
+        const L = (s, i, row, t0, o = {}) => rich(ctx, s, G[i][0] + 30, G[i][1] + 110 + row * 56, { size: o.size || 30, bold: true, align: 'left', hl: o.hl || C.ink, color: o.color, alpha: seg(t, t0, t0 + .6) });
+        L('合成培养基：糖类、氨基酸、', 0, 0, 5.2); L('无机盐、维生素等', 0, 1, 5.2);
+        L('通常还要加入{血清}等天然成分', 0, 2.3, 7.2, { hl: C.gold });
+        L('培养液和培养用具：灭菌', 1, 0, 10.2); L('在无菌环境下操作', 1, 1, 11.6);
+        L('定期{更换培养液}', 1, 2.3, 15.0, { hl: C.blue }); L('清除代谢物，防止积累危害细胞', 1, 3.3, 16.2, { size: 28 });
+        L('与体内环境相近', 2, 0, 20.2);
+        L('哺乳动物细胞（多数）：', 2, 1.2, 25.2, { size: 28 });
+        if (t > 25.2) {
+          fml(ctx, '36.5\\pm 0.5\\,\\rm{℃}', G[2][0] + 30, G[2][1] + 110 + 2.3 * 56, { size: 40, color: C.red, alpha: seg(t, 25.6, 26.2) });
+          fml(ctx, '\\rm{pH}\\,7.2\\text{～}7.4', G[2][0] + 30, G[2][1] + 110 + 3.4 * 56, { size: 40, color: C.red, alpha: seg(t, 27.2, 27.8) });
+        }
+        L('{95% 空气} + {5% CO₂}', 3, 0, 30.6, { hl: C.teal, size: 34 });
+        L('O₂：细胞代谢所必需', 3, 1.5, 35.4);
+        L('CO₂：主要是维持培养液的 pH', 3, 2.5, 38.8, { hl: C.teal });
+        // 右：CO₂ 培养箱
+        const a0 = seg(t, .4, 1.2);
+        acuCo2Box(ctx, 1560, 820, { w: 440, h: 520, flasks: [2, 2], alpha: a0 });
+        txt(ctx, 'CO₂ 培养箱（示意）', 1560, 870, { size: 28, bold: true, color: C.sub, alpha: a0 });
+        txt(ctx, '模拟体内环境', 1560, 220, { size: 32, bold: true, color: C.green, alpha: seg(t, 1.2, 2) });
+        if (t > 25) hlBox(ctx, 1340 + 26 - 8, 300 + 18 - 8, 196, 74, { color: C.red, w: 4, alpha: pulse(t, 25.2, 29.6) });
+        if (t > 30.2) hlBox(ctx, 1560 + 14 - 8, 300 + 18 - 8, 196, 74, { color: C.teal, w: 4, alpha: pulse(t, 30.4, 34.8) });
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '算一算（示意模型）', dur: 30,
+      caps: [
+        [0.6, 5.0, `示意模型：瓶底一层最多铺 ${S101_CAP} 个细胞`],
+        [5.2, 9.8, `接种 ${S101_N0} 个，每步每个细胞有 45% 的机会分裂`],
+        [10.0, 14.8, `开始越长越快，第 ${S101_FASTEST} 步增加最多`],
+        [15.0, 19.8, `能分裂的细胞最多 ${S101_MAXFREE} 个，之后越来越少`],
+        [20.0, 24.8, `第 ${S101_FULL} 步铺满，再培养数量也不再增加`],
+        [25.0, 29.4, `分瓶 1∶2 后，每瓶约 ${S101_N2} 个，又能增殖`],
+      ],
+      ev: [[1.0, 'pop'], [5.4, 'tick'], [10.2, 'tick'], [20.2, 'thud', .5], [25.2, 'ding', .6]],
+      draw(ctx, u, t) {
+        note(ctx, '（示意模型，不是实测数据）');
+        const A = s101Axes(140, 170, 980, 600, 32);
+        A.draw(ctx, { k: seg(t, .4, 1.4) });
+        const sNow = t < 25 ? S101_FULL + 3 * segL(t, 20, 24) : S101_SPLIT + 12 * segL(t, 25.4, 29);
+        const reveal = t < 5.2 ? 0 : t < 20 ? (S101_FULL) * segL(t, 5.4, 19.6) : sNow;
+        const pts = S101_CURVE.filter(p => p[0] <= reveal + 1e-9);
+        if (pts.length > 1) {
+          poly(ctx, pts.map(p => A.P([p[0], p[1]])), { color: C.green, w: 5 });
+          poly(ctx, pts.map(p => A.P([p[0], p[2]])), { color: C.blue, w: 4, dash: DASHES[1] });
+        }
+        const capY = A.Y(S101_CAP);
+        line(ctx, A.X(0), capY, A.X(32), capY, { color: C.orange, w: 3, dash: [10, 8], alpha: seg(t, .8, 1.6) });
+        label(ctx, `铺满一层：${S101_CAP} 个`, A.X(4), capY - 26, { size: 26, color: C.orange, bold: true, alpha: seg(t, .8, 1.6) });
+        // 图例
+        const la = seg(t, 5.4, 6);
+        line(ctx, 200, 850, 260, 850, { color: C.green, w: 5, alpha: la });
+        txt(ctx, '细胞数', 274, 850, { size: 28, bold: true, color: C.green, align: 'left', alpha: la });
+        line(ctx, 440, 850, 500, 850, { color: C.blue, w: 4, dash: DASHES[1], alpha: la });
+        txt(ctx, '旁边有空位、能分裂的细胞', 514, 850, { size: 28, bold: true, color: C.blue, align: 'left', alpha: la });
+        if (t > 10) {
+          const s = S101_FASTEST, p = A.P([s, S101_SIM.counts[s]]);
+          circle(ctx, p[0], p[1], 16, { color: C.red, w: 4, alpha: seg(t, 10, 10.6) });
+          label(ctx, `第 ${s} 步：+${S101_INC[s]} 个`, p[0] + 30, p[1] + 50, { size: 26, color: C.red, bold: true, align: 'left', alpha: seg(t, 10, 10.6) });
+        }
+        if (t > 15) {
+          const p = A.P([S101_PEAK, S101_MAXFREE]);
+          circle(ctx, p[0], p[1], 16, { color: C.blue, w: 4, alpha: seg(t, 15, 15.6) });
+          label(ctx, `最多 ${S101_MAXFREE} 个`, p[0] + 26, p[1] - 30, { size: 26, color: C.blue, bold: true, align: 'left', alpha: seg(t, 15, 15.6) });
+        }
+        if (t > 25) {
+          const a = seg(t, 25, 25.6);
+          line(ctx, A.X(S101_SPLIT), A.y, A.X(S101_SPLIT), A.y + A.h, { color: C.purple, w: 3, dash: [8, 8], alpha: a });
+          label(ctx, '分瓶 1∶2', A.X(S101_SPLIT), A.y + 40, { size: 26, color: C.purple, bold: true, alpha: a });
+        }
+        // 右：对应时刻的瓶底
+        const useS2 = t > 25.2, stp = useS2 ? Math.max(0, sNow - S101_SPLIT) : Math.min(reveal, S101_SIM.step);
+        acuDish(ctx, 1530, 460, 290, { S: useS2 ? S101_SIM2 : S101_SIM, step: stp, hlBlocked: !useS2 && t > 20 ? 1 : 0, alpha: seg(t, .6, 1.4) });
+        const SS = useS2 ? S101_SIM2 : S101_SIM, si = Math.floor(stp + 1e-9);
+        txt(ctx, `${useS2 ? '传代培养' : '原代培养'}：第 ${useS2 ? S101_SPLIT + si : si} 步，${SS.counts[si]} 个`, 1530, 800, { size: 30, bold: true, color: useS2 ? C.purple : C.ink, alpha: seg(t, .6, 1.4) });
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '干细胞培养及应用', dur: 44,
+      caps: [
+        [0.6, 5.0, '动物细胞培养的一项重要应用：{干细胞}培养'],
+        [5.2, 9.8, '干细胞存在于早期胚胎、骨髓和脐带血等中'],
+        [10.0, 15.0, '{胚胎干细胞}：能分化为成体内任何一种类型的细胞'],
+        [15.2, 19.8, '并有形成所有组织、器官甚至个体的潜能'],
+        [20.0, 25.0, '{成体干细胞}：如造血干细胞，只能分化成特定细胞'],
+        [25.2, 30.0, '{iPS 细胞}：由已分化的体细胞经体外诱导获得'],
+        [30.2, 35.0, '应用：如造血干细胞移植，治疗{白血病}等'],
+        [35.2, 39.4, 'iPS 细胞的应用也有风险，如可能导致{肿瘤}'],
+        [39.6, 43.4, '胚胎干细胞的获取还涉及{伦理}问题'],
+      ],
+      ev: [[1.0, 'pop'], [10.2, 'tick'], [20.2, 'tick'], [25.4, 'tick'], [30.4, 'ding', .6], [35.4, 'thud', .4]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        if (t < 10) {
+          const a = vis(t, .3, 10);
+          cdfCell(ctx, 'stem', 960, 330, 220, { label: '干细胞', size: 32, alpha: a });
+          txt(ctx, '保留分裂和分化的能力', 960, 500, { size: 30, bold: true, color: C.teal, alpha: a * seg(t, 1.4, 2) });
+          [['早期胚胎', 520], ['骨髓', 960], ['脐带血', 1400]].forEach(([s, x], i) => tag(ctx, s, x, 680, { color: C.teal, size: 32, alpha: a * stagger(t, 5.4, i, .6) }));
+          txt(ctx, '存在于', 960, 600, { size: 30, bold: true, color: C.sub, alpha: a * seg(t, 5.2, 5.8) });
+          return;
+        }
+        const cw = 560, cy0 = 100, chh = 470;
+        // 卡 1：胚胎干细胞
+        const a1 = seg(t, 10, 10.8);
+        card(ctx, 90, cy0, cw, chh, { title: '胚胎干细胞（ES 细胞）', titleFill: C.tealL, alpha: a1 });
+        scnEmbryo(ctx, 210, 270, 66, 'blast', { alpha: a1 });
+        txt(ctx, '早期胚胎', 210, 380, { size: 26, bold: true, color: C.sub, alpha: a1 });
+        arrow(ctx, 300, 270, 400, 270, { color: C.gray, w: 4, head: 14, alpha: a1 });
+        cdfCell(ctx, 'stem', 500, 270, 130, { alpha: a1 });
+        ['nerve', 'muscle', 'epi', 'rbc'].forEach((k, i) => cdfCell(ctx, k, 170 + i * 130, 450, 96, { alpha: stagger(t, 11, i, .3) }));
+        txt(ctx, '可分化为任何一种类型的细胞', 370, 540, { size: 28, bold: true, color: C.teal, alpha: seg(t, 12.2, 12.8) });
+        if (t > 15.2) tag(ctx, '甚至形成个体的潜能', 470, 180, { color: C.teal, size: 24, alpha: seg(t, 15.2, 16) });
+        // 卡 2：成体干细胞
+        if (t > 20) {
+          const a = seg(t, 20, 20.8);
+          card(ctx, 680, cy0, cw, chh, { title: '成体干细胞', titleFill: C.redL, alpha: a });
+          cdfBone(ctx, 770, 330, 300, { label: false, alpha: a });
+          txt(ctx, '骨髓（示意）', 770, 505, { size: 26, bold: true, color: C.sub, alpha: a });
+          cdfCell(ctx, 'stem', 1000, 240, 120, { alpha: a });
+          txt(ctx, '造血干细胞', 1000, 330, { size: 28, bold: true, color: C.red, alpha: a });
+          ['rbc', 'wbc', 'plt'].forEach((k, i) => cdfCell(ctx, k, 900 + i * 110, 430, 80, { t, alpha: stagger(t, 21, i, .3) }));
+          txt(ctx, '只能分化成特定的细胞或组织', 1000 - 40, 540, { size: 28, bold: true, color: C.red, alpha: seg(t, 22, 22.6) });
+        }
+        // 卡 3：iPS 细胞
+        if (t > 25.2) {
+          const a = seg(t, 25.2, 26);
+          card(ctx, 1270, cy0, cw, chh, { title: 'iPS 细胞（诱导多能干细胞）', titleFill: C.purpleL, alpha: a });
+          acuCellTop(ctx, 1380, 290, 64, { fill: C.grayL, color: C.gray, alpha: a });
+          txt(ctx, '已分化的体细胞', 1380, 390, { size: 26, bold: true, color: C.sub, alpha: a });
+          arrow(ctx, 1460, 290, 1600, 290, { color: C.purple, w: 5, head: 16, alpha: seg(t, 26.2, 27) });
+          txt(ctx, '体外诱导', 1530, 250, { size: 26, bold: true, color: C.purple, alpha: seg(t, 26.2, 27) });
+          cdfCell(ctx, 'stem', 1690, 290, 130, { alpha: seg(t, 27, 27.8) });
+          txt(ctx, '类似胚胎干细胞', 1550, 480, { size: 30, bold: true, color: C.purple, alpha: seg(t, 27.6, 28.4) });
+        }
+        // 应用与风险
+        if (t > 30.2) {
+          const a = seg(t, 30.2, 31);
+          card(ctx, 90, 610, 860, 270, { title: '应用', titleFill: C.greenL, alpha: a });
+          rich(ctx, '造血干细胞移植 → 治疗{白血病}等', 520, 720, { size: 32, bold: true, hl: C.red, alpha: a });
+          txt(ctx, '干细胞研究为治疗多种疾病带来希望', 520, 800, { size: 28, color: C.sub, alpha: seg(t, 31.4, 32) });
+        }
+        if (t > 35.2) {
+          const a = seg(t, 35.2, 36);
+          card(ctx, 970, 610, 860, 270, { title: '需要注意', titleFill: C.orangeL, alpha: a });
+          rich(ctx, 'iPS 细胞：应用有风险，如可能导致{肿瘤}', 1400, 720, { size: 30, bold: true, hl: C.orange, alpha: a });
+          if (t > 39.6) rich(ctx, '胚胎干细胞：获取涉及{伦理}问题', 1400, 800, { size: 30, bold: true, hl: C.orange, alpha: seg(t, 39.6, 40.4) });
+        }
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 30,
+      caps: [
+        [0.6, 5.0, '错误一：用胃蛋白酶处理组织，分散细胞'],
+        [5.2, 9.6, '不对，胃蛋白酶适宜酸性环境，应用胰蛋白酶等'],
+        [9.8, 14.4, '错误二：5% CO₂ 是供细胞呼吸用的'],
+        [14.6, 19.2, '不对，CO₂ 的主要作用是维持培养液的 pH'],
+        [19.4, 24.4, '错误三：贴壁细胞传代时，直接离心收集'],
+        [24.6, 29.4, '不对，要先用胰蛋白酶等处理，使细胞分散'],
+      ],
+      ev: [[0.8, 'thud', .5], [5.4, 'ding', .5], [10.0, 'thud', .5], [14.8, 'ding', .5], [19.6, 'thud', .5], [24.8, 'ding', .5]],
+      draw(ctx, u, t) {
+        const rows = [
+          ['用胃蛋白酶处理组织块，分散细胞', '胃蛋白酶适宜酸性环境；用胰蛋白酶、胶原蛋白酶等', 0.6, 5.2],
+          ['培养时通入 5% CO₂，是供细胞呼吸用的', 'O₂ 供细胞代谢；CO₂ 主要用于维持培养液的 pH', 9.8, 14.6],
+          ['贴壁细胞传代时，直接用离心法收集', '先用胰蛋白酶等处理使之分散，再离心收集', 19.4, 24.6],
+        ];
+        rows.forEach(([bad, good, t0, t1], i) => {
+          const y = 180 + i * 250, a0 = seg(t, t0, t0 + .6), a1 = seg(t, t1, t1 + .6);
+          card(ctx, 100, y - 70, 1720, 220, { alpha: a0 });
+          s101No(ctx, 160, y, 18, { alpha: a0 });
+          txt(ctx, bad, 200, y, { size: 32, bold: true, align: 'left', color: C.red, alpha: a0 });
+          if (a1 > 0) line(ctx, 200, y, 200 + txtW(ctx, bad, 32, true) * a1, y, { color: C.red, w: 4 });
+          s101Ok(ctx, 160, y + 80, 20, { alpha: a1 });
+          txt(ctx, good, 200, y + 80, { size: 32, bold: true, align: 'left', color: C.green, alpha: a1 });
+        });
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 18,
+      caps: [
+        [0.6, 5.2, '取材 → 酶处理分散 → 原代培养 → 传代培养'],
+        [5.4, 10.6, '贴壁生长，铺满时{接触抑制}，需要分瓶传代'],
+        [10.8, 17.4, '条件：营养、无菌无毒、温度 pH 渗透压、气体环境'],
+      ],
+      ev: [[0.8, 'chime'], [5.6, 'pop'], [11.0, 'success', .6]],
+      draw(ctx, u, t) {
+        title(ctx, '小结', 960, 140, { size: 64, alpha: seg(t, .2, .8) });
+        const st = [['取动物组织', C.ink], ['剪碎，酶处理', C.pink], ['细胞悬液', C.green], ['原代培养', C.orange], ['传代培养', C.purple]];
+        st.forEach(([s, c], i) => {
+          const x = 250 + i * 355, a = stagger(t, .6, i, .5);
+          s101Box(ctx, s, x, 290, 280, { color: c, alpha: a });
+          if (i < st.length - 1) arrow(ctx, x + 144, 290, x + 208, 290, { color: C.gray, w: 4, head: 14, alpha: a });
+        });
+        const a2 = seg(t, 5.4, 6.2);
+        card(ctx, 160, 400, 1600, 170, { alpha: a2 });
+        acuCellTop(ctx, 260, 485, 34, { hl: C.orange, alpha: a2 });
+        rich(ctx, '贴壁生长 → 铺满、相互接触 → {接触抑制} → 分瓶传代', 990, 485, { size: 36, bold: true, hl: C.orange, alpha: a2 });
+        const a3 = seg(t, 10.8, 11.6);
+        rect(ctx, 160, 620, 1600, 220, { fill: C.greenL, color: C.green, w: 4, r: 16, alpha: a3 });
+        txt(ctx, '培养条件', 960, 670, { size: 32, bold: true, color: C.green, alpha: a3 });
+        ['营养', '无菌、无毒', '温度、pH、渗透压', '95% 空气 + 5% CO₂'].forEach((s, i) => tag(ctx, s, 340 + i * 410, 765, { color: C.green, size: 30, alpha: stagger(t, 11.2, i, .5) }));
+      },
+    },
+  ],
+  sandbox: {
+    title: '贴壁生长、接触抑制与传代（示意模型）', hint: '打开「自动培养」看细胞铺满瓶底；铺满后点「传代（分瓶）」，看细胞数怎样变化',
+    controls: [
+      { key: 'n0', label: '接种细胞数（个）', min: 5, max: 60, step: 5, value: 15, reset: true },
+      { key: 'p', label: '每步分裂的机会（%，模型参数）', min: 20, max: 80, step: 5, value: 45 },
+      { key: 'split', label: '分瓶比例', type: 'select', options: [['2', '1 瓶分成 2 瓶'], ['3', '1 瓶分成 3 瓶'], ['4', '1 瓶分成 4 瓶']], value: '2' },
+      { key: 'auto', label: '自动培养', type: 'toggle', value: true },
+      { key: 'hl', label: '标出不再分裂的细胞（橙色）', type: 'toggle', value: true },
+    ],
+    buttons: [
+      { label: '培养一步', action(P, S) { s101SbStep(P, S); return S; } },
+      { label: '传代（分瓶）', action(P, S) {
+        const n = Math.max(1, Math.round(acuCount(S.A) / (+P.split)));
+        S.A = acuNew(S.A.geo, n, S.r); S.pass += 1; S.marks.push(S.g);
+        S.hist.push([S.g, S.A.counts[0], S.A.free[0]]); return S; } },
+      { label: '重新接种', action(P, S) { return s101SbInit(P, S.seed + 1); } },
+    ],
+    init(P) { return s101SbInit(P, 7); },
+    update(P, S, dt) {
+      if (!P.auto || S.g >= 60) return;
+      S.acc += dt;
+      while (S.acc >= .35 && S.g < 60) { S.acc -= .35; s101SbStep(P, S); }
+    },
+    draw(ctx, P, S) {
+      note(ctx, '（示意模型）');
+      const A = S.A;
+      acuDish(ctx, 470, 470, 350, { S: A, hlBlocked: P.hl ? 1 : 0 });
+      txt(ctx, S.pass ? `第 ${S.pass} 次传代后的一瓶` : '原代培养', 470, 870, { size: 30, bold: true, color: S.pass ? C.purple : C.orange });
+      const X = s101Axes(970, 150, 760, 440, 60);
+      X.draw(ctx);
+      const pts = S.hist.filter(p => p[0] <= 60);
+      if (pts.length > 1) {
+        // 分段画（传代处断开，竖直落差用虚线）
+        let segPts = [pts[0]];
+        for (let i = 1; i < pts.length; i++) {
+          if (pts[i][0] === pts[i - 1][0]) {
+            poly(ctx, segPts.map(p => X.P([p[0], p[1]])), { color: C.green, w: 4 });
+            line(ctx, X.X(pts[i][0]), X.Y(pts[i - 1][1]), X.X(pts[i][0]), X.Y(pts[i][1]), { color: C.purple, w: 3, dash: [6, 6] });
+            segPts = [pts[i]];
+          } else segPts.push(pts[i]);
+        }
+        if (segPts.length > 1) poly(ctx, segPts.map(p => X.P([p[0], p[1]])), { color: C.green, w: 4 });
+      }
+      line(ctx, X.X(0), X.Y(A.geo.pts.length), X.X(60), X.Y(A.geo.pts.length), { color: C.orange, w: 3, dash: [10, 8] });
+      const n = acuCount(A), fr = acuFree(A), full = n === A.geo.pts.length;
+      readout(ctx, '细胞数', `${n}`, 970, 690, { minW: 380, size: 30 });
+      readout(ctx, '还能分裂的细胞', `${fr}`, 1380, 690, { minW: 380, size: 30, vcolor: C.blue });
+      txt(ctx, `铺满一层：${A.geo.pts.length} 个（橙色虚线）`, 970, 770, { size: 28, color: C.orange, bold: true, align: 'left' });
+      if (full) txt(ctx, '已铺满：接触抑制，细胞数不再增加 → 可传代', 970, 830, { size: 28, color: C.red, bold: true, align: 'left' });
+      else if (S.g >= 60) txt(ctx, '已到第 60 步：点「重新接种」再做一次', 970, 830, { size: 28, color: C.sub, bold: true, align: 'left' });
+      else txt(ctx, `第 ${S.g} 步${P.auto ? '（自动培养中）' : ''}`, 970, 830, { size: 28, color: C.sub, bold: true, align: 'left' });
+    },
+  },
+};
+
+/* ---------- 沙盒辅助 ---------- */
+function s101SbInit(P, seed) {
+  const r = rng(seed), A = acuNew(acuGeo(.1, .93), +P.n0, r);
+  return { seed, r, A, g: 0, acc: 0, pass: 0, marks: [], hist: [[0, A.counts[0], A.free[0]]] };
+}
+function s101SbStep(P, S) {
+  if (S.g >= 60) return;
+  acuStep(S.A, S.r, P.p / 100);
+  S.g += 1;
+  const k = S.A.counts.length - 1;
+  S.hist.push([S.g, S.A.counts[k], S.A.free[k]]);
+}
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

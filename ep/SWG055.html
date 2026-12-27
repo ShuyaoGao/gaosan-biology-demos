@@ -1,0 +1,549 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>低温诱导染色体数目的变化 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG055 低温诱导植物细胞染色体数目的变化（高中生物学 · 必修2《遗传与进化》探究·实践）
+ * 结构：问题引入 → 原理（低温抑制纺锤体形成）→ 与秋水仙素比较 → 实验流程（生根 → 低温 → 卡诺氏液固定 → 制片 → 观察）
+ *      → 观察结果（视野中只有部分细胞加倍）→ 为什么只有部分 → 例子检验 → 常见错误 → 小结
+ * 部件：engine/kit/90-SWG055.js（swgOnionJar、swgFridge、swgColdModel、swgTipFieldLayout、swgTipCell），
+ *      秋水仙素/低温处理的细胞复用 90-SWG022 的 swgColchiCell，正常有丝分裂复用 90-SWG001 的 mitosisCellP。
+ * 数字：洋葱体细胞 2n = 16（加倍后 32，再分裂后期 64）。
+ * 视野里的细胞分类由 swgColdModel 真模拟：45 个细胞、分裂期占周期 10%（示意）、处理时长 0.3 个周期、
+ * 进入分裂期的细胞 70% 不能形成纺锤体（示意参数），种子 1（第一个种子，未挑选）。 */
+
+const S55_ONION = { n: 16 }; S55_ONION.dbl = S55_ONION.n * 2; S55_ONION.ana = S55_ONION.dbl * 2;
+const S55_PAR = { D: 0.3, m: 0.1, e: 0.7, seed: 1 };
+const S55_FIELD = { x: 640, y: 490, r: 340, s: 86 };
+const S55_POS = swgTipFieldLayout(S55_FIELD.x, S55_FIELD.y, S55_FIELD.r, S55_FIELD.s);
+const S55_RES = swgColdModel(S55_POS.length, S55_PAR);
+const S55_PCT = Math.round(S55_RES.dbl / S55_RES.n * 100);
+/** 第 6 段：周期条上每个细胞的泳道 */
+const S55_LANE = S55_RES.cells.map((c, i) => i % 5);
+
+/** 一行带高亮的文字 */
+function s55Line(ctx, s, x, y, o = {}) { rich(ctx, s, x, y, { size: o.size || 32, align: o.align || 'left', color: o.color || C.ink, hl: o.hl || C.orange, alpha: o.alpha, bold: o.bold }); }
+/** 画视野里的细胞。fn(i, cell) → {hl, kind}，可改写显示 */
+function s55Field(ctx, pos, res, s, o = {}) {
+  pos.forEach(([x, y], i) => {
+    const c = res.cells[i];
+    const kind = o.kindOf ? o.kindOf(c) : c.kind;
+    swgTipCell(ctx, x, y, s, kind, { seed: 11 + i, n: 4 });
+    if (kind === 'dbl' && o.hlD > 0) rect(ctx, x - s / 2 - 1, y - s / 2 - 1, s + 2, s + 2, { color: C.orange, w: 6, r: 8, alpha: o.hlD });
+    if (kind === 'div' && o.hlN > 0) rect(ctx, x - s / 2 - 1, y - s / 2 - 1, s + 2, s + 2, { color: C.green, w: 6, r: 8, dash: [12, 8], alpha: o.hlN });
+  });
+}
+/** 第 4 段顶部的步骤条 */
+const S55_STEPS = ['① 培养生根', '② 低温诱导', '③ 固定', '④ 制作装片', '⑤ 观察'];
+function s55StepBar(ctx, cur, al) {
+  S55_STEPS.forEach((s, i) => {
+    const x = 380 + i * 290;
+    tag(ctx, s, x, 118, { size: 28, color: i === cur ? C.orange : C.gray, alpha: al * (i === cur ? 1 : 0.75) });
+    if (i < 4) arrow(ctx, x + 102, 118, x + 186, 118, { color: C.gray, w: 3, head: 14, alpha: al });
+  });
+}
+/** 竖直尺寸括号 */
+function s55VBracket(ctx, x, y0, y1, s, o = {}) {
+  const al = o.alpha == null ? 1 : o.alpha; if (al <= 0) return;
+  poly(ctx, [[x - 14, y0], [x, y0], [x, y1], [x - 14, y1]], { color: o.color || C.orange, w: 4, alpha: al });
+  txt(ctx, s, x + 16, (y0 + y1) / 2, { size: o.size || 30, bold: true, color: o.color || C.orange, align: 'left', alpha: al });
+}
+
+const EPISODE = {
+  id: 'SWG055', title: '低温诱导染色体数目的变化', subtitle: '探究·实践：低温抑制纺锤体形成',
+  subject: '生物学', stage: '高中', grade: '高一·必修2',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）·必修 2 遗传与进化 概念 3.3：举例说明染色体结构和数量的变异都可能导致生物性状的改变；教学提示中的活动「低温诱导植物细胞染色体数目的变化」（条目编号与措辞待核）',
+  outline: 'SWG-E17',
+  music: { seed: 55 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 20,
+      caps: [
+        [0.6, 4.4, '秋水仙素能让染色体数目加倍'],
+        [4.6, 8.6, '可秋水仙素有毒，使用要格外小心'],
+        [8.8, 12.8, '有没有更安全、更容易的办法？'],
+        [13.0, 16.8, '试试{低温}：把材料放进冰箱'],
+        [17.0, 19.6, '低温诱导染色体数目的变化'],
+      ],
+      ev: [[0.8, 'pop'], [4.8, 'thud', 0.5], [9.0, 'tick'], [13.2, 'whoosh', 0.5], [17.2, 'chime']],
+      draw(ctx, u, t) {
+        const aL = seg(t, 0.4, 1.2);
+        hxReagentBottle(ctx, 560, 760, { w: 200, h: 340, level: 0.6, label: '秋水仙素', labelK: 1, size: 30, alpha: aL });
+        if (t > 4.6) tag(ctx, '有毒', 560, 330, { size: 32, color: C.red, alpha: seg(t, 4.6, 5.4) });
+        if (t > 8.8) txt(ctx, '？', 960, 500, { size: 120, bold: true, color: C.orange, alpha: seg(t, 8.8, 9.6) });
+        const aR = seg(t, 13.0, 14.0);
+        if (aR > 0) {
+          swgFridge(ctx, 1200, 280, 300, 500, { open: 0, alpha: aR });
+          thermometer(ctx, 1640, 760, { value: 4, min: -10, max: 30, major: 10, minor: 2, h: 400, color: C.blue, alpha: aR });
+          txt(ctx, '约 4 ℃', 1640, 820, { size: 32, bold: true, color: C.blue, alpha: aR });
+        }
+        if (t > 17.0) title(ctx, '低温诱导染色体数目的变化', 960, 860, { size: 52, color: C.blue, alpha: seg(t, 17.0, 17.8) });
+        if (t > 13.0) note(ctx, '（示意）');
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '实验原理', dur: 38,
+      caps: [
+        [0.6, 4.6, '先回忆植物细胞的有丝分裂'],
+        [4.8, 9.2, '纺锤体形成，把染色体拉向两极'],
+        [9.4, 13.4, '把分裂旺盛的细胞放在{低温}下'],
+        [13.6, 17.8, '低温{抑制纺锤体的形成}'],
+        [18.0, 22.6, '着丝粒照常分裂，染色体不能移向两极'],
+        [22.8, 27.4, '细胞也不能分裂成两个子细胞'],
+        [27.6, 32.0, '于是细胞中染色体数目{加倍}'],
+        [32.2, 37.4, '洋葱体细胞 16 条，加倍后 32 条'],
+      ],
+      ev: [[4.9, 'whoosh', 0.5], [9.5, 'pop'], [13.8, 'zap', 0.5], [18.2, 'tick'], [27.8, 'ding'], [32.4, 'pop']],
+      draw(ctx, u, t) {
+        const pL = t < 4.8 ? 0.95 : lerp(0.95, 5, segL(t, 4.8, 9.2));
+        const aL = seg(t, 0.4, 1.2);
+        txt(ctx, '常温：正常的有丝分裂', 480, 140, { size: 36, bold: true, alpha: aL });
+        mitosisCellP(ctx, 480, 440, 210, pL, { plant: true, n: 4, alpha: aL });
+        txt(ctx, pL < 4.95 ? '1 个细胞：4 条染色体' : '2 个子细胞：各 4 条', 480, 720, { size: 32, alpha: aL });
+        const aR = seg(t, 9.4, 10.2);
+        if (aR > 0) {
+          const K = [[9.4, 0], [13.6, 0.3], [18.0, 0.45], [22.6, 0.66], [27.4, 1]];
+          let p = 0;
+          for (let i = 1; i < K.length; i++) if (t >= K[i - 1][0]) p = lerp(K[i - 1][1], K[i][1], segL(t, K[i - 1][0], K[i][0]));
+          txt(ctx, '低温（约 4 ℃）处理', 1440, 140, { size: 36, bold: true, color: C.blue, alpha: aR });
+          const res = swgColchiCell(ctx, 1440, 440, 210, p, { n: 4, alpha: aR });
+          const gs = seg(t, 13.6, 14.4) * (1 - seg(t, 17.4, 18.2));
+          if (gs > 0) {
+            spindle(ctx, [1440, 440 - 175], [1440, 440 + 175], { n: 3, poles: false, color: C.gray, alpha: 0.4 * gs });
+            crossMark(ctx, 1440, 440, 120, { alpha: gs, w: 10 });
+            label(ctx, '不形成纺锤体', 1440, 620, { size: 30, bold: true, color: C.red, alpha: gs });
+          }
+          const dbl = res.count > 4;
+          txt(ctx, dbl ? '仍是 1 个细胞：8 条染色体' : '1 个细胞：4 条染色体', 1440, 720, { size: 32, color: dbl ? C.orange : C.ink, bold: dbl, alpha: aR });
+          if (t > 27.6) fml(ctx, '4\\to 8', 1440, 785, { align: 'center', size: 44, color: C.orange, alpha: seg(t, 27.6, 28.4) });
+        }
+        if (t > 32.2) {
+          const al = seg(t, 32.2, 33.0);
+          rect(ctx, 610, 815, 700, 80, { fill: C.orangeL, color: C.orange, w: 4, r: 14, alpha: al });
+          txt(ctx, '洋葱：', 700, 855, { size: 34, bold: true, alpha: al });
+          fml(ctx, `2n=${S55_ONION.n}\\to ${S55_ONION.dbl}`, 1000, 855, { align: 'center', size: 44, color: C.orange, alpha: al });
+          txt(ctx, '（图中只画 4 条）', 1210, 855, { size: 26, color: C.sub, alpha: al });
+        }
+        note(ctx, '（示意）');
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '与秋水仙素比较', dur: 26,
+      caps: [
+        [0.6, 4.6, '把低温和秋水仙素比一比'],
+        [4.8, 9.2, '作用对象：都是{正在分裂的细胞}'],
+        [9.4, 13.8, '作用：都{抑制纺锤体的形成}'],
+        [14.0, 18.2, '结果：都使染色体数目加倍'],
+        [18.4, 22.4, '不同：秋水仙素有毒，低温更安全'],
+        [22.6, 25.6, '下面动手做这个实验'],
+      ],
+      ev: [[0.8, 'pop'], [5.0, 'tick'], [9.6, 'tick'], [14.2, 'tick'], [18.6, 'ding']],
+      draw(ctx, u, t) {
+        const rows = [
+          ['', '低温', '秋水仙素'],
+          ['作用对象', '正在分裂的细胞', '正在分裂的细胞'],
+          ['作用', '抑制纺锤体形成', '抑制纺锤体形成'],
+          ['结果', '染色体数目加倍', '染色体数目加倍'],
+          ['使用', '操作简便、安全', '有毒，需注意安全'],
+        ];
+        const tt = [0.6, 4.8, 9.4, 14.0, 18.4];
+        let k = 0; tt.forEach(a => { k += seg(t, a, a + 0.8); });
+        table(ctx, 340, 200, rows, { colW: [260, 460, 460], rowH: 110, size: 36, k: k / rows.length, hlRow: t > 18.4 ? 4 : undefined });
+        const aS = seg(t, 14.4, 15.2);
+        if (aS > 0) {
+          poly(ctx, [[1540, 318], [1560, 318], [1560, 520], [1540, 520]], { color: C.green, w: 4, alpha: aS });
+          tag(ctx, '相同', 1640, 419, { size: 32, color: C.green, alpha: aS });
+        }
+        if (t > 18.4) tag(ctx, '不同', 1640, 695, { size: 32, color: C.orange, alpha: seg(t, 18.4, 19.2) });
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '实验流程', dur: 56,
+      caps: [
+        [0.6, 4.6, '洋葱放在盛满清水的广口瓶上'],
+        [4.8, 8.8, '底部接触水面，在适宜条件下生根'],
+        [9.0, 13.2, '待不定根长到约 {1 cm}'],
+        [13.4, 17.8, '把整个装置放进冰箱{冷藏室}'],
+        [18.0, 22.0, '在约 {4 ℃} 下诱导培养一段时间'],
+        [22.2, 26.6, '剪取根尖约 0.5～1 cm'],
+        [26.8, 31.4, '放入{卡诺氏液}，固定细胞形态'],
+        [31.6, 35.8, '再用体积分数 95% 的酒精冲洗 2 次'],
+        [36.0, 40.6, '制作装片：同观察根尖有丝分裂'],
+        [40.8, 45.4, '解离 → 漂洗 → 染色 → 制片'],
+        [45.6, 50.2, '观察：先用低倍镜找分裂的细胞'],
+        [50.4, 55.4, '确认染色体数目有变化，再换高倍镜'],
+      ],
+      ev: [[0.8, 'pop'], [9.2, 'tick'], [13.6, 'whoosh', 0.5], [22.4, 'click'], [27.0, 'bubble', 0.5], [31.8, 'bubble', 0.4], [36.2, 'pop'], [45.8, 'tick'], [50.6, 'ding']],
+      draw(ctx, u, t) {
+        const cur = t < 13.3 ? 0 : t < 22.1 ? 1 : t < 35.9 ? 2 : t < 45.5 ? 3 : 4;
+        s55StepBar(ctx, cur, seg(t, 0.3, 1.0));
+        // ① 培养生根
+        const a1 = vis(t, 0.4, 13.3);
+        if (a1 > 0) {
+          const r = swgOnionJar(ctx, 960, 840, { w: 300, h: 330, root: seg(t, 4.8, 11.5), alpha: a1 });
+          leaderLabel(ctx, '清水', 860, 760, 600, 760, { size: 30, alpha: a1 });
+          leaderLabel(ctx, '广口瓶', 1110, 800, 1330, 800, { size: 30, alpha: a1 });
+          leaderLabel(ctx, '洋葱', 1000, r.top + 60, 1330, r.top + 60, { size: 30, alpha: a1 });
+          if (t > 9.0 && r.tips.length) {
+            const yb = r.base[1], ye = Math.max(...r.tips.map(p => p[1]));
+            s55VBracket(ctx, 1150, yb, ye, '不定根约 1 cm', { alpha: a1 * seg(t, 9.0, 9.8) });
+          }
+        }
+        // ② 低温诱导
+        const a2 = vis(t, 13.3, 22.1);
+        if (a2 > 0) {
+          const op = seg(t, 13.4, 14.4);
+          swgFridge(ctx, 700, 230, 400, 640, { open: op, alpha: a2 });
+          const jx = lerp(1500, 900, seg(t, 14.4, 16.6));
+          swgOnionJar(ctx, jx, 600, { w: 150, h: 170, root: 1, alpha: a2 });
+          if (t > 18.0) {
+            const al = a2 * seg(t, 18.0, 18.8);
+            thermometer(ctx, 1400, 820, { value: 4, min: -10, max: 30, major: 10, minor: 2, h: 440, color: C.blue, alpha: al });
+            txt(ctx, '约 4 ℃', 1530, 560, { size: 34, bold: true, color: C.blue, align: 'left', alpha: al });
+            txt(ctx, '低温诱导培养', 1530, 620, { size: 30, color: C.sub, align: 'left', alpha: al });
+          }
+        }
+        // ③ 固定
+        const a3 = vis(t, 22.1, 35.9);
+        if (a3 > 0) {
+          // 一条放大的根：上段留在原处，根尖段被剪下后移入卡诺氏液
+          const rx = 400, rt = 240, cutY = 560, tipL = 150;
+          rect(ctx, rx - 26, rt, 52, cutY - rt, { fill: C.brownL, color: C.brown, w: 4, r: 0, alpha: a3 });
+          const mv = seg(t, 27.0, 29.0), bx = 960, by = 820;
+          const ab = a3 * seg(t, 26.8, 27.6);
+          beaker(ctx, bx, by, { w: 260, h: 300, level: 0.55, alpha: ab });
+          txt(ctx, '卡诺氏液', bx, by + 44, { size: 32, bold: true, alpha: ab });
+          const sc = lerp(1, 0.55, mv), tw = 26 * sc, tl = tipL * sc;
+          const tx = lerp(rx, bx, mv), ty = lerp(cutY + 8, by - 120, mv);
+          ctx.save(); ctx.globalAlpha *= a3;
+          ctx.beginPath(); ctx.moveTo(tx - tw, ty); ctx.lineTo(tx - tw, ty + tl - 30 * sc); ctx.quadraticCurveTo(tx, ty + tl + 10 * sc, tx + tw, ty + tl - 30 * sc); ctx.lineTo(tx + tw, ty); ctx.closePath();
+          ctx.fillStyle = C.brownL; ctx.fill(); ctx.strokeStyle = C.brown; ctx.lineWidth = 4; ctx.stroke();
+          ctx.restore();
+          leaderLabel(ctx, '根', rx + 26, 330, rx + 140, 330, { size: 30, alpha: a3 });
+          if (mv < 0.05) {
+            const ac = a3 * seg(t, 22.4, 23.2);
+            line(ctx, rx - 70, cutY + 4, rx + 70, cutY + 4, { color: C.red, w: 4, dash: [12, 8], alpha: ac });
+            txt(ctx, '剪', rx - 100, cutY + 4, { size: 30, bold: true, color: C.red, alpha: ac });
+            s55VBracket(ctx, rx + 70, cutY + 8, cutY + 8 + tipL, '根尖 0.5～1 cm', { alpha: ac, size: 28 });
+          }
+          txt(ctx, '（放大示意）', rx, 200, { size: 26, color: C.sub, alpha: a3 });
+          if (t > 29.0) tag(ctx, '固定细胞形态', bx, 400, { size: 30, color: C.green, alpha: a3 * seg(t, 29.0, 29.8) });
+          if (t > 31.6) {
+            const al = a3 * seg(t, 31.6, 32.4);
+            hxReagentBottle(ctx, 1500, 800, { w: 170, h: 290, level: 0.6, label: '酒精', label2: '体积分数 95%', labelK: 1, size: 26, alpha: al });
+            arrow(ctx, 1390, 640, 1110, 640, { color: C.ink, w: 5, alpha: al });
+            txt(ctx, '冲洗 2 次', 1250, 600, { size: 30, bold: true, color: C.orange, alpha: al });
+          }
+        }
+        // ④ 制作装片
+        const a4 = vis(t, 35.9, 45.5);
+        if (a4 > 0) {
+          txt(ctx, '方法与「观察根尖分生区组织细胞的有丝分裂」相同', 960, 270, { size: 34, bold: true, alpha: a4 });
+          const names = ['解离', '漂洗', '染色', '制片'], why = ['使组织细胞\n相互分离开', '洗去药液，\n防止解离过度', '使染色体\n着色', '使细胞\n分散开'];
+          names.forEach((nm, i) => {
+            const x = 480 + i * 320, al = a4 * seg(t, 40.8 + i * 0.9, 41.6 + i * 0.9) ;
+            const al0 = a4 * seg(t, 36.4, 37.2);
+            rect(ctx, x - 120, 380, 240, 120, { fill: C.blueL, color: C.blue, w: 4, r: 16, alpha: al0 });
+            txt(ctx, nm, x, 440, { size: 44, bold: true, color: C.blue, alpha: al0 });
+            if (i < 3) arrow(ctx, x + 126, 440, x + 194, 440, { color: C.ink, w: 5, alpha: al0 });
+            lines(ctx, why[i].split('\n'), x, 570, { size: 30, color: C.sub, align: 'center', lh: 44, alpha: al });
+          });
+        }
+        // ⑤ 观察
+        const a5 = vis(t, 45.5, 56);
+        if (a5 > 0) {
+          const lo = swgTipFieldLayout(600, 500, 270, 42);
+          microscopeView(ctx, 600, 500, 270, c => {
+            lo.forEach(([x, y], i) => swgTipCell(c, x, y, 42, i === 52 ? 'dbl' : i % 23 === 5 ? 'div' : 'inter', { seed: 3 + i }));
+          }, { alpha: a5, label: '低倍镜：找分裂的细胞', size: 30 });
+          const ah = a5 * seg(t, 50.4, 51.2);
+          if (ah > 0) {
+            const p = lo[52];
+            rect(ctx, p[0] - 26, p[1] - 26, 52, 52, { color: C.orange, w: 5, alpha: ah });
+            arrow(ctx, p[0] + 40, p[1], 1080, p[1], { color: C.orange, w: 5, alpha: ah });
+            microscopeView(ctx, 1340, 500, 270, c => {
+              swgTipCell(c, 1340, 500, 190, 'dbl', { seed: 3 + 52 });
+              swgTipCell(c, 1340 - 190, 500, 190, 'inter', {});
+              swgTipCell(c, 1340 + 190, 500, 190, 'inter', {});
+              swgTipCell(c, 1340, 500 - 190, 190, 'inter', {});
+              swgTipCell(c, 1340, 500 + 190, 190, 'inter', {});
+            }, { alpha: ah, label: '高倍镜：确认染色体数目', size: 30 });
+          }
+        }
+        note(ctx, '（示意，未按比例）');
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '观察结果', dur: 36,
+      caps: [
+        [0.6, 4.6, '高倍镜下，大多数细胞处于{分裂间期}'],
+        [4.8, 9.0, '少数细胞在分裂，染色体数目正常'],
+        [9.2, 13.6, '还有一些细胞，染色体数目{加倍}了'],
+        [13.8, 18.0, `数一数：这个视野共 ${S55_RES.n} 个细胞`],
+        [18.2, 22.6, `加倍的 ${S55_RES.dbl} 个，约占 ${S55_PCT}%`],
+        [22.8, 27.2, '只有{部分细胞}发生了染色体加倍'],
+        [27.4, 31.8, '装片中的细胞已在固定时死亡'],
+        [32.0, 35.6, '看不到某个细胞加倍的全过程'],
+      ],
+      ev: [[0.8, 'pop'], [5.0, 'tick'], [9.4, 'ding'], [14.0, 'click'], [18.4, 'chime'], [27.6, 'thud', 0.4]],
+      draw(ctx, u, t) {
+        const F = S55_FIELD;
+        microscopeView(ctx, F.x, F.y, F.r, c => s55Field(c, S55_POS, S55_RES, F.s, { hlN: seg(t, 4.8, 5.6), hlD: seg(t, 9.2, 10.0) }), { alpha: seg(t, 0.3, 1.1) });
+        const x0 = 1150, rows = [
+          ['inter', '分裂间期', S55_RES.inter, 0.6, C.ink],
+          ['div', '正常分裂', S55_RES.div, 4.8, C.green],
+          ['dbl', '染色体加倍', S55_RES.dbl, 9.2, C.orange],
+        ];
+        rows.forEach(([k, nm, v, t0, col], i) => {
+          const y = 230 + i * 120, al = seg(t, t0, t0 + 0.8);
+          if (al <= 0) return;
+          swgTipCell(ctx, x0, y, 80, k, { seed: 5, alpha: al });
+          txt(ctx, nm, x0 + 70, y, { size: 34, bold: true, color: col, align: 'left', alpha: al });
+          if (t > 13.8) txt(ctx, `${v} 个`, x0 + 420, y, { size: 36, bold: true, font: 'math', color: col, align: 'right', alpha: seg(t, 13.8 + i * 0.5, 14.6 + i * 0.5) });
+        });
+        if (t > 13.8) {
+          const al = seg(t, 13.8, 14.6);
+          line(ctx, x0 - 50, 590, x0 + 440, 590, { color: C.gray, w: 3, alpha: al });
+          txt(ctx, '合计', x0 + 70, 640, { size: 34, bold: true, align: 'left', alpha: al });
+          txt(ctx, `${S55_RES.n} 个`, x0 + 420, 640, { size: 36, bold: true, font: 'math', align: 'right', alpha: al });
+        }
+        if (t > 18.2) fml(ctx, `\\frac{${S55_RES.dbl}}{${S55_RES.n}}\\approx ${S55_PCT}\\%`, x0 + 190, 760, { align: 'center', size: 48, color: C.orange, alpha: seg(t, 18.2, 19.0) });
+        if (t > 27.4) {
+          const al = seg(t, 27.4, 28.2);
+          label(ctx, '解离后细胞已死亡：只能看到「定格」的样子', F.x, 875, { size: 30, color: C.red, bold: true, alpha: al });
+        }
+        note(ctx, '（示意：每个细胞只画 4 条或 8 条；分类按下一段的模型模拟）');
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '为什么只有部分加倍', dur: 32,
+      caps: [
+        [0.6, 4.6, '为什么只有部分细胞加倍？'],
+        [4.8, 9.2, '细胞周期中，{分裂间期}占了大部分时间'],
+        [9.4, 13.6, '各个细胞处在周期的不同时刻'],
+        [13.8, 18.4, '低温处理期间，细胞沿周期往前走'],
+        [18.6, 23.2, '{进入分裂期}的细胞才会受到影响'],
+        [23.4, 27.8, '它们大多不能形成纺锤体，染色体加倍'],
+        [28.0, 31.6, '其余细胞染色体数目不变'],
+      ],
+      ev: [[0.8, 'pop'], [5.0, 'tick'], [9.6, 'pop'], [14.0, 'whoosh', 0.4], [18.8, 'tick'], [23.6, 'ding']],
+      draw(ctx, u, t) {
+        const X0 = 220, BW = 1480, sP = 1 - S55_PAR.m, Y0 = 330, LH = 56;
+        const aB = seg(t, 4.8, 5.6);
+        // 周期条
+        const yBar = Y0 + 5 * LH + 30;
+        rect(ctx, X0, yBar, BW * sP, 40, { fill: C.blueL, color: C.blue, w: 3, alpha: aB });
+        rect(ctx, X0 + BW * sP, yBar, BW * S55_PAR.m, 40, { fill: C.orangeL, color: C.orange, w: 3, alpha: aB });
+        txt(ctx, '分裂间期（约 90%，示意）', X0 + BW * sP / 2, yBar + 72, { size: 30, color: C.blue, bold: true, alpha: aB });
+        txt(ctx, '分裂期', X0 + BW * (sP + S55_PAR.m / 2), yBar + 72, { size: 30, color: C.orange, bold: true, alpha: aB });
+        line(ctx, X0 + BW * sP, Y0 - 40, X0 + BW * sP, yBar, { color: C.orange, w: 3, dash: [10, 8], alpha: aB });
+        if (t > 18.6) label(ctx, '前期：形成纺锤体', X0 + BW * sP, Y0 - 60, { size: 28, color: C.orange, bold: true, alpha: seg(t, 18.6, 19.4) });
+        // 细胞：圆点（未受影响）/ 方块（加倍）
+        const aC = seg(t, 9.4, 10.2);
+        const prog = seg(t, 13.8, 22.6, k => k);
+        if (aC > 0) S55_RES.cells.forEach((c, i) => {
+          const done = c.phi + S55_PAR.D * prog;
+          const crossed = c.phi < sP && done >= sP;
+          const pos = c.kind === 'dbl' && crossed ? Math.min(done, 0.985) : done % 1, x = X0 + BW * pos, y = Y0 + S55_LANE[i] * LH;
+          if (c.kind === 'dbl' && crossed && t > 18.6) rect(ctx, x - 13, y - 13, 26, 26, { fill: C.orange, color: C.ink, w: 2, alpha: aC });
+          else dot(ctx, x, y, 12, { fill: C.blue, stroke: C.ink, w: 2, alpha: aC });
+        });
+        if (t > 13.8) {
+          const al = seg(t, 13.8, 14.6);
+          readout(ctx, '低温处理时长', `${S55_PAR.D} 个细胞周期`, 220, 170, { size: 30, alpha: al });
+        }
+        if (t > 23.4) {
+          const al = seg(t, 23.4, 24.2);
+          rect(ctx, 1140, 152, 26, 26, { fill: C.orange, color: C.ink, w: 2, alpha: al });
+          txt(ctx, `染色体加倍：${S55_RES.dbl} 个`, 1180, 165, { size: 30, bold: true, color: C.orange, align: 'left', alpha: al });
+        }
+        if (t > 28.0) {
+          const al = seg(t, 28.0, 28.8);
+          dot(ctx, 1153, 225, 12, { fill: C.blue, stroke: C.ink, w: 2, alpha: al });
+          txt(ctx, `数目不变：${S55_RES.n - S55_RES.dbl} 个`, 1180, 225, { size: 30, bold: true, color: C.blue, align: 'left', alpha: al });
+        }
+        note(ctx, '（模型示意：不考虑低温使周期变慢）');
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '例子检验', dur: 24,
+      caps: [
+        [0.6, 4.8, '例：洋葱体细胞有 16 条染色体'],
+        [5.0, 9.4, '低温诱导后，加倍的细胞有几条？'],
+        [9.6, 13.4, '16 × 2 = {32} 条'],
+        [13.6, 18.2, '若它回到常温，再进行有丝分裂'],
+        [18.4, 23.4, '后期着丝粒分裂，细胞中有 {64} 条'],
+      ],
+      ev: [[0.8, 'pop'], [5.2, 'tick'], [9.8, 'ding'], [13.8, 'tick'], [18.6, 'success']],
+      draw(ctx, u, t) {
+        const boxes = [
+          ['洋葱体细胞', `2n=${S55_ONION.n}`, 0.6, C.ink],
+          ['低温诱导加倍后', `${S55_ONION.n}\\times 2=${S55_ONION.dbl}`, 9.6, C.orange],
+          ['常温下有丝分裂后期', `${S55_ONION.dbl}\\times 2=${S55_ONION.ana}`, 18.4, C.blue],
+        ];
+        boxes.forEach(([h, f, t0, col], i) => {
+          const x = 380 + i * 580, al = seg(t, t0, t0 + 0.8);
+          if (al <= 0) return;
+          rect(ctx, x - 230, 330, 460, 260, { fill: '#FFFFFF', color: col, w: 4, r: 18, alpha: al });
+          txt(ctx, h, x, 390, { size: 34, bold: true, color: col, alpha: al });
+          fml(ctx, f, x, 490, { align: 'center', size: 52, alpha: al });
+          if (i < 2) arrow(ctx, x + 240, 460, x + 340, 460, { color: C.ink, w: 5, alpha: seg(t, boxes[i + 1][2], boxes[i + 1][2] + 0.6) });
+        });
+        if (t > 5.0 && t < 9.6) txt(ctx, '？', 960, 460, { size: 100, bold: true, color: C.orange, alpha: seg(t, 5.0, 5.8) });
+        if (t > 13.6) s55Line(ctx, '加倍后的细胞仍能继续分裂（染色体数以 {32} 为基础）', 960, 700, { align: 'center', size: 32, alpha: seg(t, 13.6, 14.4) });
+        if (t > 18.4) s55Line(ctx, '后期：着丝粒分裂，姐妹染色单体分开，染色体数目暂时{加倍}', 960, 780, { align: 'center', size: 32, alpha: seg(t, 18.4, 19.2), hl: C.blue });
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 28,
+      caps: [
+        [0.6, 4.6, '误区一：低温使着丝粒不能分裂'],
+        [4.8, 8.6, '其实着丝粒照常分裂，纺锤体不形成'],
+        [8.8, 12.8, '误区二：卡诺氏液用来解离细胞'],
+        [13.0, 16.8, '卡诺氏液的作用是{固定细胞形态}'],
+        [17.0, 20.8, '误区三：能看到细胞由 16 条变成 32 条'],
+        [21.0, 24.4, '装片里的细胞已死亡，看不到过程'],
+        [24.6, 27.6, '误区四：视野中所有细胞都加倍'],
+      ],
+      ev: [[0.8, 'thud', 0.5], [5.0, 'ding'], [9.0, 'thud', 0.5], [13.2, 'ding'], [17.2, 'thud', 0.5], [21.2, 'ding'], [24.8, 'thud', 0.5]],
+      draw(ctx, u, t) {
+        const rows = [
+          ['低温使着丝粒不能分裂', '低温{抑制纺锤体形成}，着丝粒照常分裂', 0.6, 4.8],
+          ['卡诺氏液用来解离细胞', '卡诺氏液{固定细胞形态}；解离另有解离液', 8.8, 13.0],
+          ['能看到一个细胞由 16 条变成 32 条', '解离后细胞已死亡，只能看到{定格的状态}', 17.0, 21.0],
+          ['视野中所有细胞的染色体都加倍', '只有{部分细胞}加倍（多数处于间期）', 24.6, 25.6],
+        ];
+        rows.forEach(([bad, good, t0, t1], i) => {
+          const y = 175 + i * 182;
+          const a0 = seg(t, t0, t0 + 0.8), a1 = seg(t, t1, t1 + 0.8);
+          if (a0 <= 0) return;
+          crossMark(ctx, 200, y, 44, { alpha: a0 });
+          txt(ctx, `误区${'一二三四'[i]}：${bad}`, 250, y, { size: 34, align: 'left', color: C.red, alpha: a0 });
+          if (a1 > 0) {
+            checkMark(ctx, 200, y + 70, 44, { alpha: a1 });
+            s55Line(ctx, good, 250, y + 70, { size: 34, alpha: a1, hl: C.green });
+          }
+        });
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 18,
+      caps: [
+        [0.6, 4.4, '原理：低温抑制纺锤体形成'],
+        [4.6, 8.8, '染色体不能移向两极，数目加倍'],
+        [9.0, 13.2, '流程：生根、低温、固定、制片、观察'],
+        [13.4, 17.6, '结果：视野中只有部分细胞加倍'],
+      ],
+      ev: [[0.8, 'chime'], [4.8, 'tick'], [9.2, 'tick'], [13.6, 'success']],
+      draw(ctx, u, t) {
+        title(ctx, '小结', 960, 140, { size: 60, alpha: seg(t, 0.3, 1.0) });
+        const items = [
+          ['原理', '低温{抑制纺锤体形成}，着丝粒照常分裂', 0.6, C.blue],
+          ['结果', '染色体不能移向两极，细胞不分裂 → 数目{加倍}', 4.6, C.orange],
+          ['流程', '培养生根 → 低温诱导 → {卡诺氏液固定} → 制片 → 观察', 9.0, C.green],
+          ['观察', '先低倍后高倍；视野中只有{部分细胞}加倍', 13.4, C.purple],
+        ];
+        items.forEach(([h, s, t0, col], i) => {
+          const y = 280 + i * 140, al = seg(t, t0, t0 + 0.8);
+          if (al <= 0) return;
+          tag(ctx, h, 260, y, { size: 32, color: col, alpha: al });
+          s55Line(ctx, s, 360, y, { size: 36, alpha: al });
+        });
+      },
+    },
+  ],
+  sandbox: {
+    title: '低温处理多久？视野中有多少细胞加倍',
+    hint: '拨处理时长和分裂期占比，看加倍细胞的比例；切换到常温对照；点「换一个视野」重新取样',
+    controls: [
+      { key: 'mode', label: '处理', type: 'select', options: [['cold', '低温（约 4 ℃）'], ['room', '常温对照']], value: 'cold' },
+      { key: 'D', label: '处理时长（细胞周期的倍数）', min: 0, max: 0.8, step: 0.05, value: 0.3 },
+      { key: 'm', label: '分裂期占细胞周期的比例', min: 0.05, max: 0.2, step: 0.01, value: 0.1 },
+      { key: 'e', label: '进入分裂期后被抑制的比例（示意）', min: 0.3, max: 1, step: 0.05, value: 0.7, hidden: P => P.mode !== 'cold' },
+    ],
+    buttons: [
+      { label: '换一个视野', action(P, S) { S.seed += 1; return S; } },
+    ],
+    init(P) { return { seed: 1 }; },
+    draw(ctx, P, S) {
+      const cold = P.mode !== 'room';
+      const res = swgColdModel(S55_POS.length, { seed: S.seed, D: +P.D, m: +P.m, e: +P.e, cold });
+      const F = S55_FIELD;
+      microscopeView(ctx, F.x - 80, F.y, F.r, c => {
+        c.save(); c.translate(-80, 0);
+        s55Field(c, S55_POS, res, F.s, { hlN: 1, hlD: 1 });
+        c.restore();
+      });
+      const x0 = 1020;
+      txt(ctx, cold ? '低温处理后固定' : '常温对照', x0, 150, { size: 36, bold: true, align: 'left', color: cold ? C.blue : C.ink });
+      const rows = [['inter', '分裂间期', res.inter, C.ink], ['div', '正常分裂', res.div, C.green], ['dbl', '染色体加倍', res.dbl, C.orange]];
+      rows.forEach(([k, nm, v, col], i) => {
+        const y = 250 + i * 100;
+        swgTipCell(ctx, x0 + 40, y, 72, k, { seed: 5 });
+        txt(ctx, nm, x0 + 100, y, { size: 32, bold: true, color: col, align: 'left' });
+        txt(ctx, `${v} 个`, x0 + 520, y, { size: 34, bold: true, font: 'math', align: 'right', color: col });
+      });
+      const pct = Math.round(res.dbl / res.n * 100);
+      txt(ctx, `加倍细胞占 ${res.dbl}/${res.n} ≈ ${pct}%`, x0, 570, { size: 34, bold: true, color: C.orange, align: 'left' });
+      const exp = cold ? Math.round(Math.min(+P.D, 1 - +P.m) * +P.e * 100) : 0;
+      txt(ctx, `模型期望 ≈ ${exp}%（换视野会有波动）`, x0, 625, { size: 28, color: C.sub, align: 'left' });
+      // 小周期条
+      const bx = x0, bw = 760, by = 720, sP = 1 - +P.m;
+      rect(ctx, bx, by, bw * sP, 34, { fill: C.blueL, color: C.blue, w: 3 });
+      rect(ctx, bx + bw * sP, by, bw * +P.m, 34, { fill: C.orangeL, color: C.orange, w: 3 });
+      txt(ctx, '间期', bx + bw * sP / 2, by + 62, { size: 26, color: C.blue, bold: true });
+      txt(ctx, '分裂期', bx + bw * (sP + +P.m / 2), by + 62, { size: 26, color: C.orange, bold: true });
+      if (cold && +P.D > 0) {
+        const L = bw * Math.min(+P.D, sP);
+        arrow(ctx, bx + bw * sP - L, by - 22, bx + bw * sP, by - 22, { color: C.ink, w: 4, head: 14 });
+        txt(ctx, '这段里的细胞会在处理期间进入分裂期', bx + bw * sP - L / 2, by - 54, { size: 24, color: C.sub, maxW: 700 });
+      }
+      txt(ctx, '模型示意：各细胞处在周期的随机时刻；不考虑低温使周期变慢', x0, 840, { size: 24, color: C.sub, align: 'left' });
+      note(ctx, '（示意）');
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

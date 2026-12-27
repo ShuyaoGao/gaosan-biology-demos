@@ -1,0 +1,619 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>制作 DNA 双螺旋结构模型 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG108 制作 DNA 双螺旋结构模型（高中生物学 · 必修2《遗传与进化》第 3 章第 2 节 · 探究·实践）
+ * 结构：问题引入 → 准备材料 → ① 做脱氧核苷酸 → ② 连成单链 → ③ 配对连成双链 → ④ 旋转成双螺旋
+ *       → 模型检查（含真数的材料清点）→ 常见错误 → 讨论与小结
+ * 与 SWG117（DNA 的结构）衔接：那里讲结构特点与碱基计算，这里只讲「怎样动手做」，不重复历程与计算题。
+ * 配色同 90-HXG092 / SWG117（A 红 T 蓝 G 绿 C 金；磷酸紫圆、脱氧核糖灰五边形、氢键橙色虚线）。
+ * 模型由 engine/kit/90-SWG108.js 的 pdnaModel 画出（twist 0 = 平面梯子，1 = 每对转 36°，10 对一圈）。
+ * 数字：模型链 1 序列 TAGCATTG 为手写设计；材料数、氢键数、排列种数都在顶部算出并自检。 */
+
+/* ---------- 预计算 ---------- */
+const S108_SEQ = 'TAGCATTG';                               // 链 1（5′→3′，自上而下）
+const S108_COMP = S108_SEQ.split('').map(b => NUC_PAIR[b]).join('');
+function s108Count(s) { const c = { A: 0, T: 0, G: 0, C: 0 }; for (const b of s) c[b]++; return c; }
+/** 一个双链模型需要的材料：n 对碱基 → 磷酸、脱氧核糖各 2n，碱基各色数，订书钉（氢键）数 */
+function s108Mat(seq) {
+  const n = seq.length, c1 = s108Count(seq), at = c1.A + c1.T, gc = c1.G + c1.C;
+  return { n, P: 2 * n, S: 2 * n, A: at, T: at, G: gc, C: gc, at, gc, hb: at * 2 + gc * 3, kinds: 4 ** n };
+}
+const S108_M = s108Mat(S108_SEQ);
+if (S108_COMP !== 'ATCGTAAC' || S108_M.P !== 16 || S108_M.A !== 5 || S108_M.G !== 3 || S108_M.hb !== 19 || S108_M.kinds !== 65536)
+  throw new Error('SWG108 数字自检失败');
+
+/* ---------- 本集版式 ---------- */
+const S108_MX = 560, S108_MY = 210;                         // 第 4–7 段模型中轴、第 1 对的 y
+const S108_MO = { gap: 84, R: 250, r: 26, phR: 18, bth: 34, hg: 54 };
+const S108_SM = { gap: 70, R: 170, r: 22, phR: 16, bth: 30, hg: 40 };   // 第 8 段小模型
+
+/** 桌面 + 白纸 */
+function s108Paper(ctx, x0, y0, x1, y1, o = {}) {
+  const al = o.alpha == null ? 1 : o.alpha; if (al <= 0) return;
+  rect(ctx, x0 - 22, y0 - 20, x1 - x0 + 44, y1 - y0 + 40, { fill: C.brownL, color: null, r: 16, alpha: al });
+  rect(ctx, x0, y0, x1 - x0, y1 - y0, { fill: '#FFFFFF', color: C.grid, w: 3, alpha: al });
+}
+/** 一个碱基小块（写字母） */
+function s108Block(ctx, x, y, b, len, o = {}) {
+  const th = o.th || 40;
+  rect(ctx, x, y - th / 2, len, th, { r: 6, fill: NUC_COL()[b], color: C.ink, w: 3, alpha: o.alpha });
+  txt(ctx, b, x + len / 2, y + 1, { size: o.size || 30, bold: true, color: '#FFFFFF', alpha: o.alpha });
+}
+/** 订书钉小图标（两个） */
+function s108Staple(ctx, x, y, o = {}) {
+  for (let j = 0; j < 2; j++) poly(ctx, [[x + j * 60, y + 12], [x + j * 60, y - 10], [x + j * 60 + 40, y - 10], [x + j * 60 + 40, y + 12]], { color: C.sub, w: 5, alpha: o.alpha });
+}
+/** 一个脱氧核苷酸纸片：磷酸在脱氧核糖上方，碱基伸向右侧。offP / offB：零件移开的距离；bondP / bondB：连接处 */
+function s108Nuc(ctx, x, y, b, o = {}) {
+  const s = o.s || 1, r = 44 * s, oP = o.offP || [0, 0], oB = o.offB || [0, 0], L = (b === 'A' || b === 'G' ? 200 : 145) * s;
+  const P = [x + oP[0], y - 1.9 * r + oP[1]], B0 = [x + r + oB[0], y + oB[1]];
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  if ((o.bondP == null ? 1 : o.bondP) > 0) line(ctx, x, y - r, P[0], P[1], { color: C.sub, w: 6, alpha: o.bondP == null ? 1 : o.bondP });
+  if (o.bondB > 0) for (const dy of [-10 * s, 10 * s]) line(ctx, x + r * .6, y + dy, x + r + 4, y + dy, { color: C.sub, w: 5, alpha: o.bondB });
+  nucSugarIcon(ctx, x, y, r, { w: 4 });
+  nucPhos(ctx, P[0], P[1], { r: 26 * s });
+  s108Block(ctx, B0[0], B0[1], b, L, { th: 46 * s, size: 30 });
+  ctx.restore();
+  return { P, S: [x, y], B: [B0[0] + L / 2, B0[1]], r };
+}
+/** 一串彩色碱基字母块（读序列用） */
+function s108SeqRow(ctx, seq, x, y, o = {}) {
+  const w = o.w || 46;
+  for (let i = 0; i < seq.length; i++) {
+    const a = o.k == null ? 1 : clamp(o.k - i); if (a <= 0) continue;
+    s108Block(ctx, x + i * (w + 6), y, seq[i], w, { th: w, size: 28, alpha: (o.alpha == null ? 1 : o.alpha) * a });
+  }
+}
+/** 右侧「制作步骤」卡片：cur 为当前步（1–4）；返回卡片下方可用区域的 y */
+const S108_STEPS = ['① 做脱氧核苷酸', '② 连成一条链', '③ 按互补配对连成双链', '④ 旋转成双螺旋'];
+function s108Steps(ctx, cur, o = {}) {
+  const x = 1200, al = o.alpha == null ? 1 : o.alpha;
+  card(ctx, x, 110, 660, 780, { title: '制作步骤', alpha: al });
+  S108_STEPS.forEach((s, i) => {
+    const y = 210 + i * 62, now = i + 1 === cur, done = i + 1 < cur;
+    if (now) rect(ctx, x + 18, y - 26, 624, 52, { fill: C.blueL, color: null, r: 10, alpha: al });
+    txt(ctx, s, x + 40, y, { size: 30, bold: now, color: now ? C.blue : (done ? C.ink : C.sub), align: 'left', alpha: al });
+    if (done) checkMark(ctx, x + 600, y, 34, { alpha: al });
+  });
+  line(ctx, x + 24, 480, x + 636, 480, { color: C.grid, w: 2, alpha: al });
+  return 530;
+}
+/** 错误三：骨架在中间、碱基朝外（示意） */
+function s108OutModel(ctx, cx, y0, seq, o = {}) {
+  const gp = o.gap || 70, r = 22;
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  for (const sg of [-1, 1]) line(ctx, cx + sg * 30, y0 - gp * .5, cx + sg * 30, y0 + (seq.length - .5) * gp, { color: C.sub, w: 6 });
+  seq.split('').forEach((b, i) => {
+    const y = y0 + i * gp, b2 = NUC_PAIR[b], L1 = b === 'A' || b === 'G' ? 148 : 107, L2 = b2 === 'A' || b2 === 'G' ? 148 : 107;
+    s108Block(ctx, cx - 30 - r - L1, y, b, L1, { th: 30, size: 26 });
+    s108Block(ctx, cx + 30 + r, y, b2, L2, { th: 30, size: 26 });
+    nucSugarIcon(ctx, cx - 30, y, r, { sx: -1 }); nucSugarIcon(ctx, cx + 30, y, r, { sy: -1 });
+    nucPhos(ctx, cx - 30, y - gp * .5, { r: 16 }); nucPhos(ctx, cx + 30, y + gp * .5, { r: 16 });
+  });
+  ctx.restore();
+}
+
+const EPISODE = {
+  id: 'SWG108', title: '制作 DNA 双螺旋结构模型', subtitle: '先连单链，再配双链，最后旋转',
+  subject: '生物学', stage: '高中', grade: '高一·必修2', outline: 'SWG-E16',
+  std: '《普通高中生物学课程标准（2017 年版 2025 年修订）》必修 2 遗传与进化 3.1.2：概述 DNA 分子是由四种脱氧核苷酸构成，通常由两条碱基互补配对的反向平行长链形成双螺旋结构，碱基的排列顺序编码了遗传信息；本集为教材「探究·实践」制作模型活动（条目号按 2017 年版，修订版待核）',
+  music: { seed: 108 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 18,
+      caps: [
+        [0.6, 4.6, '我们已经学过 DNA 的双螺旋结构'],
+        [4.8, 9.2, '能不能用手边的材料，亲手把它搭出来？'],
+        [9.4, 13.6, '做模型，让看不见的结构变得看得见'],
+        [13.8, 17.4, '今天：{制作 DNA 双螺旋结构模型}'],
+      ],
+      ev: [[1.0, 'whoosh', .5], [5.0, 'pop'], [14.0, 'chime']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        dnaHelix(ctx, 420, 180, { len: 620, amp: 110, turns: 2, phase: t * 0.7, seq: S108_SEQ + S108_COMP, alpha: seg(t, .3, 1.2) });
+        txt(ctx, '双螺旋（示意）', 420, 850, { size: 30, bold: true, alpha: seg(t, .6, 1.4) });
+        if (t > 4.8 && t < 13.8) {
+          const a = vis(t, 4.8, 13.8);
+          pdnaModel(ctx, 1260, 270, S108_SEQ, { gap: 60, R: 150, r: 20, phR: 14, bth: 28, hg: 36, twist: seg(t, 6, 10), phase: 0, alpha: a });
+          txt(ctx, '纸片做的模型', 1260, 800, { size: 32, bold: true, color: C.blue, alpha: a });
+          if (t > 9.4) {
+            const b = seg(t, 9.4, 10.2) * a;
+            arrow(ctx, 640, 480, 960, 480, { color: C.ink, w: 5, alpha: b });
+            txt(ctx, '动手搭', 800, 440, { size: 30, bold: true, alpha: b });
+          }
+        }
+        if (t > 13.8) {
+          const a = seg(t, 13.8, 14.6);
+          title(ctx, '制作 DNA 双螺旋结构模型', 1240, 440, { size: 60, color: C.blue, alpha: a });
+          txt(ctx, '探究·实践', 1240, 530, { size: 34, color: C.sub, bold: true, alpha: a });
+        }
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '准备材料', dur: 34,
+      caps: [
+        [0.6, 4.8, '先备材料：用形状和颜色区分各部分'],
+        [5.0, 9.2, '圆形小片代表{磷酸}'],
+        [9.4, 13.6, '五边形小片代表{脱氧核糖}'],
+        [13.8, 18.4, '四种颜色的长方形代表四种{碱基}'],
+        [18.6, 23.2, 'A、G 是嘌呤，长方形剪得长一些'],
+        [23.4, 28.0, 'T、C 是嘧啶，长方形剪得短一些'],
+        [28.2, 33.2, '再备订书钉或细铁丝，用来连接'],
+      ],
+      ev: [[5.2, 'pop'], [9.6, 'pop'], [14.0, 'pop'], [18.8, 'tick'], [23.6, 'tick'], [28.4, 'click']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        s108Paper(ctx, 80, 130, 1120, 860, { alpha: seg(t, .3, 1) });
+        const LX = 110, IX = 330;
+        const row = (t0, y, name) => { const a = seg(t, t0, t0 + .8); if (a > 0) txt(ctx, name, LX, y, { size: 30, bold: true, align: 'left', alpha: a }); return a; };
+        let a = row(5.0, 220, '圆片');
+        if (a > 0) for (let i = 0; i < 8; i++) nucPhos(ctx, IX + 30 + i * 90, 220, { r: 26, alpha: a });
+        a = row(9.4, 350, '五边形');
+        if (a > 0) for (let i = 0; i < 7; i++) nucSugarIcon(ctx, IX + 40 + i * 104, 352, 40, { alpha: a });
+        a = row(13.8, 490, '长条（长）');
+        if (a > 0) ['A', 'A', 'G', 'G'].forEach((b, i) => s108Block(ctx, IX + i * 190, 490, b, 170, { alpha: a }));
+        const a2 = row(13.8, 620, '长条（短）');
+        if (a2 > 0) ['T', 'T', 'C', 'C'].forEach((b, i) => s108Block(ctx, IX + i * 150, 620, b, 123, { alpha: a2 }));
+        if (t > 18.6) hlBox(ctx, IX - 16, 456, 760, 68, { color: C.purple, w: 4, alpha: vis(t, 18.6, 23.2) });
+        if (t > 23.4) hlBox(ctx, IX - 16, 586, 600, 68, { color: C.purple, w: 4, alpha: vis(t, 23.4, 28.0) });
+        a = row(28.2, 760, '连接用');
+        if (a > 0) {
+          s108Staple(ctx, IX + 10, 760, { alpha: a });
+          txt(ctx, '订书钉', IX + 180, 760, { size: 28, color: C.sub, align: 'left', alpha: a });
+          line(ctx, IX + 330, 760, IX + 560, 760, { color: C.sub, w: 5, alpha: a });
+          txt(ctx, '细铁丝', IX + 580, 760, { size: 28, color: C.sub, align: 'left', alpha: a });
+        }
+        // 右：对应关系
+        const RX = 1200;
+        card(ctx, RX, 110, 660, 780, { title: '材料代表什么', alpha: seg(t, .6, 1.4) });
+        const items = [
+          [5.0, () => nucPhos(ctx, RX + 70, 220, { r: 24 }), '磷酸'],
+          [9.4, () => nucSugarIcon(ctx, RX + 70, 312, 34), '脱氧核糖'],
+          [13.8, () => ['A', 'T', 'G', 'C'].forEach((b, i) => s108Block(ctx, RX + 36 + i * 58, 404, b, 50, { th: 42, size: 26 })), ''],
+          [18.6, () => { s108Block(ctx, RX + 36, 496, 'A', 100, { th: 40, size: 26 }); s108Block(ctx, RX + 146, 496, 'G', 100, { th: 40, size: 26 }); }, '嘌呤：长'],
+          [23.4, () => { s108Block(ctx, RX + 36, 588, 'T', 72, { th: 40, size: 26 }); s108Block(ctx, RX + 118, 588, 'C', 72, { th: 40, size: 26 }); }, '嘧啶：短'],
+          [28.2, () => s108Staple(ctx, RX + 40, 680), '连接各部分'],
+        ];
+        items.forEach(([t0, ic, s], i) => {
+          const b = seg(t, t0, t0 + .8); if (b <= 0) return;
+          ctx.save(); ctx.globalAlpha *= b; ic(); ctx.restore();
+          const y = 220 + i * 92, tx = i === 2 ? RX + 290 : (i === 3 ? RX + 290 : (i === 4 ? RX + 230 : RX + 170));
+          txt(ctx, i === 2 ? '四种碱基' : s, tx, y, { size: 30, bold: true, align: 'left', alpha: b });
+        });
+        if (t > 13.8) txt(ctx, '一种碱基用一种颜色', RX + 330, 790, { size: 28, color: C.sub, alpha: seg(t, 14.6, 15.4) });
+        if (t > 18.6) txt(ctx, '嘌呤配嘧啶时，每对正好一样长', RX + 330, 840, { size: 28, color: C.purple, bold: true, alpha: seg(t, 23.4, 24.2) });
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '① 做脱氧核苷酸', dur: 26,
+      caps: [
+        [0.6, 5.0, '第一步：做{脱氧核苷酸}'],
+        [5.2, 9.8, '把磷酸连在脱氧核糖的一个角上'],
+        [10.0, 14.6, '把碱基连在脱氧核糖的另一个角上'],
+        [14.8, 19.4, '磷酸、脱氧核糖、碱基各一个，组成一个单位'],
+        [19.6, 25.2, '碱基有四种，就能做出四种脱氧核苷酸'],
+      ],
+      ev: [[5.4, 'click'], [10.2, 'click'], [15.0, 'ding'], [19.8, 'pop']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        s108Steps(ctx, 1, { alpha: seg(t, .3, 1) });
+        if (t < 19.6) {
+          const a = vis(t, .3, 19.6);
+          const kP = seg(t, 5.4, 7.6), kB = seg(t, 10.2, 12.4);
+          const N = s108Nuc(ctx, 360, 500, 'G', { s: 1.4, offP: [-220 * (1 - kP), -120 * (1 - kP)], offB: [260 * (1 - kB), 160 * (1 - kB)], bondP: seg(t, 7.4, 8.2), bondB: seg(t, 12.2, 13), alpha: a });
+          if (t > 14.8) {
+            const b = seg(t, 14.8, 15.6) * a;
+            leaderLabel(ctx, '磷酸', N.P[0] - 40, N.P[1], 150, N.P[1] - 40, { size: 30, bold: true, color: C.purple, alpha: b });
+            leaderLabel(ctx, '脱氧核糖', N.S[0] - 50, N.S[1] + 20, 150, N.S[1] + 140, { size: 30, bold: true, alpha: b });
+            leaderLabel(ctx, '碱基', N.B[0], N.B[1] + 32, N.B[0] + 60, N.B[1] + 150, { size: 30, bold: true, alpha: b });
+            hlBox(ctx, 230, 260, 720, 330, { color: C.purple, w: 4, alpha: b });
+            txt(ctx, '一个脱氧核苷酸', 590, 230, { size: 32, bold: true, color: C.purple, alpha: b });
+          }
+        } else {
+          const a = seg(t, 19.6, 20.4);
+          ['A', 'T', 'G', 'C'].forEach((b, i) => {
+            const x = 150 + (i % 2) * 520, y = 330 + Math.floor(i / 2) * 330;
+            const c = seg(t, 19.8 + i * .5, 20.4 + i * .5);
+            s108Nuc(ctx, x, y, b, { s: 1, bondB: 1, alpha: c });
+            txt(ctx, `含 ${b}`, x + 160, y + 90, { size: 30, bold: true, alpha: c });
+          });
+          txt(ctx, '四种脱氧核苷酸（只是碱基不同）', 600, 820, { size: 30, bold: true, color: C.blue, alpha: a });
+        }
+        // 右下：要点
+        const y0 = 530;
+        const pts = [[5.2, '磷酸 —— 脱氧核糖'], [10.0, '脱氧核糖 —— 碱基'], [14.8, '三者 = 1 个脱氧核苷酸']];
+        pts.forEach(([t0, s], i) => { const b = seg(t, t0, t0 + .8); if (b > 0) txt(ctx, s, 1240, y0 + 40 + i * 70, { size: 30, bold: i === 2, color: i === 2 ? C.purple : C.ink, align: 'left', alpha: b }); });
+        if (t > 19.6) txt(ctx, '按碱基分：A、T、G、C 四种', 1240, y0 + 260, { size: 30, align: 'left', color: C.blue, bold: true, alpha: seg(t, 19.6, 20.4) });
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '② 连成一条链', dur: 30,
+      caps: [
+        [0.6, 5.0, '第二步：把脱氧核苷酸连成{一条链}'],
+        [5.2, 10.0, '下一个的磷酸，连在上一个的脱氧核糖上'],
+        [10.2, 14.8, '磷酸和脱氧核糖{交替连接}，形成骨架'],
+        [15.0, 19.6, '碱基都伸向{同一侧}'],
+        [19.8, 24.4, '这条链有方向：上端 5′，下端 3′'],
+        [24.6, 29.4, '碱基顺序自己设计，例如 TAGCATTG'],
+      ],
+      ev: [[1.0, 'tick'], [5.4, 'click'], [10.4, 'pop'], [15.2, 'pop'], [20.0, 'ding'], [24.8, 'chime']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        s108Steps(ctx, 2, { alpha: seg(t, .3, 1) });
+        const k1 = lerp(0, 8, segL(t, 0.8, 9.6));
+        const M = pdnaModel(ctx, S108_MX, S108_MY, S108_SEQ, { ...S108_MO, k1, k2: 0, dirs: seg(t, 19.8, 20.6) });
+        const x1 = M.x1(0), g = S108_MO.gap;
+        if (t > 5.2 && t < 10.2) {
+          const a = vis(t, 5.2, 10.2), i = Math.min(6, Math.floor(segL(t, 5.4, 9.4) * 4) + 1);
+          const yA = M.pairY(i - 1) + S108_MO.r, yB = M.pairY(i) - g / 2 - S108_MO.phR;
+          line(ctx, x1, yA, x1, yB, { color: C.orange, w: 12, alpha: a });
+          leaderLabel(ctx, '在这里连接', x1 + 8, (yA + yB) / 2, x1 + 340, (yA + yB) / 2 - 20, { size: 28, bold: true, color: C.orange, alpha: a });
+        }
+        if (t > 10.2 && t < 15) hlBox(ctx, x1 - 50, M.top - 14, 100, M.bot - M.top - 10, { color: C.orange, w: 5, alpha: vis(t, 10.2, 15) });
+        if (t > 15 && t < 19.8) hlBox(ctx, x1 + 30, M.pairY(0) - 30, 250, M.pairY(7) - M.pairY(0) + 60, { color: C.purple, w: 5, alpha: vis(t, 15, 19.8) });
+        if (t > 19.8) arrow(ctx, x1 - 80, M.pairY(0) - 40, x1 - 80, M.pairY(7) + 20, { color: C.blue, w: 6, alpha: seg(t, 19.8, 20.6) });
+        // 右下
+        const y0 = 530;
+        const pts = [[5.2, '磷酸接在上一个脱氧核糖上', C.ink], [10.2, '外侧：磷酸、脱氧核糖交替', C.orange], [15.0, '碱基：都朝同一侧', C.purple], [19.8, '方向：5′ 端 → 3′ 端', C.blue]];
+        pts.forEach(([t0, s, col], i) => { const b = seg(t, t0, t0 + .8); if (b > 0) txt(ctx, s, 1240, y0 + 20 + i * 60, { size: 30, bold: true, color: col, align: 'left', alpha: b }); });
+        if (t > 24.6) {
+          const b = seg(t, 24.6, 25.4);
+          txt(ctx, '链 1（5′→3′）：', 1240, 800, { size: 28, align: 'left', alpha: b });
+          s108SeqRow(ctx, S108_SEQ, 1240, 850, { w: 46, k: lerp(0, 8, seg(t, 24.8, 27)), alpha: b });
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '③ 配对连成双链', dur: 40,
+      caps: [
+        [0.6, 5.0, '第三步：按{碱基互补配对}做另一条链'],
+        [5.2, 9.6, 'A 对 T，G 对 C，逐个配好'],
+        [9.8, 14.6, '长的嘌呤配短的嘧啶，每对一样长'],
+        [14.8, 19.6, '注意：第二条链要{倒过来}放'],
+        [19.8, 24.6, '两条链{反向平行}：方向正好相反'],
+        [24.8, 29.6, '碱基对之间用订书钉表示{氢键}'],
+        [29.8, 34.6, 'A–T 钉 2 个，G–C 钉 3 个'],
+        [34.8, 39.4, '平面结构完成：骨架在外，碱基在内'],
+      ],
+      ev: [[1.0, 'tick'], [10.0, 'ding'], [15.0, 'pop'], [20.0, 'ding'], [25.0, 'click'], [30.0, 'click'], [35.0, 'success']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        s108Steps(ctx, 3, { alpha: seg(t, .3, 1) });
+        const k2 = lerp(0, 8, segL(t, 1.0, 9.4));
+        const M = pdnaModel(ctx, S108_MX, S108_MY, S108_SEQ, { ...S108_MO, k2, hb: seg(t, 24.8, 26.4), nums: t > 29.8, dirs: seg(t, 19.8, 20.6) });
+        const x1 = M.x1(0), x2 = M.x2(0), r = S108_MO.r;
+        if (t > 9.8 && t < 14.8) {
+          const a = vis(t, 9.8, 14.8);
+          for (const x of [x1 + r, x2 - r]) line(ctx, x, M.top, x, M.bot, { color: C.green, w: 4, dash: [12, 8], alpha: a });
+          txt(ctx, '每对一样长', S108_MX, M.bot + 40, { size: 30, bold: true, color: C.green, alpha: a });
+        }
+        if (t > 14.8 && t < 19.8) {
+          const a = vis(t, 14.8, 19.8), y = M.pairY(2);
+          hlBox(ctx, x2 - 50, y - 50, 100, 120, { color: C.orange, w: 5, alpha: a });
+          hlBox(ctx, x1 - 50, y - 70, 100, 120, { color: C.orange, w: 5, alpha: a });
+          txt(ctx, '磷酸在下', x2 + 60, y + 30, { size: 28, bold: true, color: C.orange, align: 'left', alpha: a });
+          txt(ctx, '磷酸在上', x1 - 60, y - 30, { size: 28, bold: true, color: C.orange, align: 'right', alpha: a });
+        }
+        if (t > 19.8) {
+          const a = seg(t, 19.8, 20.6);
+          arrow(ctx, x1 - 80, M.pairY(0) - 40, x1 - 80, M.pairY(7) + 20, { color: C.blue, w: 6, alpha: a });
+          arrow(ctx, x2 + 80, M.pairY(7) + 40, x2 + 80, M.pairY(0) - 20, { color: C.blue, w: 6, alpha: a });
+        }
+        if (t > 34.8) {
+          const a = seg(t, 34.8, 35.6);
+          hlBox(ctx, x1 - 46, M.top - 10, 92, M.bot - M.top + 20, { color: C.orange, w: 4, alpha: a });
+          hlBox(ctx, x2 - 46, M.top - 10, 92, M.bot - M.top + 20, { color: C.orange, w: 4, alpha: a });
+        }
+        // 右下
+        const y0 = 530;
+        if (t > 5.2) {
+          const b = seg(t, 5.2, 6);
+          txt(ctx, '链 1：', 1230, y0 + 10, { size: 28, align: 'left', alpha: b });
+          s108SeqRow(ctx, S108_SEQ, 1320, y0 + 10, { w: 44, alpha: b });
+          txt(ctx, '链 2：', 1230, y0 + 70, { size: 28, align: 'left', alpha: b });
+          s108SeqRow(ctx, S108_COMP, 1320, y0 + 70, { w: 44, k: lerp(0, 8, seg(t, 5.6, 8.6)), alpha: b });
+        }
+        const pts = [[14.8, '链 2 倒放：反向平行', C.blue], [24.8, '订书钉 = 氢键', C.orange], [29.8, 'A–T：2 个　G–C：3 个', C.orange], [34.8, '骨架在外，碱基在内', C.green]];
+        pts.forEach(([t0, s, col], i) => { const b = seg(t, t0, t0 + .8); if (b > 0) txt(ctx, s, 1240, y0 + 140 + i * 58, { size: 30, bold: true, color: col, align: 'left', alpha: b }); });
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '④ 旋转成双螺旋', dur: 26,
+      caps: [
+        [0.6, 5.0, '第四步：把平面结构{旋转}成螺旋'],
+        [5.2, 9.8, '固定一端，像拧绳子一样轻轻扭转'],
+        [10.0, 14.6, '两条链绕同一根轴盘旋，成为{双螺旋}'],
+        [14.8, 19.6, '真实 DNA 大约每 10 个碱基对旋转一圈'],
+        [19.8, 25.0, '我们的模型有 8 对，约转了大半圈'],
+      ],
+      ev: [[5.4, 'swish'], [10.2, 'chime'], [15.0, 'pop'], [20.0, 'ding']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        s108Steps(ctx, 4, { alpha: seg(t, .3, 1) });
+        const tw = seg(t, 5.4, 13.0), ph = t > 14.6 ? -(t - 14.6) * 0.45 : 0;
+        const M = pdnaModel(ctx, S108_MX, S108_MY, S108_SEQ, { ...S108_MO, twist: tw, phase: ph, axis: seg(t, 5.2, 6), hb: 1 });
+        if (t > 5.2 && t < 10) {
+          const a = vis(t, 5.2, 10);
+          txt(ctx, '固定', S108_MX, M.top - 40, { size: 28, bold: true, color: C.sub, alpha: a });
+          arrow(ctx, S108_MX + 180, M.bot + 22, S108_MX - 180, M.bot + 22, { color: C.purple, w: 5, alpha: a });
+          txt(ctx, '扭转', S108_MX + 200, M.bot + 22, { size: 28, bold: true, color: C.purple, align: 'left', alpha: a });
+        }
+        if (t > 10) txt(ctx, '中轴', S108_MX + 18, M.top - 40, { size: 28, color: C.sub, align: 'left', alpha: seg(t, 10, 10.8) });
+        // 右下
+        const y0 = 530;
+        const pts = [[5.2, '一端固定，另一端扭转', C.purple], [10.0, '两条链绕同一中轴盘旋', C.blue]];
+        pts.forEach(([t0, s, col], i) => { const b = seg(t, t0, t0 + .8); if (b > 0) txt(ctx, s, 1240, y0 + 20 + i * 60, { size: 30, bold: true, color: col, align: 'left', alpha: b }); });
+        if (t > 14.8) {
+          const b = seg(t, 14.8, 15.6);
+          tag(ctx, '拓展', 1240, y0 + 160, { color: C.purple, size: 26, align: 'left', alpha: b });
+          txt(ctx, '每 10 对约转一圈（360°）', 1360, y0 + 160, { size: 30, align: 'left', alpha: b });
+        }
+        if (t > 19.8) {
+          const b = seg(t, 19.8, 20.6);
+          fml(ctx, `8\\times 36^{\\circ}=${8 * 36}^{\\circ}`, 1240, y0 + 250, { size: 44, color: C.blue, alpha: b });
+          txt(ctx, '（每对相差 36°，约 0.8 圈）', 1240, y0 + 320, { size: 28, color: C.sub, align: 'left', alpha: b });
+        }
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '模型检查', dur: 34,
+      caps: [
+        [0.6, 4.8, '做好后，对照这几点检查模型'],
+        [5.0, 9.6, '①外侧：磷酸和脱氧核糖交替相连'],
+        [9.8, 14.4, '②内侧：碱基两两配对，A–T、G–C'],
+        [14.6, 19.2, '③两条链方向相反'],
+        [19.4, 24.0, '④每对一样长，订书钉数对得上'],
+        [24.2, 28.8, `⑤数一数：磷酸 ${S108_M.P} 个、脱氧核糖 ${S108_M.S} 个`],
+        [29.0, 33.4, `碱基 A、T 各 ${S108_M.A} 个，G、C 各 ${S108_M.G} 个`],
+      ],
+      ev: [[5.2, 'tick'], [10.0, 'tick'], [14.8, 'tick'], [19.6, 'tick'], [24.4, 'ding'], [29.2, 'ding']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const M = pdnaModel(ctx, S108_MX, S108_MY, S108_SEQ, { ...S108_MO, dirs: vis(t, 14.6, 19.4), nums: t > 19.4 && t < 24.2 });
+        const x1 = M.x1(0), x2 = M.x2(0), r = S108_MO.r;
+        if (t > 5 && t < 9.8) for (const x of [x1, x2]) hlBox(ctx, x - 46, M.top - 10, 92, M.bot - M.top + 20, { color: C.orange, w: 5, alpha: vis(t, 5, 9.8) });
+        if (t > 9.8 && t < 14.6) hlBox(ctx, x1 + r, M.top + 20, x2 - x1 - 2 * r, M.bot - M.top - 40, { color: C.purple, w: 5, alpha: vis(t, 9.8, 14.6) });
+        if (t > 14.6 && t < 19.4) {
+          const a = vis(t, 14.6, 19.4);
+          arrow(ctx, x1 - 80, M.pairY(0) - 40, x1 - 80, M.pairY(7) + 20, { color: C.blue, w: 6, alpha: a });
+          arrow(ctx, x2 + 80, M.pairY(7) + 40, x2 + 80, M.pairY(0) - 20, { color: C.blue, w: 6, alpha: a });
+        }
+        if (t > 19.4 && t < 24.2) for (const x of [x1 + r, x2 - r]) line(ctx, x, M.top, x, M.bot, { color: C.green, w: 4, dash: [12, 8], alpha: vis(t, 19.4, 24.2) });
+        // 右：检查清单
+        const RX = 1200;
+        card(ctx, RX, 110, 660, 780, { title: '检查清单', alpha: seg(t, .3, 1) });
+        const items = [[5.0, '① 外侧：磷酸、脱氧核糖交替'], [9.8, '② 内侧：A–T、G–C 配对'], [14.6, '③ 两条链反向平行'], [19.4, '④ 每对等长；钉数 2 或 3']];
+        items.forEach(([t0, s], i) => {
+          const b = seg(t, t0, t0 + .8); if (b <= 0) return;
+          const y = 210 + i * 66;
+          txt(ctx, s, RX + 30, y, { size: 30, bold: true, align: 'left', alpha: b });
+          checkMark(ctx, RX + 616, y, 34, { k: seg(t, t0 + 2, t0 + 2.8), alpha: b });
+        });
+        if (t > 24.2) {
+          const b = seg(t, 24.2, 25);
+          txt(ctx, `⑤ 清点（${S108_M.n} 个碱基对）`, RX + 30, 490, { size: 30, bold: true, align: 'left', color: C.blue, alpha: b });
+          ctx.save(); ctx.globalAlpha *= b;
+          table(ctx, RX + 30, 530, [['磷酸', '脱氧核糖', '订书钉'], [String(S108_M.P), String(S108_M.S), String(S108_M.hb)]], { colW: [190, 210, 190], rowH: 62, size: 30 });
+          ctx.restore();
+        }
+        if (t > 29.0) {
+          const b = seg(t, 29.0, 29.8);
+          ctx.save(); ctx.globalAlpha *= b;
+          table(ctx, RX + 30, 690, [['A', 'T', 'G', 'C'], [String(S108_M.A), String(S108_M.T), String(S108_M.G), String(S108_M.C)]], { colW: [148, 148, 148, 148], rowH: 62, size: 30 });
+          ctx.restore();
+          txt(ctx, `钉数 = ${S108_M.at}×2＋${S108_M.gc}×3 = ${S108_M.hb}`, RX + 330, 850, { size: 28, color: C.orange, bold: true, alpha: seg(t, 30, 30.8) });
+        }
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 30,
+      caps: [
+        [0.6, 5.0, '错误一：两条链朝{同一个方向}'],
+        [5.2, 9.8, '应该一条正放、一条倒放，反向平行'],
+        [10.0, 14.6, '错误二：A 配 G，两个嘌呤太长放不下'],
+        [14.8, 19.4, '应该嘌呤配嘧啶：A–T、G–C'],
+        [19.6, 24.2, '错误三：碱基朝外，骨架在里面'],
+        [24.4, 29.4, '应该骨架在外，碱基在内'],
+      ],
+      ev: [[0.8, 'thud', .5], [5.4, 'ding'], [10.2, 'thud', .5], [15.0, 'ding'], [19.8, 'thud', .5], [24.6, 'ding']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const seq = S108_SEQ.slice(0, 5), LX = 480, RX = 1440, Y0 = 290;
+        const panel = (t0, t1) => Math.min(seg(t, t0, t0 + .6), 1 - segL(t, t1 - .4, t1));
+        const lab = (s, i, a) => tag(ctx, s, 160, 130, { color: C.red, size: 30, alpha: a });
+        let a, b;
+        if (t < 10) {
+          a = panel(.3, 10); b = seg(t, 5.2, 6) * a; lab('错误一', 0, a);
+          const M = pdnaModel(ctx, LX, Y0, seq, { ...S108_SM, same: true, dirs: a, alpha: a });
+          arrow(ctx, M.x1(0) - 70, M.pairY(0) - 30, M.x1(0) - 70, M.pairY(4) + 20, { color: C.red, w: 6, alpha: a });
+          arrow(ctx, M.x2(0) + 70, M.pairY(0) - 30, M.x2(0) + 70, M.pairY(4) + 20, { color: C.red, w: 6, alpha: a });
+          txt(ctx, '两条链同向', LX, 800, { size: 30, bold: true, color: C.red, alpha: a });
+          crossMark(ctx, LX + 330, 520, 80, { w: 10, alpha: a });
+          if (b > 0) {
+            const N = pdnaModel(ctx, RX, Y0, seq, { ...S108_SM, dirs: b, alpha: b });
+            arrow(ctx, N.x1(0) - 70, N.pairY(0) - 30, N.x1(0) - 70, N.pairY(4) + 20, { color: C.blue, w: 6, alpha: b });
+            arrow(ctx, N.x2(0) + 70, N.pairY(4) + 30, N.x2(0) + 70, N.pairY(0) - 20, { color: C.blue, w: 6, alpha: b });
+            txt(ctx, '反向平行', RX, 800, { size: 30, bold: true, color: C.green, alpha: b });
+            checkMark(ctx, RX + 330, 520, 80, { w: 10, alpha: b });
+          }
+        } else if (t < 19.6) {
+          a = panel(10, 19.6); b = seg(t, 14.8, 15.6) * a; lab('错误二', 0, a);
+          const wrong = S108_COMP.slice(0, 5).split(''); wrong[1] = 'G';
+          const M = pdnaModel(ctx, LX, Y0, seq, { ...S108_SM, comp: wrong.join(''), hb: 0, alpha: a });
+          const y = M.pairY(1);
+          hlBox(ctx, M.x1(0) - 40, y - 30, M.x2(0) - M.x1(0) + 80, 60, { color: C.red, w: 5, alpha: a });
+          txt(ctx, 'A、G 都是嘌呤：太长，挤得没有空隙', LX, 800, { size: 30, bold: true, color: C.red, alpha: a });
+          crossMark(ctx, LX + 330, 520, 80, { w: 10, alpha: a });
+          if (b > 0) {
+            pdnaModel(ctx, RX, Y0, seq, { ...S108_SM, alpha: b });
+            txt(ctx, '嘌呤配嘧啶，每对一样长', RX, 800, { size: 30, bold: true, color: C.green, alpha: b });
+            checkMark(ctx, RX + 330, 520, 80, { w: 10, alpha: b });
+          }
+        } else {
+          a = seg(t, 19.6, 20.2); b = seg(t, 24.4, 25.2) * a; lab('错误三', 0, a);
+          s108OutModel(ctx, LX, Y0, seq, { alpha: a });
+          txt(ctx, '碱基朝外', LX, 800, { size: 30, bold: true, color: C.red, alpha: a });
+          crossMark(ctx, LX + 330, 520, 80, { w: 10, alpha: a });
+          if (b > 0) {
+            pdnaModel(ctx, RX, Y0, seq, { ...S108_SM, alpha: b });
+            txt(ctx, '骨架在外，碱基在内', RX, 800, { size: 30, bold: true, color: C.green, alpha: b });
+            checkMark(ctx, RX + 330, 520, 80, { w: 10, alpha: b });
+          }
+        }
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '讨论与小结', dur: 28,
+      caps: [
+        [0.6, 5.0, '比一比：各组模型的碱基顺序都不同'],
+        [5.2, 9.8, '8 个碱基对，就有 4⁸＝65536 种排法'],
+        [10.0, 14.4, '碱基排列顺序多样，能储存大量遗传信息'],
+        [14.6, 19.2, '小结：做核苷酸 → 连单链 → 配双链'],
+        [19.4, 23.8, '最后旋转成双螺旋，再逐项检查'],
+        [24.0, 27.6, '骨架在外、碱基在内、反向平行'],
+      ],
+      ev: [[0.8, 'pop'], [5.4, 'ding'], [14.8, 'chime'], [24.2, 'success']],
+      draw(ctx, u, t) {
+        if (t < 14.6) {
+          const a = vis(t, .3, 14.6);
+          const groups = [['甲组', S108_SEQ], ['乙组', 'GGATCCAT'], ['丙组', 'CATGACGT']];
+          groups.forEach(([g, s], i) => {
+            const b = seg(t, .6 + i * .6, 1.4 + i * .6) * a, y = 220 + i * 100;
+            txt(ctx, g, 180, y, { size: 32, bold: true, alpha: b });
+            s108SeqRow(ctx, s, 260, y, { w: 56, alpha: b });
+          });
+          if (t > 5.2) {
+            const b = seg(t, 5.2, 6) * a;
+            const s = `4^{8}=${S108_M.kinds}`;
+            fml(ctx, s, 260, 580, { size: 56, color: C.blue, show: lerp(0, fmlCount(s), seg(t, 5.4, 7)) });
+            txt(ctx, '每个位置有 4 种选择，8 个位置相乘', 260, 680, { size: 30, align: 'left', color: C.sub, alpha: b });
+          }
+          if (t > 10) txt(ctx, '碱基的排列顺序 → 遗传信息', 260, 790, { size: 34, bold: true, color: C.purple, align: 'left', alpha: seg(t, 10, 10.8) * a });
+          dnaHelix(ctx, 1500, 180, { len: 620, amp: 100, turns: 2, phase: t * .6, seq: 'GGATCCATCATGACGT', alpha: a });
+        } else {
+          title(ctx, '制作 DNA 双螺旋结构模型', 760, 150, { size: 60, color: C.blue, alpha: seg(t, 14.6, 15.4) });
+          const items = [
+            ['做脱氧核苷酸：磷酸—脱氧核糖—碱基', C.sub, 14.8],
+            ['连单链：磷酸与脱氧核糖交替连接', C.orange, 16.0],
+            ['配双链：A–T、G–C，第二条链倒放', C.green, 17.2],
+            ['旋转成双螺旋，按清单逐项检查', C.purple, 19.4],
+            ['骨架在外、碱基在内、反向平行', C.blue, 24.0],
+          ];
+          items.forEach(([s, col, t0], i) => {
+            const a = seg(t, t0, t0 + .8); if (a <= 0) return;
+            const y = 290 + i * 116;
+            circle(ctx, 140, y, 28, { fill: col, color: null, alpha: a });
+            txt(ctx, String(i + 1), 140, y + 1, { size: 30, bold: true, color: '#FFFFFF', alpha: a });
+            txt(ctx, s, 190, y, { size: 36, align: 'left', bold: true, alpha: a });
+          });
+          pdnaModel(ctx, 1560, 260, S108_SEQ, { gap: 64, R: 150, r: 20, phR: 14, bth: 28, hg: 36, twist: 1, phase: -(t - 14.6) * .45, axis: .8, alpha: seg(t, 14.6, 15.6) });
+          note(ctx, '（示意）');
+        }
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: '纸片 DNA 模型工作台', hint: '按步骤切换：连单链 → 配双链 → 旋转。点左链上的碱基可换（A→T→G→C），右链自动配对；右侧清点所需材料',
+    controls: [
+      { key: 'mode', label: '制作步骤', type: 'select', options: [['single', '② 连成一条链'], ['double', '③ 配对连成双链'], ['helix', '④ 旋转成双螺旋']], value: 'double' },
+      { key: 'len', label: '碱基对数', min: 4, max: 10, step: 1, value: 8, reset: true, fmt: v => String(v) },
+      { key: 'seed', label: '序列种子', min: 1, max: 99, step: 1, value: 5, reset: true, fmt: v => String(v) },
+      { key: 'twist', label: '扭转程度', min: 0, max: 1, step: 0.05, value: 1, fmt: v => Math.round(v * 100) + '%', hidden: P => P.mode !== 'helix' },
+      { key: 'rot', label: '整体转动', min: 0, max: 360, step: 5, value: 0, fmt: v => v + '°', hidden: P => P.mode !== 'helix' },
+      { key: 'dirs', label: '标出 5′、3′', type: 'toggle', value: true },
+    ],
+    buttons: [
+      { label: '换一条序列', action(P, S) { P.seed = P.seed % 99 + 1; return EPISODE.sandbox.init(P); } },
+      { label: '第 1 个碱基换一种', action(P, S) { const o = 'ATGC', s = S.seq.split(''); s[0] = o[(o.indexOf(s[0]) + 1) % 4]; S.seq = s.join(''); return S; } },
+      { label: '用本集序列', action(P, S) { S.seq = S108_SEQ.slice(0, P.len).padEnd(P.len, 'A'); return S; } },
+    ],
+    init(P) { return { seq: dnaRandSeq(P.seed, P.len) }; },
+    _geo(n) { const gap = Math.min(80, 600 / n); return { gap, y0: 235, cx: 480 }; },
+    onPointer(type, x, y, P, S) {
+      if (type !== 'down') return;
+      const n = S.seq.length, g = EPISODE.sandbox._geo(n);
+      const i = Math.round((y - g.y0) / g.gap);
+      if (i < 0 || i >= n || x < g.cx - 300 || x > g.cx) return;
+      const o = 'ATGC', s = S.seq.split('');
+      s[i] = o[(o.indexOf(s[i]) + 1) % 4];
+      S.seq = s.join('');
+      return S;
+    },
+    draw(ctx, P, S) {
+      const n = S.seq.length, g = EPISODE.sandbox._geo(n), single = P.mode === 'single', helix = P.mode === 'helix';
+      const M = pdnaModel(ctx, g.cx, g.y0, S.seq, {
+        gap: g.gap, R: 240, r: Math.round(Math.min(24, g.gap * .3)), phR: 16, bth: Math.round(32 * Math.max(.85, sc)), hg: 50,
+        k2: single ? 0 : n, twist: helix ? P.twist : 0, phase: helix ? -P.rot * Math.PI / 180 : 0, axis: helix ? .8 : 0,
+        nums: !helix && !single, dirs: P.dirs && !(helix && P.twist > 0) ? 1 : 0,
+      });
+      txt(ctx, '链 1（点碱基可换）', g.cx - 240, 105, { size: 28, bold: true });
+      if (!single) txt(ctx, '链 2', g.cx + 240, 105, { size: 28, bold: true });
+      if (helix && P.twist > 0) txt(ctx, `扭转：每对 ${Math.round(P.twist * 36)}°，共约 ${(P.twist * n / 10).toFixed(2)} 圈`, g.cx, 890, { size: 28, color: C.purple, bold: true });
+      // 右：材料清点
+      const m = s108Mat(S.seq), c1 = s108Count(S.seq), TX = 1000;
+      card(ctx, TX, 110, 860, 760, { title: single ? '材料清点（只做链 1）' : '材料清点（双链）' });
+      const rows = single
+        ? [['磷酸', n], ['脱氧核糖', n], ['A', c1.A], ['T', c1.T], ['G', c1.G], ['C', c1.C], ['订书钉（氢键）', 0]]
+        : [['磷酸', m.P], ['脱氧核糖', m.S], ['A', m.A], ['T', m.T], ['G', m.G], ['C', m.C], ['订书钉（氢键）', m.hb]];
+      rows.forEach(([k, v], i) => {
+        const y = 210 + i * 62;
+        if (k.length === 1) s108Block(ctx, TX + 40, y, k, 60, { th: 44, size: 28 });
+        else txt(ctx, k, TX + 40, y, { size: 30, align: 'left' });
+        txt(ctx, String(v), TX + 400, y, { size: 32, bold: true, font: 'math', align: 'right', color: k.startsWith('订书钉') ? C.orange : C.ink });
+      });
+      const ex = single ? '单链：A 与 T 不一定相等' : `A–T ${m.at} 对 × 2 ＋ G–C ${m.gc} 对 × 3 ＝ ${m.hb} 个钉`;
+      txt(ctx, ex, TX + 40, 680, { size: 28, align: 'left', color: single ? C.red : C.orange, bold: true });
+      txt(ctx, `${n} 对碱基的排列方式：4 的 ${n} 次方 ＝ ${m.kinds} 种`, TX + 40, 740, { size: 28, align: 'left', color: C.sub });
+      txt(ctx, helix ? '检查：骨架在外、碱基在内、反向平行' : single ? '检查：磷酸、脱氧核糖交替；碱基朝同侧' : '检查：每对一样长、方向相反', TX + 40, 800, { size: 28, align: 'left', color: C.blue, bold: true });
+      note(ctx, '（示意）');
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

@@ -1,0 +1,549 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>体温调节 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG038 体温调节（高中生物学 · 选择性必修 1《稳态与调节》第 3 章第 3 节）
+ * 结构：问题引入 → 产热与散热 → 寒冷时的调节 → 炎热时的调节 → 神经—体液调节 → 模型真算（走进寒冷）
+ *       → 例子检验（寒冷中散热更多还是更少） → 常见错误 → 小结
+ * 术语按人教版 2019 版选择性必修 1：冷觉感受器、热觉感受器、下丘脑体温调节中枢、皮肤血管收缩/舒张、汗腺分泌、骨骼肌战栗、
+ * 甲状腺激素、肾上腺素、神经—体液调节。画风与 SWG025（甲状腺激素分泌的调节）一致，甲状腺一行沿用其下丘脑—垂体—甲状腺轴。
+ * 曲线来自 thrRun（90-SWG038.js）的简单「产热—散热」模型：只保证升降方向、先后关系与教材一致，数值仅作示意。 */
+
+/* ---------- 预计算（模型时间，单位任意） ---------- */
+const SWG38_COLD = thrRun({ T: 80, Ta: t => (t >= 10 ? 5 : 25) });
+const SWG38_HOT = thrRun({ T: 80, Ta: t => (t >= 10 ? 35 : 25) });
+const swg38Ext = (run, k, f) => run.frames.reduce((m, q) => (f(q[k], m.v) ? { v: q[k], t: q.t } : m), { v: run.frames[0][k], t: 0 });
+const SWG38_V = {
+  Lpk: swg38Ext(SWG38_COLD, 'L', (a, b) => a > b),          // 散热峰值 ≈ 2.50（t = 10）
+  Tmin: swg38Ext(SWG38_COLD, 'T', (a, b) => a < b),         // 体温最低 ≈ 36.87
+  end: SWG38_COLD.at(80),                                    // P ≈ L ≈ 1.79，T ≈ 36.97
+  hotLmin: swg38Ext(SWG38_HOT, 'L', (a, b) => a < b),       // 炎热：散热先降到 ≈ 0.25
+  hotEnd: SWG38_HOT.at(80),
+};
+const SWG38_S = {
+  Lpk: fmtFixed(SWG38_V.Lpk.v, 1),
+  Tmin: fmtFixed(SWG38_V.Tmin.v, 2),
+  Q: fmtFixed(SWG38_V.end.P, 2),
+};
+function swg38Knots(t, K) {
+  if (t <= K[0][0]) return K[0][1];
+  for (let i = 1; i < K.length; i++) if (t <= K[i][0]) return lerp(K[i - 1][1], K[i][1], (t - K[i - 1][0]) / (K[i][0] - K[i - 1][0]));
+  return K[K.length - 1][1];
+}
+
+/* ---------- 本集小部件 ---------- */
+function swg38Ok(ctx, x, y, s = 26, o = {}) { poly(ctx, [[x - s, y], [x - s * 0.3, y + s * 0.7], [x + s, y - s * 0.8]], { color: o.color || C.green, w: o.w || 7, alpha: o.alpha }); }
+function swg38No(ctx, x, y, s = 22, o = {}) { const c = o.color || C.red; line(ctx, x - s, y - s, x + s, y + s, { color: c, w: o.w || 7, alpha: o.alpha }); line(ctx, x + s, y - s, x - s, y + s, { color: c, w: o.w || 7, alpha: o.alpha }); }
+function swg38Snow(ctx, x, y, r, o = {}) {
+  for (let i = 0; i < 3; i++) { const a = i * Math.PI / 3; line(ctx, x - Math.cos(a) * r, y - Math.sin(a) * r, x + Math.cos(a) * r, y + Math.sin(a) * r, { color: C.blue, w: 4, alpha: o.alpha }); }
+}
+function swg38Sun(ctx, x, y, r, t, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  for (let i = 0; i < 10; i++) {
+    const a = i * Math.PI / 5 + t * .2;
+    line(ctx, x + Math.cos(a) * (r + 12), y + Math.sin(a) * (r + 12), x + Math.cos(a) * (r + 36), y + Math.sin(a) * (r + 36), { color: C.orange, w: 5 });
+  }
+  circle(ctx, x, y, r, { fill: C.orangeL, color: C.orange, w: 5 });
+  ctx.restore();
+}
+// 骨骼肌（纺锤形，示意）：shake 0~1 时左右抖动
+function swg38Muscle(ctx, x, y, t, shake, o = {}) {
+  const dx = Math.sin(t * 40) * 6 * shake;
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  line(ctx, x - 130 + dx, y, x - 85 + dx, y, { color: C.gray, w: 8 });
+  line(ctx, x + 85 + dx, y, x + 130 + dx, y, { color: C.gray, w: 8 });
+  ctx.beginPath(); ctx.ellipse(x + dx, y, 90, 34, 0, 0, Math.PI * 2);
+  ctx.fillStyle = C.redL; ctx.fill(); ctx.strokeStyle = C.red; ctx.lineWidth = 4; ctx.stroke();
+  for (let i = -2; i <= 2; i++) line(ctx, x + dx + i * 26 - 10, y - 20, x + dx + i * 26 + 10, y + 20, { color: C.red, w: 2, alpha: .6 });
+  if (shake > .05) for (const s of [-1, 1]) {
+    poly(ctx, [[x + s * 150, y - 30], [x + s * 162, y - 10], [x + s * 150, y + 10], [x + s * 162, y + 30]], { color: C.red, w: 4, alpha: shake });
+  }
+  ctx.restore();
+}
+// 竖直柱状对比（例子检验用）
+function swg38Bars(ctx, x0, yb, items, k, o = {}) {
+  const hU = o.hU || 200, bw = o.bw || 110;
+  items.forEach((it, i) => {
+    const a = seg(k, i * .5, i * .5 + .6); if (a <= 0) return;
+    const x = x0 + i * (bw + 24), hh = it.v * hU * a;
+    rect(ctx, x, yb - hh, bw, hh, { fill: bioLight(it.color), color: it.color, w: 4, dash: it.dash });
+    txt(ctx, fmtFixed(it.v, 2), x + bw / 2, yb - hh - 28, { size: 30, bold: true, color: it.color, alpha: a });
+    txt(ctx, it.s, x + bw / 2, yb + 32, { size: 28, bold: true, color: it.color, alpha: a });
+  });
+}
+
+const EPISODE = {
+  id: 'SWG038', title: '体温调节', subtitle: '产热与散热的平衡',
+  subject: '生物学', stage: '高中', grade: '高二·选择性必修1', outline: 'SWG-15.4',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）选择性必修 1「稳态与调节」：举例说明神经调节与体液调节相互协调共同维持机体的稳态，如体温调节和水盐平衡的调节等（按通行表述摘要，条目编号与原文措辞待核）',
+  music: { seed: 38 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 20,
+      caps: [
+        [0.6, 4.6, '冬天室外 5 ℃，夏天室外 35 ℃'],
+        [4.8, 9.2, '可健康人的体温，都在 {37 ℃} 左右'],
+        [9.4, 13.8, '环境冷热差这么多，体温为什么基本不变？'],
+        [14.0, 19.2, '这一集来看：人体怎样调节{体温}'],
+      ],
+      ev: [[1.0, 'pop'], [5.0, 'tick'], [9.6, 'ding', .6], [14.2, 'chime']],
+      draw(ctx, u, t) {
+        note(ctx, '（示意）');
+        const a1 = seg(t, .4, 1.2), a2 = seg(t, .8, 1.6);
+        card(ctx, 100, 140, 600, 640, { title: '冬天 室外', titleFill: C.blueL, alpha: a1 });
+        card(ctx, 1220, 140, 600, 640, { title: '夏天 室外', titleFill: C.orangeL, alpha: a2 });
+        const r = rng(38);
+        for (let i = 0; i < 8; i++) {
+          const sx = 140 + r() * 360, sy0 = r() * 460;
+          const sy = 230 + ((sy0 + t * 40) % 480);
+          if (Math.abs(sx - 330) < 80 && sy > 330) continue;
+          swg38Snow(ctx, sx, sy, 13, { alpha: a1 });
+        }
+        person(ctx, 330, 740, { h: 340, color: C.blue, alpha: a1 });
+        thermometer(ctx, 600, 720, { value: 5, min: -10, max: 40, h: 440, major: 10, minor: 2, color: C.blue, alpha: a1 });
+        swg38Sun(ctx, 1330, 270, 46, t, { alpha: a2 });
+        person(ctx, 1460, 740, { h: 340, color: C.orange, alpha: a2 });
+        thermometer(ctx, 1720, 720, { value: 35, min: -10, max: 40, h: 440, major: 10, minor: 2, color: C.red, alpha: a2 });
+        const a3 = seg(t, 4.8, 5.6);
+        if (a3 > 0) {
+          wlcClinicalTherm(ctx, 960, 760, { h: 520, value: 37, alpha: a3 });
+          label(ctx, '体温 约 37 ℃', 960, 160, { size: 34, bold: true, color: C.red, border: C.red, alpha: a3 });
+          arrow(ctx, 860, 450, 720, 450, { color: C.red, w: 4, head: 16, alpha: a3 });
+          arrow(ctx, 1060, 450, 1200, 450, { color: C.red, w: 4, head: 16, alpha: a3 });
+        }
+        if (t > 14) title(ctx, '体温调节', 960, 860, { size: 64, color: C.purple, alpha: seg(t, 14, 15) });
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '产热与散热', dur: 34,
+      caps: [
+        [0.6, 4.8, '体温相对稳定，靠的是{产热}和{散热}平衡'],
+        [5.0, 9.4, '人体热量主要来自细胞中有机物的氧化放能'],
+        [9.6, 14.0, '安静时，主要由肝、脑等器官产热'],
+        [14.2, 18.4, '运动时，{骨骼肌}成为主要的产热器官'],
+        [18.6, 23.0, '散热的主要器官是{皮肤}'],
+        [23.2, 28.4, '方式：辐射、传导、对流，以及汗液蒸发'],
+        [28.6, 33.4, '产热等于散热，体温不变；不等，体温就变'],
+      ],
+      ev: [[0.8, 'pop'], [5.2, 'tick'], [9.8, 'tick'], [14.4, 'tick'], [18.8, 'tick'], [23.4, 'tick'], [28.8, 'whoosh', .4]],
+      draw(ctx, u, t) {
+        const ab = seg(t, .4, 1.2);
+        // 天平：28.6 后演示「散热多于产热」再恢复
+        const dL = .6 * seg(t, 29, 30.2) * (1 - seg(t, 31.6, 32.8));
+        thrBalance(ctx, 440, 380, { P: 1, L: 1 + dL, alpha: ab });
+        txt(ctx, '（常温、安静时 = 1）', 440, 680, { size: 26, color: C.sub, alpha: ab });
+        if (t > 28.6) {
+          const a = vis(t, 29.4, 32.4);
+          label(ctx, '散热 > 产热 → 体温下降', 440, 780, { size: 32, bold: true, color: C.blue, border: C.blue, alpha: a });
+          const b = seg(t, 32.6, 33.2);
+          label(ctx, '产热 = 散热 → 体温稳定', 440, 780, { size: 32, bold: true, color: C.green, border: C.green, alpha: b });
+        }
+        // 右：产热卡
+        const a1 = seg(t, 5, 5.8);
+        if (a1 > 0) {
+          card(ctx, 900, 120, 920, 340, { title: '产热', titleFill: C.redL, alpha: a1 });
+          txt(ctx, '来源：细胞中有机物的氧化放能（代谢）', 940, 220, { size: 30, align: 'left', alpha: a1 });
+          const b = seg(t, 9.6, 10.4), c = seg(t, 14.2, 15);
+          tag(ctx, '安静时', 1010, 300, { color: C.red, size: 28, alpha: b });
+          txt(ctx, '主要是肝、脑等器官', 1100, 300, { size: 32, bold: true, align: 'left', alpha: b });
+          tag(ctx, '运动时', 1010, 390, { color: C.red, size: 28, alpha: c });
+          txt(ctx, '骨骼肌成为主要的产热器官', 1100, 390, { size: 32, bold: true, align: 'left', alpha: c });
+        }
+        // 右：散热卡
+        const a2 = seg(t, 18.6, 19.4);
+        if (a2 > 0) {
+          card(ctx, 900, 500, 920, 380, { title: '散热', titleFill: C.blueL, alpha: a2 });
+          txt(ctx, '主要器官：皮肤', 940, 600, { size: 32, bold: true, align: 'left', color: C.blue, alpha: a2 });
+          const ways = ['辐射', '传导', '对流', '蒸发'];
+          ways.forEach((s, i) => {
+            const a = stagger(t, 23.2, i, .5, .6);
+            if (a <= 0) return;
+            const x = 1010 + i * 200;
+            tag(ctx, s, x, 700, { color: i === 3 ? C.teal : C.blue, size: 32, alpha: a });
+          });
+          const a3 = seg(t, 25.4, 26.2);
+          txt(ctx, '蒸发：主要是汗液蒸发；其余三种靠体表与外界的温差', 940, 800, { size: 26, color: C.sub, align: 'left', alpha: a3 });
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '寒冷时', dur: 52,
+      caps: [
+        [0.6, 4.8, '先看寒冷：皮肤里的{冷觉感受器}受到刺激'],
+        [5.0, 9.4, '产生兴奋，经传入神经传到{下丘脑}'],
+        [9.6, 14.0, '下丘脑有{体温调节中枢}，分析、综合信息'],
+        [14.2, 18.4, '兴奋也传到大脑皮层，产生冷觉'],
+        [18.6, 23.2, '中枢经传出神经，使皮肤血管{收缩}'],
+        [23.4, 27.8, '皮肤血流量减少，散热减少'],
+        [28.0, 32.2, '汗腺分泌减少，蒸发散热也减少'],
+        [32.4, 36.6, '骨骼肌不自主地{战栗}，产热增加'],
+        [36.8, 41.4, '肾上腺素、甲状腺激素分泌增加'],
+        [41.6, 46.0, '细胞代谢增强，产热进一步增加'],
+        [46.2, 51.4, '甲状腺激素受下丘脑—垂体—甲状腺轴调节'],
+      ],
+      ev: [[0.8, 'pop'], [5.2, 'tick'], [9.8, 'ding', .5], [14.4, 'tick'], [18.8, 'tick'], [23.6, 'tick'], [28.2, 'tick'], [32.6, 'tick'], [37.0, 'bubble', .5], [41.8, 'tick'], [46.4, 'tick']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const k = {
+          stim: seg(t, .4, 1.2), rec: seg(t, .8, 1.6), aff: seg(t, 5, 6.2), ctr: seg(t, 6.2, 7), cortex: seg(t, 14.2, 15),
+          eff: swg38Knots(t, [[18.6, 0], [19.4, 1], [28, 1], [28.8, 2], [32.4, 2], [33.2, 3], [36.8, 3], [37.6, 4], [38.4, 5]]), brace: seg(t, 42, 43),
+        };
+        const hl = t > 9.6 && t < 14 ? 'ctr' : t > 18.6 && t < 28 ? 0 : t > 28 && t < 32.4 ? 1 : t > 32.4 && t < 36.8 ? 2 : t > 36.8 && t < 46.2 ? (t < 41.6 ? 3 : null) : t > 46.2 ? 4 : null;
+        thrPath(ctx, 80, 110, { mode: 'cold', k, hl });
+        // 左下：皮肤切面（血管收缩）
+        const sa = seg(t, 18.6, 19.4);
+        if (sa > 0) {
+          const g = lerp(1, .55, seg(t, 19.4, 22.5));
+          const heat = lerp(1.2, .6, seg(t, 23.4, 26));
+          thrSkin(ctx, 90, 620, 560, 270, { g, heat, t, size: 26, alpha: sa, hl: t > 18.6 && t < 28 ? 'vessel' : t > 28 && t < 32.4 ? 'gland' : null });
+        }
+        // 骨骼肌战栗
+        const ma = seg(t, 32.4, 33.2);
+        if (ma > 0) {
+          swg38Muscle(ctx, 830, 760, t, seg(t, 33, 34), { alpha: ma });
+          txt(ctx, '骨骼肌战栗', 830, 840, { size: 28, bold: true, color: C.red, alpha: ma });
+        }
+        if (t > 46.2) {
+          const a = seg(t, 46.2, 47);
+          label(ctx, '下丘脑 →(TRH) 垂体 →(TSH) 甲状腺', 1380, 860, { size: 28, bold: true, color: C.red, border: C.red, alpha: a });
+        }
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '炎热时', dur: 32,
+      caps: [
+        [0.6, 4.8, '再看炎热：皮肤里的{热觉感受器}兴奋'],
+        [5.0, 9.2, '同样传到下丘脑的体温调节中枢'],
+        [9.4, 13.6, '皮肤血管{舒张}，血流量增加'],
+        [13.8, 18.0, '更多的热随血液带到体表，散出去'],
+        [18.2, 22.6, '汗腺分泌{增加}，汗液蒸发带走大量热'],
+        [22.8, 27.4, '气温接近或高于体温时，主要靠蒸发散热'],
+        [27.6, 31.6, '炎热时，主要靠{增加散热}维持体温'],
+      ],
+      ev: [[0.8, 'pop'], [5.2, 'tick'], [9.6, 'tick'], [14.0, 'tick'], [18.4, 'bubble', .5], [23.0, 'tick'], [27.8, 'ding', .6]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const k = { stim: seg(t, .4, 1.2), rec: seg(t, .8, 1.6), aff: seg(t, 5, 6), ctr: seg(t, 6, 6.8), cortex: seg(t, 1.6, 2.4), eff: swg38Knots(t, [[9.4, 0], [10.2, 1], [18.2, 1], [19, 2]]), brace: seg(t, 27.6, 28.4) };
+        const hl = t > 9.4 && t < 18.2 ? 0 : t > 18.2 && t < 27.6 ? 1 : null;
+        thrPath(ctx, 80, 110, { mode: 'hot', k, hl });
+        const g = lerp(1, 2.6, seg(t, 9.8, 13));
+        const sw = lerp(0, 1.6, seg(t, 18.6, 21));
+        thrSkin(ctx, 90, 560, 760, 320, { g, sweat: sw, heat: lerp(.4, 1.6, seg(t, 13.8, 16)), t, alpha: seg(t, .6, 1.4), hl: t > 9.4 && t < 18.2 ? 'vessel' : t > 18.2 && t < 27.6 ? 'gland' : null });
+        if (t > 22.8) {
+          const a = seg(t, 22.8, 23.6);
+          card(ctx, 960, 570, 860, 300, { title: '气温 ≥ 体温时', titleFill: C.orangeL, alpha: a });
+          lines(ctx, ['辐射、传导、对流几乎不能散热，', '甚至会从外界吸热；', '这时散热主要靠{汗液蒸发}。'], 1000, 680, { size: 30, align: 'left', hl: C.teal, lh: 56, alpha: a });
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '神经—体液调节', dur: 20,
+      caps: [
+        [0.6, 4.8, '回头看：体温调节中有{神经调节}'],
+        [5.0, 9.4, '也有甲状腺激素、肾上腺素参与的{体液调节}'],
+        [9.6, 14.0, '所以体温调节是{神经—体液调节}'],
+        [14.2, 19.4, '中枢在下丘脑；冷觉、热觉在大脑皮层产生'],
+      ],
+      ev: [[0.8, 'pop'], [5.2, 'pop'], [9.8, 'ding'], [14.4, 'tick']],
+      draw(ctx, u, t) {
+        const a1 = seg(t, .6, 1.4), a2 = seg(t, 5, 5.8);
+        card(ctx, 140, 150, 760, 430, { title: '神经调节', titleFill: C.purpleL, alpha: a1 });
+        lines(ctx, ['感受器 → 传入神经 → 下丘脑', '→ 传出神经 → 效应器', '皮肤血管、汗腺、骨骼肌、', '肾上腺（分泌肾上腺素）'], 180, 270, { size: 30, align: 'left', lh: 64, alpha: a1 });
+        card(ctx, 1020, 150, 760, 430, { title: '体液调节', titleFill: C.redL, alpha: a2 });
+        lines(ctx, ['甲状腺激素、肾上腺素', '随体液运输到全身细胞', '→ 细胞代谢增强', '→ 产热增加'], 1060, 270, { size: 30, align: 'left', lh: 64, alpha: a2 });
+        if (t > 9.6) {
+          const a = seg(t, 9.6, 10.4);
+          arrow(ctx, 520, 600, 860, 680, { color: C.purple, w: 5, head: 18, alpha: a });
+          arrow(ctx, 1400, 600, 1060, 680, { color: C.red, w: 5, head: 18, alpha: a });
+          label(ctx, '神经—体液调节', 960, 700, { size: 44, bold: true, color: C.purple, border: C.purple, pad: 14, alpha: a });
+        }
+        if (t > 14.2) {
+          const a = seg(t, 14.2, 15);
+          tag(ctx, '调节中枢：下丘脑', 680, 830, { color: C.purple, size: 30, alpha: a });
+          tag(ctx, '感觉形成：大脑皮层', 1240, 830, { color: C.gray, size: 30, alpha: a });
+        }
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '用模型算一算', dur: 42,
+      caps: [
+        [0.6, 4.8, '用一个简单模型，把寒冷时的过程算出来'],
+        [5.0, 9.6, '规则：产热多于散热，体温升；少于，体温降'],
+        [9.8, 14.4, '中枢按「冷」信号，调节血管、战栗和激素'],
+        [14.6, 18.8, '设人从 25 ℃ 走进 5 ℃ 的环境'],
+        [19.0, 23.6, `散热先猛增到约 ${SWG38_S.Lpk}，体温开始下降`],
+        [23.8, 28.4, '血管收缩使散热回落，战栗和激素使产热上升'],
+        [28.6, 33.2, `体温最低约 ${SWG38_S.Tmin} ℃，随后回升并稳住`],
+        [33.4, 37.8, `最后产热、散热都约为 ${SWG38_S.Q}，重新相等`],
+        [38.0, 41.6, '新的平衡下，体温仍在 37 ℃ 左右'],
+      ],
+      ev: [[0.8, 'pop'], [5.2, 'tick'], [9.8, 'tick'], [14.8, 'whoosh', .4], [19.2, 'tick'], [24.0, 'tick'], [28.8, 'tick'], [33.6, 'ding', .6], [38.2, 'chime', .5]],
+      draw(ctx, u, t) {
+        note(ctx, '（示意：简化模型）');
+        const a0 = seg(t, .4, 1.2);
+        card(ctx, 60, 120, 700, 780, { title: '模型规则（相对值）', titleFill: C.grayL, alpha: a0 });
+        tag(ctx, '拓展', 690, 148, { color: C.orange, size: 24, alpha: a0 });
+        const r1 = seg(t, 5, 5.8), r2 = seg(t, 9.8, 10.6);
+        if (r1 > 0) {
+          rect(ctx, 90, 210, 640, 220, { fill: C.grayL, color: null, r: 12, alpha: r1 });
+          txt(ctx, '每过一小段时间：', 410, 250, { size: 28, color: C.sub, alpha: r1 });
+          txt(ctx, '体温变化 ＝（产热 − 散热）× 小比例', 410, 300, { size: 30, bold: true, alpha: r1 });
+          txt(ctx, '散热 ＝ 皮肤血流 ×（体温 − 气温）＋ 蒸发', 410, 360, { size: 28, color: C.blue, alpha: r1 });
+          txt(ctx, '产热 ＝ 基础代谢 ＋ 战栗 ＋ 激素作用', 410, 404, { size: 28, color: C.red, alpha: r1 });
+        }
+        if (r2 > 0) {
+          rect(ctx, 90, 460, 640, 210, { fill: '#FFFFFF', color: C.purple, w: 3, r: 12, dash: [10, 8], alpha: r2 });
+          txt(ctx, '下丘脑收到的「冷」信号越强：', 410, 500, { size: 28, bold: true, color: C.purple, alpha: r2 });
+          txt(ctx, '皮肤血管越收缩（血流少）', 410, 550, { size: 28, alpha: r2 });
+          txt(ctx, '战栗越强，激素越多（慢一些）', 410, 600, { size: 28, alpha: r2 });
+          txt(ctx, '（偏热时：血管舒张、出汗）', 410, 645, { size: 26, color: C.sub, alpha: r2 });
+        }
+        if (t > 14.6) {
+          const a = seg(t, 14.6, 15.4);
+          txt(ctx, '气温：25 ℃ → 5 ℃', 410, 730, { size: 34, bold: true, color: C.blue, alpha: a });
+        }
+        // 右：皮肤小图跟随模型
+        const tm = swg38Knots(t, [[0, 10], [14.6, 10], [19, 10.6], [23.6, 14], [28.4, 20], [33.2, 40], [37.8, 80]]);
+        const v = SWG38_COLD.at(tm);
+        if (t > 19) thrSkin(ctx, 90, 770, 640, 110, { g: v.g, heat: v.Lc / 1.2, t, labels: false, alpha: seg(t, 19, 19.8) });
+        const CH = thrChart(ctx, SWG38_COLD, t < 14.6 ? 10 : tm, 900, 170, 860, 640, {
+          T: 80, cursor: t > 14.6 && t < 37.8, marks: [{ t: 10, s: '走进 5 ℃', color: C.blue }], alpha: seg(t, .6, 1.4),
+        });
+        if (t > 19) {
+          const a = seg(t, 19, 19.8), m = SWG38_V.Lpk;
+          dot(ctx, CH.X(m.t), CH.YQ(m.v), 10, { fill: C.blue, alpha: a });
+          label(ctx, '≈ ' + SWG38_S.Lpk, CH.X(m.t) + 70, CH.YQ(m.v) - 6, { size: 28, bold: true, color: C.blue, border: C.blue, alpha: a });
+        }
+        if (t > 28.6) {
+          const a = seg(t, 28.6, 29.4), m = SWG38_V.Tmin;
+          dot(ctx, CH.X(m.t), CH.YT(m.v), 10, { fill: C.ink, alpha: a });
+          label(ctx, '≈ ' + SWG38_S.Tmin + ' ℃', CH.X(m.t) + 30, CH.YT(m.v) + 40, { size: 28, bold: true, color: C.ink, border: C.ink, alpha: a, align: 'left' });
+        }
+        if (t > 33.4) {
+          const a = seg(t, 33.4, 34.2);
+          label(ctx, '产热 = 散热 ≈ ' + SWG38_S.Q, CH.X(60), CH.YQ(SWG38_V.end.P) + 100, { size: 28, bold: true, color: C.green, border: C.green, alpha: a });
+        }
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '例子检验', dur: 30,
+      caps: [
+        [0.6, 4.8, '检验：在 25 ℃ 和 5 ℃ 中各待足够久'],
+        [5.0, 9.4, '问：5 ℃ 时散热比 25 ℃ 时多还是少？'],
+        [9.6, 14.2, '有人会说「少」，因为皮肤血管收缩了'],
+        [14.4, 19.0, `算一算：5 ℃ 时散热约 ${SWG38_S.Q}，比 1 多`],
+        [19.2, 24.0, '内外温差大，即使血管收缩，散热仍更多'],
+        [24.2, 29.4, '所以寒冷时产热也更多，两者仍然相等'],
+      ],
+      ev: [[0.8, 'pop'], [5.2, 'tick'], [9.8, 'pop'], [14.6, 'ding', .6], [19.4, 'tick'], [24.4, 'chime', .5]],
+      draw(ctx, u, t) {
+        note(ctx, '（示意：简化模型）');
+        const a0 = seg(t, .4, 1.2);
+        card(ctx, 100, 130, 820, 760, { title: '各待足够久之后（模型值）', titleFill: C.grayL, alpha: a0 });
+        const yb = 720;
+        line(ctx, 160, yb, 860, yb, { color: C.ink, w: 3, alpha: a0 });
+        txt(ctx, '25 ℃', 300, yb + 90, { size: 32, bold: true, alpha: a0 });
+        txt(ctx, '5 ℃', 700, yb + 90, { size: 32, bold: true, color: C.blue, alpha: a0 });
+        const E = SWG38_V.end;
+        swg38Bars(ctx, 183, yb, [{ s: '产热', v: 1, color: C.red }, { s: '散热', v: 1, color: C.blue, dash: [12, 8] }], seg(t, .8, 3, x => x), { hU: 220 });
+        const show5 = seg(t, 14.4, 16.4, x => x);
+        if (t > 14.4) swg38Bars(ctx, 583, yb, [{ s: '散热', v: E.L, color: C.blue, dash: [12, 8] }], show5, { hU: 220 });
+        if (t > 24.2) swg38Bars(ctx, 583 + 134, yb, [{ s: '产热', v: E.P, color: C.red }], seg(t, 24.2, 25.4, x => x), { hU: 220 });
+        if (t > 5 && t < 14.4) {
+          const a = seg(t, 5, 5.6);
+          txt(ctx, '？', 700, 560, { size: 90, bold: true, color: C.sub, alpha: a });
+        }
+        // 右：推理
+        const R = [
+          [9.6, '「血管收缩 → 散热比常温少」', C.red, true],
+          [19.2, '散热 ≈ 血流 ×（体温 − 气温）', C.blue, false],
+          [20.4, '25 ℃：温差 12 ℃；5 ℃：温差约 32 ℃', C.ink, false],
+          [21.6, '血流减到约 0.7 倍，温差却约为 2.7 倍', C.ink, false],
+          [24.2, '体温稳定 ⇔ 产热 = 散热', C.green, false],
+        ];
+        R.forEach(([t0, s, c, bad], i) => {
+          const a = seg(t, t0, t0 + .6); if (a <= 0) return;
+          const y = 220 + i * 120 + (i > 0 ? 40 : 0);
+          txt(ctx, s, 1000, y, { size: 30, bold: true, color: c, align: 'left', alpha: a });
+          if (bad) { const b = seg(t, 14.4, 15); if (b > 0) swg38No(ctx, 1800, y, 20, { alpha: b }); }
+        });
+        if (t > 24.2) {
+          const a = seg(t, 24.8, 25.6);
+          label(ctx, '寒冷时：产热多、散热也多', 1380, 840, { size: 32, bold: true, color: C.purple, border: C.purple, alpha: a });
+        }
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 30,
+      caps: [
+        [0.6, 4.6, '错误一：冷觉是在下丘脑产生的'],
+        [4.8, 9.6, '下丘脑是调节中枢，冷觉在{大脑皮层}产生'],
+        [9.8, 14.0, '错误二：寒冷时散热比常温时少'],
+        [14.2, 19.4, '温差大，散热其实更多；产热也更多'],
+        [19.6, 23.8, '错误三：体温调节只靠神经调节'],
+        [24.0, 29.0, '还有激素参与，是{神经—体液调节}'],
+      ],
+      ev: [[0.8, 'pop'], [5.0, 'tick'], [10.0, 'pop'], [14.4, 'tick'], [19.8, 'pop'], [24.2, 'tick']],
+      draw(ctx, u, t) {
+        const rows = [
+          { y: 140, t0: .6, t1: 4.8, tag: '错误一', bad: '冷觉是在下丘脑产生的', good: '下丘脑：体温调节中枢；冷觉、热觉在大脑皮层产生' },
+          { y: 400, t0: 9.8, t1: 14.2, tag: '错误二', bad: '寒冷时散热减少，比常温时少', good: '寒冷时内外温差大，散热比常温多，产热也多' },
+          { y: 660, t0: 19.6, t1: 24.0, tag: '错误三', bad: '体温调节只靠神经调节', good: '甲状腺激素、肾上腺素也参与：神经—体液调节' },
+        ];
+        rows.forEach(r => {
+          const a = seg(t, r.t0, r.t0 + .6); if (a <= 0) return;
+          ctx.save(); ctx.globalAlpha *= a;
+          card(ctx, 100, r.y, 1720, 210, {});
+          ctx.restore();
+          tag(ctx, r.tag, 200, r.y + 55, { color: C.red, size: 30, alpha: a });
+          txt(ctx, r.bad, 300, r.y + 55, { size: 36, bold: true, align: 'left', alpha: a });
+          swg38No(ctx, 1740, r.y + 55, 22, { alpha: a });
+          const b = seg(t, r.t1, r.t1 + .6); if (b <= 0) return;
+          swg38Ok(ctx, 210, r.y + 150, 24, { alpha: b });
+          txt(ctx, r.good, 300, r.y + 150, { size: 34, color: C.green, bold: true, align: 'left', alpha: b });
+        });
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 24,
+      caps: [
+        [0.6, 4.8, '体温稳定：产热与散热保持动态平衡'],
+        [5.0, 9.6, '寒冷：减少散热，同时增加产热'],
+        [9.8, 14.4, '炎热：皮肤血管舒张、出汗，增加散热'],
+        [14.6, 19.0, '中枢在下丘脑，属于神经—体液调节'],
+        [19.2, 23.4, '人体调节体温的能力是{有限}的'],
+      ],
+      ev: [[0.8, 'chime'], [19.4, 'tick']],
+      draw(ctx, u, t) {
+        title(ctx, '体温调节', 960, 130, { size: 60, alpha: seg(t, .3, 1) });
+        const rows = [
+          [0.6, '平衡', C.green, '产热 = 散热 → 体温相对稳定（约 37 ℃）'],
+          [5.0, '寒冷', C.blue, '血管收缩、汗腺分泌减少；战栗，甲状腺激素、肾上腺素增加'],
+          [9.8, '炎热', C.orange, '皮肤血管舒张、汗腺分泌增加 → 散热增加'],
+          [14.6, '机制', C.purple, '感受器 → 下丘脑体温调节中枢 → 效应器；神经—体液调节'],
+          [19.2, '限度', C.red, '环境过冷或过热、时间过长，体温仍会失衡'],
+        ];
+        rows.forEach(([t0, k, c, s], i) => {
+          const a = seg(t, t0, t0 + .7); if (a <= 0) return;
+          tag(ctx, k, 190, 260 + i * 130, { color: c, size: 32, alpha: a });
+          txt(ctx, s, 290, 260 + i * 130, { size: 34, align: 'left', alpha: a });
+        });
+      },
+    },
+  ],
+
+  sandbox: {
+    title: '体温调节（产热—散热简单模型）',
+    hint: '拖动「环境温度」，看体温、产热、散热和皮肤怎样变化；关掉某一种调节作对照（相对值，示意）',
+    controls: [
+      { key: 'Ta', label: '环境温度（℃）', min: -10, max: 42, step: 1, value: 25 },
+      { key: 'vc', label: '皮肤血管舒缩', type: 'toggle', value: true },
+      { key: 'sw', label: '出汗', type: 'toggle', value: true },
+      { key: 'sh', label: '骨骼肌战栗', type: 'toggle', value: true },
+      { key: 'H', label: '甲状腺激素、肾上腺素', type: 'toggle', value: true },
+      { key: 'play', label: '自动播放', type: 'toggle', value: true },
+      { key: 'speed', label: '播放速度', min: 2, max: 20, step: 1, value: 6 },
+    ],
+    buttons: [
+      { label: '走进 5 ℃ 寒冷环境', action(P, S) { P.Ta = 5; return S; } },
+      { label: '走进 35 ℃ 炎热环境', action(P, S) { P.Ta = 35; return S; } },
+      { label: '恢复 25 ℃、清空曲线', action(P, S) { P.Ta = 25; P.vc = true; P.sw = true; P.sh = true; P.H = true; return swg38SbInit(); } },
+    ],
+    init(P) { return swg38SbInit(); },
+    update(P, S, dt) {
+      if (!P.play) return S;
+      const span = Math.min(dt, .1) * P.speed, h = .02;
+      const on = { vc: P.vc, sw: P.sw, sh: P.sh, H: P.H };
+      for (let k = 0; k < Math.round(span / h); k++) {
+        thrStep(S.st, P.Ta, on, THR_DEF, h);
+        S.now += h;
+        if (S.now - S.last >= .5) {
+          S.last = Math.round(S.now * 2) / 2;
+          const r = thrRates(S.st, P.Ta);
+          S.hist.push({ t: S.last, T: S.st.T, P: r.P, L: r.L });
+          if (S.hist.length > 600) S.hist.shift();
+        }
+      }
+      return S;
+    },
+    draw(ctx, P, S) {
+      note(ctx, '（示意：简化模型）');
+      const win = 100, t0 = Math.max(0, S.now - win), st = S.st, r = thrRates(st, P.Ta);
+      const H0 = S.hist;
+      const run = {
+        T: win,
+        series(key, t1, a0) {
+          const out = [];
+          for (const f of H0) if (f.t >= a0 && f.t <= t1) out.push([f.t, f[key]]);
+          out.push([S.now, key === 'T' ? st.T : r[key]]);
+          return out;
+        },
+      };
+      const Tlo = Math.min(36.5, Math.floor(Math.min(...H0.map(f => f.T), st.T) * 2) / 2);
+      const Thi = Math.max(37.5, Math.ceil(Math.max(...H0.map(f => f.T), st.T) * 2) / 2);
+      thrChart(ctx, run, S.now, 140, 170, 940, 650, { T: win, t0, tr: [Tlo, Thi], qMax: 4, cursor: true, labelMaxX: 1200 });
+      const X = 1250;
+      card(ctx, X, 110, 630, 810, { title: '气温 ' + fmt(P.Ta, 0) + ' ℃', titleFill: P.Ta < 20 ? C.blueL : P.Ta > 30 ? C.orangeL : C.grayL });
+      thrSkin(ctx, X + 25, 190, 580, 270, { g: st.g, sweat: st.sw, heat: clamp(r.Lc, 0, 2), t: S.now / 2, size: 24 });
+      const rows = [['体温', fmtFixed(st.T, 2) + ' ℃', C.ink], ['产热', fmtFixed(r.P, 2), C.red], ['散热', fmtFixed(r.L, 2), C.blue],
+        ['皮肤血流', fmtFixed(st.g, 2), C.red], ['出汗', fmtFixed(st.sw, 2), C.teal], ['战栗', fmtFixed(st.sh, 2), C.orange], ['激素', fmtFixed(st.H, 2), C.purple]];
+      rows.forEach(([n, v, c], i) => {
+        const y = 510 + (i % 4) * 54, x = X + 40 + Math.floor(i / 4) * 300;
+        txt(ctx, n, x, y, { size: 28, bold: true, color: c, align: 'left' });
+        txt(ctx, v, x + 250, y, { size: 28, bold: true, color: c, align: 'right' });
+      });
+      const msg = st.T < 36 ? ['体温明显降低：', '产热跟不上散热'] : st.T > 38 ? ['体温明显升高：', '散热跟不上'] :
+        r.u > .15 ? ['偏冷：血管收缩、', '战栗、激素增加'] : r.u < -.15 ? ['偏热：血管舒张、', '出汗增加'] : ['基本平衡：', '产热 ≈ 散热'];
+      lines(ctx, msg, X + 40, 770, { size: 28, align: 'left', lh: 46, color: C.ink });
+    },
+  },
+};
+
+function swg38SbInit() {
+  return { st: { T: 37, g: 1, sw: 0, sh: 0, H: 1 }, now: 0, last: 0, hist: [{ t: 0, T: 37, P: 1, L: 1 }] };
+}
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

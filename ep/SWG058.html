@@ -1,0 +1,713 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>培养液中酵母菌种群数量的变化 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG058 培养液中酵母菌种群数量的变化（高中生物学 · 选择性必修 2）
+ * 结构：问题引入 → 认识血细胞计数板 → 操作步骤 → 压线计数规则 → 估算公式（例子真算） → 每天取样画曲线 → 常见错误 → 小结
+ * 数字：
+ *   计数室 1 mm × 1 mm × 0.1 mm = 0.1 mm³ = 1×10⁻⁴ mL；25 × 16 = 400 个小方格。
+ *   第 4 段的中方格：19 个在格内（rng(58) 撒点，第一次用的种子）+ 12 个压线（手工摆放，演示各条边和四个顶点），
+ *     用 hemoCount 按「计上不计下、计左不计右」真算 = 24；四条边都计 = 31。
+ *   第 5 段：5 个中方格 24、22、26、21、27（后四个为原创示例数）共 120，稀释 10 倍：
+ *     120 ÷ 80 = 1.5；1.5 × 400 × 10⁴ × 10 = 6 × 10⁷ 个/mL。
+ *   第 6 段：酵母菌数量用一个简单模型（示意）算出趋势：dN/dt = 1.8·N·S − 0.0007·P²·N，dS/dt = −0.14·1.8·N·S，dP/dt = N
+ *     （S 营养物质相对量，P 代谢产物累积量），欧拉法步长 0.001 天；整体缩放使第 3 天 = 6.0；
+ *     各天「测得值」= 模型值 × (1 ± 5% 以内随机误差)（rng(21)，第一次用的种子），第 3 天取例题的 6.0。 */
+
+/* ---------- 第 4 段：一个中方格里的酵母菌（单位：小方格边长，y 向下） ---------- */
+const SWG58_R = 0.17;
+const SWG58_LINE = [
+  [1.3, 0.02], [2.7, -0.05],          // 上边线
+  [-0.04, 1.8], [0.05, 3.1],          // 左边线
+  [0.02, 0.03],                       // 左上角顶点
+  [0.9, 4.03], [3.2, 3.96],           // 下边线
+  [4.02, 1.1], [3.97, 2.6],           // 右边线
+  [4.01, 0.02], [-0.02, 4.0], [3.98, 4.02], // 右上、左下、右下顶点
+];
+const SWG58_IN = (() => {
+  const r = rng(58), pts = []; let g = 0;
+  while (pts.length < 19 && g < 20000) {
+    g++; const p = [0.3 + 3.4 * r(), 0.3 + 3.4 * r()];
+    if (pts.concat(SWG58_LINE).every(q => Math.hypot(q[0] - p[0], q[1] - p[1]) > 0.5)) pts.push(p);
+  }
+  return pts;
+})();
+const SWG58_CELLS = SWG58_IN.concat(SWG58_LINE);
+const SWG58_BOX = { x0: 0, y0: 0, x1: 4, y1: 4 };
+const SWG58_TL = hemoCount(SWG58_CELLS, SWG58_BOX, SWG58_R, 'tl');
+const SWG58_ALL = hemoCount(SWG58_CELLS, SWG58_BOX, SWG58_R, 'all');
+// 计数顺序：先格内，再压线计入
+const SWG58_ORDER = (() => { const a = [], b = []; SWG58_TL.st.forEach((s, i) => { if (s === 'in') a.push(i); else if (s === 'on') b.push(i); }); return a.concat(b); })();
+const SWG58_NUM = (() => { const m = {}; SWG58_ORDER.forEach((i, k) => { m[i] = k + 1; }); return m; })();
+
+/* ---------- 第 5 段：五个中方格 ---------- */
+const SWG58_FIVE_POS = [[0, 0], [4, 0], [2, 2], [0, 4], [4, 4]];
+const SWG58_FIVE = [SWG58_TL.n, 22, 26, 21, 27];
+const SWG58_SUM = SWG58_FIVE.reduce((a, b) => a + b, 0);       // 120
+const SWG58_AVG = SWG58_SUM / 80;                                // 1.5
+const SWG58_DIL = 10;
+const SWG58_BIG = SWG58_AVG * 400;                               // 600
+const SWG58_PERML = SWG58_BIG * 1e4 * SWG58_DIL;                 // 6e7
+
+/* ---------- 第 6 段：7 天的数量变化（模型示意 + 测得值） ---------- */
+const SWG58_SIM = (() => {
+  let N = 0.2, S = 1, P = 0; const dt = 0.001, out = [];
+  for (let i = 0; i <= 7000; i++) {
+    if (i % 50 === 0) out.push(N);
+    const g = 1.8 * N * S;
+    N += (g - 0.0007 * P * P * N) * dt; S = Math.max(0, S - 0.14 * g * dt); P += N * dt;
+  }
+  return out;
+})();
+const SWG58_SC = 6 / SWG58_SIM[60];
+const swg58N = d => { const x = clamp(d / 0.05, 0, SWG58_SIM.length - 1), i = Math.floor(x), f = x - i; return SWG58_SC * (i >= SWG58_SIM.length - 1 ? SWG58_SIM[i] : lerp(SWG58_SIM[i], SWG58_SIM[i + 1], f)); };
+const SWG58_DATA = (() => { const r = rng(21); return Array.from({ length: 8 }, (_, d) => { const e = (r() * 2 - 1) * 0.05; return d === 3 ? 6.0 : Math.round(swg58N(d) * (1 + e) * 10) / 10; }); })();
+const SWG58_PEAK = (() => { let m = 0, tm = 0; for (let d = 0; d <= 7; d += 0.05) { const v = swg58N(d); if (v > m) { m = v; tm = d; } } return { m, tm }; })();
+
+/* ---------- 共用小部件 ---------- */
+function swg58Axes(o) {
+  const ax = axes(Object.assign({ xlabel: '', ylabel: '', numSize: 26, grid: true, origin: false }, o));
+  ax.draw2 = (ctx, d = {}) => {
+    ax.draw(ctx, d);
+    const al = d.alpha == null ? 1 : d.alpha;
+    if ((d.k == null || d.k > .95) && al > 0) {
+      txt(ctx, o.xname, ax.x + ax.w + 10, ax.Y(0) + 64, { size: 28, color: C.sub, align: 'right', alpha: al });
+      txt(ctx, o.yname, ax.X(0) + 18, ax.y - 30, { size: 28, color: C.sub, align: 'left', alpha: al });
+      txt(ctx, '0', ax.X(0) - 14, ax.Y(0) + 22, { size: 26, color: C.sub, align: 'right', font: 'math', alpha: al });
+    }
+  };
+  return ax;
+}
+// 一个放大的中方格（4×4 小格），四周带一点相邻方格的格线
+function swg58Mid(ctx, ox, oy, u, o = {}) {
+  const S = 4 * u, ext = o.ext == null ? 50 : o.ext;
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  rect(ctx, ox, oy, S, S, { fill: '#FFFFFF', color: null });
+  for (let k = 1; k < 4; k++) {
+    line(ctx, ox + k * u, oy, ox + k * u, oy + S, { color: C.mute, w: 2, cap: 'butt' });
+    line(ctx, ox, oy + k * u, ox + S, oy + k * u, { color: C.mute, w: 2, cap: 'butt' });
+  }
+  [0, 4].forEach(k => {
+    line(ctx, ox + k * u, oy - ext, ox + k * u, oy + S + ext, { color: C.ink, w: 3, cap: 'butt' });
+    line(ctx, ox - ext, oy + k * u, ox + S + ext, oy + k * u, { color: C.ink, w: 3, cap: 'butt' });
+  });
+  ctx.restore();
+}
+function swg58Steps(ctx, cur, x, y, o = {}) {
+  const items = ['取样前振荡试管', '先盖盖玻片', '边缘滴加，自行渗入', '滤纸吸去多余培养液', '稍待片刻，沉降后计数', '过密时先稀释'];
+  items.forEach((s, i) => {
+    const yy = y + i * 112, on = i === cur, done = i < cur;
+    if (on) rect(ctx, x - 20, yy - 44, 760, 88, { fill: C.blueL, color: C.blue, w: 3, r: 14 });
+    circle(ctx, x + 26, yy, 28, { fill: on ? C.blue : done ? C.green : C.grayL, color: null });
+    txt(ctx, String(i + 1), x + 26, yy + 1, { size: 30, bold: true, color: on || done ? '#FFFFFF' : C.sub });
+    txt(ctx, s, x + 76, yy, { size: 36, align: 'left', bold: on, color: on ? C.blue : done ? C.ink : C.sub });
+  });
+}
+// 竖直试管里的酵母菌点：mix 0 沉在底部 → 1 均匀
+function swg58TubeYeast(ctx, tb, n, mix, o = {}) {
+  const r = rng(o.seed || 9);
+  const a = tb.at(0), b = tb.at(1), dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy);
+  const ux = dx / L, uy = dy / L, px = -uy, py = ux, hw = o.hw || 40;
+  for (let i = 0; i < n; i++) {
+    const s0 = 0.86 + 0.08 * r(), s1 = (o.top || 0.45) + ((o.bot || 0.93) - (o.top || 0.45)) * r(), l = (r() * 2 - 1) * 0.75;
+    const s = lerp(s0, s1, mix);
+    const ww = s > 0.9 ? 0.6 : 1;
+    const q = tb.at(s);
+    hemoYeast(ctx, q[0] + px * l * hw * ww, q[1] + py * l * hw * ww, o.cr || 7, { w: 2, rot: r() * 3 });
+  }
+}
+
+const EPISODE = {
+  id: 'SWG058', title: '培养液中酵母菌种群数量的变化', subtitle: '血细胞计数板的使用',
+  subject: '生物学', stage: '高中', grade: '高二·选择性必修2', outline: 'SWG-E24',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）·选择性必修 2 生物与环境：尝试建立数学模型解释种群的数量变动；教学提示所列活动：探究培养液中酵母菌种群数量的变化（条目原文待核）',
+  music: { seed: 58 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 24,
+      caps: [
+        [0.6, 4.4, '把少量酵母菌接种到一管培养液里'],
+        [4.6, 8.6, '放在适宜温度下培养，每天看一看'],
+        [8.8, 13.0, '酵母菌的数量会怎样变化？'],
+        [13.2, 17.6, '酵母菌太小又太多，没法一个个数'],
+        [17.8, 21.6, '办法：{抽样检测}，在显微镜下计数'],
+        [21.8, 23.6, '工具：{血细胞计数板}'],
+      ],
+      ev: [[1.6, 'pop'], [9, 'ding', .5], [18, 'tick'], [22, 'chime']],
+      draw(ctx, u, t) {
+        const a0 = seg(t, .3, 1.2);
+        const tb = testTube(ctx, 460, 240, { len: 440, w: 120, level: .66, liquid: C.goldL, edge: C.gold, alpha: a0 });
+        const n = Math.round(lerp(6, 70, segL(t, 4.6, 12)));
+        if (t > 1.6) swg58TubeYeast(ctx, tb, n, 1, { hw: 44, top: .42, seed: 4 });
+        if (t < 4.6) dropper(ctx, 460, 150 + 40 * seg(t, .6, 1.4), { len: 200, squeeze: seg(t, 1.2, 1.8), drop: segL(t, 1.4, 2.6), fall: 120, liquid: C.goldL, edge: C.gold, alpha: vis(t, .3, 4.4) });
+        leaderLabel(ctx, '培养液', 515, 560, 640, 600, { size: 30, alpha: a0 });
+        if (t > 4.6) {
+          const al = seg(t, 4.6, 5.4);
+          tag(ctx, '适宜温度下培养', 460, 790, { color: C.orange, size: 30, alpha: al });
+          const day = Math.min(7, 1 + Math.floor(segL(t, 5.4, 8.4) * 7));
+          readout(ctx, '培养时间', '第 ' + day + ' 天', 300, 860, { size: 30, minW: 320, alpha: al });
+        }
+        if (t > 8.8 && t < 13.2) {
+          const al = vis(t, 8.8, 13.2);
+          txt(ctx, '数量怎样变化？', 1260, 420, { size: 60, bold: true, color: C.blue, alpha: al });
+          txt(ctx, '？', 1260, 560, { size: 120, bold: true, color: C.orange, alpha: al });
+        }
+        if (t > 13.2 && t < 21.8) {
+          const al = vis(t, 13.2, 21.8);
+          const r = rng(31);
+          microscopeView(ctx, 1260, 470, 300, c => {
+            for (let i = 0; i < 160; i++) hemoYeast(c, 960 + 600 * r(), 170 + 600 * r(), 14, { rot: r() * 3 });
+          }, { label: '显微镜下的酵母菌（示意）', alpha: al });
+          if (t > 17.8) tag(ctx, '抽样检测', 1260, 120, { color: C.purple, size: 34, alpha: seg(t, 17.8, 18.6) * al });
+        }
+        if (t > 21.8) hemoPlate(ctx, 1260, 480, 760, { alpha: seg(t, 21.8, 22.6), labels: false });
+        if (t > 13.2) note(ctx, '（示意）');
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '认识血细胞计数板', dur: 42,
+      caps: [
+        [0.6, 4.6, '血细胞计数板是一块特制的厚玻片'],
+        [4.8, 9.0, '中间有两个{计数室}，刻着精细的方格'],
+        [9.2, 13.6, '每个计数室是一个大方格：{1 mm × 1 mm}'],
+        [13.8, 18.2, '这一种分成 {25} 个中方格'],
+        [18.4, 22.6, '每个中方格又分成 {16} 个小方格'],
+        [22.8, 27.0, '一共 25 × 16 = {400} 个小方格'],
+        [27.2, 31.6, '另一种是 16 × 25，也是 {400} 个'],
+        [31.8, 36.0, '盖上盖玻片后，计数室深 {0.1 mm}'],
+        [36.2, 41.4, '所以计数室的容积是 {0.1 mm³}'],
+      ],
+      ev: [[4.9, 'pop'], [9.4, 'whoosh', .5], [23, 'ding', .6], [32, 'pop'], [36.4, 'chime']],
+      draw(ctx, u, t) {
+        note(ctx, '（示意）');
+        if (t < 9.2) {
+          const al = vis(t, 0, 9.2);
+          const pl = hemoPlate(ctx, 960, 480, 1100, { alpha: al, labels: t > 4.8, size: 32 });
+          if (t > 4.8) [pl.g1, pl.g2].forEach(g => hlBox(ctx, g[0] - pl.gs / 2 - 10, g[1] - pl.gs / 2 - 10, pl.gs + 20, pl.gs + 20, { color: C.orange, w: 4 + 2 * pulse(t, 4.8, 8, 1), alpha: al }));
+          return;
+        }
+        if (t < 31.8) {
+          const al = vis(t, 9.2, 31.8);
+          ctx.save(); ctx.globalAlpha *= al;
+          const nH = t < 13.8 ? 0 : Math.min(25, Math.floor(segL(t, 14, 17.2) * 25) + 1);
+          const hl = [];
+          if (t < 18.4) { for (let k = 0; k < nH; k++) hl.push([k % 5, Math.floor(k / 5)]); }
+          else hl.push([2, 2]);
+          const gx = 150, gy = 150, gsz = 660;
+          const G = hemoGrid(ctx, gx, gy, gsz, { hl, hlColor: t < 18.4 ? null : C.blue });
+          // 尺寸
+          arrow(ctx, gx, gy - 34, gx + gsz, gy - 34, { color: C.red, w: 3, head: 14, both: true });
+          label(ctx, '1 mm', gx + gsz / 2, gy - 34, { size: 32, bold: true, color: C.red });
+          arrow(ctx, gx - 34, gy, gx - 34, gy + gsz, { color: C.red, w: 3, head: 14, both: true });
+          label(ctx, '1 mm', gx - 34, gy + gsz / 2, { size: 30, bold: true, color: C.red });
+          txt(ctx, '25 × 16 型', gx + gsz / 2, gy + gsz + 50, { size: 32, bold: true, color: C.ink });
+          if (t > 13.8 && t < 18.4) txt(ctx, nH + ' 个中方格', 1240, 300, { size: 48, bold: true, color: C.blue, alpha: seg(t, 13.8, 14.4) });
+          // 放大一个中方格
+          if (t > 18.4) {
+            const a2 = seg(t, 18.4, 19.4), b = G.mid(2, 2), X0 = 1000, Y0 = 150, S = 320;
+            ctx.save(); ctx.globalAlpha *= a2;
+            line(ctx, b.x1, b.y0, X0, Y0, { color: C.blue, w: 2, dash: [8, 8] });
+            line(ctx, b.x1, b.y1, X0, Y0 + S, { color: C.blue, w: 2, dash: [8, 8] });
+            rect(ctx, X0, Y0, S, S, { fill: C.blueL, color: C.blue, w: 4 });
+            for (let k = 1; k < 4; k++) { line(ctx, X0 + k * S / 4, Y0, X0 + k * S / 4, Y0 + S, { color: C.blue, w: 2 }); line(ctx, X0, Y0 + k * S / 4, X0 + S, Y0 + k * S / 4, { color: C.blue, w: 2 }); }
+            const nn = Math.min(16, Math.floor(segL(t, 19, 22) * 16) + 1);
+            for (let k = 0; k < nn; k++) txt(ctx, String(k + 1), X0 + (k % 4 + .5) * S / 4, Y0 + (Math.floor(k / 4) + .5) * S / 4, { size: 30, bold: true, color: C.blue });
+            txt(ctx, '1 个中方格 = 16 个小方格', X0 + S + 30, Y0 + S / 2, { size: 32, align: 'left', bold: true });
+            ctx.restore();
+          }
+          if (t > 22.8) fml(ctx, '25\\times16=400', 1000, 570, { size: 52, show: lerp(0, fmlCount('25\\times16=400'), seg(t, 22.8, 24.4)) });
+          if (t > 27.2) {
+            const a3 = seg(t, 27.2, 28.2);
+            hemoGrid(ctx, 1000, 650, 220, { type: '16', alpha: a3 });
+            txt(ctx, '16 × 25 型', 1250, 700, { size: 32, bold: true, align: 'left', alpha: a3 });
+            fml(ctx, '16\\times25=400', 1250, 790, { size: 46, alpha: seg(t, 28.4, 29.4) });
+          }
+          ctx.restore();
+          return;
+        }
+        // 侧视：深 0.1 mm
+        const al = seg(t, 31.8, 32.6);
+        const sd = hemoSide(ctx, 960, 560, { w: 1300, gap: 44, cover: seg(t, 32, 34), fill: 0, cells: 0, alpha: al, size: 30 });
+        txt(ctx, '侧面看（不按比例）', 960, 200, { size: 32, color: C.sub, alpha: al });
+        if (t > 36.2) {
+          const src = '{1\\,\\rm{mm}}\\times{1\\,\\rm{mm}}\\times{0.1\\,\\rm{mm}}={0.1\\,\\rm{mm}^{3}}';
+          const r = fml(ctx, src, 960, 820, { size: 50, align: 'center', show: lerp(0, fmlCount(src), seg(t, 36.4, 39)) });
+          if (t > 39.2) hlBox(ctx, r.items[6].x - 12, 820 - 42, r.items[6].w + 24, 84, { color: C.orange });
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '操作步骤', dur: 46,
+      caps: [
+        [0.6, 4.8, '第一步：取样前，把试管{轻轻振荡}几次'],
+        [5.0, 9.4, '让酵母菌分布均匀，取样才有代表性'],
+        [9.6, 13.8, '第二步：{先}把盖玻片盖在计数室上'],
+        [14.0, 18.6, '第三步：吸取培养液，滴在{盖玻片边缘}'],
+        [18.8, 22.8, '让培养液{自行渗入}计数室'],
+        [23.0, 27.0, '多余的培养液，用{滤纸}吸去'],
+        [27.2, 31.6, '稍待片刻，让酵母菌{沉降}到计数室底部'],
+        [31.8, 36.0, '再放到载物台中央，在显微镜下计数'],
+        [36.2, 40.8, '菌太多数不清时，先把培养液{稀释}'],
+        [41.0, 45.4, '记下稀释倍数，计算时再乘回来'],
+      ],
+      ev: [[1.4, 'swish', .5], [10, 'click'], [15.6, 'pop'], [23.4, 'swish', .4], [32, 'tick'], [36.6, 'pop']],
+      draw(ctx, u, t) {
+        note(ctx, '（示意）');
+        const cur = t < 9.6 ? 0 : t < 14 ? 1 : t < 23 ? 2 : t < 27.2 ? 3 : t < 36.2 ? 4 : 5;
+        swg58Steps(ctx, cur, 1100, 170);
+        // (a) 振荡试管
+        if (t < 9.6) {
+          const al = vis(t, 0, 9.6);
+          const env = segL(t, 1.2, 1.6) * (1 - segL(t, 4.2, 4.6));
+          const tilt = 12 * Math.sin(t * 16) * env;
+          const tb = testTube(ctx, 540, 200, { len: 480, w: 130, tilt, level: .58, liquid: C.goldL, edge: C.gold, alpha: al });
+          ctx.save(); ctx.globalAlpha *= al;
+          swg58TubeYeast(ctx, tb, 60, seg(t, 1.4, 4.4), { hw: 48, top: .48, seed: 7 });
+          ctx.restore();
+          if (t < 1.4) txt(ctx, '静置时，酵母菌会沉到下面', 540, 780, { size: 30, color: C.sub, alpha: vis(t, .3, 1.4) * al });
+          if (t > 1.4 && t < 4.6) arcArrow(ctx, 540, 200, 120, deg(60), deg(120), { color: C.orange, w: 5, alpha: vis(t, 1.4, 4.6) });
+          if (t > 5) {
+            const k = seg(t, 5, 6.4);
+            dropper(ctx, 540, lerp(60, 420, k), { len: 240, squeeze: t > 6.6 ? 1 - seg(t, 6.6, 7.4) : seg(t, 5, 5.6), fill: seg(t, 6.6, 7.6) * .6, liquid: C.goldL, edge: C.gold, alpha: al });
+            if (t > 7) txt(ctx, '分布均匀，取样有代表性', 540, 800, { size: 30, color: C.green, bold: true, alpha: seg(t, 7, 7.6) * al });
+          }
+          return;
+        }
+        // (b) 计数板操作
+        if (t < 31.8) {
+          const al = vis(t, 9.6, 31.8);
+          const fill = segL(t, 18.8, 22.2);
+          const drop = t < 18.8 ? seg(t, 15.4, 16.6) : 1 - seg(t, 18.8, 21);
+          const excess = seg(t, 20.6, 22.2) * (1 - seg(t, 24.6, 26.4));
+          const paper = t < 23 ? 0 : t < 26.6 ? seg(t, 23, 24.4) : 1 - seg(t, 26.6, 27.2);
+          const sd = hemoSide(ctx, 530, 600, { w: 860, gap: 34, cover: seg(t, 9.8, 11.8), drop, fill, excess, paper, cells: 18, settle: segL(t, 27.4, 31), alpha: al, seed: 3 });
+          if (t > 14 && t < 19.4) {
+            const a2 = vis(t, 14, 19.4);
+            dropper(ctx, sd.coverL[0] - 10, sd.yS - 50 + 20 * seg(t, 14, 15), { len: 200, tilt: -25, squeeze: seg(t, 15, 16), fill: .5 * (1 - seg(t, 15, 16.4)), liquid: C.goldL, edge: C.gold, alpha: a2 * al });
+          }
+          if (t > 18.8 && t < 22.6) arrow(ctx, sd.p0 + 20, sd.yS - 90, sd.p0 + 230, sd.yS - 90, { color: C.blue, w: 4, head: 16, alpha: vis(t, 18.8, 22.6) * al });
+          if (t > 18.8 && t < 22.6) txt(ctx, '自行渗入', sd.p0 + 125, sd.yS - 128, { size: 30, bold: true, color: C.blue, alpha: vis(t, 18.8, 22.6) * al });
+          if (t > 23 && t < 27) txt(ctx, '滤纸', sd.x1 + 90, sd.yS - 110, { size: 30, bold: true, color: C.gray, alpha: vis(t, 23.4, 27) * al });
+          if (t > 27.2) txt(ctx, '酵母菌沉到计数室底部', 530, 260, { size: 32, bold: true, color: C.brown, alpha: seg(t, 27.4, 28.2) * al });
+          return;
+        }
+        // (c) 显微镜下
+        if (t < 36.2) {
+          const al = vis(t, 31.8, 36.2);
+          const r = rng(12);
+          microscopeView(ctx, 540, 470, 320, c => {
+            const G = hemoGrid(c, 140, 70, 800, { type: '25' });
+            for (let i = 0; i < 620; i++) hemoYeast(c, 140 + 800 * r(), 70 + 800 * r(), 6, { w: 2, rot: r() * 3 });
+          }, { label: '显微镜下的计数室（示意）', alpha: al });
+          return;
+        }
+        // (d) 稀释
+        const al = seg(t, 36.2, 37);
+        ctx.save(); ctx.globalAlpha *= al;
+        const tA = testTube(ctx, 280, 230, { len: 420, w: 110, level: .4, liquid: C.goldL, edge: C.gold });
+        swg58TubeYeast(ctx, tA, 70, 1, { hw: 40, top: .64, seed: 2 });
+        txt(ctx, '原培养液', 280, 720, { size: 30, bold: true });
+        const k = seg(t, 37.4, 39.6);
+        const tB = testTube(ctx, 760, 230, { len: 420, w: 110, level: .4 * (0.1 + 0.9 * seg(t, 38, 40.2)), liquid: C.goldL, edge: C.gold });
+        if (t > 39) swg58TubeYeast(ctx, tB, 7, 1, { hw: 40, top: .64, seed: 5 });
+        txt(ctx, '稀释后', 760, 720, { size: 30, bold: true });
+        arrow(ctx, 380, 440, 660, 440, { color: C.blue, w: 5, head: 20 });
+        txt(ctx, '加无菌水', 520, 400, { size: 30, color: C.blue, bold: true });
+        if (t > 39.6) fml(ctx, '\\text{稀释}\\,10\\,\\text{倍}', 520, 820, { size: 46, align: 'center', color: C.orange, alpha: seg(t, 39.6, 40.4) });
+        if (t > 41) tag(ctx, '记下稀释倍数', 520, 880, { color: C.purple, size: 30, alpha: seg(t, 41, 41.8) });
+        ctx.restore();
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '压线计数规则', dur: 38,
+      caps: [
+        [0.6, 4.6, '放大看一个中方格，里面有 16 个小方格'],
+        [4.8, 8.8, '有的酵母菌压在了{格线}上，怎么算？'],
+        [9.0, 13.0, '规则：{计上不计下，计左不计右}'],
+        [13.2, 17.6, '压在{上边线}、{左边线}上的，都要计数'],
+        [17.8, 22.0, '压在下边线、右边线上的，{不计}'],
+        [22.2, 26.4, '左上角的顶点算，其余三个顶点不算'],
+        [26.6, 30.6, '这样相邻方格之间{不重计、不漏计}'],
+        [30.8, 35.0, '数一数：这个中方格共有 {' + SWG58_TL.n + '} 个'],
+        [35.2, 37.6, '格内 ' + SWG58_TL.inside + ' 个，压线计入 ' + SWG58_TL.onIn + ' 个'],
+      ],
+      ev: [[5, 'pop'], [13.4, 'tick'], [18, 'tick'], [22.4, 'tick'], [31, 'ding', .6]],
+      draw(ctx, u, t) {
+        note(ctx, '（示意）');
+        const ox = 190, oy = 160, U = 156, R = SWG58_R * U;
+        const P = c => [ox + c[0] * U, oy + c[1] * U];
+        swg58Mid(ctx, ox, oy, U, { alpha: seg(t, .3, 1) });
+        // 边线强调
+        if (t > 13.2) {
+          const k = seg(t, 13.2, 14.4);
+          line(ctx, ox, oy, ox + 4 * U * k, oy, { color: C.green, w: 9 });
+          line(ctx, ox, oy, ox, oy + 4 * U * k, { color: C.green, w: 9 });
+          if (k >= 1) { txt(ctx, '上边线：计', ox + 2 * U, oy - 76, { size: 30, bold: true, color: C.green }); txt(ctx, '左边线：', ox - 34, oy + 2.45 * U - 22, { size: 30, bold: true, color: C.green, align: 'right' }); txt(ctx, '计', ox - 34, oy + 2.45 * U + 22, { size: 30, bold: true, color: C.green, align: 'right' }); }
+        }
+        if (t > 17.8) {
+          const k = seg(t, 17.8, 19);
+          line(ctx, ox, oy + 4 * U, ox + 4 * U * k, oy + 4 * U, { color: C.red, w: 7, dash: [18, 10] });
+          line(ctx, ox + 4 * U, oy, ox + 4 * U, oy + 4 * U * k, { color: C.red, w: 7, dash: [18, 10] });
+          if (k >= 1) { txt(ctx, '下边线：不计', ox + 2 * U, oy + 4 * U + 80, { size: 30, bold: true, color: C.red }); }
+        }
+        if (t > 22.2) {
+          const a = seg(t, 22.2, 23);
+          circle(ctx, ox, oy, 46, { color: C.green, w: 5, alpha: a });
+          [[4, 0], [0, 4], [4, 4]].forEach(c => circle(ctx, ox + c[0] * U, oy + c[1] * U, 46, { color: C.red, w: 4, dash: [8, 6], alpha: a }));
+        }
+        // 酵母菌
+        SWG58_CELLS.forEach((c, i) => {
+          const a = stagger(t, .8, i, .06, .4);
+          if (a <= 0) return;
+          const s = SWG58_TL.st[i];
+          let ring = null;
+          if (s !== 'in' && t > 4.8 && t < 13.2) ring = C.gray;
+          if (s === 'on' && t > 13.2) ring = C.green;
+          if (s === 'off' && t > 17.8) ring = C.red;
+          const p = P(c);
+          hemoYeast(ctx, p[0], p[1], R, { rot: (i * 1.3) % 3, alpha: a, ring, ringW: 5 });
+          if (s === 'off' && t > 17.8) { const q = 12; line(ctx, p[0] + R + 4, p[1] - R - 4 - q, p[0] + R + 4 + 2 * q, p[1] - R - 4 + q, { color: C.red, w: 4 }); line(ctx, p[0] + R + 4, p[1] - R - 4 + q, p[0] + R + 4 + 2 * q, p[1] - R - 4 - q, { color: C.red, w: 4 }); }
+          const num = SWG58_NUM[i];
+          if (num && t > 30.8) {
+            const shown = Math.floor(segL(t, 31, 34.4) * SWG58_TL.n);
+            if (num <= shown) txt(ctx, String(num), p[0], p[1] + 1, { size: 24, bold: true, color: s === 'on' ? C.green : C.ink });
+          }
+        });
+        // 右侧
+        const X = 1020;
+        if (t > 9) {
+          const a = seg(t, 9, 9.8);
+          card(ctx, X, 140, 820, 250, { title: '压线计数规则', titleFill: C.greenL, alpha: a });
+          txt(ctx, '计上不计下，计左不计右', X + 410, 250, { size: 46, bold: true, color: C.ink, alpha: a });
+          txt(ctx, '（相邻两边及其夹角上的计数）', X + 410, 330, { size: 30, color: C.sub, alpha: a });
+        }
+        if (t > 26.6) {
+          const a = seg(t, 26.6, 27.4);
+          lines(ctx, ['下边线上的酵母菌，', '算作下面那个中方格的「上边线」；', '右边线上的，算作右边方格的「左边线」'], X, 470, { size: 32, align: 'left', alpha: a, lh: 52 });
+          tag(ctx, '不重计、不漏计', X + 410, 660, { color: C.purple, size: 34, alpha: a });
+        }
+        if (t > 30.8) {
+          const a = seg(t, 31, 31.8);
+          const src = `{${SWG58_TL.inside}}+{${SWG58_TL.onIn}}={${SWG58_TL.n}}`;
+          fml(ctx, src, X + 410, 790, { size: 60, align: 'center', show: lerp(0, fmlCount(src), seg(t, 34.6, 36)), alpha: a });
+          if (t > 35.2) { txt(ctx, '格内', X + 300, 860, { size: 28, color: C.ink, alpha: seg(t, 35.2, 36) }); txt(ctx, '压线计入', X + 440, 860, { size: 28, color: C.green, alpha: seg(t, 35.2, 36) }); }
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '估算公式', dur: 41,
+      caps: [
+        [0.6, 4.8, '25 × 16 型：数{四个角和中央}共 5 个中方格'],
+        [5.0, 9.0, '这 5 个中方格共有 {80} 个小方格'],
+        [9.2, 13.6, '某天取样稀释 10 倍，5 格共数到 {' + SWG58_SUM + '} 个'],
+        [13.8, 18.0, '平均每个小方格：' + SWG58_SUM + ' ÷ 80 = {' + SWG58_AVG + '} 个'],
+        [18.2, 22.4, '整个大方格：' + SWG58_AVG + ' × 400 = {' + SWG58_BIG + '} 个'],
+        [22.6, 26.6, SWG58_BIG + ' 个是 {0.1 mm³} 里的数量'],
+        [26.8, 31.0, '0.1 mm³ = 10⁻⁴ mL，所以要乘 {10⁴}'],
+        [31.2, 35.4, '再乘稀释倍数 10，得到 {6 × 10⁷ 个/mL}'],
+        [35.6, 40.4, '合起来就是估算公式，一项一项对应'],
+      ],
+      ev: [[1, 'pop'], [9.4, 'tick'], [14, 'tick'], [18.4, 'tick'], [31.4, 'ding'], [35.8, 'chime']],
+      draw(ctx, u, t) {
+        const nh = Math.min(5, Math.floor(segL(t, .8, 3.6) * 5) + (t > .8 ? 1 : 0));
+        const G = hemoGrid(ctx, 110, 150, 620, { hl: SWG58_FIVE_POS.slice(0, nh), alpha: seg(t, .3, 1) });
+        txt(ctx, '25 × 16 型', 420, 820, { size: 30, bold: true, alpha: seg(t, .3, 1) });
+        if (t > 5) txt(ctx, '5 × 16 = 80 个小方格', 420, 870, { size: 30, color: C.blue, bold: true, alpha: vis(t, 5, 9.2) });
+        if (t > 9.2) SWG58_FIVE_POS.forEach(([i, j], k) => {
+          const b = G.mid(i, j), a = stagger(t, 9.4, k, .35, .5);
+          txt(ctx, String(SWG58_FIVE[k]), (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2 + 2, { size: 46, bold: true, color: C.blue, alpha: a });
+        });
+        const X = 800, rows = [
+          [9.2, `${SWG58_FIVE.join('+')}=${SWG58_SUM}`, '（个）', null],
+          [13.8, `${SWG58_SUM}\\div80=${SWG58_AVG}`, '（个 / 小方格）', C.blue],
+          [18.2, `${SWG58_AVG}\\times400=${SWG58_BIG}`, '（个，在 0.1 mm³ 中）', C.green],
+          [26.8, '0.1\\,\\rm{mm}^{3}=10^{-4}\\,\\rm{mL}', '（乘 10⁴ 换算成每毫升）', C.purple],
+          [31.2, `${SWG58_BIG}\\times10^{4}\\times${SWG58_DIL}=6\\times10^{7}`, '（个 / mL）', C.orange],
+        ];
+        rows.forEach(([t0, src, unit, col], i) => {
+          if (t < t0) return;
+          const y = 190 + i * 112, a = seg(t, t0, t0 + .8);
+          if (col) rect(ctx, X, y - 30, 10, 60, { fill: col, color: null, alpha: a });
+          const r = fml(ctx, src, X + 30, y, { size: 46, show: lerp(0, fmlCount(src), seg(t, t0, t0 + 1.6)) });
+          txt(ctx, unit, X + 30 + r.w + 14, y + 2, { size: 28, color: C.sub, align: 'left', alpha: seg(t, t0 + 1.2, t0 + 1.8) });
+        });
+        if (t > 9.2) tag(ctx, '稀释 10 倍', 1640, 120, { color: C.orange, size: 30, alpha: seg(t, 9.2, 10) });
+        if (t > 22.6 && t < 26.8) txt(ctx, `${SWG58_BIG} 个 ↔ 0.1 mm³ 计数室`, X + 520, 640, { size: 32, bold: true, color: C.green, alpha: vis(t, 22.6, 26.8) });
+        if (t > 33.2) hlBox(ctx, X + 20, 190 + 4 * 112 - 46, 840, 92, { color: C.orange, alpha: seg(t, 33.2, 34) * (1 - seg(t, 35.4, 36)) });
+        if (t > 35.6) {
+          const src = '{\\text{每毫升菌数}}={\\text{每小格均数}}\\times{400}\\times{10^{4}}\\times{\\text{稀释倍数}}';
+          const a = seg(t, 35.6, 36.2);
+          rect(ctx, 760, 700, 1110, 190, { fill: '#FFFFFF', color: C.gray, w: 3, r: 14, alpha: a });
+          const r = fml(ctx, src, 1315, 790, { size: 44, align: 'center', show: lerp(0, fmlCount(src), seg(t, 35.8, 39.6)) });
+          [[2, C.blue], [4, C.green], [6, C.purple], [8, C.orange]].forEach(([k, col], j) => {
+            if (t > 36.6 + j * .8) line(ctx, r.items[k].x, 838, r.items[k].x + r.items[k].w, 838, { color: col, w: 6 });
+          });
+        }
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '种群数量的变化', dur: 46,
+      caps: [
+        [0.6, 4.8, '每天{同一时间}取样计数，连续观察 7 天'],
+        [5.0, 9.2, '每次取样前，都要先{振荡}试管'],
+        [9.4, 13.6, '第 3 天，就是刚才算出的 {6 × 10⁷ 个/mL}'],
+        [13.8, 18.0, '把各天的数据连成曲线'],
+        [18.2, 22.6, '前几天：先慢后快，再趋于稳定'],
+        [22.8, 27.0, '这一段呈{「S」形增长}，接近 K 值'],
+        [27.2, 31.6, '后几天，数量反而{下降}了'],
+        [31.8, 36.2, '培养液里的{营养物质}越来越少'],
+        [36.4, 40.8, '{代谢产物}积累，pH 也发生了改变'],
+        [41.0, 45.4, '环境越来越不利，死亡率超过出生率'],
+      ],
+      ev: [[1, 'pop'], [9.6, 'ding', .5], [14, 'whoosh', .5], [23, 'ding'], [27.4, 'pop']],
+      draw(ctx, u, t) {
+        note(ctx, '（示意数据）');
+        const ax = swg58Axes({ x: 170, y: 150, w: 940, h: 640, xr: [0, 7], yr: [0, 8], xstep: 1, ystep: 2, xname: '时间/天', yname: '酵母菌密度/（×10⁷ 个/mL）' });
+        ax.draw2(ctx, { k: seg(t, .3, 1.2) });
+        // 曲线
+        const kc = segL(t, 13.8, 17.6);
+        if (kc > 0) {
+          const tp = SWG58_PEAK.tm, d1 = 7 * kc;
+          const ptsS = [], ptsD = [];
+          for (let d = 0; d <= Math.min(d1, tp) + 1e-9; d += 0.05) ptsS.push(ax.P([d, swg58N(d)]));
+          for (let d = tp; d <= d1 + 1e-9; d += 0.05) ptsD.push(ax.P([d, swg58N(d)]));
+          const colS = t > 18.2 ? C.blue : C.gray;
+          poly(ctx, ptsS, { color: colS, w: 6 });
+          if (ptsD.length > 1) poly(ctx, ptsD, { color: t > 27.2 ? C.orange : C.gray, w: 6, dash: t > 27.2 ? DASHES[1] : null });
+        }
+        if (t > 22.8) {
+          const k = seg(t, 22.8, 24);
+          line(ctx, ax.X(0), ax.Y(SWG58_PEAK.m), lerp(ax.X(0), ax.X(7), k), ax.Y(SWG58_PEAK.m), { color: C.red, w: 4, dash: [14, 10] });
+          if (k >= 1) label(ctx, 'K 值（约）', ax.X(0.9), ax.Y(SWG58_PEAK.m) - 32, { size: 30, bold: true, color: C.red });
+          label(ctx, '「S」形增长', ax.X(0.9), ax.Y(5.0), { size: 32, bold: true, color: C.blue, alpha: k });
+        }
+        if (t > 27.2) label(ctx, '下降', ax.X(6.3), ax.Y(4.4), { size: 32, bold: true, color: C.orange, alpha: seg(t, 27.2, 28) });
+        // 数据点
+        SWG58_DATA.forEach((v, d) => {
+          const a = seg(t, .8 + d * .9, 1.3 + d * .9);
+          if (a <= 0) return;
+          const p = ax.P([d, v]);
+          rect(ctx, p[0] - 11, p[1] - 11, 22, 22, { fill: '#FFFFFF', color: C.ink, w: 4, alpha: a });
+          if (d === 3 && t > 9.4 && t < 13.8) {
+            circle(ctx, p[0], p[1], 34, { color: C.orange, w: 5, alpha: vis(t, 9.4, 13.8) });
+            label(ctx, '6.0', p[0] + 70, p[1] - 30, { size: 32, bold: true, color: C.orange, alpha: vis(t, 9.4, 13.8) });
+          }
+        });
+        // 右侧：表格 → 原因
+        const X = 1250;
+        if (t < 31.8) {
+          const a = vis(t, .4, 31.8);
+          const rows = [['天数', '密度']].concat(SWG58_DATA.map((v, d) => [String(d), t > .8 + d * .9 ? fmtFixed(v, 1) : '']));
+          ctx.save(); ctx.globalAlpha *= a;
+          table(ctx, X, 130, rows, { colW: [150, 200], rowH: 64, size: 30, hlRow: t > 9.4 && t < 13.8 ? 4 : null });
+          ctx.restore();
+          txt(ctx, '（×10⁷ 个/mL）', X + 175, 730, { size: 28, color: C.sub, alpha: a });
+          if (t > 5 && t < 9.4) tag(ctx, '取样前先振荡', X + 175, 810, { color: C.purple, size: 30, alpha: vis(t, 5, 9.4) });
+        } else {
+          const items = ['营养物质消耗', '代谢产物积累、pH 改变', '死亡率 > 出生率', '种群数量下降'];
+          const ks = [seg(t, 31.8, 32.6), seg(t, 36.4, 37.2), seg(t, 41, 41.8), seg(t, 42.6, 43.4)];
+          const cols = [C.green, C.purple, C.red, C.orange];
+          items.forEach((s, i) => {
+            const k = ks[i]; if (k <= 0) return;
+            const y = 170 + i * 170;
+            rect(ctx, X - 40, y, 600, 100, { fill: bioLight(cols[i]), color: cols[i], w: 3, r: 14, alpha: k });
+            txt(ctx, s, X + 260, y + 50, { size: 34, bold: true, alpha: k });
+            if (i > 0) arrow(ctx, X + 260, y - 64, X + 260, y - 6, { color: C.gray, w: 4, head: 16, alpha: k });
+          });
+        }
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 34,
+      caps: [
+        [0.6, 4.6, '错误一：先滴培养液，再盖盖玻片'],
+        [4.8, 9.2, '盖玻片被液滴{托起}，液层比 0.1 mm 厚'],
+        [9.4, 13.2, '实际体积变大，结果{偏大}'],
+        [13.4, 17.6, '错误二：取样前没有振荡试管'],
+        [17.8, 22.2, '酵母菌沉在下面：吸上层{偏小}，吸底部{偏大}'],
+        [22.4, 26.6, '错误三：压线的酵母菌四条边都计'],
+        [26.8, 31.0, '这个中方格就数成了 {' + SWG58_ALL.n + '} 个，结果{偏大}'],
+        [31.2, 33.6, '记住：计上不计下，计左不计右'],
+      ],
+      ev: [[.8, 'pop'], [9.6, 'thud', .5], [13.6, 'pop'], [22.6, 'pop'], [27, 'thud', .5]],
+      draw(ctx, u, t) {
+        note(ctx, '（示意）');
+        if (t < 13.4) {
+          const al = vis(t, 0, 13.4);
+          tag(ctx, '错误一', 140, 120, { color: C.red, size: 32, alpha: al });
+          hemoSide(ctx, 640, 380, { w: 920, gap: 32, fill: 1, cells: 12, settle: 1, labels: false, alpha: al, seed: 4 });
+          hemoSide(ctx, 640, 760, { w: 920, gap: 32, lift: 26 * seg(t, 4.8, 6.4), fill: 1, cells: 14, settle: 1, labels: false, alpha: al * seg(t, .6, 1.4), seed: 6 });
+          tag(ctx, '先盖后滴：正确', 1450, 330, { color: C.green, size: 32, alpha: al });
+          tag(ctx, '先滴后盖：错误', 1450, 700, { color: C.red, size: 32, alpha: al * seg(t, .6, 1.4) });
+          if (t > 4.8) txt(ctx, '盖玻片被托起', 1450, 780, { size: 30, bold: true, color: C.red, alpha: seg(t, 4.8, 5.6) * al });
+          if (t > 9.4) txt(ctx, '体积变大 → 结果偏大', 1450, 840, { size: 32, bold: true, color: C.red, alpha: seg(t, 9.4, 10.2) * al });
+          return;
+        }
+        if (t < 22.4) {
+          const al = vis(t, 13.4, 22.4);
+          tag(ctx, '错误二', 140, 120, { color: C.red, size: 32, alpha: al });
+          ctx.save(); ctx.globalAlpha *= al;
+          const tb = testTube(ctx, 700, 200, { len: 520, w: 140, level: .62, liquid: C.goldL, edge: C.gold });
+          swg58TubeYeast(ctx, tb, 60, 0, { hw: 52, seed: 7, cr: 8 });
+          txt(ctx, '没有振荡：酵母菌沉在下面', 700, 820, { size: 30, color: C.sub });
+          if (t > 17.8) {
+            const a1 = seg(t, 17.8, 18.6), a2 = seg(t, 19.8, 20.6);
+            dropper(ctx, 640, 360, { len: 220, fill: .3, liquid: C.goldL, edge: C.gold, alpha: a1 });
+            label(ctx, '吸上层：偏小', 420, 380, { size: 32, bold: true, color: C.blue, alpha: a1 });
+            dropper(ctx, 760, 640, { len: 460, fill: .2, liquid: C.goldL, edge: C.gold, alpha: a2 });
+            label(ctx, '吸底部：偏大', 1010, 600, { size: 32, bold: true, color: C.orange, alpha: a2 });
+          }
+          tag(ctx, '取样前要振荡', 1450, 450, { color: C.green, size: 34, alpha: seg(t, 20.6, 21.4) });
+          ctx.restore();
+          return;
+        }
+        const al = seg(t, 22.4, 23.2);
+        ctx.save(); ctx.globalAlpha *= al;
+        tag(ctx, '错误三', 140, 120, { color: C.red, size: 32 });
+        const ox = 260, oy = 200, U = 140, R = SWG58_R * U;
+        swg58Mid(ctx, ox, oy, U, { ext: 40 });
+        [[0, 0, 4, 0], [0, 0, 0, 4], [0, 4, 4, 4], [4, 0, 4, 4]].forEach(([a, b, c, d]) => line(ctx, ox + a * U, oy + b * U, ox + c * U, oy + d * U, { color: C.orange, w: 7 }));
+        SWG58_CELLS.forEach((c, i) => {
+          const s = SWG58_ALL.st[i];
+          hemoYeast(ctx, ox + c[0] * U, oy + c[1] * U, R, { rot: (i * 1.3) % 3, ring: s !== 'in' && t > 24 ? C.orange : null, ringW: 5 });
+        });
+        if (t > 26.8) {
+          const a = seg(t, 26.8, 27.6);
+          fml(ctx, `${SWG58_ALL.inside}+${SWG58_ALL.onIn}=${SWG58_ALL.n}`, 1060, 360, { size: 60, alpha: a, color: C.orange });
+          txt(ctx, '四条边都计（错误）', 1060, 440, { size: 30, align: 'left', color: C.orange, bold: true, alpha: a });
+          fml(ctx, `${SWG58_TL.n}`, 1060, 560, { size: 60, alpha: seg(t, 28.4, 29.2), color: C.green });
+          txt(ctx, '计上不计下、计左不计右（正确）', 1060, 640, { size: 30, align: 'left', color: C.green, bold: true, alpha: seg(t, 28.4, 29.2) });
+          tag(ctx, '重复计数 → 偏大', 1320, 760, { color: C.red, size: 34, alpha: seg(t, 29.4, 30.2) });
+        }
+        ctx.restore();
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 22,
+      caps: [
+        [0.6, 4.6, '血细胞计数板：{抽样检测}酵母菌数量'],
+        [4.8, 8.8, '取样前振荡，先盖盖玻片再滴加'],
+        [9.0, 13.0, '压线计数：计上不计下，计左不计右'],
+        [13.2, 17.2, '每小格均数 × 400 × 10⁴ × 稀释倍数'],
+        [17.4, 21.4, '数量变化：先「S」形增长，后期下降'],
+      ],
+      ev: [[.8, 'chime'], [13.4, 'ding', .5]],
+      draw(ctx, u, t) {
+        const items = [['抽样检测：血细胞计数板', C.blue], ['取样前振荡；先盖盖玻片，再滴加', C.green], ['压线：计上不计下，计左不计右', C.purple], ['估算：每小格均数 × 400 × 10⁴ × 稀释倍数', C.orange], ['数量变化：先「S」形增长，后期下降', C.red]];
+        const t0 = [.6, 4.8, 9, 13.2, 17.4];
+        title(ctx, '小结', 960, 150, { size: 64, alpha: seg(t, .3, 1) });
+        items.forEach((it, i) => {
+          const a = seg(t, t0[i], t0[i] + .8);
+          if (a <= 0) return;
+          const y = 290 + i * 120;
+          circle(ctx, 420, y, 28, { fill: it[1], color: null, alpha: a });
+          txt(ctx, String(i + 1), 420, y + 1, { size: 30, bold: true, color: '#FFFFFF', alpha: a });
+          txt(ctx, it[0], 474, y, { size: 42, align: 'left', bold: true, alpha: a });
+        });
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: '血细胞计数板计数模拟', hint: '改真实密度、稀释倍数和操作方法，看估算值与真实值的差别；点「重新取样」换一次抽样',
+    controls: [
+      { key: 'conc', label: '真实密度（×10⁷ 个/mL）', min: 0.5, max: 10, step: 0.5, value: 6 },
+      { key: 'dil', label: '稀释倍数', type: 'select', options: [['1', '不稀释'], ['10', '10 倍'], ['100', '100 倍']], value: '10' },
+      { key: 'order', label: '加样顺序', type: 'select', options: [['cover', '先盖盖玻片再滴加'], ['drop', '先滴培养液再盖']], value: 'cover' },
+      { key: 'shake', label: '取样前振荡', type: 'toggle', value: true },
+      { key: 'layer', label: '取样位置', type: 'select', options: [['top', '上层'], ['bot', '底部']], value: 'top', hidden: P => P.shake },
+      { key: 'rule', label: '压线计数', type: 'select', options: [['tl', '计上不计下、计左不计右'], ['all', '四条边都计']], value: 'tl' },
+    ],
+    buttons: [
+      { label: '重新取样', action(P, S) { S.seed = (S.seed || 1) + 1; S.key = null; return S; } },
+    ],
+    init(P) { return { seed: 1, key: null, cells: [] }; },
+    draw(ctx, P, S) {
+      const dil = Number(P.dil);
+      const depthF = P.order === 'drop' ? 1.3 : 1;           // 先滴后盖：液层约厚 30%（示意）
+      const layerF = P.shake ? 1 : (P.layer === 'top' ? 0.35 : 2.2); // 未振荡：上层稀、底部浓（示意）
+      const lam = P.conc * 1e7 * 1e-4 / dil * depthF * layerF;  // 大方格（0.1 mm³ 标称）里的期望个数
+      const key = [P.conc, dil, P.order, P.shake, P.layer, S.seed].join('|');
+      if (S.key !== key) {
+        const r = rng(1000 + S.seed * 7);
+        const g = () => { const a = Math.max(1e-9, r()), b = r(); return Math.sqrt(-2 * Math.log(a)) * Math.cos(2 * Math.PI * b); };
+        const n = Math.max(0, Math.round(lam + Math.sqrt(lam) * g()));
+        const cells = [];
+        for (let i = 0; i < Math.min(n, 60000); i++) cells.push([r(), r()]);
+        S.cells = cells; S.n = n; S.key = key;
+      }
+      const gx = 120, gy = 120, gs = 760, dense = lam / 400 > 8;
+      const G = hemoGrid(ctx, gx, gy, gs, { hl: SWG58_FIVE_POS, cells: S.cells, cellR: 4, maxCells: 5000 });
+      // 五个中方格计数
+      const R = 4 / gs;
+      if (S.ckey !== key + P.rule) { S.counts = SWG58_FIVE_POS.map(([i, j]) => hemoCount(S.cells, { x0: i / 5, y0: j / 5, x1: (i + 1) / 5, y1: (j + 1) / 5 }, R, P.rule).n); S.ckey = key + P.rule; }
+      const counts = S.counts;
+      SWG58_FIVE_POS.forEach(([i, j], k) => { const b = G.mid(i, j); label(ctx, String(counts[k]), (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, { size: 34, bold: true, color: C.blue }); });
+      const sum = counts.reduce((a, b) => a + b, 0), avg = sum / 80;
+      const est = avg * 400 * 1e4 * dil;
+      const X = 960;
+      readout(ctx, '5 个中方格共', sum + ' 个', X, 160, { minW: 560, size: 30, vcolor: C.blue });
+      readout(ctx, '每小格均数', fmtFixed(avg, 2) + ' 个', X, 240, { minW: 560, size: 30, vcolor: C.blue });
+      fml(ctx, `${fmtFixed(avg, 2)}\\times400\\times10^{4}\\times${dil}`, X, 330, { size: 40 });
+      readout(ctx, '估算值', fmtFixed(est / 1e7, 2) + ' ×10⁷ 个/mL', X, 420, { minW: 560, size: 30, vcolor: C.orange });
+      readout(ctx, '真实值', fmtFixed(P.conc, 2) + ' ×10⁷ 个/mL', X, 500, { minW: 560, size: 30, vcolor: C.green });
+      const err = (est / 1e7 - P.conc) / P.conc * 100;
+      txt(ctx, '相对偏差：' + (err >= 0 ? '+' : '−') + fmtFixed(Math.abs(err), 0) + '%', X + 280, 580, { size: 32, bold: true, color: Math.abs(err) > 20 ? C.red : C.green });
+      const msgs = [];
+      if (P.order === 'drop') msgs.push('先滴后盖：液层变厚，偏大');
+      if (!P.shake) msgs.push(P.layer === 'top' ? '未振荡、吸上层：偏小' : '未振荡、吸底部：偏大');
+      if (P.rule === 'all') msgs.push('四条边都计：重复计数，偏大');
+      if (dense) msgs.push('太密，数不清：应先稀释');
+      if (sum < 25 && !dense) msgs.push('数到的太少，偶然误差大');
+      if (!msgs.length) msgs.push('操作规范：只有抽样的偶然误差');
+      msgs.forEach((s, i) => tag(ctx, s, X + 280, 660 + i * 62, { color: s.startsWith('操作规范') ? C.green : C.red, size: 28 }));
+      if (S.n > 5000) txt(ctx, '（只画出 5000 个，计数按全部 ' + S.n + ' 个）', gx + gs / 2, gy + gs + 40, { size: 24, color: C.sub });
+      txt(ctx, '（示意：沉降后的平面分布）', gx + gs / 2, gy + gs + 76, { size: 24, color: C.sub });
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

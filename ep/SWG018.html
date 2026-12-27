@@ -1,0 +1,791 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>基因在染色体上 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG018 基因在染色体上（高中生物学 · 必修2《遗传与进化》）
+ * 结构：问题引入 → 萨顿的假说（基因与染色体行为的平行关系）→ 类比推理与果蝇 → 摩尔根的杂交实验
+ *       → 提出假说（白眼基因在 X 上）→ 演绎与验证（测交；白眼雌 × 红眼雄）→ 基因在染色体上呈线性排列
+ *       → 孟德尔遗传规律的现代解释 → 常见错误 → 小结
+ * 部件：果蝇、果蝇染色体组成、性染色体对、基因线性排列图在 engine/kit/90-SWG018.js（sxl 前缀）；
+ *       棒状染色体复用 90-SWC009.js 的 swcChromRod / swcGtFml；遗传图解的写法与 SWG003 一致（P、F₁、F₂、配子）。
+ * 数字：杂交后代全部用固定种子真模拟（按「母方随机给一个 X，父方随机给 X 或 Y」逐只抽），种子 1、2、3 都是第一次用的，没有挑选。 */
+
+/* ---------- 预计算：真模拟 ---------- */
+function g18Run(f, m, n, seed) {
+  const r = rng(seed), c = { Rf: 0, Wf: 0, Rm: 0, Wm: 0 };
+  for (let i = 0; i < n; i++) { const o = sxlXSample(f, m, r); c[(o.dom ? 'R' : 'W') + o.sex]++; }
+  c.n = n; return c;
+}
+const G18_F2 = g18Run('XWXw', 'XWY', 1000, 1);     // F₁ 雌雄交配
+const G18_TC = g18Run('XWXw', 'XwY', 400, 2);      // 测交
+const G18_WR = g18Run('XwXw', 'XWY', 400, 3);      // 白眼雌 × 红眼雄
+const G18_F2R = G18_F2.Rf + G18_F2.Rm, G18_F2W = G18_F2.Wf + G18_F2.Wm;
+const G18_F2RATIO = fmtFixed(G18_F2R / G18_F2W, 2);
+
+/* ---------- 本集小部件 ---------- */
+const G18_CLS = [
+  { key: 'Rf', name: '红眼雌', sex: 'f', eye: 'red' },
+  { key: 'Wf', name: '白眼雌', sex: 'f', eye: 'white' },
+  { key: 'Rm', name: '红眼雄', sex: 'm', eye: 'red' },
+  { key: 'Wm', name: '白眼雄', sex: 'm', eye: 'white' },
+];
+const g18Gt = gt => sxlXGt(gt);
+// 世代符号
+const g18Gen = (ctx, s, x, y, o = {}) => txt(ctx, s, x, y, { size: o.size || 40, bold: true, alpha: o.alpha });
+// 遗传图解连线
+const g18Conn = (ctx, a, b, o = {}) => line(ctx, a[0], a[1], b[0], b[1], { color: C.sub, w: 3, ...o });
+// 基因型 + 下方表型文字
+function g18GtTxt(ctx, gt, ph, x, y, o = {}) {
+  fml(ctx, g18Gt(gt), x, y, { size: o.size || 48, align: 'center', alpha: o.alpha });
+  if (ph) txt(ctx, ph, x, y + (o.size || 48) * 0.95, { size: 28, bold: true, color: ph.startsWith('白') ? C.ink : C.red, alpha: o.alpha });
+}
+/** 四类后代的条形统计。c 为计数，x,y 左上；opts: k（长出）, th（理论比例数组，画红色虚线）, hl（突出的类别 key）, bw, rh, alpha */
+function g18Bars(ctx, c, x, y, o = {}) {
+  const bw = o.bw || 420, rh = o.rh || 112, k = o.k == null ? 1 : o.k, al = o.alpha == null ? 1 : o.alpha;
+  const max = o.max || c.n * 0.6;
+  G18_CLS.forEach((K, i) => {
+    const yy = y + i * rh;
+    sxlFly(ctx, x + 40, yy + 4, 76, { sex: K.sex, eye: K.eye, alpha: al });
+    txt(ctx, K.name, x + 92, yy + 4, { size: 30, bold: true, align: 'left', color: K.eye === 'red' ? C.red : C.ink, alpha: al });
+    const bx = x + 220;
+    rect(ctx, bx, yy - 22, bw, 52, { fill: '#FFFFFF', color: C.gray, w: 2, alpha: al });
+    const f = c[K.key] / max * k;
+    if (f > 0) rect(ctx, bx, yy - 22, bw * Math.min(1, f), 52, { fill: K.eye === 'red' ? C.redL : C.grayL, color: K.eye === 'red' ? C.red : C.ink, w: 3, alpha: al });
+    if (o.th) { const tx = bx + bw * (o.th[i] * c.n / max); line(ctx, tx, yy - 34, tx, yy + 42, { color: C.red, w: 3, dash: [8, 6], alpha: al }); }
+    if (k >= 1) txt(ctx, String(c[K.key]), bx + bw + 20, yy + 4, { size: 34, bold: true, align: 'left', font: 'math', alpha: al });
+    if (o.hl && o.hl.includes(K.key)) hlBox(ctx, x - 14, yy - 46, bw + 330, 100, { color: C.purple, w: 4, alpha: al });
+  });
+}
+/** 2×2 棋盘：行 = 雌配子，列 = 雄配子。cells[i][j] = 基因型。opts: cs（格宽）, ch（格高）, k（逐格）, hl（[i,j]）, alpha */
+function g18Grid(ctx, x, y, rows, cols, cells, o = {}) {
+  const cw = o.cw || 230, ch = o.ch || 150, al = o.alpha == null ? 1 : o.alpha, k = o.k == null ? 4 : o.k;
+  const hw = 150;   // 表头格宽
+  rect(ctx, x, y, hw, 90, { fill: C.grayL, color: C.gray, w: 2, alpha: al });
+  txt(ctx, '雄配子', x + hw - 10, y + 26, { size: 24, color: C.sub, align: 'right', alpha: al });
+  txt(ctx, '雌配子', x + 10, y + 66, { size: 24, color: C.sub, align: 'left', alpha: al });
+  cols.forEach((g, j) => { rect(ctx, x + hw + j * cw, y, cw, 90, { fill: C.blueL, color: C.gray, w: 2, alpha: al }); fml(ctx, g18Gt(g), x + hw + j * cw + cw / 2, y + 45, { size: 44, align: 'center', alpha: al }); });
+  rows.forEach((g, i) => { rect(ctx, x, y + 90 + i * ch, hw, ch, { fill: C.pinkL, color: C.gray, w: 2, alpha: al }); fml(ctx, g18Gt(g), x + hw / 2, y + 90 + i * ch + ch / 2, { size: 44, align: 'center', alpha: al }); });
+  let idx = 0;
+  rows.forEach((_, i) => cols.forEach((__, j) => {
+    const a = clamp(k - idx) * al; idx++;
+    const cx = x + hw + j * cw, cy = y + 90 + i * ch;
+    rect(ctx, cx, cy, cw, ch, { fill: '#FFFFFF', color: C.gray, w: 2, alpha: al });
+    if (a <= 0) return;
+    const gt = cells[i][j], P = sxlXParse(gt), dom = P.xs.some(z => /[A-Z]/.test(z));
+    const ph = (dom ? '红眼' : '白眼') + (P.sex === 'f' ? '雌' : '雄');
+    fml(ctx, g18Gt(gt), cx + cw / 2, cy + ch * 0.38, { size: 44, align: 'center', alpha: a });
+    txt(ctx, ph, cx + cw / 2, cy + ch * 0.76, { size: 28, bold: true, color: dom ? C.red : C.ink, alpha: a });
+  }));
+  if (o.hl) hlBox(ctx, x + hw + o.hl[1] * cw + 5, y + 90 + o.hl[0] * ch + 5, cw - 10, ch - 10, { color: C.purple, w: 5, alpha: al });
+}
+/** 体细胞 / 配子圆圈（白底灰边） */
+const g18Cell = (ctx, x, y, r, o = {}) => circle(ctx, x, y, r, { fill: '#FFFFFF', color: o.color || C.gray, w: 4, alpha: o.alpha });
+/** 一条带基因的棒状染色体（母方红、父方蓝） */
+const g18Rod = (ctx, x, y, g, father, o = {}) => swcChromRod(ctx, x, y, { len: o.len || 150, w: o.w || 30, color: father ? C.blue : C.red, bands: [{ at: o.at || 0.35, color: C.gold }], genes: [{ at: o.at || 0.35, g, side: o.side || (father ? 1 : -1), size: o.size || 36 }], alpha: o.alpha });
+
+const EPISODE = {
+  id: 'SWG018', title: '基因在染色体上', subtitle: '萨顿的假说与摩尔根的果蝇杂交实验',
+  subject: '生物学', stage: '高中', grade: '高一·必修2', outline: 'SWG-8.4',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）·必修 2 遗传与进化 概念 3.2：有性生殖中基因的分离和重组导致双亲后代的基因组合有多种可能（本集对应「基因位于染色体上」的内容，具体条目号待核）',
+  music: { seed: 47 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 19,
+      caps: [
+        [0.5, 4.4, '孟德尔说：性状由成对的{遗传因子}控制'],
+        [4.6, 8.6, '1909 年，遗传因子被改称为{基因}'],
+        [8.8, 13.0, '可是，基因到底在细胞的{什么地方}？'],
+        [13.2, 16.0, '答案藏在{染色体}里'],
+        [16.2, 18.6, '今天学习：{基因在染色体上}'],
+      ],
+      ev: [[0.8, 'pop'], [4.8, 'tick'], [9, 'pop'], [16.4, 'chime']],
+      draw(ctx, u, t) {
+        const a = seg(t, .3, 1.1);
+        card(ctx, 140, 170, 640, 560, { title: '孟德尔的「遗传因子」', titleFill: C.blueL, alpha: a });
+        g18Cell(ctx, 460, 390, 110, { alpha: a });
+        fml(ctx, swcGtFml('Dd'), 460, 390, { size: 80, align: 'center', alpha: a });
+        txt(ctx, '体细胞中成对', 460, 540, { size: 30, bold: true, color: C.sub, alpha: a });
+        if (t > 4.6) {
+          const b = seg(t, 4.6, 5.4);
+          tag(ctx, '遗传因子 → 基因（1909 年）', 460, 640, { color: C.purple, size: 30, alpha: b });
+        }
+        if (t > 8.8) {
+          const b = seg(t, 8.8, 9.8);
+          animalCell(ctx, 1340, 450, 640, 480, { labels: false, alpha: b });
+          txt(ctx, '？', 1340, 450, { size: 120, bold: true, color: C.red, alpha: b * (1 - seg(t, 13, 13.6)) });
+          arrow(ctx, 820, 450, 980, 450, { color: C.sub, w: 5, alpha: b });
+          txt(ctx, '在哪里？', 900, 405, { size: 30, bold: true, color: C.sub, alpha: b });
+          schematic(ctx);
+        }
+        if (t > 13.2) {
+          const b = seg(t, 13.2, 14);
+          [[-26, 0, C.red], [26, 1, C.blue]].forEach(([dx, f, col]) => swcChromRod(ctx, 1340 + dx, 450, { len: 120, w: 22, color: col, alpha: b }));
+          tag(ctx, '染色体', 1340, 560, { color: C.purple, size: 30, alpha: b });
+        }
+        if (t > 16.2) {
+          const k = seg(t, 16.2, 17);
+          dim(ctx, .88 * k);
+          title(ctx, '基因在染色体上', 960, 470, { size: 72, color: C.blue, alpha: k });
+        }
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '萨顿的假说', dur: 44,
+      caps: [
+        [0.6, 4.6, '1903 年，萨顿研究{蝗虫}的减数分裂'],
+        [4.8, 9.0, '他发现：基因和染色体的行为存在{平行关系}'],
+        [9.2, 13.4, '①基因在杂交中保持{完整性和独立性}'],
+        [13.6, 17.8, '染色体在配子形成和受精中形态结构相对稳定'],
+        [18.0, 22.2, '②体细胞中基因{成对}，染色体也{成对}'],
+        [22.4, 26.6, '配子中只有成对基因中的一个，染色体也只有一条'],
+        [26.8, 31.0, '③成对的基因一个来自父方，一个来自母方'],
+        [31.2, 34.4, '同源染色体也是如此'],
+        [34.6, 39.0, '④非等位基因、非同源染色体都{自由组合}'],
+        [39.2, 43.4, '萨顿推论：基因就在{染色体}上'],
+      ],
+      ev: [[0.8, 'pop'], [9.4, 'tick'], [18.2, 'tick'], [22.8, 'whoosh', .5], [27, 'tick'], [34.8, 'tick'], [39.4, 'chime']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        // 右：平行关系对照表
+        const X0 = 790, CW0 = 70, CW = 500, RH = 124, Y0 = 130;
+        const a = seg(t, 4.8, 5.6);
+        rect(ctx, X0 + CW0, Y0, CW, 60, { fill: C.blueL, color: C.gray, w: 2, alpha: a });
+        rect(ctx, X0 + CW0 + CW, Y0, CW, 60, { fill: C.purpleL, color: C.gray, w: 2, alpha: a });
+        txt(ctx, '基因的行为（孟德尔）', X0 + CW0 + CW / 2, Y0 + 30, { size: 30, bold: true, color: C.blue, alpha: a });
+        txt(ctx, '染色体的行为（减数分裂）', X0 + CW0 + CW * 1.5, Y0 + 30, { size: 30, bold: true, color: C.purple, alpha: a });
+        const rows = [
+          [9.2, ['在杂交中保持完整性', '和独立性'], ['在配子形成和受精中', '形态结构相对稳定']],
+          [18.0, ['体细胞中成对存在；', '配子中只有成对中的一个'], ['体细胞中成对存在；', '配子中只有成对中的一条']],
+          [26.8, ['成对的基因一个来自父方，', '一个来自母方'], ['同源染色体一条来自父方，', '一条来自母方']],
+          [34.6, ['非等位基因在形成配子时', '自由组合'], ['非同源染色体在减数分裂Ⅰ', '后期自由组合']],
+        ];
+        const cur = rows.findIndex((r, i) => t >= r[0] && t < (rows[i + 1] ? rows[i + 1][0] : 39.2));
+        rows.forEach(([t0, A, B], i) => {
+          const b = seg(t, t0, t0 + .8); if (b <= 0) return;
+          const y = Y0 + 60 + i * RH;
+          rect(ctx, X0, y, CW0, RH, { fill: C.grayL, color: C.gray, w: 2, alpha: b });
+          txt(ctx, '①②③④'[i], X0 + CW0 / 2, y + RH / 2, { size: 32, bold: true, alpha: b });
+          rect(ctx, X0 + CW0, y, CW, RH, { fill: '#FFFFFF', color: C.gray, w: 2, alpha: b });
+          rect(ctx, X0 + CW0 + CW, y, CW, RH, { fill: '#FFFFFF', color: C.gray, w: 2, alpha: seg(t, t0 + (i === 0 ? 4.4 : i === 2 ? 4.4 : 0.6), t0 + (i === 0 ? 5.2 : i === 2 ? 5.2 : 1.4)) });
+          lines(ctx, A, X0 + CW0 + 20, y + 40, { size: 28, align: 'left', lh: 44, alpha: b, color: cur === i ? C.blue : C.ink, bold: cur === i });
+          const b2 = seg(t, t0 + (i === 0 || i === 2 ? 4.4 : 0.6), t0 + (i === 0 || i === 2 ? 5.2 : 1.4));
+          lines(ctx, B, X0 + CW0 + CW + 20, y + 40, { size: 28, align: 'left', lh: 44, alpha: b2, color: cur === i ? C.purple : C.ink, bold: cur === i });
+        });
+        if (t > 39.2) {
+          const b = seg(t, 39.2, 40);
+          fmlCard(ctx, '\\text{推论：基因就在染色体上}', X0 + CW0 + CW, 790, { size: 42, alpha: b });
+        }
+        // 左：示意图
+        const CX = 420, CY = 330;
+        if (t < 4.8) {
+          const b = vis(t, .3, 4.8);
+          txt(ctx, '萨顿（1903 年）', CX, 200, { size: 36, bold: true, alpha: b });
+          txt(ctx, '观察蝗虫精子形成中的染色体', CX, 260, { size: 30, color: C.sub, alpha: b });
+          g18Cell(ctx, CX, 500, 150, { alpha: b });
+          [[-60, C.red], [-20, C.blue], [30, C.red], [62, C.blue]].forEach(([dx, col], i) => swcChromRod(ctx, CX + dx, 500, { len: i < 2 ? 150 : 90, w: 24, color: col, alpha: b }));
+          return;
+        }
+        if (t < 34.6) {
+          const b = seg(t, 4.8, 5.6) * (1 - seg(t, 34.2, 34.6));
+          const ks = seg(t, 22.6, 25.0);
+          txt(ctx, ks < 0.5 ? '体细胞' : '形成配子', CX, 140, { size: 30, bold: true, color: C.sub, alpha: b });
+          g18Cell(ctx, CX, CY, 150, { alpha: b * (1 - 0.6 * ks) });
+          const G = [[CX - 170, 690], [CX + 170, 690]];
+          if (ks > 0) { G.forEach(p => g18Cell(ctx, p[0], p[1], 105, { alpha: b * ks })); txt(ctx, '配子', CX, 690, { size: 30, bold: true, color: C.sub, alpha: b * ks }); }
+          const pM = lerp2([CX - 40, CY], G[0], easeIO(ks)), pF = lerp2([CX + 40, CY], G[1], easeIO(ks));
+          g18Rod(ctx, pM[0], pM[1], 'D', false, { alpha: b });
+          g18Rod(ctx, pF[0], pF[1], 'd', true, { alpha: b });
+          if (t > 13.6 && t < 18) tag(ctx, '形态结构相对稳定', CX, 540, { color: C.purple, size: 28, alpha: vis(t, 13.6, 18) });
+          if (t > 18 && t < 22.4) { const c = vis(t, 18, 22.4); hlBox(ctx, CX - 110, CY - 100, 220, 200, { color: C.blue, w: 5, alpha: c }); tag(ctx, '成对', CX, 540, { color: C.blue, size: 30, alpha: c }); }
+          if (t > 26.8) {
+            const c = seg(t, 26.8, 27.6) * b;
+            tag(ctx, '来自母方', G[0][0], 840, { color: C.red, size: 28, alpha: c });
+            tag(ctx, '来自父方', G[1][0], 840, { color: C.blue, size: 28, alpha: c });
+          }
+          return;
+        }
+        // ④：两对同源染色体 → 4 种配子
+        const b = seg(t, 34.6, 35.4);
+        txt(ctx, '两对同源染色体', CX, 140, { size: 30, bold: true, color: C.sub, alpha: b });
+        g18Cell(ctx, CX, CY, 150, { alpha: b });
+        g18Rod(ctx, CX - 80, CY, 'D', false, { alpha: b, len: 150 });
+        g18Rod(ctx, CX - 10, CY, 'd', true, { alpha: b, len: 150, side: 1 });
+        g18Rod(ctx, CX + 45, CY + 20, 'R', false, { alpha: b, len: 90, w: 26, size: 32, side: -1 });
+        g18Rod(ctx, CX + 100, CY + 20, 'r', true, { alpha: b, len: 90, w: 26, size: 32 });
+        const GT = [['D', 'R'], ['D', 'r'], ['d', 'R'], ['d', 'r']];
+        GT.forEach((g, i) => {
+          const c = seg(t, 35.6 + i * .4, 36.2 + i * .4); if (c <= 0) return;
+          const gx = 120 + i * 200, gy = 680;
+          g18Cell(ctx, gx, gy, 82, { alpha: c });
+          g18Rod(ctx, gx - 22, gy, g[0], g[0] === 'd', { alpha: c, len: 100, w: 22, size: 30, side: -1 });
+          g18Rod(ctx, gx + 26, gy + 12, g[1], g[1] === 'r', { alpha: c, len: 64, w: 22, size: 30, side: 1 });
+        });
+        if (t > 37.2) txt(ctx, '自由组合：4 种配子', CX, 820, { size: 30, bold: true, color: C.purple, alpha: seg(t, 37.2, 38) });
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '类比推理与果蝇', dur: 29,
+      caps: [
+        [0.6, 4.8, '萨顿用的是{类比推理}：由行为相似作推论'],
+        [5.0, 9.4, '这样的结论{不一定正确}，还要实验检验'],
+        [9.6, 13.8, '摩尔根起初就{怀疑}孟德尔理论和萨顿假说'],
+        [14.0, 18.6, '他选择了{果蝇}：易饲养、繁殖快、染色体少'],
+        [18.8, 23.2, '果蝇体细胞中有 {4 对}染色体'],
+        [23.4, 28.6, '3 对{常染色体}，1 对{性染色体}：雌 XX，雄 XY'],
+      ],
+      ev: [[0.8, 'pop'], [5.2, 'tick'], [9.8, 'pop'], [14.2, 'pop'], [19, 'tick'], [23.6, 'ding']],
+      draw(ctx, u, t) {
+        if (t < 14) {
+          const A = vis(t, .3, 14);
+          const bx = [[160, '基因的行为', C.blue], [760, '染色体的行为', C.purple]];
+          bx.forEach(([x, s, col]) => { rect(ctx, x, 200, 420, 110, { fill: bioLight(col), color: col, w: 4, r: 14, alpha: A }); txt(ctx, s, x + 210, 255, { size: 36, bold: true, color: col, alpha: A }); });
+          txt(ctx, '相似', 680, 230, { size: 30, bold: true, color: C.sub, alpha: A });
+          txt(ctx, '≈', 680, 272, { size: 48, bold: true, color: C.sub, alpha: A });
+          arrow(ctx, 680, 330, 680, 420, { color: C.sub, w: 5, alpha: A });
+          txt(ctx, '类比推理', 720, 375, { size: 30, bold: true, color: C.sub, align: 'left', alpha: A });
+          rect(ctx, 380, 430, 600, 100, { fill: '#FFFFFF', color: C.ink, w: 4, r: 14, alpha: A });
+          txt(ctx, '推论：基因就在染色体上', 680, 480, { size: 36, bold: true, alpha: A });
+          if (t > 5) {
+            const b = seg(t, 5, 5.8) * A;
+            arrow(ctx, 680, 540, 680, 620, { color: C.red, w: 5, alpha: b });
+            tag(ctx, '不一定正确 → 需要实验检验', 680, 670, { color: C.red, size: 32, alpha: b });
+          }
+          if (t > 9.6) {
+            const b = seg(t, 9.6, 10.4) * A;
+            person(ctx, 1460, 720, { h: 300, pose: 'think', t, alpha: b });
+            txt(ctx, '摩尔根', 1460, 760, { size: 32, bold: true, alpha: b });
+            bubble(ctx, '真的在染色体上吗？', 1500, 300, 1470, 410, { size: 30, alpha: b });
+          }
+          return;
+        }
+        const a = seg(t, 14, 14.8);
+        if (t < 18.8) {
+          sxlFly(ctx, 560, 470, 360, { sex: 'f', eye: 'red', label: '雌蝇', size: 32, alpha: a });
+          sxlFly(ctx, 1000, 490, 300, { sex: 'm', eye: 'red', label: '雄蝇', size: 32, alpha: a });
+          const tags = ['易饲养', '繁殖快', '后代多', '相对性状易区分', '染色体少'];
+          tags.forEach((s, i) => tag(ctx, s, 1520, 230 + i * 110, { color: C.green, size: 32, alpha: seg(t, 14.4 + i * .5, 15 + i * .5) }));
+          schematic(ctx);
+          return;
+        }
+        // 染色体组成
+        const b = seg(t, 18.8, 19.6);
+        sxlFly(ctx, 230, 300, 200, { sex: 'f', eye: 'red', label: '雌', alpha: b });
+        sxlFly(ctx, 230, 700, 170, { sex: 'm', eye: 'red', label: '雄', alpha: b });
+        sxlFlyKaryo(ctx, 760, 300, { sex: 'f', s: 64, hl: t > 23.4 ? 'sex' : null, alpha: b });
+        sxlFlyKaryo(ctx, 760, 715, { sex: 'm', s: 64, hl: t > 23.4 ? 'sex' : null, alpha: b, cell: true });
+        schematic(ctx);
+        if (t > 19.4) {
+          const c = seg(t, 19.4, 20.2);
+          txt(ctx, '体细胞：4 对染色体', 1460, 220, { size: 36, bold: true, alpha: c });
+          txt(ctx, '红色：来自母方', 1460, 290, { size: 28, color: C.red, bold: true, alpha: c });
+          txt(ctx, '蓝色：来自父方', 1460, 340, { size: 28, color: C.blue, bold: true, alpha: c });
+        }
+        if (t > 23.4) {
+          const c = seg(t, 23.4, 24.2);
+          card(ctx, 1150, 420, 620, 360, { title: '果蝇的染色体', titleFill: C.purpleL, alpha: c });
+          lines(ctx, ['常染色体：Ⅱ、Ⅲ、Ⅳ 三对', '雌雄相同'], 1180, 520, { size: 30, align: 'left', lh: 48, alpha: c });
+          lines(ctx, ['性染色体：一对', '雌蝇 XX（同型）', '雄蝇 XY（异型）'], 1180, 640, { size: 30, align: 'left', lh: 48, alpha: seg(t, 24.6, 25.4), color: C.purple, bold: true });
+        }
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '摩尔根的杂交实验', dur: 31,
+      caps: [
+        [0.6, 4.6, '摩尔根在红眼果蝇中发现了一只{白眼雄蝇}'],
+        [4.8, 8.6, '让它与红眼雌蝇杂交'],
+        [8.8, 12.8, 'F₁ {全是红眼}：红眼是显性性状'],
+        [13.0, 17.4, 'F₁ 雌雄交配，F₂ 红眼 : 白眼 ≈ {3 : 1}'],
+        [17.6, 21.6, '符合{分离定律}：眼色由一对基因控制'],
+        [21.8, 26.4, `F₂ 模拟 1000 只：红眼 ${G18_F2R}，白眼 ${G18_F2W}`],
+        [26.6, 30.6, '奇怪的是：F₂ 的白眼果蝇{全是雄性}'],
+      ],
+      ev: [[0.8, 'pop'], [5, 'tick'], [9, 'tick'], [13.2, 'tick'], [22, 'tick'], [26.8, 'ding']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const S = 128, xs = [300, 620], rowY = [200, 470, 740];
+        const a = seg(t, .4, 1.2);
+        g18Gen(ctx, 'P', 110, rowY[0], { alpha: a });
+        sxlFly(ctx, xs[1], rowY[0], S, { sex: 'm', eye: 'white', label: '白眼雄', alpha: a });
+        const b0 = seg(t, 4.8, 5.6);
+        sxlFly(ctx, xs[0], rowY[0], S, { sex: 'f', eye: 'red', label: '红眼雌', labelColor: C.red, alpha: b0 });
+        txt(ctx, '×', 460, rowY[0], { size: 52, bold: true, alpha: b0 });
+        if (t > 8.8) {
+          const b = seg(t, 8.8, 9.6);
+          arrow(ctx, 460, rowY[0] + 110, 460, rowY[1] - 80, { color: C.sub, w: 4, alpha: b });
+          g18Gen(ctx, 'F₁', 110, rowY[1], { alpha: b });
+          sxlFly(ctx, xs[0], rowY[1], S, { sex: 'f', eye: 'red', label: '红眼雌', labelColor: C.red, alpha: b });
+          sxlFly(ctx, xs[1], rowY[1], S, { sex: 'm', eye: 'red', label: '红眼雄', labelColor: C.red, alpha: b });
+          tag(ctx, '全是红眼', 870, rowY[1], { color: C.red, size: 30, alpha: seg(t, 9.6, 10.4) });
+        }
+        if (t > 13) {
+          const b = seg(t, 13, 13.8);
+          arrow(ctx, 460, rowY[1] + 110, 460, rowY[2] - 80, { color: C.sub, w: 4, alpha: b });
+          txt(ctx, '雌雄交配', 490, (rowY[1] + rowY[2]) / 2 + 10, { size: 26, color: C.sub, align: 'left', alpha: b });
+          g18Gen(ctx, 'F₂', 110, rowY[2], { alpha: b });
+          sxlFly(ctx, 250, rowY[2], S, { sex: 'f', eye: 'red', label: '红眼雌', labelColor: C.red, alpha: b });
+          sxlFly(ctx, 470, rowY[2], S, { sex: 'm', eye: 'red', label: '红眼雄', labelColor: C.red, alpha: b });
+          sxlFly(ctx, 720, rowY[2], S, { sex: 'm', eye: 'white', label: '白眼雄', alpha: b });
+          fml(ctx, '{\\text{红眼}}:{\\text{白眼}}{\\approx}{3:1}', 470, 890 - 20, { size: 36, align: 'center', alpha: seg(t, 14, 15) });
+          if (t > 26.6) hlBox(ctx, 640, rowY[2] - 80, 160, 190, { color: C.purple, w: 4 + 3 * pulse(t, 26.6, 30.6, 1) });
+        }
+        if (t > 17.6) {
+          const b = seg(t, 17.6, 18.4) * (1 - seg(t, 21.4, 21.8));
+          if (b > 0) {
+            card(ctx, 1060, 260, 760, 300, { title: '分析', titleFill: C.blueL, alpha: b });
+            lines(ctx, ['F₁ 全是红眼 → 红眼是显性', 'F₂ 出现 3 : 1 的性状分离', '→ 眼色受一对等位基因控制'], 1090, 370, { size: 32, align: 'left', lh: 60, alpha: b });
+          }
+        }
+        if (t > 21.8) {
+          const b = seg(t, 21.8, 22.6);
+          txt(ctx, `F₂ 模拟 ${G18_F2.n} 只（种子 1，未挑选）`, 1080, 170, { size: 30, bold: true, align: 'left', alpha: b });
+          g18Bars(ctx, G18_F2, 1080, 270, { k: seg(t, 22, 24), bw: 360, rh: 124, alpha: b, hl: t > 26.6 ? ['Wf', 'Wm'] : null });
+          if (t > 24) txt(ctx, `红眼 : 白眼 = ${G18_F2R} : ${G18_F2W} ≈ ${G18_F2RATIO} : 1`, 1080, 790, { size: 32, bold: true, align: 'left', font: 'math', alpha: seg(t, 24, 24.8) });
+        }
+        if (t > 27.6) {
+          const b = seg(t, 27.6, 28.4);
+          tag(ctx, '白眼性状总是和雄性联系在一起', 1400, 860, { color: C.purple, size: 30, alpha: b });
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '提出假说', dur: 38,
+      caps: [
+        [0.6, 5.0, '摩尔根假设：控制白眼的基因 w 在 {X 染色体}上'],
+        [5.2, 9.2, '而 {Y 染色体}上没有它的等位基因'],
+        [9.4, 13.6, '红眼基因记作 W，写在 X 的右上角'],
+        [13.8, 18.0, '亲本：红眼雌蝇和白眼雄蝇杂交'],
+        [18.2, 22.6, 'F₁ 雌蝇有一个 W，表现为红眼'],
+        [22.8, 27.2, 'F₁ 雄蝇的 X 来自母亲，带 W，也是红眼'],
+        [27.4, 31.8, 'F₁ 雌雄交配，用棋盘法写出 F₂'],
+        [32.0, 37.2, '白眼只出现在{带 w 的雄蝇}中，正好解释了现象'],
+      ],
+      ev: [[0.8, 'pop'], [5.4, 'tick'], [9.6, 'tick'], [14, 'pop'], [27.6, 'tick'], [32.2, 'success']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        if (t < 13.8) {
+          const A = vis(t, .3, 13.8);
+          txt(ctx, '白眼雄蝇的性染色体', 480, 160, { size: 34, bold: true, alpha: A });
+          const sp = sxlSexPair(ctx, 480, 450, { sex: 'm', genes: ['w'], len: 300, w: 48, gap: 170, size: 48, alpha: A });
+          if (t > 0.6) leaderLabel(ctx, '白眼基因 w', sp.bandL[0] - 24, sp.bandL[1], 240, 250, { size: 30, alpha: A * seg(t, 1, 1.8) });
+          if (t > 5.2) {
+            const b = seg(t, 5.2, 6) * A;
+            hlBox(ctx, sp.R[0] - 50, sp.R[1] - 120, 100, 240, { color: C.purple, w: 4, dash: [12, 8], alpha: b });
+            txt(ctx, 'Y 上没有它的等位基因', 680, 640 + 40, { size: 30, bold: true, color: C.purple, alpha: b });
+          }
+          if (t > 9.4) {
+            const b = seg(t, 9.4, 10.2) * A;
+            card(ctx, 960, 170, 860, 640, { title: '基因型的写法', titleFill: C.blueL, alpha: b });
+            const rows = [['XWXW', '红眼雌'], ['XWXw', '红眼雌'], ['XwXw', '白眼雌'], ['XWY', '红眼雄'], ['XwY', '白眼雄']];
+            rows.forEach(([g, s], i) => {
+              const c = seg(t, 10 + i * .4, 10.6 + i * .4) * A; if (c <= 0) return;
+              const y = 290 + i * 100;
+              fml(ctx, g18Gt(g), 1180, y, { size: 52, align: 'center', alpha: c });
+              txt(ctx, s, 1420, y, { size: 32, bold: true, color: s.startsWith('红') ? C.red : C.ink, alpha: c });
+              sxlFly(ctx, 1640, y + 6, 80, { sex: s.endsWith('雌') ? 'f' : 'm', eye: s.startsWith('红') ? 'red' : 'white', alpha: c });
+            });
+          }
+          return;
+        }
+        // 遗传图解（左）
+        const a = seg(t, 13.8, 14.6);
+        const PY = 190, GY = 380, FY = 580, PX = [270, 650];
+        g18Gen(ctx, 'P', 90, PY, { alpha: a });
+        g18GtTxt(ctx, 'XWXW', '红眼雌', PX[0], PY, { alpha: a });
+        txt(ctx, '×', 460, PY, { size: 48, bold: true, alpha: a });
+        g18GtTxt(ctx, 'XwY', '白眼雄', PX[1], PY, { alpha: a });
+        if (t > 15.2) {
+          const b = seg(t, 15.2, 16);
+          g18Gen(ctx, '配子', 90, GY, { size: 32, alpha: b });
+          g18Conn(ctx, [PX[0], PY + 80], [PX[0], GY - 36], { alpha: b });
+          g18Conn(ctx, [PX[1], PY + 80], [570, GY - 36], { alpha: b });
+          g18Conn(ctx, [PX[1], PY + 80], [730, GY - 36], { alpha: b });
+          fml(ctx, g18Gt('XW'), PX[0], GY, { size: 46, align: 'center', alpha: b });
+          fml(ctx, g18Gt('Xw'), 570, GY, { size: 46, align: 'center', alpha: b });
+          fml(ctx, 'Y', 730, GY, { size: 46, align: 'center', alpha: b });
+        }
+        if (t > 18.2) {
+          const b = seg(t, 18.2, 19);
+          g18Gen(ctx, 'F₁', 90, FY, { alpha: b });
+          g18Conn(ctx, [PX[0], GY + 36], [300, FY - 40], { alpha: b }); g18Conn(ctx, [570, GY + 36], [300, FY - 40], { alpha: b });
+          g18GtTxt(ctx, 'XWXw', '红眼雌', 300, FY, { alpha: b });
+        }
+        if (t > 22.8) {
+          const b = seg(t, 22.8, 23.6);
+          g18Conn(ctx, [PX[0], GY + 36], [640, FY - 40], { alpha: b }); g18Conn(ctx, [730, GY + 36], [640, FY - 40], { alpha: b });
+          g18GtTxt(ctx, 'XWY', '红眼雄', 640, FY, { alpha: b });
+          if (t < 27.4) hlBox(ctx, 570, FY - 40, 140, 80, { color: C.blue, w: 4, alpha: vis(t, 23.2, 27.4) });
+        }
+        if (t > 27.4) {
+          const b = seg(t, 27.4, 28.2);
+          txt(ctx, 'F₁ 雌雄交配', 470, 760, { size: 30, bold: true, color: C.sub, alpha: b });
+          fml(ctx, g18Gt('XWXw') + '\\times ' + g18Gt('XWY'), 470, 830, { size: 44, align: 'center', alpha: b });
+          txt(ctx, 'F₂', 1110, 160, { size: 40, bold: true, alpha: b });
+          g18Grid(ctx, 1000, 210, ['XW', 'Xw'], ['XW', 'Y'], [['XWXW', 'XWY'], ['XWXw', 'XwY']], { k: lerp(0, 4, seg(t, 28.2, 31)), alpha: b, hl: t > 32 ? [1, 1] : null });
+        }
+        if (t > 32.0) {
+          const b = seg(t, 32, 32.8);
+          lines(ctx, ['红眼 : 白眼 = 3 : 1', '白眼全是雄性'], 1000, 680, { size: 32, bold: true, align: 'left', lh: 54, color: C.purple, alpha: b });
+          txt(ctx, '与实验结果一致', 1000, 800, { size: 30, bold: true, color: C.green, align: 'left', alpha: seg(t, 33.4, 34.2) });
+        }
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '演绎与验证', dur: 42,
+      caps: [
+        [0.6, 4.6, '假说对不对？用{演绎推理}预测新实验'],
+        [4.8, 9.0, '测交：F₁ 红眼雌蝇 × 白眼雄蝇'],
+        [9.2, 13.6, '预测：四类后代比例为 {1 : 1 : 1 : 1}'],
+        [13.8, 18.4, `模拟 ${G18_TC.n} 只后代，四类各约占 1/4`],
+        [18.6, 23.0, '再用测交得到的白眼雌蝇 × 红眼雄蝇'],
+        [23.2, 27.6, '预测：子代{雌蝇全是红眼，雄蝇全是白眼}'],
+        [27.8, 32.0, '若基因在常染色体上，就不会这样'],
+        [32.2, 36.6, '实验结果与预测相符，假说得到证实'],
+        [36.8, 41.2, '{假说—演绎法}证明了：基因在染色体上'],
+      ],
+      ev: [[0.8, 'pop'], [5, 'tick'], [9.4, 'whoosh', .5], [14, 'tick'], [18.8, 'pop'], [23.4, 'whoosh', .5], [32.4, 'ding'], [38.6, 'success']],
+      draw(ctx, u, t) {
+        if (t < 4.8) {
+          const A = vis(t, .3, 4.8);
+          title(ctx, '假说 → 演绎推理 → 实验检验', 960, 440, { size: 60, color: C.purple, alpha: A });
+          return;
+        }
+        if (t < 36.8) {
+          const partB = t >= 18.6;
+          const A = partB ? seg(t, 18.6, 19.4) * (1 - seg(t, 36.4, 36.8)) : vis(t, 4.8, 18.6);
+          const F = partB ? 'XwXw' : 'XWXw', M = 'XWY', M2 = partB ? 'XWY' : 'XwY';
+          const PY = 190, GY = 380, OY = 580;
+          g18Gen(ctx, partB ? '杂交' : '测交', 110, PY, { size: 34, alpha: A });
+          g18GtTxt(ctx, F, partB ? '白眼雌' : '红眼雌（F₁）', 340, PY, { alpha: A });
+          txt(ctx, '×', 540, PY, { size: 48, bold: true, alpha: A });
+          g18GtTxt(ctx, M2, partB ? '红眼雄' : '白眼雄', 740, PY, { alpha: A });
+          void M;
+          const off = sxlXCross(F, M2);
+          const b = (partB ? seg(t, 19.4, 20.4) : seg(t, 9.2, 10.2)) * A;
+          if (b > 0) {
+            const fg = [...new Set(sxlXParse(F).xs)].map(z => 'X' + z), mg = ['X' + sxlXParse(M2).xs[0], 'Y'];
+            g18Gen(ctx, '配子', 110, GY, { size: 32, alpha: b });
+            const fx = fg.length === 2 ? [250, 430] : [340], mx = [650, 830];
+            fg.forEach((g, i) => { g18Conn(ctx, [340, PY + 80], [fx[i], GY - 36], { alpha: b }); fml(ctx, g18Gt(g), fx[i], GY, { size: 44, align: 'center', alpha: b }); });
+            mg.forEach((g, i) => { g18Conn(ctx, [740, PY + 80], [mx[i], GY - 36], { alpha: b }); fml(ctx, g18Gt(g), mx[i], GY, { size: 44, align: 'center', alpha: b }); });
+            const c = (partB ? seg(t, 23.2, 24) : seg(t, 9.8, 10.8)) * A;
+            if (c > 0) {
+              g18Gen(ctx, '子代', 110, OY, { size: 32, alpha: c });
+              const n = off.length, ox = i => n === 4 ? 230 + i * 180 : 360 + i * 300;
+              off.forEach((o, i) => {
+                const ph = (o.dom ? '红眼' : '白眼') + (o.sex === 'f' ? '雌' : '雄');
+                fml(ctx, g18Gt(o.gt), ox(i), OY, { size: 40, align: 'center', alpha: c });
+                sxlFly(ctx, ox(i), OY + 110, 96, { sex: o.sex, eye: o.dom ? 'red' : 'white', alpha: c });
+                txt(ctx, ph, ox(i), OY + 200, { size: 28, bold: true, color: o.dom ? C.red : C.ink, alpha: c });
+              });
+              fml(ctx, n === 4 ? '1:1:1:1' : '1:1', 500, 850, { size: 40, align: 'center', alpha: c });
+            }
+          }
+          // 右：模拟结果
+          const sim = partB ? G18_WR : G18_TC;
+          const th = partB ? [.5, 0, 0, .5] : [.25, .25, .25, .25];
+          const tS = partB ? 32.2 : 13.8;
+          if (t > tS) {
+            const d = seg(t, tS, tS + .8) * A;
+            txt(ctx, `模拟 ${sim.n} 只（种子 ${partB ? 3 : 2}，未挑选）`, 1060, 170, { size: 30, bold: true, align: 'left', alpha: d });
+            g18Bars(ctx, sim, 1060, 270, { k: seg(t, tS + .2, tS + 2), bw: 360, rh: 124, th, max: sim.n * 0.6, alpha: d });
+            txt(ctx, '红色虚线＝预测比例', 1060, 790, { size: 26, color: C.sub, align: 'left', alpha: d });
+          }
+          if (partB && t > 27.8 && t < 32.2) {
+            const d = vis(t, 27.8, 32.2);
+            card(ctx, 1040, 300, 800, 330, { title: '若在常染色体上（ww × W_）', titleFill: C.grayL, alpha: d });
+            lines(ctx, ['子代的眼色与性别无关：', '雌、雄中红眼和白眼的比例相同', '不会出现「雌全红、雄全白」'], 1070, 410, { size: 30, align: 'left', lh: 58, alpha: d });
+          }
+          if (partB && t > 32.2) tag(ctx, '与预测相符', 1420, 860, { color: C.green, size: 32, alpha: seg(t, 33.6, 34.4) * A });
+          return;
+        }
+        // 假说—演绎法
+        const steps = ['提出问题：白眼为什么总和雄性相联系？', '提出假说：白眼基因在 X 上，Y 上没有', '演绎推理：预测测交等实验的结果', '实验检验：结果与预测相符', '得出结论：基因在染色体上'];
+        steps.forEach((s, i) => {
+          const b = seg(t, 37 + i * .5, 37.6 + i * .5); if (b <= 0) return;
+          const y = 190 + i * 120;
+          rect(ctx, 460, y - 38, 1000, 76, { fill: i === 4 ? C.blueL : C.purpleL, color: i === 4 ? C.blue : C.purple, w: 3, r: 12, alpha: b });
+          txt(ctx, s, 500, y, { size: 34, align: 'left', bold: i === 4, alpha: b });
+          if (i < 4) arrow(ctx, 960, y + 39, 960, y + 81, { color: C.purple, w: 3, head: 12, alpha: b });
+        });
+        if (t > 39.2) hlBox(ctx, 448, 190 + 4 * 120 - 50, 1024, 100, { color: C.blue, w: 5 + 2 * pulse(t, 39.2, 41.4, 1) });
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '基因在染色体上呈线性排列', dur: 19,
+      caps: [
+        [0.6, 4.6, '一条染色体上只有一个基因吗？'],
+        [4.8, 9.4, '摩尔根和学生发明了{测定基因位置}的方法'],
+        [9.6, 13.8, '发现一条染色体上有{许多个基因}'],
+        [14.0, 18.4, '基因在染色体上呈{线性排列}'],
+      ],
+      ev: [[0.8, 'pop'], [9.8, 'tick'], [14.2, 'whoosh', .5], [15.4, 'ding']],
+      draw(ctx, u, t) {
+        note(ctx, '（示意，位置不按比例）');
+        const a = seg(t, .3, 1.1);
+        txt(ctx, '果蝇 X 染色体上的部分基因', 960, 170, { size: 36, bold: true, alpha: a });
+        const loci = [
+          { at: 0.05, name: '黄身' }, { at: 0.13, name: '白眼', color: C.red }, { at: 0.36, name: '截翅' },
+          { at: 0.55, name: '朱红眼' }, { at: 0.80, name: '棒状眼' },
+        ];
+        const k = t < 9.6 ? (t > 0.6 ? 1 : 0) : lerp(1, 5, seg(t, 9.6, 12.6));
+        // 只有白眼先出现：把顺序排成「白眼」在前
+        const show = t < 9.6 ? [loci[1]] : loci;
+        sxlGeneMap(ctx, 260, 470, { len: 1400, w: 72, color: C.red, loci: show, k: t < 9.6 ? 1 : k, size: 34, lead: 100, hl: t < 9.6 ? 0 : null, alpha: a });
+        if (t < 9.6) txt(ctx, '只有这一个？', 1200, 650, { size: 40, bold: true, color: C.purple, alpha: vis(t, 1.2, 9.6) });
+        if (t > 14) {
+          const b = seg(t, 14, 15.2);
+          arrow(ctx, 270, 720, lerp(270, 1650, b), 720, { color: C.purple, w: 5 });
+          txt(ctx, '线性排列', 960, 780, { size: 40, bold: true, color: C.purple, alpha: b });
+        }
+        if (t > 15.2) tag(ctx, '一条染色体上有许多个基因，各有确定的位置', 960, 860, { color: C.blue, size: 32, alpha: seg(t, 15.2, 16) });
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '孟德尔遗传规律的现代解释', dur: 29,
+      caps: [
+        [0.6, 4.6, '知道了基因在染色体上，再看孟德尔定律'],
+        [4.8, 9.0, '等位基因位于一对{同源染色体}上'],
+        [9.2, 13.8, '减数分裂时，等位基因随同源染色体{分开而分离}'],
+        [14.0, 17.8, '这就是{分离定律}的实质'],
+        [18.0, 22.8, '同时，非同源染色体上的{非等位基因}自由组合'],
+        [23.0, 27.8, '这就是{自由组合定律}的实质'],
+      ],
+      ev: [[0.8, 'pop'], [9.4, 'whoosh', .5], [14.2, 'ding'], [18.2, 'whoosh', .5], [23.2, 'ding']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        // 左：分离
+        const LX = 470, a = seg(t, 4.8, 5.6);
+        txt(ctx, '分离定律', LX, 150, { size: 38, bold: true, color: C.blue, alpha: a });
+        const ks = seg(t, 9.4, 11.8);
+        g18Cell(ctx, LX, 340, 140, { alpha: a * (1 - .6 * ks) });
+        const G = [[LX - 170, 640], [LX + 170, 640]];
+        if (ks > 0) G.forEach(p => g18Cell(ctx, p[0], p[1], 100, { alpha: a * ks }));
+        const pD = lerp2([LX - 40, 340], G[0], easeIO(ks)), pd = lerp2([LX + 40, 340], G[1], easeIO(ks));
+        g18Rod(ctx, pD[0], pD[1], 'D', false, { alpha: a });
+        g18Rod(ctx, pd[0], pd[1], 'd', true, { alpha: a });
+        if (t > 4.8 && t < 9.2) txt(ctx, '等位基因 D、d', LX, 520, { size: 30, bold: true, color: C.sub, alpha: vis(t, 4.8, 9.2) });
+        if (t > 14) tag(ctx, '等位基因随同源染色体分开而分离', LX, 820, { color: C.blue, size: 28, alpha: seg(t, 14, 14.8) });
+        line(ctx, 960, 140, 960, 880, { color: C.grid, w: 3, alpha: seg(t, 17.6, 18.2) });
+        // 右：自由组合
+        if (t > 18) {
+          const b = seg(t, 18, 18.8), RX = 1420;
+          txt(ctx, '自由组合定律', RX, 150, { size: 38, bold: true, color: C.purple, alpha: b });
+          g18Cell(ctx, RX, 340, 140, { alpha: b });
+          g18Rod(ctx, RX - 80, 340, 'Y', false, { alpha: b });
+          g18Rod(ctx, RX - 10, 340, 'y', true, { alpha: b, side: 1 });
+          g18Rod(ctx, RX + 45, 360, 'R', false, { alpha: b, len: 90, w: 26, size: 32, side: -1 });
+          g18Rod(ctx, RX + 100, 360, 'r', true, { alpha: b, len: 90, w: 26, size: 32 });
+          [['Y', 'R'], ['Y', 'r'], ['y', 'R'], ['y', 'r']].forEach((g, i) => {
+            const c = seg(t, 19.4 + i * .5, 20 + i * .5); if (c <= 0) return;
+            const gx = 1100 + i * 210, gy = 640;
+            g18Cell(ctx, gx, gy, 84, { alpha: c });
+            g18Rod(ctx, gx - 22, gy, g[0], g[0] === 'y', { alpha: c, len: 100, w: 22, size: 30, side: -1 });
+            g18Rod(ctx, gx + 26, gy + 12, g[1], g[1] === 'r', { alpha: c, len: 64, w: 22, size: 30, side: 1 });
+          });
+          if (t > 23) tag(ctx, '非同源染色体上的非等位基因自由组合', RX, 820, { color: C.purple, size: 28, alpha: seg(t, 23, 23.8) });
+        }
+        if (t < 4.8) {
+          const A = vis(t, .3, 4.8);
+          dim(ctx, .9 * A);
+          title(ctx, '孟德尔遗传规律的现代解释', 960, 460, { size: 60, color: C.blue, alpha: A });
+        }
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 29,
+      caps: [
+        [0.6, 4.8, '错误一：萨顿的类比推理已经证明了假说？'],
+        [5.0, 9.4, '不对。类比推理只提出假说，摩尔根用实验证明'],
+        [9.6, 13.8, '错误二：一条染色体上只有一个基因？'],
+        [14.0, 18.2, '不对。有许多个基因，呈线性排列'],
+        [18.4, 22.8, '错误三：白眼雄蝇的 Y 上也有一个 w？'],
+        [23.0, 28.2, '不对。Y 上没有，雄蝇有一个 w 就表现白眼'],
+      ],
+      ev: [[0.8, 'pop'], [5.2, 'tick'], [9.8, 'pop'], [14.2, 'tick'], [18.6, 'pop'], [23.2, 'tick']],
+      draw(ctx, u, t) {
+        const errs = [
+          [0, '错误一', '萨顿的类比推理已经证明了「基因在染色体上」', '类比推理只能提出假说；摩尔根用果蝇杂交实验证明'],
+          [9.6, '错误二', '一条染色体上只有一个基因', '一条染色体上有许多个基因，呈线性排列'],
+          [18.4, '错误三', '白眼雄蝇的 Y 染色体上也有一个 w', 'Y 上没有它的等位基因，一个 w 就表现白眼'],
+        ];
+        const i = t < 9.6 ? 0 : t < 18.4 ? 1 : 2;
+        const [t0, nm, wrong, right] = errs[i];
+        const A = vis(t, t0, i < 2 ? errs[i + 1][0] : 1e9);
+        tag(ctx, nm, 160, 140, { color: C.red, size: 32, alpha: A });
+        rect(ctx, 200, 230, 1520, 130, { fill: C.redL, color: C.red, w: 4, r: 14, alpha: A });
+        txt(ctx, '✗', 270, 295, { size: 60, bold: true, color: C.red, alpha: A });
+        txt(ctx, wrong, 340, 295, { size: 40, bold: true, align: 'left', alpha: A });
+        const b = seg(t, t0 + 5, t0 + 5.8) * A;
+        if (b > 0) {
+          rect(ctx, 200, 420, 1520, 130, { fill: C.greenL, color: C.green, w: 4, r: 14, alpha: b });
+          txt(ctx, '✓', 270, 485, { size: 60, bold: true, color: C.green, alpha: b });
+          txt(ctx, right, 340, 485, { size: 40, bold: true, align: 'left', alpha: b });
+        }
+        if (i === 2 && b > 0) {
+          sxlSexPair(ctx, 760, 730, { sex: 'm', genes: ['w'], len: 220, w: 40, gap: 150, size: 44, alpha: b, noteY: '无 w' });
+          fml(ctx, g18Gt('XwY'), 1160, 720, { size: 64, align: 'center', alpha: b });
+          txt(ctx, '白眼雄蝇', 1160, 800, { size: 30, bold: true, alpha: b });
+          schematic(ctx);
+        }
+        if (i === 1 && b > 0) sxlGeneMap(ctx, 360, 740, { len: 1200, w: 56, color: C.red, size: 28, lead: 60, loci: [{ at: .05, name: '黄身' }, { at: .13, name: '白眼', color: C.red }, { at: .36, name: '截翅' }, { at: .55, name: '朱红眼' }, { at: .8, name: '棒状眼' }], alpha: b });
+        if (i === 0 && b > 0) {
+          const x0 = 420;
+          [['萨顿', '类比推理', '提出假说', C.purple], ['摩尔根', '果蝇杂交实验', '证明假说', C.blue]].forEach(([p, m, r, col], j) => {
+            const x = x0 + j * 640;
+            rect(ctx, x, 640, 440, 170, { fill: bioLight(col), color: col, w: 4, r: 14, alpha: b });
+            txt(ctx, p, x + 220, 690, { size: 36, bold: true, color: col, alpha: b });
+            txt(ctx, `${m} → ${r}`, x + 220, 760, { size: 32, alpha: b });
+            if (j === 0) arrow(ctx, x + 460, 725, x + 620, 725, { color: C.sub, w: 5, alpha: b });
+          });
+        }
+      },
+    },
+    /* 10 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 18,
+      caps: [
+        [0.6, 4.6, '萨顿：类比推理，提出{基因在染色体上}'],
+        [4.8, 9.0, '摩尔根：果蝇杂交，用{假说—演绎法}证明'],
+        [9.2, 13.2, '白眼基因在 X 染色体上，Y 上没有'],
+        [13.4, 17.4, '一条染色体上有许多基因，{线性排列}'],
+      ],
+      ev: [[0.8, 'chime'], [13.6, 'success']],
+      draw(ctx, u, t) {
+        title(ctx, '基因在染色体上', 960, 170, { size: 64, color: C.blue, alpha: seg(t, .3, 1) });
+        const rows = [
+          ['萨顿：{类比推理}，提出基因在染色体上', 0.6, C.purple],
+          ['摩尔根：果蝇杂交实验，{假说—演绎法}证明', 4.8, C.blue],
+          ['控制白眼的基因在 {X 染色体}上，Y 上没有', 9.2, C.red],
+          ['一条染色体上有许多基因，呈{线性排列}', 13.4, C.green],
+        ];
+        rows.forEach(([s, t0, col], i) => {
+          const b = seg(t, t0, t0 + .8); if (b <= 0) return;
+          const y = 310 + i * 130;
+          circle(ctx, 330, y, 30, { fill: col, color: col, w: 3, alpha: b });
+          txt(ctx, String(i + 1), 330, y + 1, { size: 32, bold: true, color: '#FFFFFF', alpha: b });
+          rich(ctx, s, 390, y, { size: 40, align: 'left', hl: col, alpha: b });
+        });
+        if (t > 9.2) fml(ctx, g18Gt('XwY'), 1640, 570, { size: 52, align: 'center', alpha: seg(t, 9.6, 10.4) });
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: '果蝇眼色杂交：哪个假说对？', hint: '选杂交组合和假说，点按钮繁殖；条形是「实验结果」，红色虚线是所选假说的预测',
+    controls: [
+      { key: 'cross', label: '杂交组合', type: 'select', value: 'F1', reset: true, options: [['P', '红眼雌（纯合）× 白眼雄'], ['F1', 'F₁ 红眼雌 × F₁ 红眼雄'], ['TC', '测交：F₁ 红眼雌 × 白眼雄'], ['WR', '白眼雌 × 红眼雄']] },
+      { key: 'hyp', label: '假说', type: 'select', value: 'X', options: [['X', '基因在 X 上，Y 上没有'], ['A', '基因在常染色体上']] },
+      { key: 'seed', label: '随机种子', min: 1, max: 99, step: 1, value: 1, reset: true, fmt: v => String(v) },
+    ],
+    buttons: [
+      { label: '繁殖 100 只', action(P, S) { g18SbBreed(P, S, 100); } },
+      { label: '繁殖 1000 只', action(P, S) { g18SbBreed(P, S, 1000); } },
+    ],
+    init(P) { return { r: rng(P.seed), c: { Rf: 0, Wf: 0, Rm: 0, Wm: 0, n: 0 } }; },
+    draw(ctx, P, S) {
+      const cr = G18_SB[P.cross], hx = P.hyp === 'A';
+      txt(ctx, '亲本', 90, 150, { size: 30, bold: true, color: C.sub, align: 'left' });
+      sxlFly(ctx, 250, 270, 130, { sex: 'f', eye: cr.fEye, label: cr.fName, labelColor: cr.fEye === 'red' ? C.red : C.ink });
+      txt(ctx, '×', 420, 270, { size: 52, bold: true });
+      sxlFly(ctx, 590, 270, 130, { sex: 'm', eye: cr.mEye, label: cr.mName, labelColor: cr.mEye === 'red' ? C.red : C.ink });
+      // 所选假说下的基因型与预测
+      card(ctx, 70, 410, 760, 440, { title: hx ? '假说：基因在常染色体上' : '假说：基因在 X 上，Y 上没有', titleFill: hx ? C.grayL : C.purpleL });
+      const gF = hx ? cr.aF : g18Gt(cr.f), gM = hx ? cr.aM : g18Gt(cr.m);
+      fml(ctx, gF + '\\times ' + gM, 450, 520, { size: 46, align: 'center' });
+      const th = g18SbTheory(P);
+      txt(ctx, '预测后代：', 100, 600, { size: 30, bold: true, align: 'left' });
+      G18_CLS.forEach((K, i) => {
+        const y = 660 + Math.floor(i / 2) * 70, x = 120 + (i % 2) * 350;
+        txt(ctx, `${K.name}  ${g18Frac(th[i])}`, x, y, { size: 30, align: 'left', color: K.eye === 'red' ? C.red : C.ink, bold: true });
+      });
+      // 右：实验结果
+      txt(ctx, '实验结果（按真实的遗传方式随机产生）', 920, 150, { size: 28, bold: true, align: 'left' });
+      const n = S.c.n;
+      if (n > 0) g18Bars(ctx, S.c, 940, 240, { bw: 520, rh: 118, th, max: n * 0.6 });
+      else {
+        g18Bars(ctx, { Rf: 0, Wf: 0, Rm: 0, Wm: 0, n: 1 }, 940, 240, { bw: 520, rh: 118, th, max: 0.6 });
+        txt(ctx, '点「繁殖」按钮开始', 1200, 700, { size: 30, color: C.sub });
+      }
+      readout(ctx, '已繁殖', `${n} 只`, 940, 760, { minW: 300 });
+      let verdict = '样本太少', col = C.gray;
+      if (n >= 200) {
+        const dev = Math.max(...G18_CLS.map((K, i) => Math.abs(S.c[K.key] / n - th[i])));
+        if (dev < 0.1) { verdict = '与预测相符'; col = C.green; } else { verdict = '与预测不符'; col = C.red; }
+      }
+      tag(ctx, verdict, 1560, 760, { color: col, size: 34 });
+      txt(ctx, '至少繁殖 200 只再判断；偏差 < 10% 算相符', 940, 840, { size: 24, color: C.sub, align: 'left' });
+    },
+  },
+};
+
+/* 沙盒：杂交组合（f 雌、m 雄；X 假说的基因型，aF/aM 为常染色体假说的写法） */
+const G18_SB = {
+  P: { f: 'XWXW', m: 'XwY', fName: '红眼雌', mName: '白眼雄', fEye: 'red', mEye: 'white', aF: swcGtFml('WW'), aM: swcGtFml('ww'), auto: ['WW', 'ww'] },
+  F1: { f: 'XWXw', m: 'XWY', fName: '红眼雌', mName: '红眼雄', fEye: 'red', mEye: 'red', aF: swcGtFml('Ww'), aM: swcGtFml('Ww'), auto: ['Ww', 'Ww'] },
+  TC: { f: 'XWXw', m: 'XwY', fName: '红眼雌', mName: '白眼雄', fEye: 'red', mEye: 'white', aF: swcGtFml('Ww'), aM: swcGtFml('ww'), auto: ['Ww', 'ww'] },
+  WR: { f: 'XwXw', m: 'XWY', fName: '白眼雌', mName: '红眼雄', fEye: 'white', mEye: 'red', aF: swcGtFml('ww'), aM: swcGtFml('WW'), auto: ['ww', 'WW'] },
+};
+/** 所选假说下四类后代（红雌、白雌、红雄、白雄）的理论比例 */
+function g18SbTheory(P) {
+  const cr = G18_SB[P.cross];
+  if (P.hyp !== 'A') {
+    const th = { Rf: 0, Wf: 0, Rm: 0, Wm: 0 };
+    sxlXCross(cr.f, cr.m).forEach(o => { th[(o.dom ? 'R' : 'W') + o.sex] += o.p; });
+    return G18_CLS.map(K => th[K.key]);
+  }
+  // 常染色体：两亲各给一个基因，雌雄各占 1/2
+  const [a, b] = cr.auto; let red = 0;
+  for (const x of a) for (const y of b) if (x === 'W' || y === 'W') red += 0.25;
+  return [red / 2, (1 - red) / 2, red / 2, (1 - red) / 2];
+}
+function g18Frac(p) { const m = { 0: '0', 0.125: '1/8', 0.25: '1/4', 0.375: '3/8', 0.5: '1/2' }; return m[p] != null ? m[p] : fmtFixed(p, 3); }
+function g18SbBreed(P, S, k) {
+  const cr = G18_SB[P.cross];
+  for (let i = 0; i < k && S.c.n < 100000; i++) { const o = sxlXSample(cr.f, cr.m, S.r); S.c[(o.dom ? 'R' : 'W') + o.sex]++; S.c.n++; }
+}
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

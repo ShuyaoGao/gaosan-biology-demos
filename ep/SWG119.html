@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>反射与条件反射 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG119 反射与反射弧 · 条件反射的建立与消退（高中生物学 · 选择性必修 1《稳态与调节》）
+ * 结构：问题引入 → 反射与反射弧（定义、五部分、效应器）→ 反射发生的两个条件（完整反射弧、适宜刺激）
+ *       → 非条件反射（非条件刺激、无关刺激）→ 条件反射的建立（铃声—食物，结合次数曲线）
+ *       → 条件反射的消退（兴奋性 → 抑制性信号，新的学习过程）→ 两类反射对比与意义 → 例子检验 → 常见错误 → 小结
+ * 衔接：反射弧示意图复用初中 SWC006 的 reflexArc（90-SWC006.js），画风与术语一致；神经系统组成见 SWG085，分级调节见 SWG086，本集不展开。
+ * 狗、铃、食盆为原创几何示意（90-SWG119.js）。唾液量曲线来自一个简单的示意模型（见 S119_RATE），不是实测数据。 */
+
+/* ---------- 示意模型：铃声引起唾液分泌的「强度」V（0~1） ----------
+ * 铃声与食物结合一次：V ← V + r(1 − V)；只响铃不给食物一次：V ← V − rV。r = 0.3（示意）。
+ * 画面「唾液量（相对值）」= 10V。建立曲线：第 n 次结合之后，只响铃时的唾液量（测一次不计入训练）。 */
+const S119_RATE = 0.3;
+const S119_ACQ = (() => { const a = [0]; let v = 0; for (let i = 0; i < 10; i++) { v += S119_RATE * (1 - v); a.push(v * 10); } return a; })();
+const S119_EXT = (() => { let v = S119_ACQ[10] / 10; const a = [v * 10]; for (let i = 0; i < 10; i++) { v -= S119_RATE * v; a.push(v * 10); } return a; })();
+if (Math.abs(S119_ACQ[1] - 3) > 1e-9 || S119_EXT[10] > .3) throw new Error('S119 模型自检失败');
+
+/* ---------- 反射弧（复用 SWC006 的几何） ---------- */
+const S119_G = reflexArcGeo({ x: 40, y: 100 });
+const S119_L = pts => polyAt(pts, 0).L;
+const S119_LA = S119_L(S119_G.A), S119_LN = S119_L(S119_G.N1), S119_LE = S119_L(S119_G.E);
+const S119_V = (S119_LA + S119_LN) / 3.0;   // 演示速度：3 秒从指尖走到脊髓（示意，不是真实传导速度）
+const S119_TH = 0.62;
+/** t0 起刺激手指时的反射弧状态 */
+function s119Arc(t, t0, cut = {}) {
+  const d = t > t0 ? (t - t0) * S119_V : 0;
+  const run = reflexArcRun(S119_G, cut, d, Math.min(d, S119_LA + S119_LN));   // 上行支不演示（停在分叉点）
+  const g = run.move > 0 ? reflexArcGeo({ x: 40, y: 100, th: S119_TH * easeIO(run.move) }) : S119_G;
+  return { run, g };
+}
+/** 直接刺激传出神经（从 E 的 35% 处开始）：返回 {dot, move, g} */
+function s119Direct(t, t0) {
+  const d0 = S119_LE * .35, d = d0 + Math.max(0, t - t0) * S119_V;
+  const arrive = d >= S119_LE;
+  const move = arrive ? clamp((d - S119_LE) / (S119_V * .8)) : 0;
+  const g = move > 0 ? reflexArcGeo({ x: 40, y: 100, th: S119_TH * easeIO(move) }) : S119_G;
+  const dots = t > t0 && !arrive ? [{ p: polyAt(g.E, d).p, a: 1 }] : [];
+  return { dots, move, g, p0: polyAt(S119_G.E, d0).p };
+}
+const S119_PARTS = ['R', 'A', 'N', 'E', 'M'];
+const S119_NAME = { R: '感受器', A: '传入神经', N: '神经中枢', E: '传出神经', M: '效应器' };
+const S119_PC = () => ({ R: C.red, A: C.blue, N: C.purple, E: C.green, M: C.red });
+/** 竖向流程框（同 SWC006 画风） */
+function s119Flow(ctx, x, y0, k, o = {}) {
+  const PC = S119_PC();
+  S119_PARTS.forEach((p, i) => {
+    const a = clamp(k - i); if (a <= 0) return;
+    const y = y0 + i * 124, on = o.hl === p;
+    ctx.save(); ctx.globalAlpha *= a;
+    rect(ctx, x - 150, y, 300, 72, { fill: on ? C.orangeL : '#FFFFFF', color: on ? C.orange : PC[p], w: on ? 6 : 4, r: 14 });
+    ctx.restore();
+    txt(ctx, '①②③④⑤'[i] + ' ' + S119_NAME[p], x, y + 37, { size: 34, bold: true, color: on ? C.orange : PC[p], alpha: a });
+    if (i < 4 && k > i + 1) arrow(ctx, x, y + 76, x, y + 120, { color: C.ink, w: 4, head: 16, alpha: clamp(k - i - 1) });
+  });
+}
+
+/* ---------- 实验小场景：铃 + 狗 + 食盆 ---------- */
+/** 画一套实验装置。x,y 为狗身体中心，s 为狗的尺寸。st: {ring, food, drool, ear, eat, t, alpha} */
+function s119Lab(ctx, x, y, s, st = {}) {
+  const a = st.alpha == null ? 1 : st.alpha; if (a <= 0) return {};
+  const gy = y + 0.36 * s, t = st.t || 0;
+  line(ctx, x - 0.62 * s, gy, x + 1.0 * s, gy, { color: C.gray, w: 4, alpha: a });
+  // 铃架
+  const px = x + 0.9 * s, top = y - 0.8 * s, bx = x + 0.68 * s;
+  line(ctx, px, gy, px, top, { color: C.gray, w: 6, alpha: a });
+  line(ctx, px + 3, top, bx, top, { color: C.gray, w: 6, alpha: a });
+  rect(ctx, px - 40, gy - 14, 80, 14, { fill: C.grayL, color: C.gray, w: 3, alpha: a });
+  swg119Bell(ctx, bx, top, 0.3 * s, { ring: st.ring || 0, t, alpha: a });
+  // 食盆架 + 食盆
+  const bw = 0.36 * s, bcx = x + 0.47 * s, yb = y - 0.015 * s;
+  rect(ctx, bcx - 0.13 * s, yb, 0.26 * s, gy - yb, { fill: C.grayL, color: C.gray, w: 3, alpha: a });
+  swg119Bowl(ctx, bcx, yb, bw, { food: st.food || 0, alpha: a });
+  const D = swg119Dog(ctx, x, y, s, { ear: st.ear || 0, drool: st.drool || 0, eat: st.eat || 0, t, alpha: a });
+  return { D, gy, bell: [bx, top + 0.15 * s], bowl: [bcx, yb - bw * .32] };
+}
+/** 一次试验的动画状态。type：'pair' 铃声 + 食物 | 'bell' 只响铃 | 'food' 只给食物 | null 静止；tau 为本次试验内的秒数（共 2.2 秒）；
+ * resp 为只响铃时的唾液反应（0~1） */
+function s119TrialSt(type, tau, resp = 0) {
+  const st = { ring: 0, food: 0, drool: 0, ear: 0, eat: 0, t: tau };
+  if (!type || tau < 0) return st;
+  const hasBell = type !== 'food', hasFood = type !== 'bell';
+  if (hasBell) { st.ring = vis(tau, 0.1, 1.2, .2); st.ear = vis(tau, 0.15, 2.1, .3); }
+  const tf = type === 'food' ? 0.1 : 0.7;
+  if (hasFood) { st.food = tau > tf ? 1 - seg(tau, 1.6, 2.1) * .5 : 0; st.eat = vis(tau, tf + .1, 2.15, .4); st.drool = vis(tau, tf + .3, 2.15, .3); }
+  else st.drool = resp * vis(tau, 0.6, 2.15, .4);
+  return st;
+}
+/** 实验装置下方的「刺激 → 反应」一行 */
+function s119StimRow(ctx, x, y, stim, resp, ok, o = {}) {
+  const a = o.alpha == null ? 1 : o.alpha; if (a <= 0) return;
+  const ww = txtW(ctx, stim, 30, true) + 33;
+  tag(ctx, stim, x - 20 - ww / 2, y, { size: 30, color: C.gold, fill: C.goldL, alpha: a });
+  arrow(ctx, x - 8, y, x + 52, y, { color: C.ink, w: 4, head: 14, alpha: a });
+  if (resp) tag(ctx, resp, x + 66, y, { size: 30, color: ok ? C.blue : C.gray, fill: ok ? C.blueL : C.grayL, align: 'left', alpha: a });
+}
+/** 方框（文字居中） */
+function s119Box(ctx, s, x, y, o = {}) {
+  const size = o.size || 32, w = txtW(ctx, s, size, true) + size * 1.2, h = size * 1.9, a = o.alpha == null ? 1 : o.alpha;
+  if (a <= 0) return { l: x - w / 2, r: x + w / 2 };
+  rect(ctx, x - w / 2, y - h / 2, w, h, { fill: o.fill || '#FFFFFF', color: o.color || C.ink, w: 4, r: 12, alpha: a });
+  txt(ctx, s, x, y, { size, bold: true, color: o.color || C.ink, alpha: a });
+  return { l: x - w / 2, r: x + w / 2 };
+}
+/** 狗粮袋（问题引入用；无任何品牌） */
+function s119Bag(ctx, x, y, t, o = {}) {
+  const a = o.alpha == null ? 1 : o.alpha; if (a <= 0) return;
+  const sh = (o.shake || 0) * 8 * Math.sin(t * 30);
+  ctx.save(); ctx.globalAlpha *= a; ctx.translate(x + sh, y);
+  poly(ctx, [[-90, 0], [-100, -230], [-80, -260], [80, -260], [100, -230], [90, 0]], { close: true, fill: C.orangeL, color: C.orange, w: 5 });
+  line(ctx, -80, -238, 80, -238, { color: C.orange, w: 3 });
+  ctx.restore();
+  txt(ctx, '狗粮', x + sh, y - 120, { size: 40, bold: true, color: C.orange, alpha: a });
+  if (o.shake > .05) {
+    [-1, 1].forEach(sd => [0, 1].forEach(i => {
+      ctx.save(); ctx.globalAlpha *= a * o.shake; ctx.strokeStyle = C.orange; ctx.lineWidth = 4; ctx.lineCap = 'round';
+      ctx.beginPath(); const cx = x, cy = y - 200, r = 130 + i * 34;
+      if (sd > 0) ctx.arc(cx, cy, r, -0.4, 0.4); else ctx.arc(cx, cy, r, Math.PI - 0.4, Math.PI + 0.4);
+      ctx.stroke(); ctx.restore();
+    }));
+    txt(ctx, '沙沙', x + 190, y - 290, { size: 34, bold: true, color: C.orange, alpha: a * o.shake });
+  }
+}
+/** 唾液量坐标系 */
+function s119Axes(x, y, w, h, xlabel) {
+  return axes({ x, y, w, h, xr: [0, 10], yr: [0, 10], xstep: 1, ystep: 2, xlabel, ylabel: '只响铃时的唾液量（相对值）', numSize: 28, origin: false });
+}
+const s119K = (t, a, d = .6) => seg(t, a, a + d);
+
+/* 第 5 段：先演示 4 次结合，再跳到第 10 次，然后只响铃 */
+const S119_PAIR_T = [0.6, 2.9, 5.2, 7.5];
+const S119_EXT_T = [0.6, 2.8, 5.0, 7.2];   // 第 6 段：演示的 4 次只响铃（对应第 1、2、3、10 次）
+const S119_EXT_N = [1, 2, 3, 10];
+
+const EPISODE = {
+  id: 'SWG119', title: '反射与条件反射', subtitle: '反射弧 · 条件反射的建立与消退',
+  subject: '生物学', stage: '高中', grade: '高二·选择性必修1', outline: 'SWG-14.2',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）·选择性必修 1 稳态与调节 1.3：阐明反射是神经调节的基本方式，反射弧是其结构基础；举例说明非条件反射与条件反射，条件反射的建立与消退（摘要，条目编号与措辞待核）',
+  music: { seed: 119 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 17,
+      caps: [
+        [0.5, 4.3, '小狗一听到狗粮袋沙沙响，就跑来流口水'],
+        [4.5, 8.4, '它生来就会对这种声音流口水吗？'],
+        [8.6, 12.4, '流口水是{反射}，可反射有不同的类型'],
+        [12.6, 16.4, '今天学习：反射与反射弧、条件反射'],
+      ],
+      ev: [[0.9, 'swish', .5], [2.2, 'pop'], [4.6, 'tick'], [12.8, 'chime']],
+      draw(ctx, u, t) {
+        const a = seg(t, .3, 1);
+        const shake = vis(t, .8, 3.4, .3);
+        s119Bag(ctx, 1280, 700, t, { shake, alpha: a });
+        line(ctx, 300, 701, 1500, 701, { color: C.gray, w: 4, alpha: a });
+        swg119Dog(ctx, 700, 550, 420, { ear: seg(t, 1, 1.6), drool: seg(t, 2, 3), t, alpha: a });
+        if (t > 4.5 && t < 12.6) bubble(ctx, '生来就会？', 640, 210, 760, 330, { size: 36, alpha: vis(t, 4.5, 12.6) });
+        if (t > 12.6) {
+          const k = seg(t, 12.6, 13.4);
+          rect(ctx, 360, 780, 1200, 110, { fill: '#FFFFFF', color: C.purple, w: 5, r: 18, alpha: k });
+          title(ctx, '反射与反射弧 · 条件反射', 960, 836, { size: 56, color: C.purple, alpha: k });
+        }
+        schematic(ctx);
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '反射与反射弧', dur: 34,
+      caps: [
+        [0.6, 5.0, '反射：在中枢神经系统参与下，'],
+        [5.2, 9.8, '机体对内外刺激所产生的规律性应答反应'],
+        [10.0, 14.2, '反射是神经调节的{基本方式}'],
+        [14.4, 18.8, '完成反射的结构基础是{反射弧}'],
+        [19.0, 23.4, '感受器、传入神经、神经中枢、传出神经、效应器'],
+        [23.6, 28.6, '{效应器}：传出神经末梢和它所支配的肌肉或腺体等'],
+        [28.8, 33.4, '刺激手指，兴奋沿反射弧传到肌肉，缩手'],
+      ],
+      ev: [[0.8, 'pop'], [10.2, 'ding'], [14.6, 'whoosh', .5], [29.0, 'zap', .5], [32.2, 'click']],
+      draw(ctx, u, t) {
+        if (t < 14.4) {
+          const a = vis(t, .4, 14.4);
+          card(ctx, 260, 200, 1400, 420, { fill: C.purpleL, color: C.purple, alpha: a });
+          txt(ctx, '反射', 960, 290, { size: 60, bold: true, color: C.purple, alpha: a });
+          rich(ctx, '在{中枢神经系统}参与下，', 960, 400, { size: 44, hl: C.purple, alpha: a * s119K(t, .6) });
+          rich(ctx, '机体对内外刺激所产生的{规律性应答反应}', 960, 480, { size: 44, hl: C.purple, alpha: a * s119K(t, 5.2) });
+          tag(ctx, '神经调节的基本方式', 960, 720, { size: 40, color: C.purple, fill: '#FFFFFF', alpha: a * s119K(t, 10.0) });
+          return;
+        }
+        const ak = s119K(t, 14.4, .8);
+        const on = t > 28.8;
+        const { run, g } = s119Arc(t, 29.0);
+        reflexArc(ctx, g, { labels: true, labelK: t < 19 ? 0 : 5 * segL(t, 19.0, 23.0), dots: on ? run.dots.filter(d => !d.u) : [], move: run.move, arrows: t > 19, hl: t > 23.6 && t < 28.6 ? 'M' : null, alpha: ak });
+        s119Flow(ctx, 1640, 130, t < 19 ? 0 : 5 * segL(t, 19.0, 23.4), { hl: t > 23.6 && t < 28.6 ? 'M' : null });
+        if (t > 23.6) {
+          const a = s119K(t, 23.6);
+          rect(ctx, 1380, 770, 510, 128, { fill: C.redL, color: C.red, w: 4, r: 14, alpha: a });
+          lines(ctx, ['效应器 = 传出神经末梢', '+ 它所支配的肌肉或腺体等'], 1400, 812, { size: 30, lh: 46, align: 'left', bold: true, color: C.red, alpha: a });
+        }
+        schematic(ctx);
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '反射发生的条件', dur: 30,
+      caps: [
+        [0.6, 4.8, '反射的发生需要两个条件'],
+        [5.0, 9.4, '一是反射弧{完整}：设传出神经受损（示意）'],
+        [9.6, 13.8, '刺激手指，兴奋传不到肌肉，不缩手'],
+        [14.0, 18.6, '直接刺激传出神经，肌肉也会收缩'],
+        [18.8, 23.4, '但没有经过完整的反射弧，{不属于反射}'],
+        [23.6, 29.4, '二是要有{适宜的刺激}：刺激太弱，不引起反射'],
+      ],
+      ev: [[5.2, 'thud', .6], [9.8, 'zap', .5], [14.2, 'zap', .5], [19.0, 'ding'], [24.0, 'tick']],
+      draw(ctx, u, t) {
+        const X = 1380;
+        let g = S119_G, dots = [], move = 0, cut = {}, hl = null;
+        if (t >= 5.0 && t < 14.0) {
+          cut = { E: true }; hl = 'E';
+          const r = s119Arc(t, 9.8, cut); g = r.g; dots = t > 9.6 ? r.run.dots.filter(d => !d.u) : []; move = r.run.move;
+        } else if (t >= 14.0 && t < 23.6) {
+          const r = s119Direct(t, 14.4); g = r.g; dots = r.dots; move = r.move; hl = 'E';
+          // 电刺激标记
+          const p = r.p0, a = s119K(t, 14.0, .4);
+          line(ctx, p[0] + 10, p[1] - 10, p[0] + 70, p[1] - 90, { color: C.orange, w: 4, alpha: a });
+          circle(ctx, p[0], p[1], 14, { color: C.orange, w: 4, alpha: a });
+          tag(ctx, '直接刺激', p[0] + 70, p[1] - 120, { size: 30, color: C.orange, fill: C.orangeL, alpha: a });
+        }
+        reflexArc(ctx, g, { labels: true, cut, dots, move, arrows: true, hl, alpha: s119K(t, .3) });
+        // 右侧：两个条件
+        const c1 = t > 5.0, c2 = t > 23.6;
+        card(ctx, X, 130, 510, 310, { title: '条件一：反射弧完整', alpha: s119K(t, 5.0), color: t < 23.6 ? C.green : '#AEB5BF' });
+        if (t >= 9.6 && t < 14.0) { tag(ctx, '✗ 不缩手', X + 255, 250, { size: 34, color: C.red, fill: C.redL, alpha: s119K(t, 12.2) }); txt(ctx, '传出神经受损', X + 255, 340, { size: 30, color: C.ink, alpha: s119K(t, 12.2) }); }
+        if (t >= 14.0 && t < 23.6) {
+          tag(ctx, '肌肉收缩', X + 255, 250, { size: 34, color: C.blue, fill: C.blueL, alpha: s119K(t, 16.0) });
+          tag(ctx, '✗ 不属于反射', X + 255, 350, { size: 34, color: C.red, fill: C.redL, alpha: s119K(t, 18.8) });
+        }
+        if (t >= 23.6) lines(ctx, ['五个部分缺一不可，', '兴奋要经过完整反射弧'], X + 30, 240, { size: 30, lh: 52, align: 'left', alpha: s119K(t, 23.6) });
+        if (c2) {
+          const a = s119K(t, 23.6);
+          card(ctx, X, 480, 510, 380, { title: '条件二：适宜的刺激', alpha: a, color: C.gold });
+          txt(ctx, '刺激强度', X + 40, 600, { size: 30, align: 'left', alpha: a });
+          const lv = .18 * seg(t, 24.4, 25.4);
+          rect(ctx, X + 180, 580, 290, 40, { fill: C.grayL, color: C.gray, w: 3, r: 8, alpha: a });
+          rect(ctx, X + 180, 580, 290 * lv, 40, { fill: C.goldL, color: C.gold, w: 3, r: 8, alpha: a });
+          line(ctx, X + 180 + 290 * .5, 568, X + 180 + 290 * .5, 632, { color: C.ink, w: 3, dash: [8, 6], alpha: a });
+          txt(ctx, '所需强度', X + 180 + 290 * .5, 660, { size: 26, color: C.sub, alpha: a });
+          tag(ctx, '太弱：不产生兴奋', X + 255, 740, { size: 32, color: C.red, fill: C.redL, alpha: s119K(t, 25.8) });
+          txt(ctx, '不发生反射', X + 255, 812, { size: 30, color: C.ink, alpha: s119K(t, 26.6) });
+        }
+        void c1;
+        schematic(ctx);
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '非条件反射', dur: 30,
+      caps: [
+        [0.6, 4.8, '根据形成过程，反射分为两类'],
+        [5.0, 9.6, '给狗喂食，狗分泌唾液：生来就会'],
+        [9.8, 14.4, '出生后无须训练就具有的反射，叫{非条件反射}'],
+        [14.6, 19.0, '食物是引起它的{非条件刺激}'],
+        [19.2, 24.2, '只让狗听铃声：狗竖起耳朵，但不分泌唾液'],
+        [24.4, 29.4, '此时铃声与唾液分泌无关，叫{无关刺激}'],
+      ],
+      ev: [[5.4, 'pop'], [10.0, 'ding'], [19.5, 'chime', .6], [24.6, 'ding']],
+      draw(ctx, u, t) {
+        const first = t < 19.2;
+        const st = first ? s119TrialSt('food', t < 5.2 ? -1 : Math.min(t - 5.2, 1.5)) : s119TrialSt('bell', Math.min(t - 19.4, 1.5), 0);
+        if (first && t > 6.7) { st.eat = 1; st.food = 1; st.drool = 1; }
+        if (!first && t > 20.9) { st.ear = 1; st.ring = .5 * vis(t, 20.9, 24.0, .3); }
+        st.t = t;
+        const L = s119Lab(ctx, 520, 520, 400, Object.assign(st, { alpha: s119K(t, .3) }));
+        s119StimRow(ctx, 540, 770, first ? '食物' : '铃声', first ? (t > 6.5 ? '分泌唾液' : null) : (t > 21.5 ? '不分泌唾液' : null), first, { alpha: t > 5 ? 1 : 0 });
+        const X = 1150;
+        card(ctx, X, 140, 700, 330, { title: '非条件反射', alpha: s119K(t, 9.8), color: C.blue });
+        lines(ctx, ['出生后无须训练就具有', '例：吃到食物分泌唾液、膝跳反射'], X + 30, 250, { size: 30, lh: 54, align: 'left', alpha: s119K(t, 10.4) });
+        rich(ctx, '食物：{非条件刺激}', X + 30, 410, { size: 34, align: 'left', hl: C.blue, alpha: s119K(t, 14.6) });
+        if (t > 19.2) {
+          const a = s119K(t, 24.4);
+          card(ctx, X, 520, 700, 250, { title: '铃声（训练前）', alpha: s119K(t, 19.2), color: C.gray });
+          lines(ctx, ['能引起竖耳等反应，', '但与唾液分泌无关'], X + 30, 630, { size: 30, lh: 52, align: 'left', alpha: s119K(t, 21.5) });
+          tag(ctx, '无关刺激', X + 560, 700, { size: 34, color: C.gray, fill: C.grayL, alpha: a });
+        }
+        void L;
+        schematic(ctx);
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '条件反射的建立', dur: 48,
+      caps: [
+        [0.6, 4.8, '每次喂食前先响铃，铃声和食物一起出现'],
+        [5.0, 9.4, '这样{结合}一次、两次……反复多次'],
+        [9.6, 14.0, '之后只响铃不给食物，狗也分泌唾液'],
+        [14.2, 19.0, '铃声变成了{条件刺激}，引起条件反射'],
+        [19.2, 24.2, '出生后通过学习和训练形成的反射，叫{条件反射}'],
+        [24.4, 29.0, '图中：每结合一次后，只响铃时的唾液量'],
+        [29.2, 33.8, '结合次数越多，铃声引起的唾液越多'],
+        [34.0, 38.6, '增加得越来越慢，逐渐趋于稳定（示意模型）'],
+        [38.8, 43.2, '条件反射建立在非条件反射的基础上'],
+        [43.4, 47.4, '需要{大脑皮层}参与，是在后天学习中形成的'],
+      ],
+      ev: [[0.7, 'chime', .5], [2.95, 'chime', .5], [5.25, 'chime', .5], [7.55, 'chime', .5], [10.0, 'chime', .6], [14.4, 'ding'], [24.6, 'whoosh', .4], [43.6, 'success', .6]],
+      draw(ctx, u, t) {
+        // 左：实验
+        let st, n;
+        if (t < 9.6) {
+          let i = S119_PAIR_T.length - 1; while (i > 0 && t < S119_PAIR_T[i]) i--;
+          st = s119TrialSt('pair', t - S119_PAIR_T[i]); n = t < S119_PAIR_T[0] + .7 ? 0 : i + 1;
+          if (t > 9.2) n = 10;
+        } else {
+          st = s119TrialSt('bell', Math.min(t - 9.9, 1.5), S119_ACQ[10] / 10); n = 10;
+          if (t > 11.4) { st.drool = S119_ACQ[10] / 10; st.ear = 1; st.ring = .4 * vis(t, 11.4, 22, .3); }
+        }
+        st.t = t;
+        s119Lab(ctx, 420, 520, 360, Object.assign(st, { alpha: s119K(t, .3) }));
+        readout(ctx, '已结合次数', String(n) + (t > 7.5 && t < 9.2 ? '……' : ''), 120, 150, { size: 32, minW: 300 });
+        const pair = t < 9.6;
+        s119StimRow(ctx, 430, 760, pair ? '铃声 + 食物' : '只响铃', pair ? '分泌唾液' : (t > 11.0 ? '分泌唾液' : null), true, {});
+        if (t > 14.2 && t < 24.4) {
+          const a = vis(t, 14.2, 24.4);
+          card(ctx, 1060, 200, 780, 500, { title: '铃声的身份变了', alpha: a, color: C.orange });
+          s119Box(ctx, '无关刺激', 1250, 360, { color: C.gray, fill: C.grayL, alpha: a });
+          arrow(ctx, 1370, 360, 1500, 360, { color: C.ink, w: 5, head: 18, alpha: a });
+          txt(ctx, '多次与食物结合', 1440, 310, { size: 26, color: C.sub, alpha: a });
+          s119Box(ctx, '条件刺激', 1640, 360, { color: C.orange, fill: C.orangeL, alpha: a });
+          rich(ctx, '形成：{条件反射}', 1450, 480, { size: 38, hl: C.orange, alpha: a * s119K(t, 19.2) });
+          lines(ctx, ['出生后在生活过程中', '通过学习和训练形成'], 1450, 570, { size: 32, lh: 52, alpha: a * s119K(t, 19.6) });
+        }
+        if (t > 24.4) {
+          const a = s119K(t, 24.4);
+          const A = s119Axes(1080, 200, 640, 440, '结合次数');
+          A.draw(ctx, { alpha: a });
+          const k = 1 + 10 * segL(t, 25.0, 33.8);
+          const last = swg119Curve(ctx, A, S119_ACQ, { k, color: C.orange, alpha: a });
+          if (last && t > 33.8) label(ctx, '≈ ' + S119_ACQ[10].toFixed(1), A.X(10), A.Y(S119_ACQ[10]) - 40, { size: 30, color: C.orange, bold: true });
+          if (t > 29.2 && t < 34) label(ctx, '第 1 次后 ' + S119_ACQ[1].toFixed(1), A.X(1) + 20, A.Y(S119_ACQ[1]) + 2, { size: 28, color: C.orange, align: 'left', alpha: vis(t, 29.2, 34) });
+          note(ctx, '（示意模型，非实测数据）', { y: 90 });
+          if (t > 38.8) {
+            const b = s119K(t, 38.8);
+            rect(ctx, 1080, 760, 780, 130, { fill: C.purpleL, color: C.purple, w: 4, r: 14, alpha: b });
+            rich(ctx, '建立在{非条件反射}基础上', 1470, 800, { size: 32, hl: C.purple, alpha: b });
+            rich(ctx, '需要{大脑皮层}参与', 1470, 852, { size: 32, hl: C.purple, alpha: b * s119K(t, 43.4) });
+          }
+        }
+        schematic(ctx);
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '条件反射的消退', dur: 38,
+      caps: [
+        [0.6, 4.8, '如果此后反复只响铃，却不再给食物'],
+        [5.0, 9.4, '唾液分泌会越来越少，最后不再分泌'],
+        [9.6, 14.0, '这就是条件反射的{消退}'],
+        [14.2, 19.0, '消退不是条件反射简单地丧失'],
+        [19.2, 24.4, '而是中枢把原先引起兴奋性效应的信号'],
+        [24.6, 29.6, '转变为产生{抑制性效应}的信号'],
+        [29.8, 34.2, '消退是一个{新的学习过程}'],
+        [34.4, 37.6, '同样需要大脑皮层参与'],
+      ],
+      ev: [[0.7, 'chime', .4], [2.9, 'chime', .4], [5.1, 'chime', .4], [7.3, 'chime', .4], [9.8, 'ding'], [24.8, 'thud', .5], [30.0, 'success', .6]],
+      draw(ctx, u, t) {
+        let i = S119_EXT_T.length - 1; while (i > 0 && t < S119_EXT_T[i]) i--;
+        const nIdx = S119_EXT_N[i];
+        const resp = S119_EXT[nIdx - 1] / 10;   // 第 nIdx 次只响铃时的反应 = 这次之前的强度
+        const st = t < 9.4 ? s119TrialSt('bell', t - S119_EXT_T[i], resp) : s119TrialSt(null, 0);
+        st.t = t;
+        s119Lab(ctx, 420, 520, 360, Object.assign(st, { alpha: s119K(t, .3) }));
+        const n = t < S119_EXT_T[0] + .5 ? 0 : nIdx;
+        readout(ctx, '只响铃次数', String(n), 120, 150, { size: 32, minW: 300 });
+        s119StimRow(ctx, 430, 760, '只响铃', t > 1.2 ? (resp > .2 && t < 9.4 ? '分泌唾液' : '不分泌唾液') : null, resp > .2 && t < 9.4, {});
+        // 右上：消退曲线
+        const A = s119Axes(1080, 170, 600, 380, '只响铃次数');
+        A.draw(ctx, { alpha: s119K(t, .3) });
+        const k = 1 + 10 * segL(t, 0.8, 9.4);
+        swg119Curve(ctx, A, S119_EXT, { k, color: C.teal, marker: 'square', alpha: s119K(t, .3) });
+        note(ctx, '（示意模型，非实测数据）', { y: 90 });
+        if (t > 9.6) tag(ctx, '消退', A.X(7), A.Y(6), { size: 40, color: C.teal, fill: C.tealL, alpha: s119K(t, 9.6) });
+        // 右下：信号的转变
+        if (t > 14.2) {
+          const a = s119K(t, 14.2), sw = seg(t, 24.6, 25.8);
+          const y = 760;
+          const b1 = s119Box(ctx, '铃声', 1060, y, { color: C.gold, fill: C.goldL, alpha: a });
+          arrow(ctx, b1.r + 8, y, b1.r + 66, y, { color: C.ink, w: 4, head: 14, alpha: a });
+          const b2 = s119Box(ctx, '中枢（大脑皮层）', b1.r + 210, y, { color: C.purple, fill: C.purpleL, alpha: a });
+          arrow(ctx, b2.r + 8, y, b2.r + 66, y, { color: C.ink, w: 4, head: 14, alpha: a });
+          const cx = b2.r + 210;
+          s119Box(ctx, '兴奋性效应', cx, y, { color: C.blue, fill: C.blueL, alpha: a * (1 - sw) * s119K(t, 19.2) });
+          s119Box(ctx, '抑制性效应', cx, y, { color: C.red, fill: C.redL, alpha: a * sw });
+          txt(ctx, sw > .5 ? '不分泌唾液' : '分泌唾液', cx, y + 70, { size: 28, color: C.sub, alpha: a * (sw > .5 ? sw : (1 - sw) * s119K(t, 19.2)) });
+          txt(ctx, '不是简单丧失', 1500, 640, { size: 30, bold: true, color: C.teal, alpha: a * vis(t, 14.2, 29.8) });
+          if (t > 29.8) tag(ctx, '新的学习过程 · 需大脑皮层参与', 1440, 640, { size: 32, color: C.purple, fill: C.purpleL, alpha: s119K(t, 29.8) });
+        }
+        schematic(ctx);
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '两类反射对比', dur: 32,
+      caps: [
+        [0.6, 4.6, '把两类反射对比一下'],
+        [4.8, 9.2, '形成：非条件反射先天具有，条件反射后天学习'],
+        [9.4, 13.8, '数量：非条件反射有限，条件反射几乎无限'],
+        [14.0, 18.6, '中枢：条件反射需要{大脑皮层}参与'],
+        [18.8, 23.6, '维持：条件反射需要非条件刺激强化，否则消退'],
+        [23.8, 27.4, '条件反射有什么意义？'],
+        [27.6, 31.6, '使机体有更强的预见性、灵活性和适应性'],
+      ],
+      ev: [[0.8, 'pop'], [5.0, 'tick'], [9.6, 'tick'], [14.2, 'tick'], [19.0, 'tick'], [27.8, 'chime']],
+      draw(ctx, u, t) {
+        const rows = [
+          ['', '非条件反射', '条件反射'],
+          ['形成', '生来就有（先天）', '出生后学习、训练形成'],
+          ['数量', '有限', '几乎是无限的'],
+          ['神经中枢', '大脑皮层以下（如脊髓、脑干）', '需要大脑皮层参与'],
+          ['维持', '一般终生存在', '需非条件刺激强化，否则消退'],
+          ['例子', '吃到食物分泌唾液', '听到铃声分泌唾液'],
+        ];
+        const k = t < 4.8 ? 1 : t < 9.4 ? 2 : t < 14.0 ? 3 : t < 18.8 ? 4 : 6;
+        const kk = (k - 1 + s119K(t, [0, 0.6, 4.8, 9.4, 14.0, 18.8][Math.min(5, k)] || 18.8)) / 6 + 1 / 6;
+        table(ctx, 200, 130, rows, { colW: [240, 640, 640], rowH: 88, size: 32, k: Math.min(1, kk), hlRow: t > 4.8 && t < 23.6 ? k - 1 : undefined });
+        if (t > 23.8) {
+          const a = s119K(t, 23.8);
+          rect(ctx, 200, 700, 1520, 170, { fill: C.orangeL, color: C.orange, w: 5, r: 16, alpha: a });
+          txt(ctx, '条件反射的意义', 960, 748, { size: 36, bold: true, color: C.orange, alpha: a });
+          rich(ctx, '使机体具有更强的{预见性、灵活性和适应性}，', 960, 812, { size: 32, hl: C.orange, alpha: a * s119K(t, 27.6) });
+          txt(ctx, '大大提高了应对复杂环境变化的能力', 960, 852, { size: 30, color: C.ink, alpha: a * s119K(t, 28.4) });
+        }
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '例子检验', dur: 26,
+      caps: [
+        [0.6, 4.8, '判断：下面各属于哪类反射？'],
+        [5.0, 9.4, '① 新生儿嘴唇碰到乳头就会吮吸'],
+        [9.6, 14.0, '② 学生听到上课铃声，快步走进教室'],
+        [14.2, 18.6, '③ 手碰到很烫的杯子，立刻缩回'],
+        [18.8, 22.8, '④ 开头的小狗：听到袋子响就流口水'],
+        [23.0, 25.6, '你都判断对了吗？'],
+      ],
+      ev: [[7.6, 'ding'], [12.2, 'ding'], [16.8, 'ding'], [21.2, 'ding'], [23.2, 'success', .6]],
+      draw(ctx, u, t) {
+        const items = [
+          ['① 新生儿嘴唇碰到乳头就会吮吸', false, '生来就有', 5.0],
+          ['② 学生听到上课铃声，快步走进教室', true, '后天学习形成', 9.6],
+          ['③ 手碰到很烫的杯子，立刻缩回', false, '中枢在脊髓', 14.2],
+          ['④ 小狗听到狗粮袋响就流口水', true, '袋子响声与喂食多次结合', 18.8],
+        ];
+        txt(ctx, '属于哪类反射？', 960, 140, { size: 48, bold: true, alpha: s119K(t, .5) });
+        items.forEach(([s, cond, why, t0], i) => {
+          const y = 260 + i * 150, a = s119K(t, t0);
+          if (a <= 0) return;
+          rect(ctx, 160, y - 55, 1600, 110, { fill: '#FFFFFF', color: '#AEB5BF', w: 3, r: 14, alpha: a });
+          txt(ctx, s, 200, y, { size: 36, align: 'left', alpha: a });
+          const b = s119K(t, t0 + 2.4);
+          if (b > 0) {
+            tag(ctx, cond ? '条件反射' : '非条件反射', 1260, y, { size: 32, color: cond ? C.orange : C.blue, fill: cond ? C.orangeL : C.blueL, alpha: b });
+            txt(ctx, why, 1720, y, { size: 28, color: C.sub, align: 'right', alpha: b });
+          }
+        });
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 26,
+      caps: [
+        [0.6, 5.0, '错误一：直接刺激传出神经引起肌肉收缩是反射'],
+        [5.2, 9.4, '不对！没有经过完整的反射弧'],
+        [9.6, 14.0, '错误二：铃声本来就是条件刺激'],
+        [14.2, 18.4, '不对！训练前铃声是{无关刺激}'],
+        [18.6, 22.4, '错误三：消退就是遗忘，不需大脑皮层'],
+        [22.6, 25.6, '不对！消退是{新的学习过程}'],
+      ],
+      ev: [[0.8, 'thud', .5], [5.4, 'ding'], [9.8, 'thud', .5], [14.4, 'ding'], [18.8, 'thud', .5], [22.8, 'ding']],
+      draw(ctx, u, t) {
+        const E = [
+          ['直接刺激传出神经，肌肉收缩，是反射', '没有经过完整的反射弧，不属于反射', 0.6, 5.2],
+          ['铃声本来就是条件刺激', '训练前是无关刺激；与食物多次结合后才成为条件刺激', 9.6, 14.2],
+          ['消退就是遗忘，不需要大脑皮层', '消退是新的学习过程，需要大脑皮层参与', 18.6, 22.6],
+        ];
+        E.forEach(([w, r, t0, t1], i) => {
+          const y = 150 + i * 250, a = s119K(t, t0);
+          if (a <= 0) return;
+          rect(ctx, 160, y, 1600, 200, { fill: '#FFFFFF', color: '#AEB5BF', w: 3, r: 16, alpha: a });
+          tag(ctx, '✗', 220, y + 55, { size: 34, color: C.red, fill: C.redL, alpha: a });
+          txt(ctx, w, 280, y + 55, { size: 36, align: 'left', alpha: a });
+          if (t > t1) {
+            const b = s119K(t, t1);
+            tag(ctx, '✓', 220, y + 140, { size: 34, color: C.green, fill: C.greenL, alpha: b });
+            txt(ctx, r, 280, y + 140, { size: 34, bold: true, color: C.green, align: 'left', alpha: b });
+          }
+        });
+      },
+    },
+    /* 10 ----------------------------------------------------------- */
+    {
+      name: '小结', dur: 18,
+      caps: [
+        [0.6, 4.6, '反射需要完整的反射弧和适宜的刺激'],
+        [4.8, 8.8, '非条件反射生来就有，数量有限'],
+        [9.0, 13.0, '条件反射靠学习形成，需要大脑皮层参与'],
+        [13.2, 17.4, '条件反射可以建立，也可以消退'],
+      ],
+      ev: [[0.8, 'pop'], [5.0, 'pop'], [9.2, 'pop'], [13.4, 'success', .6]],
+      draw(ctx, u, t) {
+        title(ctx, '小结', 960, 140, { size: 60, alpha: s119K(t, .4) });
+        const L = [
+          ['反射弧完整 + 适宜刺激 → 反射', C.purple, 0.6],
+          ['非条件反射：生来就有，数量有限', C.blue, 4.8],
+          ['条件反射：学习形成，需大脑皮层参与', C.orange, 9.0],
+          ['条件反射：结合多次 → 建立；不强化 → 消退', C.teal, 13.2],
+        ];
+        L.forEach(([s, c, t0], i) => {
+          const a = s119K(t, t0), y = 270 + i * 150;
+          if (a <= 0) return;
+          rect(ctx, 300, y - 52, 1320, 104, { fill: '#FFFFFF', color: c, w: 5, r: 16, alpha: a });
+          txt(ctx, s, 960, y, { size: 40, bold: true, color: c, alpha: a });
+        });
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: '条件反射的建立与消退', hint: '按按钮做一次试验；看铃声引起唾液分泌的强度怎样变化（示意模型）',
+    controls: [
+      { key: 'r', label: '每次学习的变化快慢（示意）', min: 0.1, max: 0.6, step: 0.05, value: 0.3, fmt: v => fmt(v, 2) },
+    ],
+    buttons: [
+      { label: '铃声 + 食物', action(P, S) { return s119SbDo(P, S, 'pair'); } },
+      { label: '只响铃', action(P, S) { return s119SbDo(P, S, 'bell'); } },
+      { label: '只给食物', action(P, S) { return s119SbDo(P, S, 'food'); } },
+      { label: '连续结合 5 次', action(P, S) { for (let i = 0; i < 5; i++) S = s119SbDo(P, S, 'pair'); return S; } },
+      { label: '连续只响铃 5 次', action(P, S) { for (let i = 0; i < 5; i++) S = s119SbDo(P, S, 'bell'); return S; } },
+      { label: '清零重来', action(P, S) { return { V: 0, hist: [], type: null, tau: 0, resp: 0, n0: 0 }; } },
+    ],
+    init(P) { return { V: 0, hist: [], type: null, tau: 0, resp: 0, n0: 0 }; },
+    update(P, S, dt) { if (S.type) { S.tau += dt; if (S.tau > 2.3) S.type = null; } },
+    draw(ctx, P, S) {
+      const st = S.type ? s119TrialSt(S.type, S.tau, S.resp) : s119TrialSt(null, 0);
+      st.t = S.tau;
+      s119Lab(ctx, 400, 500, 360, st);
+      const last = S.hist[S.hist.length - 1];
+      const NM = { pair: '铃声 + 食物', bell: '只响铃', food: '只给食物' };
+      if (last) {
+        const ok = last.type !== 'bell' || last.resp > .2;
+        s119StimRow(ctx, 410, 740, NM[last.type], ok ? (last.type === 'bell' ? '唾液 ' + (last.resp * 10).toFixed(1) : '分泌唾液') : '不分泌唾液', ok, {});
+      } else txt(ctx, '按右侧按钮开始试验', 420, 740, { size: 30, color: C.sub });
+      // 身份
+      const V = S.V;
+      const wasCS = S.hist.some(e => e.v >= 0.5);
+      const id = V < 0.2 ? (wasCS ? ['条件反射已消退', C.teal, C.tealL] : ['铃声：无关刺激', C.gray, C.grayL]) : V >= 0.5 ? ['铃声：条件刺激', C.orange, C.orangeL] : ['铃声：作用较弱', C.gold, C.goldL];
+      tag(ctx, id[0], 420, 150, { size: 34, color: id[1], fill: id[2] });
+      txt(ctx, '当前强度 V = ' + V.toFixed(2) + '（只响铃时唾液 ' + (V * 10).toFixed(1) + '）', 420, 830, { size: 28, color: C.ink });
+      // 右：历史曲线
+      const N = 20, h = S.hist.slice(-N), off = Math.max(0, S.hist.length - N);
+      const A = axes({ x: 1000, y: 190, w: 760, h: 440, xr: [0, N], yr: [0, 10], xstep: 2, ystep: 2, xlabel: '次数', ylabel: '试验后的强度（×10）', numSize: 28, origin: false, xfmt: v => String(v + off) });
+      A.draw(ctx);
+      const pts = [[A.X(0), A.Y((h.length ? h[0].v0 : S.V) * 10)]].concat(h.map((e, i) => [A.X(i + 1), A.Y(e.v * 10)]));
+      if (pts.length > 1) poly(ctx, pts, { color: C.ink, w: 3 });
+      h.forEach((e, i) => {
+        const p = [A.X(i + 1), A.Y(e.v * 10)];
+        if (e.type === 'pair') circle(ctx, p[0], p[1], 10, { fill: '#FFFFFF', color: C.orange, w: 4 });
+        else if (e.type === 'bell') rect(ctx, p[0] - 9, p[1] - 9, 18, 18, { fill: '#FFFFFF', color: C.teal, w: 4 });
+        else poly(ctx, [[p[0], p[1] - 11], [p[0] + 10, p[1] + 8], [p[0] - 10, p[1] + 8]], { close: true, fill: '#FFFFFF', color: C.gray, w: 4 });
+      });
+      // 图例
+      const ly = 730;
+      circle(ctx, 1020, ly, 10, { fill: '#FFFFFF', color: C.orange, w: 4 }); txt(ctx, '铃声 + 食物', 1040, ly, { size: 28, align: 'left' });
+      rect(ctx, 1251, ly - 9, 18, 18, { fill: '#FFFFFF', color: C.teal, w: 4 }); txt(ctx, '只响铃', 1280, ly, { size: 28, align: 'left' });
+      poly(ctx, [[1440, ly - 11], [1450, ly + 8], [1430, ly + 8]], { close: true, fill: '#FFFFFF', color: C.gray, w: 4 }); txt(ctx, '只给食物', 1462, ly, { size: 28, align: 'left' });
+      txt(ctx, '模型：结合 V ← V + r(1 − V)；只响铃 V ← V − rV；只给食物 V 不变', 1380, 800, { size: 26, color: C.sub });
+      txt(ctx, '共 ' + S.hist.length + ' 次试验', 1380, 850, { size: 28, color: C.ink });
+      note(ctx, '（示意模型，非实测数据）');
+    },
+  },
+};
+
+/* ---------- 沙盒辅助 ---------- */
+function s119SbDo(P, S, type) {
+  const v0 = S.V, r = P.r;
+  let v = v0;
+  if (type === 'pair') v = v0 + r * (1 - v0);
+  else if (type === 'bell') v = v0 - r * v0;
+  const resp = type === 'bell' ? v0 : 1;
+  S.hist = S.hist.concat([{ type, v0, v, resp }]);
+  S.V = v; S.type = type; S.tau = 0; S.resp = type === 'bell' ? v0 : 0;
+  return S;
+}
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

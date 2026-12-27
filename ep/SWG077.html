@@ -1,0 +1,725 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>孟德尔遗传规律的应用 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG077 孟德尔遗传规律的应用（高中生物学 · 必修 2《遗传与进化》）
+ * 结构：问题引入 → 乘法原理与加法原理 → 分离组合法 → 用棋盘格核对 → 杂交育种 → 遗传咨询中的概率推断
+ *       → 常见错误 → 小结
+ * 衔接：SWG003（分离定律）、SWG011（自由组合定律）已讲定律本身，本集只讲「用」；系谱符号沿用 SWG019。
+ * 数字：分离组合法的例子 AaBbDd × AabbDd 用 dihyCross 逐格真算并自检（18 种基因型、8 种表型、全隐性 1/32、三显性 9/32）；
+ *       育种 F₂ 模拟 rng(7) 1000 株；遗传咨询模拟 rng(77) 9000 个家庭（丈夫、妻子都由「Aa×Aa 的正常子女」随机产生）。
+ *       两个种子都是第一次就用的，没有挑选。
+ * 部件：90-SWG011.js（dihy*）、90-SWC009.js（swcGtFml）、90-SWG019.js（pdgDraw / pdgSymbol）、90-HXG005（okMark 在图库）。 */
+
+/* ---------- 预计算 ---------- */
+const S77_P1 = 'AaBbDd', S77_P2 = 'AabbDd';
+const S77_X = dihyCross(S77_P2, S77_P1);                       // 行：AabbDd 的 4 种配子；列：AaBbDd 的 8 种配子
+const S77_N = k => (S77_X.pheno.find(p => p.key === k) || { n: 0 }).n;
+const S77_ALLD = S77_N('ABD'), S77_ALLR = S77_N('abd');
+(() => {   // 自检：画面上的结论必须与逐格计数一致
+  if (S77_X.total !== 32 || S77_X.geno.length !== 18 || S77_X.pheno.length !== 8 || S77_ALLD !== 9 || S77_ALLR !== 1)
+    throw new Error('SWG077 分离组合法例子与逐格计数不符');
+})();
+const S77_CELLS = key => { const a = []; S77_X.cells.forEach((row, i) => row.forEach((g, j) => { if (dihyPheno(g) === key) a.push([i, j]); })); return a; };
+const S77_HL_R = S77_CELLS('abd'), S77_HL_D = S77_CELLS('ABD');
+
+// 杂交育种：DDRR × ddrr → F₁ DdRr 自交
+const S77_BR = dihyCross('DdRr', 'DdRr');
+const S77_BRN = k => S77_BR.pheno.find(p => p.key === k).n;   // DR 9、Dr 3、dR 3、dr 1
+const S77_BRG = gt => (S77_BR.geno.find(g => g.gt === gt) || { n: 0 }).n;
+(() => { if (S77_BRN('dR') !== 3 || S77_BRG('ddRR') !== 1 || S77_BRG('ddRr') !== 2) throw new Error('SWG077 育种数字不符'); })();
+const S77_BSIM = (() => {
+  const r = rng(7), c = { n: 1000, dR: 0, ddRR: 0 };
+  for (let i = 0; i < 1000; i++) { const g = dihySample('DdRr', 'DdRr', r); if (dihyPheno(g) === 'dR') { c.dR++; if (g === 'ddRR') c.ddRR++; } }
+  return c;
+})();
+
+// 遗传咨询：夫妇双方都是「父母 Aa × Aa、本人正常」；模拟 9000 个家庭
+const S77_FSIM = (() => {
+  const r = rng(77);
+  const normalKid = () => { for (;;) { const a = r() < .5 ? 1 : 0, b = r() < .5 ? 1 : 0; if (a + b < 2) return a + b; } };   // 1 = Aa，0 = AA（a 的个数）
+  const c = { n: 9000, hAa: 0, both: 0, aff: 0 };
+  for (let i = 0; i < c.n; i++) {
+    const h = normalKid(), w = normalKid();
+    if (h === 1) c.hAa++;
+    if (h === 1 && w === 1) { c.both++; if (r() < .5 && r() < .5) c.aff++; }
+  }
+  return c;
+})();
+const S77_FPCT = fmtFixed(S77_FSIM.aff / S77_FSIM.n * 100, 1);
+
+/* ---------- 本集小部件 ---------- */
+const s77GT = (ctx, g, x, y, o = {}) => fml(ctx, swcGtFml(g), x, y, { size: o.size || 44, align: o.align || 'center', alpha: o.alpha });
+const s77Fr = (n, d) => `\\frac{${n}}{${d}}`;
+const s77Err = (ctx, s, o = {}) => tag(ctx, s, 170, 140, { color: C.red, size: 32, alpha: o.alpha });
+// 番茄植株（几何示意）：x,y 为地面中点。opts: tall, red, s（缩放）, alpha
+function s77Plant(ctx, x, y, o = {}) {
+  const s = o.s || 1, H = (o.tall ? 190 : 95) * s, al = o.alpha == null ? 1 : o.alpha;
+  if (al <= 0) return;
+  ctx.save(); ctx.globalAlpha *= al;
+  line(ctx, x - 70 * s, y, x + 70 * s, y, { color: C.brown, w: 4 });
+  line(ctx, x, y, x, y - H, { color: C.green, w: 6 });
+  const leaf = (ly, dir) => {
+    ctx.beginPath(); ctx.ellipse(x + dir * 26 * s, ly, 28 * s, 11 * s, dir * -0.5, 0, Math.PI * 2);
+    ctx.fillStyle = C.greenL; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = C.green; ctx.stroke();
+  };
+  leaf(y - H * 0.35, -1); leaf(y - H * 0.62, 1);
+  const fc = o.red ? C.red : C.gold, r = 15 * s;
+  [[-24, 0.52], [24, 0.28], [20, 0.86]].forEach(([dx, f]) => {
+    line(ctx, x, y - H * f + 8 * s, x + dx * s, y - H * f + 4 * s, { color: C.green, w: 3 });
+    circle(ctx, x + dx * s, y - H * f + r, r, { fill: fc, color: C.ink, w: 3 });
+  });
+  ctx.restore();
+}
+// 系谱：两个家庭，丈夫 Ⅱ-2 与妻子 Ⅱ-3
+const s77P = (id, sex, gen, x, aff) => ({ id, sex, gen, x, aff: !!aff });
+const S77_PED = {
+  people: [s77P('I1', 'M', 0, 230), s77P('I2', 'F', 0, 430), s77P('I3', 'M', 0, 650), s77P('I4', 'F', 0, 850),
+    s77P('II1', 'M', 1, 230, 1), s77P('II2', 'M', 1, 430), s77P('II3', 'F', 1, 650), s77P('II4', 'M', 1, 850, 1)],
+  fams: [{ p: ['I1', 'I2'], kids: ['II1', 'II2'] }, { p: ['I3', 'I4'], kids: ['II3', 'II4'] }],
+};
+// 比例条的三段：AA、Aa、aa
+const S77_BAR3 = [{ v: .25, fill: C.blueL, text: swcGtFml('AA') }, { v: .5, fill: C.tealL, text: swcGtFml('Aa') }, { v: .25, fill: C.orangeL, text: swcGtFml('aa') }];
+
+const S77_SB_P = { p0: [0, 1], p12: [1, 2], p23: [2, 3], p1: [1, 1] };
+const S77_SB_OPTS = [['p0', '确定为 AA'], ['p12', 'Aa 概率 1/2'], ['p23', 'Aa 概率 2/3（同胞患病）'], ['p1', '确定为 Aa']];
+
+const EPISODE = {
+  id: 'SWG077', title: '孟德尔遗传规律的应用', subtitle: '概率计算、杂交育种与遗传咨询',
+  subject: '生物学', stage: '高中', grade: '高一·必修2', outline: 'SWG-7.3',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）·必修 2 遗传与进化 3.2.3：阐明有性生殖中基因的分离和自由组合使得子代的基因型和表型有多种可能，并可由此预测子代的遗传性状',
+  music: { seed: 77 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 20,
+      caps: [
+        [0.5, 4.4, '育种员想要一种{矮茎红果}的番茄新品种'],
+        [4.6, 8.6, '手里只有高茎红果和矮茎黄果两个纯种'],
+        [8.8, 12.8, '医院里，一对夫妇想知道孩子患病的概率'],
+        [13.0, 16.8, '这些问题都要用{孟德尔遗传规律}来解决'],
+        [17.0, 19.6, '今天学习：{孟德尔遗传规律的应用}'],
+      ],
+      ev: [[0.8, 'pop'], [4.8, 'tick'], [9.0, 'pop'], [17.2, 'chime']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const a = seg(t, .4, 1.2);
+        s77Plant(ctx, 600, 600, { tall: false, red: true, s: 1.4, alpha: a });
+        hlBox(ctx, 460, 360, 280, 300, { color: C.red, w: 4, alpha: a });
+        txt(ctx, '矮茎红果？', 600, 700, { size: 34, bold: true, color: C.red, alpha: a });
+        if (t > 4.6) {
+          const b = seg(t, 4.6, 5.4);
+          s77Plant(ctx, 200, 600, { tall: true, red: true, alpha: b });
+          txt(ctx, '高茎红果', 200, 650, { size: 28, bold: true, alpha: b });
+          s77Plant(ctx, 200, 860, { tall: false, red: false, alpha: b });
+          txt(ctx, '矮茎黄果', 200, 892, { size: 28, bold: true, alpha: b });
+          arrow(ctx, 300, 600, 440, 560, { color: C.sub, w: 4, alpha: b });
+          arrow(ctx, 300, 820, 440, 640, { color: C.sub, w: 4, alpha: b });
+        }
+        if (t > 8.8) {
+          const b = seg(t, 8.8, 9.6);
+          person(ctx, 1260, 760, { h: 300, color: C.blue, alpha: b });
+          person(ctx, 1480, 760, { h: 280, color: C.purple, dir: -1, alpha: b });
+          bubble(ctx, '我们的孩子会患病吗？', 1370, 300, 1370, 420, { size: 34, alpha: b });
+          txt(ctx, '一对夫妇', 1370, 810, { size: 28, color: C.sub, alpha: b });
+        }
+        if (t > 13.0) tag(ctx, '分离定律 + 自由组合定律', 960, 140, { color: C.blue, size: 32, alpha: seg(t, 13, 13.8) });
+        if (t > 17.0) {
+          const k = seg(t, 17.0, 17.8);
+          dim(ctx, .85 * k);
+          title(ctx, '孟德尔遗传规律的应用', 960, 470, { size: 72, color: C.blue, alpha: k });
+        }
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '乘法原理与加法原理', dur: 36,
+      caps: [
+        [0.6, 4.4, '先准备两个工具：{乘法原理}和{加法原理}'],
+        [4.6, 8.8, 'Aa 自交：雌配子含 a 的概率是 1/2'],
+        [9.0, 12.6, '雄配子含 a 的概率也是 1/2'],
+        [12.8, 17.2, '两件事互不影响，同时发生：{相乘}'],
+        [17.4, 21.4, '所以 aa 的概率 = 1/2 × 1/2 = {1/4}'],
+        [21.6, 25.8, '显性个体包括 AA 和 Aa 两种情况'],
+        [26.0, 30.2, '两者不会同时出现，出现任一种：{相加}'],
+        [30.4, 35.4, '1/4＋1/2＝{3/4}，正是 3:1 里的 3'],
+      ],
+      ev: [[0.8, 'pop'], [4.8, 'tick'], [9.2, 'tick'], [13.0, 'whoosh', .4], [17.6, 'ding', .6], [21.8, 'tick'], [26.2, 'pop'], [30.6, 'success']],
+      draw(ctx, u, t) {
+        const a = seg(t, .4, 1.2);
+        line(ctx, 960, 130, 960, 880, { color: C.grayL, w: 3, alpha: a });
+        txt(ctx, '乘法原理', 480, 140, { size: 44, bold: true, color: C.blue, alpha: a });
+        txt(ctx, '加法原理', 1440, 140, { size: 44, bold: true, color: C.purple, alpha: a * seg(t, 21.6, 22.4) + a * .35 * (1 - seg(t, 21.6, 22.4)) });
+        // 左：配子
+        if (t > 4.6) {
+          const grp = (cx, name, t0) => {
+            const c = seg(t, t0, t0 + .8); if (c <= 0) return;
+            txt(ctx, name, cx, 240, { size: 30, bold: true, color: C.sub, alpha: c });
+            [['A', cx - 75], ['a', cx + 75]].forEach(([g, x]) => {
+              circle(ctx, x, 320, 46, { fill: '#FFFFFF', color: C.purple, w: 4, alpha: c });
+              s77GT(ctx, g, x, 320, { size: 44, alpha: c });
+              txt(ctx, '1/2', x, 398, { size: 30, font: 'math', color: C.sub, alpha: c });
+            });
+            hlBox(ctx, cx + 75 - 60, 260, 120, 160, { color: C.red, w: 4, alpha: c * seg(t, t0 + .6, t0 + 1.2) });
+          };
+          grp(270, '雌配子', 4.6); grp(690, '雄配子', 9.0);
+          if (t > 12.8) {
+            const c = seg(t, 12.8, 13.8);
+            arrow(ctx, 345, 425, 455, 520, { color: C.red, w: 4, alpha: c });
+            arrow(ctx, 765, 425, 505, 520, { color: C.red, w: 4, alpha: c });
+            circle(ctx, 480, 580, 56, { fill: C.orangeL, color: C.orange, w: 4, alpha: c });
+            s77GT(ctx, 'aa', 480, 580, { size: 46, alpha: c });
+            tag(ctx, '相互独立的事件同时发生 → 概率相乘', 480, 840, { color: C.blue, size: 30, alpha: c });
+          }
+          if (t > 17.4) {
+            const src = `{aa\\text{ 的概率}}{=}{${s77Fr(1, 2)}}{\\times}{${s77Fr(1, 2)}}{=}{${s77Fr(1, 4)}}`;
+            fml(ctx, src, 480, 720, { size: 50, align: 'center', show: lerp(0, fmlCount(src), seg(t, 17.4, 19.4)) });
+          }
+        }
+        // 右：AA、Aa、aa
+        if (t > 21.6) {
+          const b = seg(t, 21.6, 22.4), BX = 1060, BW = 760;
+          txt(ctx, 'Aa 自交的后代', 1440, 240, { size: 30, bold: true, color: C.sub, alpha: b });
+          dihyBar(ctx, BX, 290, BW, 84, S77_BAR3, { k: b, size: 40 });
+          [['1/4', .125], ['1/2', .5], ['1/4', .875]].forEach(([s, f]) => txt(ctx, s, BX + BW * f, 410, { size: 30, font: 'math', color: C.sub, alpha: b }));
+          const c = seg(t, 22.4, 23.2);
+          hlBox(ctx, BX - 8, 280, BW * .75 + 16, 104, { color: C.purple, w: 5, alpha: c });
+          tag(ctx, '显性个体', BX + BW * .375, 470, { color: C.purple, size: 30, alpha: c });
+          if (t > 26.0) {
+            const d = seg(t, 26.0, 26.8);
+            tag(ctx, '互斥的事件，出现其中任一种 → 概率相加', 1440, 840, { color: C.purple, size: 30, alpha: d });
+            const src = `{\\text{显性}}{=}{${s77Fr(1, 4)}}{+}{${s77Fr(1, 2)}}{=}{${s77Fr(3, 4)}}`;
+            fml(ctx, src, 1440, 640, { size: 50, align: 'center', show: lerp(0, fmlCount(src), seg(t, 27.0, 31.0)) });
+          }
+          if (t > 30.4) txt(ctx, '显性 : 隐性 = 3/4 : 1/4 = 3 : 1', 1440, 730, { size: 30, bold: true, color: C.blue, alpha: seg(t, 31.0, 31.8) });
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '分离组合法', dur: 42,
+      caps: [
+        [0.6, 4.6, '基因对数一多，棋盘格就变得很大'],
+        [4.8, 9.0, '例：AaBbDd × AabbDd，三对基因独立遗传'],
+        [9.2, 13.4, '{分离组合法}：先把每对基因拆开，单独看'],
+        [13.6, 17.6, 'Aa × Aa：基因型 3 种，aa 占 1/4'],
+        [17.8, 21.6, 'Bb × bb：基因型 2 种，bb 占 1/2'],
+        [21.8, 25.6, 'Dd × Dd：基因型 3 种，dd 占 1/4'],
+        [25.8, 30.0, '再组合：子代基因型 3 × 2 × 3 = {18} 种'],
+        [30.2, 34.4, '表型 2 × 2 × 2 = {8} 种'],
+        [34.6, 38.6, 'aabbdd：1/4×1/2×1/4＝{1/32}'],
+        [38.8, 41.6, '不用画 32 格，也能算出结果'],
+      ],
+      ev: [[0.8, 'pop'], [5.0, 'tick'], [9.4, 'whoosh', .4], [13.8, 'tick'], [18.0, 'tick'], [22.0, 'tick'], [26.0, 'ding', .6], [30.4, 'ding', .6], [34.8, 'success']],
+      draw(ctx, u, t) {
+        if (t < 4.8) {
+          const A = vis(t, .4, 4.8);
+          const grid = (x, y, n, cs, lab) => {
+            for (let i = 0; i <= n; i++) {
+              line(ctx, x, y + i * cs, x + n * cs, y + i * cs, { color: C.gray, w: 2, alpha: A });
+              line(ctx, x + i * cs, y, x + i * cs, y + n * cs, { color: C.gray, w: 2, alpha: A });
+            }
+            txt(ctx, lab, x + n * cs / 2, y + n * cs + 50, { size: 32, bold: true, alpha: A });
+          };
+          grid(360, 300, 4, 60, '两对基因：4 × 4 = 16 格');
+          grid(1000, 220, 8, 52, '三对基因：最多 8 × 8 = 64 格');
+          return;
+        }
+        const a = seg(t, 4.8, 5.6);
+        fml(ctx, swcGtFml(S77_P1) + '\\quad\\times\\quad ' + swcGtFml(S77_P2), 960, 150, { size: 56, align: 'center', alpha: a });
+        txt(ctx, '三对基因分别位于三对同源染色体上（独立遗传）', 960, 220, { size: 28, color: C.sub, alpha: a });
+        const pairs = [
+          { x: 130, col: C.purple, cross: ['Aa', 'Aa'], ratio: '1\\,AA:2\\,Aa:1\\,aa', g: 3, p: 2, rec: 'aa', pr: s77Fr(1, 4), t0: 13.6 },
+          { x: 700, col: C.teal, cross: ['Bb', 'bb'], ratio: '1\\,Bb:1\\,bb', g: 2, p: 2, rec: 'bb', pr: s77Fr(1, 2), t0: 17.8 },
+          { x: 1270, col: C.green, cross: ['Dd', 'Dd'], ratio: '1\\,DD:2\\,Dd:1\\,dd', g: 3, p: 2, rec: 'dd', pr: s77Fr(1, 4), t0: 21.8 },
+        ];
+        if (t > 9.2) {
+          const b = seg(t, 9.2, 10.0);
+          pairs.forEach(P => {
+            rect(ctx, P.x, 270, 520, 350, { fill: '#FFFFFF', color: P.col, w: 4, r: 16, alpha: b });
+            fml(ctx, swcGtFml(P.cross[0]) + '\\times ' + swcGtFml(P.cross[1]), P.x + 260, 330, { size: 46, align: 'center', alpha: b });
+            const c = seg(t, P.t0, P.t0 + .9); if (c <= 0) return;
+            fml(ctx, P.ratio, P.x + 260, 410, { size: 38, align: 'center', alpha: c });
+            txt(ctx, `基因型 ${P.g} 种，表型 ${P.p} 种`, P.x + 260, 480, { size: 30, alpha: c });
+            fml(ctx, `${P.rec}\\text{ 占 }${P.pr}`, P.x + 260, 560, { size: 42, align: 'center', color: P.col, alpha: c });
+          });
+          if (t < 13.6) tag(ctx, '一对一对地看：每对都按分离定律', 960, 700, { color: C.blue, size: 32, alpha: vis(t, 9.6, 13.6) });
+        }
+        if (t > 25.8) {
+          const s1 = `{\\text{基因型}}{=}{\\c{purple}{3}}{\\times}{\\c{teal}{2}}{\\times}{\\c{green}{3}}{=}{18}`;
+          fml(ctx, s1, 390, 720, { size: 44, align: 'center', show: lerp(0, fmlCount(s1), seg(t, 25.8, 27.8)) });
+        }
+        if (t > 30.2) {
+          const s2 = `{\\text{表型}}{=}{\\c{purple}{2}}{\\times}{\\c{teal}{2}}{\\times}{\\c{green}{2}}{=}{8}`;
+          fml(ctx, s2, 960, 720, { size: 44, align: 'center', show: lerp(0, fmlCount(s2), seg(t, 30.2, 32.2)) });
+        }
+        if (t > 34.6) {
+          const s3 = `{aabbdd}{=}{\\c{purple}{${s77Fr(1, 4)}}}{\\times}{\\c{teal}{${s77Fr(1, 2)}}}{\\times}{\\c{green}{${s77Fr(1, 4)}}}{=}{${s77Fr(1, 32)}}`;
+          fml(ctx, s3, 1530, 720, { size: 44, align: 'center', show: lerp(0, fmlCount(s3), seg(t, 34.6, 36.6)) });
+        }
+        if (t > 38.8) tag(ctx, '先拆开（分离定律），再组合（乘法原理）', 960, 840, { color: C.red, size: 32, alpha: seg(t, 38.8, 39.6) });
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '用棋盘格核对', dur: 24,
+      caps: [
+        [0.6, 4.6, '用棋盘格核对一下：4 种配子 × 8 种配子'],
+        [4.8, 8.6, `共 ${S77_X.total} 格，每格各占 1/32`],
+        [8.8, 13.0, `逐格数：基因型 ${S77_X.geno.length} 种，表型 ${S77_X.pheno.length} 种`],
+        [13.2, 17.2, `全隐性 aabbdd 只有 {${S77_ALLR}} 格：1/32`],
+        [17.4, 23.4, `三对全显性的表型 ${S77_ALLD} 格：3/4×1/2×3/4`],
+      ],
+      ev: [[0.8, 'pop'], [5.0, 'tick'], [9.0, 'tick'], [13.4, 'pop'], [17.6, 'success']],
+      draw(ctx, u, t) {
+        const PX = 40, PY = 200, CW = 124, CH = 100, a = seg(t, .4, 1.2);
+        const style = key => key === 'ABD' ? { fill: C.greenL } : key === 'abd' ? { fill: C.redL } : { fill: '#FFFFFF' };
+        const kFill = lerp(0, 32, seg(t, .8, 4.6, easeOut));
+        const hlR = t > 13.2 && t < 17.4, hlD = t > 17.4;
+        s77Grid(ctx, PX, PY, CW, CH, { k: kFill, alpha: a, fill: t > 13.2, style, hl: hlR ? S77_HL_R : hlD ? S77_HL_D : [], hlColor: hlR ? C.red : C.green });
+        txt(ctx, `列：${S77_P1} 的 8 种配子`, PX + CW * 5, PY - 30, { size: 28, bold: true, color: C.sub, alpha: a });
+        txt(ctx, `行：${S77_P2} 的 4 种配子`, PX, PY + CH * 5 + 40, { size: 28, bold: true, color: C.sub, align: 'left', alpha: a });
+        const X = 1195;
+        if (t > 4.8) txt(ctx, `共 ${S77_X.total} 格，每格 1/32`, X, 250, { size: 32, bold: true, align: 'left', alpha: seg(t, 4.8, 5.6) });
+        if (t > 8.8) {
+          readout(ctx, '基因型', `${S77_X.geno.length} 种`, X, 340, { minW: 300, size: 30, alpha: seg(t, 8.8, 9.6) });
+          readout(ctx, '表型', `${S77_X.pheno.length} 种`, X + 340, 340, { minW: 300, size: 30, alpha: seg(t, 9.4, 10.2) });
+        }
+        if (t > 13.2) {
+          const b = seg(t, 13.2, 14);
+          rect(ctx, X, 430, 40, 40, { fill: C.redL, color: C.red, w: 3, alpha: b });
+          fml(ctx, `aabbdd\\text{：${S77_ALLR} 格}=${s77Fr(1, 32)}`, X + 60, 450, { size: 40, alpha: b });
+        }
+        if (t > 17.4) {
+          const b = seg(t, 17.4, 18.2);
+          rect(ctx, X, 550, 40, 40, { fill: C.greenL, color: C.green, w: 3, alpha: b });
+          txt(ctx, `三对全显性的表型：${S77_ALLD} 格`, X + 60, 570, { size: 32, bold: true, align: 'left', alpha: b });
+          fml(ctx, `${s77Fr(9, 32)}=${s77Fr(3, 4)}\\times${s77Fr(1, 2)}\\times${s77Fr(3, 4)}`, X + 60, 670, { size: 44, alpha: seg(t, 18.4, 19.2) });
+          okMark(ctx, X + 22, 790, true, { r: 24, alpha: seg(t, 20, 20.8) });
+          txt(ctx, '与分离组合法的结果一致', X + 64, 790, { size: 32, bold: true, color: C.green, align: 'left', alpha: seg(t, 20, 20.8) });
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '杂交育种', dur: 46,
+      caps: [
+        [0.6, 4.8, '回到番茄：设高茎 D 对矮茎 d 为显性'],
+        [5.0, 9.0, '红果 R 对黄果 r 为显性，两对基因独立遗传'],
+        [9.2, 13.6, 'DDRR × ddrr 杂交，F₁ 为 DdRr'],
+        [13.8, 18.0, 'F₁ 自交，F₂ 中矮茎红果占 {3/16}'],
+        [18.2, 22.8, '但其中只有 {1/3} 是纯合子 ddRR'],
+        [23.0, 27.4, '另外 2/3 是 ddRr，自交后还会出现黄果'],
+        [27.6, 32.0, '所以让矮茎红果{连续自交}，逐代选择'],
+        [32.2, 36.6, '直到后代{不再发生性状分离}，就得到新品种'],
+        [36.8, 41.0, '杂交育种：把两个亲本的{优良性状组合}在一起'],
+        [41.2, 45.4, '再经筛选，培育出所需要的优良品种'],
+      ],
+      ev: [[0.8, 'pop'], [9.4, 'tick'], [14.0, 'tick'], [18.4, 'pop'], [23.2, 'whoosh', .4], [27.8, 'tick'], [32.4, 'success'], [37.0, 'chime']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        if (t < 9.2) {
+          const A = vis(t, .4, 9.2), B = seg(t, 5.0, 5.8) * A;
+          s77Plant(ctx, 420, 560, { tall: true, red: true, s: 1.2, alpha: A });
+          s77Plant(ctx, 700, 560, { tall: false, red: true, s: 1.2, alpha: A });
+          fml(ctx, `\\c{blue}{D}\\text{ 高茎（显性）}`, 420, 640, { size: 36, align: 'center', alpha: A });
+          fml(ctx, `\\c{orange}{d}\\text{ 矮茎（隐性）}`, 700, 640, { size: 36, align: 'center', alpha: A });
+          [[1220, true, 'R', '红果（显性）', 'blue'], [1500, false, 'r', '黄果（隐性）', 'orange']].forEach(([x, red, g, s, c]) => {
+            circle(ctx, x, 470, 60, { fill: red ? C.red : C.gold, color: C.ink, w: 4, alpha: B });
+            fml(ctx, `\\c{${c}}{${g}}\\text{ ${s}}`, x, 640, { size: 36, align: 'center', alpha: B });
+          });
+          txt(ctx, '两对基因位于两对同源染色体上', 960, 780, { size: 32, bold: true, color: C.sub, alpha: B });
+          return;
+        }
+        // 左：P → F₁ → F₂
+        const a = seg(t, 9.2, 10.0);
+        txt(ctx, 'P', 80, 230, { size: 44, bold: true, alpha: a });
+        s77Plant(ctx, 240, 290, { tall: true, red: true, s: .7, alpha: a });
+        s77GT(ctx, 'DDRR', 240, 330, { size: 36, alpha: a });
+        txt(ctx, '×', 400, 240, { size: 48, bold: true, alpha: a });
+        s77Plant(ctx, 560, 290, { tall: false, red: false, s: .7, alpha: a });
+        s77GT(ctx, 'ddrr', 560, 330, { size: 36, alpha: a });
+        const b = seg(t, 10.6, 11.4);
+        arrow(ctx, 400, 360, 400, 410, { color: C.sub, w: 4, alpha: b });
+        txt(ctx, 'F₁', 80, 480, { size: 44, bold: true, alpha: b });
+        s77Plant(ctx, 400, 550, { tall: true, red: true, s: .7, alpha: b });
+        s77GT(ctx, 'DdRr', 560, 480, { size: 40, alpha: b });
+        if (t > 13.8) {
+          const c = seg(t, 13.8, 14.6), BX = 130, BW = 680, BY = 680;
+          arrow(ctx, 400, 575, 400, 630, { color: C.sub, w: 4, alpha: c });
+          txt(ctx, '⊗', 440, 602, { size: 32, color: C.sub, alpha: c });
+          txt(ctx, 'F₂', 80, BY + 35, { size: 44, bold: true, alpha: c });
+          dihyBar(ctx, BX, BY, BW, 70, [
+            { v: 9 / 16, fill: C.redL, text: '9' }, { v: 3 / 16, fill: C.goldL, text: '3' },
+            { v: 3 / 16, fill: C.redL, text: '3' }, { v: 1 / 16, fill: C.goldL, text: '1' }], { k: c, size: 32, minText: 30 });
+          [['高红', 4.5], ['高黄', 10.5], ['矮红', 13.5], ['矮黄', 15.5]].forEach(([s, f]) => txt(ctx, s, BX + BW * f / 16, BY + 105, { size: 26, bold: true, color: s === '矮红' ? C.red : C.sub, alpha: c }));
+          hlBox(ctx, BX + BW * 12 / 16 - 6, BY - 8, BW * 3 / 16 + 12, 86, { color: C.red, w: 5, alpha: seg(t, 14.6, 15.4) });
+          tag(ctx, '矮茎红果 3/16', BX + BW * 13.5 / 16, BY - 44, { color: C.red, size: 28, alpha: seg(t, 14.6, 15.4) });
+          txt(ctx, `模拟 F₂ 1000 株：矮茎红果 ${S77_BSIM.dR} 株（理论约 188）`, 470, 860, { size: 26, color: C.sub, alpha: seg(t, 16, 16.8) });
+        }
+        // 右：选择
+        if (t > 18.2 && t < 36.8) {
+          const A = seg(t, 18.2, 19.0) * vis(t, 18.2, 36.8);
+          txt(ctx, '从 F₂ 中选出矮茎红果', 1400, 150, { size: 32, bold: true, alpha: A });
+          const PL = [[1100, 'ddRR'], [1450, 'ddRr'], [1700, 'ddRr']];
+          PL.forEach(([x, g]) => { s77Plant(ctx, x, 330, { tall: false, red: true, alpha: A }); s77GT(ctx, g, x, 380, { size: 40, alpha: A }); });
+          fml(ctx, s77Fr(1, 3), 1100, 450, { size: 40, align: 'center', color: C.green, alpha: A });
+          line(ctx, 1390, 420, 1760, 420, { color: C.sub, w: 3, alpha: A });
+          fml(ctx, s77Fr(2, 3), 1575, 460, { size: 40, align: 'center', color: C.red, alpha: A });
+          if (t > 23.0) {
+            const B = seg(t, 23.0, 24.0) * vis(t, 18.2, 36.8);
+            arrow(ctx, 1100, 500, 1100, 560, { color: C.sub, w: 4, alpha: B });
+            arrow(ctx, 1575, 500, 1575, 560, { color: C.sub, w: 4, alpha: B });
+            txt(ctx, '⊗', 1140, 530, { size: 30, color: C.sub, alpha: B }); txt(ctx, '⊗', 1615, 530, { size: 30, color: C.sub, alpha: B });
+            [1040, 1160].forEach(x => s77Plant(ctx, x, 690, { tall: false, red: true, s: .7, alpha: B }));
+            [[1450, true], [1575, true], [1700, false]].forEach(([x, red]) => s77Plant(ctx, x, 690, { tall: false, red, s: .7, alpha: B }));
+            txt(ctx, '全是矮茎红果', 1100, 730, { size: 28, bold: true, alpha: B });
+            txt(ctx, '矮红 : 矮黄 = 3 : 1', 1575, 730, { size: 28, bold: true, alpha: B });
+          }
+          if (t > 27.6) {
+            const B = seg(t, 27.6, 28.4) * vis(t, 18.2, 36.8);
+            okMark(ctx, 1040, 800, true, { r: 24, alpha: B }); txt(ctx, '保留', 1080, 800, { size: 30, bold: true, color: C.green, align: 'left', alpha: B });
+            okMark(ctx, 1520, 800, false, { r: 24, alpha: B }); txt(ctx, '出现性状分离，继续选', 1560, 800, { size: 28, bold: true, color: C.red, align: 'left', alpha: B });
+          }
+          if (t > 32.2) tag(ctx, 'ddRR：自交后代不再分离 → 新品种', 1400, 870, { color: C.green, size: 30, alpha: seg(t, 32.2, 33.0) * vis(t, 18.2, 36.8) });
+        }
+        if (t > 36.8) {
+          const k = seg(t, 36.8, 37.6);
+          dim(ctx, .9 * k);
+          card(ctx, 330, 250, 1260, 480, { title: '杂交育种', titleFill: C.greenL, alpha: k });
+          [['有目的地将具有{不同优良性状}的两个亲本杂交，', 36.8], ['使两个亲本的{优良性状组合}在一起，', 38.4], ['再经过{筛选}，培育出所需要的优良品种。', 41.2]].forEach(([s, t0], i) => {
+            const b = seg(t, t0, t0 + .8); if (b > 0) rich(ctx, s, 400, 400 + i * 100, { size: 40, align: 'left', hl: C.green, alpha: b });
+          });
+          txt(ctx, '本例：F₂ 选矮茎红果 → 连续自交 → 选出 ddRR', 960, 680, { size: 30, color: C.sub, alpha: seg(t, 42.4, 43.2) });
+        }
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '遗传咨询中的概率推断', dur: 48,
+      caps: [
+        [0.6, 4.6, '白化病是一种{常染色体隐性}遗传病'],
+        [4.8, 9.0, '一对表现正常的夫妇，各有一个患病的弟弟'],
+        [9.2, 13.4, '双方父母都正常，所以父母都是 Aa'],
+        [13.6, 18.0, '丈夫表现正常，可能是 AA，也可能是 Aa'],
+        [18.2, 22.6, '在正常个体中：AA 占 1/3，Aa 占 {2/3}'],
+        [22.8, 26.8, '妻子同理，是 Aa 的概率也是 2/3'],
+        [27.0, 31.4, '孩子患病，需要夫妇{都是 Aa}，且孩子为 aa'],
+        [31.6, 36.0, '2/3 × 2/3 × 1/4 = {1/9}'],
+        [36.2, 40.6, `模拟 ${S77_FSIM.n} 个这样的家庭：患病 ${S77_FSIM.aff} 个`],
+        [40.8, 44.8, `频率约 ${S77_FPCT}%，接近 1/9 ≈ 11.1%`],
+        [45.0, 47.6, '这就是遗传咨询中的{概率推断}'],
+      ],
+      ev: [[0.8, 'pop'], [5.0, 'tick'], [9.4, 'tick'], [13.8, 'tick'], [18.4, 'ding', .6], [27.2, 'whoosh', .4], [31.8, 'success'], [36.4, 'tick'], [45.2, 'chime']],
+      draw(ctx, u, t) {
+        const a = seg(t, .4, 1.2);
+        if (t < 4.8) {
+          txt(ctx, '白化病', 960, 380, { size: 64, bold: true, alpha: vis(t, .4, 4.8) });
+          fml(ctx, '\\text{致病基因 }' + swcGtFml('a') + '\\text{（隐性），位于常染色体上}', 960, 500, { size: 40, align: 'center', alpha: vis(t, .8, 4.8) });
+          txt(ctx, '患者基因型：aa', 960, 600, { size: 36, bold: true, color: C.orange, alpha: vis(t, 1.4, 4.8) });
+          return;
+        }
+        const lab = {}, labColor = {}, hl = {};
+        if (t > 4.8) { lab.II1 = swcGtFml('aa'); lab.II4 = swcGtFml('aa'); if (t < 9.2) { hl.II1 = C.orange; hl.II4 = C.orange; } }
+        if (t > 9.2) { ['I1', 'I2', 'I3', 'I4'].forEach(id => { lab[id] = swcGtFml('Aa'); if (t < 13.6) hl[id] = C.blue; }); }
+        if (t > 13.6) { lab.II2 = t > 18.2 ? `${s77Fr(2, 3)}\\,${swcGtFml('Aa')}` : '?'; if (t < 22.8) hl.II2 = C.purple; }
+        if (t > 22.8) { lab.II3 = `${s77Fr(2, 3)}\\,${swcGtFml('Aa')}`; if (t < 27) hl.II3 = C.purple; }
+        pdgDraw(ctx, S77_PED, { y0: 240, dy: 220, s: 56, lab, labColor, hl, genX: 110, alpha: seg(t, 4.8, 5.6) });
+        txt(ctx, '丈夫', 430, 560, { size: 26, bold: true, color: C.blue, alpha: seg(t, 4.8, 5.6) * (t > 13.6 ? 0 : 1) });
+        txt(ctx, '妻子', 650, 560, { size: 26, bold: true, color: C.purple, alpha: seg(t, 4.8, 5.6) * (t > 22.8 ? 0 : 1) });
+        // 夫妇的孩子
+        const b = seg(t, 5.6, 6.4);
+        line(ctx, 458, 460, 622, 460, { color: C.ink, w: 4, alpha: b });
+        line(ctx, 540, 460, 540, 640, { color: C.ink, w: 4, alpha: b });
+        tag(ctx, '孩子：患病概率？', 540, 680, { color: C.red, size: 28, alpha: b });
+        // 图例
+        const L = seg(t, 5.6, 6.4);
+        pdgSymbol(ctx, 150, 810, { sex: 'M', s: 36, alpha: L }); txt(ctx, '正常男性', 180, 810, { size: 26, align: 'left', alpha: L });
+        pdgSymbol(ctx, 350, 810, { sex: 'F', s: 36, alpha: L }); txt(ctx, '正常女性', 380, 810, { size: 26, align: 'left', alpha: L });
+        pdgSymbol(ctx, 550, 810, { sex: 'M', s: 36, aff: true, alpha: L }); txt(ctx, '患病男性', 580, 810, { size: 26, align: 'left', alpha: L });
+        // 右：推算
+        const X = 1000, BX = 1060, BW = 720;
+        if (t > 13.6) {
+          const c = seg(t, 13.6, 14.4);
+          fml(ctx, '\\text{丈夫的父母 }' + swcGtFml('Aa') + '\\times ' + swcGtFml('Aa') + '\\text{ 的子女}', 1420, 170, { size: 34, align: 'center', alpha: c });
+          dihyBar(ctx, BX, 220, BW, 76, S77_BAR3, { k: c, size: 38 });
+          if (t > 18.2) {
+            const d = seg(t, 18.2, 19.0);
+            rect(ctx, BX + BW * .75, 220, BW * .25, 76, { fill: '#FFFFFF', color: null, alpha: d * .7 });
+            okMark(ctx, BX + BW * .875, 258, false, { r: 26, alpha: d });
+            txt(ctx, '丈夫正常 → 排除 aa', BX + BW * .875, 330, { size: 26, bold: true, color: C.red, alpha: d });
+            fml(ctx, swcGtFml('AA') + ':' + swcGtFml('Aa') + '=1:2', 1240, 330, { size: 36, align: 'center', alpha: d });
+            fml(ctx, '\\text{丈夫是 }' + swcGtFml('Aa') + '\\text{ 的概率}=' + s77Fr(2, 3), 1420, 420, { size: 40, align: 'center', color: C.blue, alpha: seg(t, 19.4, 20.2) });
+          }
+          if (t > 22.8) fml(ctx, '\\text{妻子是 }' + swcGtFml('Aa') + '\\text{ 的概率}=' + s77Fr(2, 3), 1420, 510, { size: 40, align: 'center', color: C.purple, alpha: seg(t, 22.8, 23.6) });
+        }
+        if (t > 27.0) {
+          const src = `{${s77Fr(2, 3)}}{\\times}{${s77Fr(2, 3)}}{\\times}{${s77Fr(1, 4)}}{=}{${s77Fr(1, 9)}}`;
+          const show = lerp(0, fmlCount(src), seg(t, 27.4, 33.0));
+          const F = fml(ctx, src, 1420, 630, { size: 56, align: 'center', show });
+          [['丈夫 Aa', 0, C.blue], ['妻子 Aa', 2, C.purple], ['孩子 aa', 4, C.orange]].forEach(([s, i, col]) => {
+            if (show > i + .5 && F && F.items && F.items[i]) txt(ctx, s, F.items[i].cx != null ? F.items[i].cx : F.items[i].x + F.items[i].w / 2, 712, { size: 26, bold: true, color: col });
+          });
+        }
+        if (t > 36.2) {
+          note(ctx, '随机种子 77（未挑选）');
+          const d = seg(t, 36.2, 37.2), f = S77_FSIM.aff / S77_FSIM.n;
+          txt(ctx, `模拟 ${S77_FSIM.n} 个家庭：患病孩子 ${S77_FSIM.aff} 个（${S77_FPCT}%）`, 1420, 770, { size: 28, bold: true, alpha: d });
+          dihyBar(ctx, BX, 805, BW, 44, [{ v: f * d, fill: C.orangeL }, { v: 1 - f * d, fill: '#FFFFFF' }], { ticks: [1 / 9] });
+          txt(ctx, '红色虚线：理论 1/9', BX + BW, 878, { size: 26, color: C.red, align: 'right', alpha: d });
+        }
+        if (t > 45.0) hlBox(ctx, 1150, 570, 540, 120, { color: C.red, w: 5, alpha: seg(t, 45, 45.6) });
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 38,
+      caps: [
+        [0.6, 4.8, '错误一：正常的丈夫是 Aa 的概率为 1/2？'],
+        [5.0, 9.6, '他表现正常，aa 已被排除，应为 {2/3}'],
+        [9.8, 14.2, '错误二：如果这对夫妇已生了一个患病孩子'],
+        [14.4, 18.8, '再生一个，患病概率还是 1/9 吗？'],
+        [19.0, 23.8, '双方已确定都是 Aa，再生患病概率为 {1/4}'],
+        [24.0, 28.4, '错误三：「患病男孩」和「男孩患病」一样吗？'],
+        [28.6, 33.0, '生一个患病男孩：1/9 × 1/2 = {1/18}'],
+        [33.2, 37.6, '已知是男孩，他患病的概率仍为 {1/9}'],
+      ],
+      ev: [[0.8, 'pop'], [5.2, 'tick'], [10.0, 'pop'], [19.2, 'ding', .6], [24.2, 'pop'], [28.8, 'tick'], [33.4, 'ding', .6]],
+      draw(ctx, u, t) {
+        if (t < 9.8) {
+          const A = vis(t, 0, 9.8);
+          s77Err(ctx, '错误一', { alpha: A });
+          txt(ctx, '表现正常的丈夫，是 Aa 的概率为 1/2？', 960, 210, { size: 44, bold: true, alpha: A });
+          const b = seg(t, 1.0, 1.8) * A;
+          card(ctx, 140, 300, 780, 470, { title: '错误：在全部子女中算', titleFill: C.redL, alpha: b });
+          dihyBar(ctx, 190, 420, 680, 76, S77_BAR3, { size: 38, alpha: b });
+          fml(ctx, swcGtFml('Aa') + '\\text{ 占 }' + s77Fr(2, 4) + '=' + s77Fr(1, 2), 530, 620, { size: 48, align: 'center', alpha: b });
+          okMark(ctx, 840, 620, false, { r: 26, alpha: b });
+          const c = seg(t, 5.0, 5.8) * A;
+          card(ctx, 1000, 300, 780, 470, { title: '正确：只在正常个体中算', titleFill: C.greenL, alpha: c });
+          dihyBar(ctx, 1050, 420, 680, 76, [{ v: 1 / 3, fill: C.blueL, text: swcGtFml('AA') }, { v: 2 / 3, fill: C.tealL, text: swcGtFml('Aa') }], { size: 38, alpha: c });
+          fml(ctx, swcGtFml('Aa') + '\\text{ 占 }' + s77Fr(2, 3), 1390, 620, { size: 48, align: 'center', alpha: c });
+          okMark(ctx, 1700, 620, true, { r: 26, alpha: c });
+          return;
+        }
+        if (t < 24.0) {
+          const A = vis(t, 9.8, 24.0);
+          s77Err(ctx, '错误二', { alpha: A });
+          txt(ctx, '已生一个患病孩子，再生一个患病概率还是 1/9？', 960, 210, { size: 42, bold: true, alpha: A });
+          const b = seg(t, 10.2, 11.0) * A;
+          card(ctx, 140, 300, 780, 470, { title: '生第一个孩子之前', titleFill: C.grayL, alpha: b });
+          txt(ctx, '双方是不是 Aa 都不确定', 530, 420, { size: 32, alpha: b });
+          fml(ctx, `${s77Fr(2, 3)}\\times${s77Fr(2, 3)}\\times${s77Fr(1, 4)}=${s77Fr(1, 9)}`, 530, 560, { size: 48, align: 'center', alpha: b });
+          const c = seg(t, 19.0, 19.8) * A;
+          card(ctx, 1000, 300, 780, 470, { title: '已生了一个患病孩子（aa）', titleFill: C.orangeL, alpha: c });
+          fml(ctx, '\\text{双方都已确定是 }' + swcGtFml('Aa'), 1390, 420, { size: 36, align: 'center', alpha: c });
+          fml(ctx, `1\\times1\\times${s77Fr(1, 4)}=${s77Fr(1, 4)}`, 1390, 560, { size: 48, align: 'center', color: C.red, alpha: c });
+          txt(ctx, '每生一胎都是 1/4，与前一胎无关', 1390, 690, { size: 28, color: C.sub, alpha: c });
+          if (t > 14.4 && t < 19.0) txt(ctx, '？', 1390, 520, { size: 96, bold: true, color: C.red, alpha: vis(t, 14.4, 19.0) });
+          return;
+        }
+        const A = seg(t, 24.0, 24.8);
+        s77Err(ctx, '错误三', { alpha: A });
+        txt(ctx, '「患病男孩」与「男孩患病」一样吗？', 960, 210, { size: 44, bold: true, alpha: A });
+        txt(ctx, '（第一胎；白化病基因在常染色体上，与性别无关）', 960, 270, { size: 28, color: C.sub, alpha: A });
+        const b = seg(t, 28.6, 29.4);
+        card(ctx, 140, 330, 780, 440, { title: '生一个患病男孩', titleFill: C.purpleL, alpha: b });
+        txt(ctx, '既要患病，又要是男孩', 530, 450, { size: 32, alpha: b });
+        fml(ctx, `${s77Fr(1, 9)}\\times${s77Fr(1, 2)}=${s77Fr(1, 18)}`, 530, 590, { size: 52, align: 'center', color: C.purple, alpha: b });
+        const c = seg(t, 33.2, 34.0);
+        card(ctx, 1000, 330, 780, 440, { title: '男孩患病', titleFill: C.blueL, alpha: c });
+        txt(ctx, '已经知道是男孩，只问是否患病', 1390, 450, { size: 32, alpha: c });
+        fml(ctx, s77Fr(1, 9), 1390, 590, { size: 52, align: 'center', color: C.blue, alpha: c });
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 20,
+      caps: [
+        [0.6, 4.6, '独立事件同时发生用{乘法}，互斥事件用{加法}'],
+        [4.8, 9.0, '多对基因：先{拆开}每一对，再{组合}相乘'],
+        [9.2, 13.6, '杂交育种：杂交、自交、筛选，直到不再分离'],
+        [13.8, 19.4, '遗传咨询：先推亲代基因型的概率，再相乘'],
+      ],
+      ev: [[0.8, 'chime'], [14.0, 'success']],
+      draw(ctx, u, t) {
+        title(ctx, '孟德尔遗传规律的应用', 960, 170, { size: 64, color: C.blue, alpha: seg(t, .3, 1) });
+        const rows = [
+          ['概率：独立事件同时发生{相乘}，互斥事件{相加}', 0.6, C.blue],
+          ['分离组合法：先按分离定律{拆开}，再{组合}', 4.8, C.purple],
+          ['杂交育种：杂交 → 自交 → 筛选，直到{不再分离}', 9.2, C.green],
+          ['遗传咨询：先推亲代基因型的{概率}，再相乘', 13.8, C.orange],
+        ];
+        rows.forEach(([s, t0, col], i) => {
+          const b = seg(t, t0, t0 + .8); if (b <= 0) return;
+          const y = 310 + i * 130;
+          circle(ctx, 260, y, 30, { fill: col, color: col, w: 3, alpha: b });
+          txt(ctx, String(i + 1), 260, y + 1, { size: 32, bold: true, color: '#FFFFFF', alpha: b });
+          rich(ctx, s, 320, y, { size: 40, align: 'left', hl: col, alpha: b });
+        });
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: '遗传概率计算器', hint: '「分离组合法」：选两个亲本三对基因的组成，看每对拆开后的结果和组合后的答案（右下角逐格核对）；「遗传咨询」：选夫妇双方是 Aa 的概率，点按钮模拟家庭',
+    controls: [
+      { key: 'mode', label: '模式', type: 'select', value: 'split', reset: true, options: [['split', '分离组合法'], ['counsel', '遗传咨询']] },
+      { key: 'a1', label: '甲·A', type: 'select', value: 'Aa', hidden: P => P.mode !== 'split', options: [['AA', 'AA'], ['Aa', 'Aa'], ['aa', 'aa']] },
+      { key: 'b1', label: '甲·B', type: 'select', value: 'Bb', hidden: P => P.mode !== 'split', options: [['BB', 'BB'], ['Bb', 'Bb'], ['bb', 'bb']] },
+      { key: 'd1', label: '甲·D', type: 'select', value: 'Dd', hidden: P => P.mode !== 'split', options: [['DD', 'DD'], ['Dd', 'Dd'], ['dd', 'dd']] },
+      { key: 'a2', label: '乙·A', type: 'select', value: 'Aa', hidden: P => P.mode !== 'split', options: [['AA', 'AA'], ['Aa', 'Aa'], ['aa', 'aa']] },
+      { key: 'b2', label: '乙·B', type: 'select', value: 'bb', hidden: P => P.mode !== 'split', options: [['BB', 'BB'], ['Bb', 'Bb'], ['bb', 'bb']] },
+      { key: 'd2', label: '乙·D', type: 'select', value: 'Dd', hidden: P => P.mode !== 'split', options: [['DD', 'DD'], ['Dd', 'Dd'], ['dd', 'dd']] },
+      { key: 'h', label: '丈夫', type: 'select', value: 'p23', reset: true, hidden: P => P.mode !== 'counsel', options: S77_SB_OPTS },
+      { key: 'w', label: '妻子', type: 'select', value: 'p23', reset: true, hidden: P => P.mode !== 'counsel', options: S77_SB_OPTS },
+      { key: 'seed', label: '随机种子', min: 1, max: 99, step: 1, value: 77, reset: true, hidden: P => P.mode !== 'counsel', fmt: v => String(v) },
+    ],
+    buttons: [
+      { label: '模拟 1000 个家庭', hidden: P => P.mode !== 'counsel', action(P, S) { s77Fam(P, S, 1000); return S; } },
+      { label: '再模拟 10000 个', hidden: P => P.mode !== 'counsel', action(P, S) { s77Fam(P, S, 10000); return S; } },
+    ],
+    init(P) { return { r: rng(P.seed || 77), n: 0, aff: 0, both: 0 }; },
+    draw(ctx, P, S) { if (P.mode === 'counsel') s77SbCounsel(ctx, P, S); else s77SbSplit(ctx, P); },
+  },
+};
+
+// 长方形格子的棋盘格（三对基因时格内要写 6 个字母，方格放不下）。行 = S77_X.gm，列 = S77_X.gf
+function s77Grid(ctx, x, y, cw, ch, o = {}) {
+  const gm = S77_X.gm, gf = S77_X.gf, al = o.alpha == null ? 1 : o.alpha, K = o.k == null ? 1e9 : o.k, hl = o.hl || [];
+  const x0 = x + cw, y0 = y + ch;
+  ctx.save(); ctx.globalAlpha *= al;
+  rect(ctx, x, y, cw, ch, { fill: C.grayL, color: C.gray, w: 3 }); line(ctx, x, y, x + cw, y + ch, { color: C.gray, w: 2 });
+  gf.forEach((g, j) => rect(ctx, x0 + cw * j, y, cw, ch, { fill: C.grayL, color: C.gray, w: 3 }));
+  gm.forEach((g, i) => rect(ctx, x, y0 + ch * i, cw, ch, { fill: C.grayL, color: C.gray, w: 3 }));
+  ctx.restore();
+  gf.forEach((g, j) => fml(ctx, swcGtFml(g), x0 + cw * (j + .5), y + ch / 2, { size: 32, align: 'center', alpha: al }));
+  gm.forEach((g, i) => fml(ctx, swcGtFml(g), x + cw / 2, y0 + ch * (i + .5), { size: 32, align: 'center', alpha: al }));
+  gm.forEach((a, i) => gf.forEach((b, j) => {
+    const kk = clamp(K - (i * gf.length + j)); if (kk <= 0) return;
+    const gt = S77_X.cells[i][j], st = o.style(dihyPheno(gt)), cx = x0 + cw * j, cy = y0 + ch * i;
+    rect(ctx, cx, cy, cw, ch, { fill: o.fill ? st.fill : '#FFFFFF', color: C.gray, w: 3, alpha: kk * al });
+  }));
+  hl.forEach(([i, j]) => { if (clamp(K - (i * gf.length + j)) > 0) hlBox(ctx, x0 + cw * j + 4, y0 + ch * i + 4, cw - 8, ch - 8, { color: o.hlColor || C.red, w: 5, alpha: al }); });
+  gm.forEach((a, i) => gf.forEach((b, j) => {
+    const kk = clamp(K - (i * gf.length + j)); if (kk <= 0) return;
+    fml(ctx, S77_X.cells[i][j], x0 + cw * (j + .5), y0 + ch * (i + .5), { size: 24, align: 'center', alpha: kk * al });
+  }));
+}
+
+/* ---------- 沙盒函数 ---------- */
+function s77Gcd(a, b) { return b ? s77Gcd(b, a % b) : a; }
+function s77Red(n, d) { if (n === 0) return [0, 1]; const g = s77Gcd(n, d); return [n / g, d / g]; }
+const s77FrS = ([n, d]) => n === 0 ? '0' : d === 1 ? String(n) : s77Fr(n, d);
+function s77Fam(P, S, k) {
+  const ph = S77_SB_P[P.h], pw = S77_SB_P[P.w];
+  for (let i = 0; i < k && S.n < 200000; i++) {
+    const h = S.r() < ph[0] / ph[1], w = S.r() < pw[0] / pw[1];
+    S.n++;
+    if (h && w) { S.both++; if (S.r() < .5 && S.r() < .5) S.aff++; }
+  }
+}
+function s77SbSplit(ctx, P) {
+  const p1 = P.a1 + P.b1 + P.d1, p2 = P.a2 + P.b2 + P.d2;
+  fml(ctx, '\\text{甲 }' + swcGtFml(p1) + '\\quad\\times\\quad\\text{乙 }' + swcGtFml(p2), 960, 130, { size: 50, align: 'center' });
+  const cols = [C.purple, C.teal, C.green], L = ['a', 'b', 'd'];
+  const per = [0, 1, 2].map(i => {
+    const g1 = p1.substr(i * 2, 2), g2 = p2.substr(i * 2, 2), cr = dihyCross(g1, g2);
+    const rr = L[i] + L[i];
+    const nRec = (cr.geno.find(g => g.gt === rr) || { n: 0 }).n, nDom = cr.total - nRec;
+    const rat = dihyRatio(cr.geno.map(g => g.n));
+    return { g1, g2, cr, rec: s77Red(nRec, cr.total), dom: s77Red(nDom, cr.total), ratio: cr.geno.map((g, j) => `${rat[j]}\\,${g.gt}`).join(':'), rr };
+  });
+  per.forEach((q, i) => {
+    const x = 130 + i * 570, col = cols[i];
+    rect(ctx, x, 190, 520, 360, { fill: '#FFFFFF', color: col, w: 4, r: 16 });
+    fml(ctx, swcGtFml(q.g1) + '\\times ' + swcGtFml(q.g2), x + 260, 245, { size: 44, align: 'center' });
+    fml(ctx, q.ratio, x + 260, 320, { size: 36, align: 'center' });
+    txt(ctx, `基因型 ${q.cr.geno.length} 种，表型 ${q.cr.pheno.length} 种`, x + 260, 390, { size: 30 });
+    fml(ctx, `${q.rr}\\text{ 占 }${s77FrS(q.rec)}`, x + 260, 460, { size: 38, align: 'center', color: col });
+    fml(ctx, `\\text{显性表型占 }${s77FrS(q.dom)}`, x + 260, 520, { size: 34, align: 'center', color: C.sub });
+  });
+  const mul = f => { let n = 1, d = 1; per.forEach(q => { n *= f(q)[0]; d *= f(q)[1]; }); return s77Red(n, d); };
+  const ng = per.map(q => q.cr.geno.length), np = per.map(q => q.cr.pheno.length);
+  const G = ng.reduce((s, v) => s * v, 1), Ph = np.reduce((s, v) => s * v, 1);
+  const R = mul(q => q.rec), D = mul(q => q.dom);
+  const cc = (v, i) => `\\c{${['purple', 'teal', 'green'][i]}}{${v}}`;
+  fml(ctx, `\\text{基因型}=${ng.map(cc).join('\\times')}=${G}\\text{ 种}`, 130, 620, { size: 38 });
+  fml(ctx, `\\text{表型}=${np.map(cc).join('\\times')}=${Ph}\\text{ 种}`, 130, 690, { size: 38 });
+  fml(ctx, `aabbdd=${per.map((q, i) => `\\c{${['purple', 'teal', 'green'][i]}}{${s77FrS(q.rec)}}`).join('\\times')}=${s77FrS(R)}`, 130, 775, { size: 38 });
+  fml(ctx, `\\text{三对全显性表型}=${per.map((q, i) => `\\c{${['purple', 'teal', 'green'][i]}}{${s77FrS(q.dom)}}`).join('\\times')}=${s77FrS(D)}`, 130, 860, { size: 38 });
+  // 逐格核对
+  const X = dihyCross(p1, p2);
+  const nR = (X.geno.find(g => g.gt === 'aabbdd') || { n: 0 }).n, nD = (X.pheno.find(p => p.key === 'ABD') || { n: 0 }).n;
+  const ok = X.geno.length === G && X.pheno.length === Ph && s77FrS(s77Red(nR, X.total)) === s77FrS(R) && s77FrS(s77Red(nD, X.total)) === s77FrS(D);
+  rect(ctx, 1250, 600, 560, 290, { fill: C.grayL, color: C.gray, w: 3, r: 14 });
+  txt(ctx, '棋盘格逐格核对', 1530, 640, { size: 30, bold: true });
+  txt(ctx, `配子 ${X.gm.length} 种 × ${X.gf.length} 种 = ${X.total} 格`, 1530, 695, { size: 28 });
+  txt(ctx, `基因型 ${X.geno.length} 种，表型 ${X.pheno.length} 种`, 1530, 745, { size: 28 });
+  txt(ctx, `全隐性 ${nR} 格，三对全显性 ${nD} 格`, 1530, 795, { size: 28 });
+  okMark(ctx, 1340, 850, ok, { r: 20 });
+  txt(ctx, ok ? '与分离组合法一致' : '不一致（请报告）', 1370, 850, { size: 28, bold: true, align: 'left', color: ok ? C.green : C.red });
+}
+function s77SbCounsel(ctx, P, S) {
+  const ph = S77_SB_P[P.h], pw = S77_SB_P[P.w];
+  const th = s77Red(ph[0] * pw[0], ph[1] * pw[1] * 4);
+  person(ctx, 300, 520, { h: 280, color: C.blue });
+  person(ctx, 560, 520, { h: 260, color: C.purple, dir: -1 });
+  txt(ctx, '丈夫', 300, 560, { size: 28, bold: true, color: C.blue });
+  txt(ctx, '妻子', 560, 560, { size: 28, bold: true, color: C.purple });
+  fml(ctx, '\\text{是 }' + swcGtFml('Aa') + '\\text{：}' + s77FrS(s77Red(ph[0], ph[1])), 300, 630, { size: 36, align: 'center', color: C.blue });
+  fml(ctx, '\\text{是 }' + swcGtFml('Aa') + '\\text{：}' + s77FrS(s77Red(pw[0], pw[1])), 560, 630, { size: 36, align: 'center', color: C.purple });
+  txt(ctx, '（双方都表现正常，白化病为常染色体隐性遗传）', 430, 170, { size: 26, color: C.sub });
+  const src = `\\text{孩子患病}=${s77FrS(s77Red(ph[0], ph[1]))}\\times${s77FrS(s77Red(pw[0], pw[1]))}\\times${s77Fr(1, 4)}=${s77FrS(th)}`;
+  fml(ctx, src, 430, 770, { size: 44, align: 'center' });
+  const X = 960, BX = 1000, BW = 800, f = S.n ? S.aff / S.n : 0, thv = th[0] / th[1];
+  txt(ctx, '模拟结果', X, 200, { size: 32, bold: true, align: 'left' });
+  readout(ctx, '已模拟家庭', String(S.n), X, 280, { minW: 380, size: 28 });
+  readout(ctx, '双方都是 Aa', String(S.both), X + 420, 280, { minW: 380, size: 28 });
+  readout(ctx, '患病孩子', String(S.aff), X, 370, { minW: 380, size: 28 });
+  readout(ctx, '患病频率', S.n ? fmtFixed(f * 100, 2) + '%' : '—', X + 420, 370, { minW: 380, size: 28 });
+  rect(ctx, BX, 470, BW, 60, { fill: '#FFFFFF', color: C.ink, w: 3 });
+  if (f > 0) rect(ctx, BX, 470, BW * Math.min(1, f / .3), 60, { fill: C.orangeL, color: C.orange, w: 3 });
+  if (thv > 0) line(ctx, BX + BW * Math.min(1, thv / .3), 455, BX + BW * Math.min(1, thv / .3), 545, { color: C.red, w: 3, dash: [8, 6] });
+  txt(ctx, '0', BX, 570, { size: 26, font: 'math' }); txt(ctx, '30%', BX + BW, 570, { size: 26, font: 'math' });
+  txt(ctx, `红色虚线：理论值 ${fmtFixed(thv * 100, 2)}%`, BX + BW, 620, { size: 26, color: C.red, align: 'right' });
+  if (S.n === 0) txt(ctx, '点「模拟 1000 个家庭」开始', BX + BW / 2, 720, { size: 30, bold: true, color: C.teal });
+  else txt(ctx, '模拟次数越多，频率越接近理论值', BX + BW / 2, 720, { size: 28, color: C.sub });
+}
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

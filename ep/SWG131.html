@@ -1,0 +1,584 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>人脑的高级功能 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG131 人脑的高级功能（高中生物学 · 选择性必修1）
+ * 结构：问题引入 → 大脑皮层的高级功能 → 言语区 W/V/S/H → 例子检验 → 学习与记忆（四个阶段）
+ *       → 短时记忆与长时记忆 → 情绪 → 常见错误 → 小结
+ * 言语区、记忆的物质基础只讲教材层面；情绪部分不涉及诊断与用药。 */
+
+/* ---------- 言语区受损后的表现（教材层面） ---------- */
+const S131_TASKS = [
+  ['hearS', '听见声音', 'hear'], ['hear', '听懂话', 'hear'], ['speak', '讲话', 'speak'],
+  ['see', '看见东西', 'read'], ['read', '看懂文字', 'read'], ['write', '写字', 'write'],
+];
+const S131_LOSS = { none: [], W: ['write'], V: ['read'], S: ['speak'], H: ['hear'], vis: ['see', 'read'], aud: ['hearS', 'hear'] };
+const S131_WHY = {
+  none: '各区正常：听、说、读、写都能完成',
+  W: 'W 区受损：不能写字（手的活动正常）',
+  V: 'V 区受损：看得见字，却看不懂文字',
+  S: 'S 区受损：能听懂、看懂、写字，不能讲话',
+  H: 'H 区受损：听得见声音，却听不懂话',
+  vis: '视觉中枢受损：看不见，自然也读不了字',
+  aud: '听觉中枢受损：听不见，自然也听不懂',
+};
+const S131_NAME = { none: '无', W: 'W 区', V: 'V 区', S: 'S 区', H: 'H 区', vis: '视觉中枢', aud: '听觉中枢' };
+const s131Ok = (dmg, key) => !(S131_LOSS[dmg] || []).includes(key);
+
+/* 猜一猜的病例顺序（固定种子打乱） */
+const S131_QUIZ = (() => { const a = ['S', 'H', 'W', 'V', 'vis', 'aud'], r = rng(131); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; })();
+
+/* ---------- 第 5 段：记忆过程里的「信息点」（示意） ---------- */
+const S131_MG = swg131MemGeo({ x: 120, y: 380, w: 1680, bw: 300, bh: 180 });
+const S131_DOTS = (() => {
+  const r = rng(1312), N = 24, out = [];
+  // fate：最远到第几个方框（0 感觉性记忆 … 3 第三级记忆）：2 个到第三级、2 个停在第二级、5 个停在第一级、15 个很快消失
+  const fates = []; for (let i = 0; i < N; i++) fates.push(0);
+  [2, 5, 8, 11, 14, 17, 19, 21, 23].forEach(i => { fates[i] = 1; });
+  [5, 11, 17, 21].forEach(i => { fates[i] = 2; });
+  [11, 21].forEach(i => { fates[i] = 3; });
+  for (let i = 0; i < N; i++) {
+    const pos = S131_MG.box.map(b => [b.x + 34 + r() * (b.w - 68), b.cy + 22 + r() * 52]);
+    out.push({ fate: fates[i], pos, y0: 300 + r() * 160, tIn: 27.2 + i * .12, col: [C.blue, C.orange, C.green, C.purple][i % 4] });
+  }
+  return out;
+})();
+const S131_TMOVE = [31.8, 36.2, 40.6];   // 从第 j 个方框转入下一个（或遗忘）的时刻
+function s131DotAt(d, t) {
+  if (t < d.tIn) return null;
+  let p = lerp2([30, d.y0], d.pos[0], seg(t, d.tIn, d.tIn + .7)), a = seg(t, d.tIn, d.tIn + .3);
+  for (let j = 0; j < 3; j++) {
+    const t0 = S131_TMOVE[j] + (d.tIn - 27.2) * .3;
+    if (t < t0) break;
+    if (d.fate > j) p = lerp2(d.pos[j], d.pos[j + 1], seg(t, t0, t0 + 1.1));
+    else { const k = seg(t, t0, t0 + 1.2); p = [d.pos[j][0], d.pos[j][1] + 90 * k]; a *= 1 - k; break; }
+  }
+  return { p, a };
+}
+
+/* ---------- 共用小部件 ---------- */
+function s131Face(ctx, x, y, r, mood, o = {}) {
+  const col = o.color || C.ink, a = o.alpha == null ? 1 : o.alpha; if (a <= 0) return;
+  ctx.save(); ctx.globalAlpha *= a;
+  circle(ctx, x, y, r, { fill: o.fill || '#FFFFFF', color: col, w: 4 });
+  dot(ctx, x - r * .35, y - r * .2, Math.max(3.5, r * .09), { fill: col });
+  dot(ctx, x + r * .35, y - r * .2, Math.max(3.5, r * .09), { fill: col });
+  ctx.beginPath(); ctx.lineWidth = 4; ctx.strokeStyle = col; ctx.lineCap = 'round';
+  if (mood > 0) ctx.arc(x, y + r * .05, r * .45, .2 * Math.PI, .8 * Math.PI);
+  else if (mood < 0) ctx.arc(x, y + r * .62, r * .4, 1.2 * Math.PI, 1.8 * Math.PI);
+  else { ctx.moveTo(x - r * .35, y + r * .35); ctx.lineTo(x + r * .35, y + r * .35); }
+  ctx.stroke();
+  ctx.restore();
+}
+/* 言语区一行：字母圆 + 图标 + 功能 + 英文提示 */
+const S131_ROWS = [
+  ['W', 'write', '书写（写字）', 'Write'],
+  ['V', 'read', '看懂文字', 'Visual'],
+  ['S', 'speak', '讲话', 'Speak'],
+  ['H', 'hear', '听懂话', 'Hear'],
+];
+function s131AreaRow(ctx, i, x, y, o = {}) {
+  const [L, ic, fn, en] = S131_ROWS[i], col = C[SWG131_AREA[L].col], a = o.alpha == null ? 1 : o.alpha;
+  if (a <= 0) return;
+  ctx.save(); ctx.globalAlpha *= a;
+  rect(ctx, x, y - 55, 720, 110, { fill: '#FFFFFF', color: o.hl ? col : '#AEB5BF', w: o.hl ? 5 : 3, r: 16 });
+  circle(ctx, x + 60, y, 36, { fill: C[SWG131_AREA[L].col + 'L'], color: col, w: 4 });
+  txt(ctx, L, x + 60, y + 1, { size: 40, bold: true, color: col });
+  swg131Icon(ctx, ic, x + 160, y, 76, { off: o.off });
+  txt(ctx, fn, x + 230, y, { size: 40, bold: true, color: C.ink, align: 'left' });
+  if (o.en) txt(ctx, en, x + 520, y, { size: 30, color: C.sub, align: 'left', alpha: o.en });
+  ctx.restore();
+  if (o.mark === 1) checkMark(ctx, x + 660, y, 44, { k: o.markK == null ? 1 : o.markK, alpha: a });
+  if (o.mark === -1) crossMark(ctx, x + 660, y, 44, { alpha: a * (o.markK == null ? 1 : o.markK) });
+}
+/* 一张「错误 / 正确」对照卡 */
+function s131Myth(ctx, y, wrong, right, kw, kr) {
+  if (kw > 0) {
+    rect(ctx, 120, y - 92, 760, 184, { fill: C.redL, color: C.red, w: 4, r: 18, alpha: kw });
+    crossMark(ctx, 180, y, 40, { alpha: kw });
+    lines(ctx, wrong, 240, y - (wrong.length - 1) * 26, { size: 36, color: C.ink, lh: 52, alpha: kw, align: 'left' });
+  }
+  if (kr > 0) {
+    rect(ctx, 960, y - 92, 840, 184, { fill: C.greenL, color: C.green, w: 4, r: 18, alpha: kr });
+    checkMark(ctx, 1020, y, 40, { alpha: kr });
+    lines(ctx, right, 1080, y - (right.length - 1) * 26, { size: 36, color: C.ink, lh: 52, alpha: kr, align: 'left' });
+    arrow(ctx, 890, y, 950, y, { color: C.green, w: 5, alpha: kr });
+  }
+}
+/* 一周心情曲线（示意） */
+const S131_MOOD = [0.1, -0.15, -0.8, 0.05, 0.85, 0.45, 0.25];
+const S131_MOODPTS = swcSmooth(S131_MOOD.map((v, i) => [300 + i * 210, 330 - v * 140]), 10);
+
+const EPISODE = {
+  id: 'SWG131', title: '人脑的高级功能', subtitle: '语言、学习与记忆、情绪',
+  subject: '生物学', stage: '高中', grade: '高二·选择性必修1', outline: 'SWG-14.6',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）·选择性必修 1 稳态与调节 1.3：神经调节——举例说明大脑皮层具有语言、学习与记忆、情绪等高级功能（要点摘要，子条目编号待核）',
+  music: { seed: 131 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 22,
+      caps: [
+        [0.6, 4.4, '上课时，你{听}老师讲、举手{说}答案'],
+        [4.6, 8.6, '翻开课本{读}，在本子上{写}笔记'],
+        [8.8, 12.8, '下课前，你{记住}了一个新概念'],
+        [13.0, 16.8, '考试前，你也许会有点{紧张}'],
+        [17.0, 21.4, '这些都离不开{大脑皮层}的高级功能'],
+      ],
+      ev: [[0.9, 'pop'], [4.8, 'pop'], [9.0, 'pop'], [13.2, 'pop'], [17.2, 'chime']],
+      draw(ctx, u, t) {
+        const dimK = 1 - .8 * seg(t, 17.0, 17.8);
+        ctx.save(); ctx.globalAlpha = dimK;
+        const cards = [['hear', '听讲解', .8], ['speak', '说答案', 2.6], ['read', '读课本', 4.8], ['write', '写笔记', 6.6]];
+        cards.forEach(([ic, s, t0], i) => {
+          const a = seg(t, t0, t0 + .7); if (a <= 0) return;
+          const x = 220 + i * 380;
+          card(ctx, x, 150, 340, 300, { alpha: a });
+          swg131Icon(ctx, ic, x + 170, 270, 120, { alpha: a });
+          txt(ctx, s, x + 170, 395, { size: 42, bold: true, alpha: a });
+        });
+        const a5 = seg(t, 8.8, 9.6);
+        if (a5 > 0) {
+          card(ctx, 220, 500, 720, 280, { alpha: a5 });
+          // 一张写着新概念的卡片 + 对勾
+          rect(ctx, 290, 560, 260, 160, { fill: C.purpleL, color: C.purple, w: 4, r: 12, alpha: a5 });
+          txt(ctx, '新概念', 420, 640, { size: 40, bold: true, color: C.purple, alpha: a5 });
+          checkMark(ctx, 600, 640, 48, { k: seg(t, 10, 11), alpha: a5 });
+          txt(ctx, '记住了', 780, 640, { size: 42, bold: true, alpha: a5 });
+        }
+        const a6 = seg(t, 13.0, 13.8);
+        if (a6 > 0) {
+          card(ctx, 980, 500, 720, 280, { alpha: a6 });
+          s131Face(ctx, 1120, 640, 70, -1, { color: C.blue, fill: C.blueL, alpha: a6 });
+          txt(ctx, '考前有点紧张', 1420, 640, { size: 42, bold: true, alpha: a6 });
+        }
+        ctx.restore();
+        if (t > 17.0) {
+          const a = seg(t, 17.0, 17.8);
+          rect(ctx, 460, 360, 1000, 220, { fill: '#FFFFFF', color: C.purple, w: 5, r: 20, alpha: a });
+          title(ctx, '人脑的{高级功能}', 960, 440, { size: 68, hl: C.purple, alpha: a });
+          txt(ctx, '语言 · 学习与记忆 · 情绪', 960, 520, { size: 38, color: C.sub, alpha: a });
+        }
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '大脑皮层的高级功能', dur: 23,
+      caps: [
+        [0.6, 4.6, '大脑皮层是整个神经系统{最高级}的部位'],
+        [4.8, 9.2, '它能感知外部世界，控制机体的反射活动'],
+        [9.4, 13.6, '还具有{语言、学习和记忆}等高级功能'],
+        [13.8, 17.8, '{情绪}也是大脑的高级功能之一'],
+        [18.0, 22.2, '其中，{语言}功能是人脑特有的'],
+      ],
+      ev: [[1.0, 'pop'], [5.0, 'tick'], [9.6, 'ding', .6], [18.2, 'chime']],
+      draw(ctx, u, t) {
+        const kb = seg(t, .3, 1.3), ka = seg(t, 4.8, 6.0);
+        swg131LeftBrain(ctx, 640, 470, 1, { alpha: kb, areas: ['motor', 'sense', 'vis', 'aud'], k: { motor: ka, sense: ka, vis: ka, aud: ka }, labels: true, labelAt: { vis: [330, 150], aud: [-120, 250] } });
+        if (kb > 0) txt(ctx, '大脑左半球外侧面', 640, 840, { size: 30, color: C.sub, alpha: kb });
+        const items = [['语言', C.green, C.greenL, 9.4, 270], ['学习和记忆', C.purple, C.purpleL, 10.6, 430], ['情绪', C.pink, C.pinkL, 13.8, 590]];
+        items.forEach(([s, col, fill, t0, y]) => {
+          const a = seg(t, t0, t0 + .7); if (a <= 0) return;
+          rect(ctx, 1200, y - 60, 440, 120, { fill, color: col, w: 5, r: 18, alpha: a });
+          txt(ctx, s, 1420, y, { size: 46, bold: true, color: col, alpha: a });
+        });
+        if (t > 9.4) txt(ctx, '高级功能', 1420, 160, { size: 38, bold: true, color: C.ink, alpha: seg(t, 9.4, 10) });
+        if (t > 18.0) {
+          const a = seg(t, 18.0, 18.8);
+          hlBox(ctx, 1186, 196, 468, 148, { color: C.orange, w: 6, alpha: a });
+          tag(ctx, '人脑特有', 1756, 270, { size: 30, color: C.orange, alpha: a });
+        }
+        note(ctx, '（示意）');
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '言语区', dur: 48,
+      caps: [
+        [0.6, 4.6, '言语区在大脑皮层，分为{四个区}'],
+        [4.8, 8.8, '{W 区}与{书写}有关'],
+        [9.0, 13.0, '{V 区}与{看懂文字}有关'],
+        [13.2, 17.2, '{S 区}与{讲话}有关'],
+        [17.4, 21.4, '{H 区}与{听懂话}有关'],
+        [21.6, 25.8, '某个区发生障碍，就会失去相应能力'],
+        [26.0, 30.4, '比如 {S 区}受损：能听懂、能看懂、能写'],
+        [30.6, 33.4, '却{不能讲话}'],
+        [33.6, 38.0, '大多数人主导语言的区域在{左半球}'],
+        [38.2, 42.2, '左半球还主要负责{逻辑思维}'],
+        [42.4, 46.8, '右半球主要负责形象思维，如音乐、绘画'],
+      ],
+      ev: [[5.0, 'pop'], [9.2, 'pop'], [13.4, 'pop'], [17.6, 'pop'], [30.8, 'thud', .6], [33.8, 'whoosh', .5]],
+      draw(ctx, u, t) {
+        const a1 = 1 - seg(t, 33.4, 34.2);
+        if (a1 > 0) {
+          const kA = { W: seg(t, 4.8, 5.6), V: seg(t, 9.0, 9.8), S: seg(t, 13.2, 14.0), H: seg(t, 17.4, 18.2) };
+          const hl = t > 4.8 && t < 21.4 ? ['W', 'V', 'S', 'H'][Math.min(3, Math.floor((t - 4.8) / 4.2))] : null;
+          swg131LeftBrain(ctx, 560, 470, 1, { alpha: seg(t, .3, 1.2) * a1, areas: ['W', 'V', 'S', 'H'], k: kA, hl, dmg: t > 26.0 ? 'S' : null });
+          if (t > .3) txt(ctx, '大脑左半球的言语区（示意）', 560, 840, { size: 30, color: C.sub, alpha: seg(t, .3, 1.2) * a1 });
+          const t0s = [4.8, 9.0, 13.2, 17.4];
+          if (t > 26.0) txt(ctx, 'S 区受损时：', 1100, 150, { size: 40, bold: true, color: C.red, align: 'left', alpha: seg(t, 26, 26.6) * a1 });
+          for (let i = 0; i < 4; i++) {
+            const a = seg(t, t0s[i], t0s[i] + .7) * a1; if (a <= 0) continue;
+            const isS = i === 2;
+            let mark = 0, markK = 0;
+            if (t > 26.0 && !isS) { mark = 1; markK = seg(t, 26.4 + i * .6, 27.2 + i * .6); }
+            if (isS && t > 30.6) { mark = -1; markK = seg(t, 30.6, 31.0); }
+            s131AreaRow(ctx, i, 1100, 250 + i * 140, { alpha: a, hl: hl === S131_ROWS[i][0] || (isS && t > 26), en: seg(t, 21.6, 22.4), mark, markK, off: isS && t > 30.6 });
+          }
+          if (t > 21.6 && t < 26) txt(ctx, '记法：Write、Visual、Speak、Hear', 1460, 820, { size: 30, color: C.sub, alpha: vis(t, 21.6, 26) * a1 });
+        }
+        if (t > 33.6) {
+          const a = seg(t, 33.6, 34.6);
+          k124BrainTop(ctx, 560, 490, 1, { hl: t > 42.4 ? 'R' : 'L', labels: 1, alpha: a });
+          txt(ctx, '大脑俯视（示意）', 560, 800, { size: 30, color: C.sub, alpha: a });
+          const aL = seg(t, 33.6, 34.4), aL2 = seg(t, 38.2, 39.0), aR = seg(t, 42.4, 43.2);
+          card(ctx, 1040, 200, 780, 260, { title: '左半球（大多数人）', titleFill: C.orangeL, alpha: aL });
+          txt(ctx, '主导语言功能', 1430, 320, { size: 40, bold: true, color: C.orange, alpha: aL });
+          txt(ctx, '主要负责逻辑思维', 1430, 400, { size: 40, bold: true, color: C.orange, alpha: aL2 });
+          card(ctx, 1040, 520, 780, 260, { title: '右半球', titleFill: C.blueL, alpha: aR });
+          txt(ctx, '主要负责形象思维', 1430, 640, { size: 40, bold: true, color: C.blue, alpha: aR });
+          txt(ctx, '如音乐、绘画、空间识别', 1430, 715, { size: 36, color: C.ink, alpha: aR });
+        }
+        note(ctx, '（示意）');
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '例子检验', dur: 35,
+      caps: [
+        [0.6, 4.6, '小林头部受伤后，出现了一些情况'],
+        [4.8, 9.0, '他能听懂别人说话，也能流利地讲话'],
+        [9.2, 13.2, '能看懂书报，手的活动也正常'],
+        [13.4, 17.0, '可就是{写不出}字来'],
+        [17.2, 21.0, '是哪个言语区出了问题？'],
+        [21.2, 25.6, '能听懂，H 区正常；能讲话，S 区正常'],
+        [25.8, 29.6, '能看懂文字，V 区正常'],
+        [29.8, 34.0, '不能写字，受损的是 {W 区}'],
+      ],
+      ev: [[1.0, 'pop'], [13.6, 'thud', .5], [17.4, 'tick'], [21.4, 'ding', .5], [26.0, 'ding', .5], [30.0, 'success', .7]],
+      draw(ctx, u, t) {
+        const ap = seg(t, .3, 1.1);
+        person(ctx, 200, 640, { h: 300, color: C.blue, pose: t > 17.2 ? 'think' : 'stand', alpha: ap });
+        txt(ctx, '小林', 200, 690, { size: 34, bold: true, color: C.blue, alpha: ap });
+        const rows = [['听懂别人说话', 1, 4.8], ['讲话', 1, 6.8], ['看懂书报', 1, 9.2], ['手的活动', 1, 11.0], ['写字', -1, 13.4]];
+        rows.forEach(([s, ok, t0], i) => {
+          const a = seg(t, t0, t0 + .6); if (a <= 0) return;
+          const y = 220 + i * 120;
+          rect(ctx, 380, y - 48, 620, 96, { fill: ok > 0 ? '#FFFFFF' : C.redL, color: ok > 0 ? '#AEB5BF' : C.red, w: ok > 0 ? 3 : 4, r: 14, alpha: a });
+          txt(ctx, s, 420, y, { size: 38, bold: true, align: 'left', alpha: a });
+          if (ok > 0) checkMark(ctx, 930, y, 40, { k: seg(t, t0 + .3, t0 + .9), alpha: a });
+          else crossMark(ctx, 930, y, 40, { alpha: a });
+        });
+        const ab = seg(t, .6, 1.6);
+        const dm = t > 29.8 ? 'W' : null;
+        const G = swg131LeftBrain(ctx, 1420, 480, .95, { alpha: ab, areas: ['W', 'V', 'S', 'H'], dmg: dm, hl: dm });
+        if (t > 17.2 && t < 29.8) txt(ctx, '？', 1420, 170, { size: 80, bold: true, color: C.orange, alpha: vis(t, 17.2, 29.8) });
+        const okAt = [['H', 21.2], ['S', 21.2], ['V', 25.8]];
+        okAt.forEach(([key, t0], i) => {
+          if (t < t0) return;
+          const an = G.anchors[key];
+          checkMark(ctx, an[0] + 44, an[1] - 34, 36, { k: seg(t, t0 + i * .4, t0 + .6 + i * .4) });
+        });
+        if (t > 29.8) {
+          const a = seg(t, 29.8, 30.6);
+          tag(ctx, 'W 区受损', 1420, 830, { size: 38, color: C.red, alpha: a });
+        }
+        note(ctx, '（人物与情境为虚构）');
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '学习与记忆', dur: 52,
+      caps: [
+        [0.6, 4.6, '{学习和记忆}也是脑的高级功能'],
+        [4.8, 10.6, '指神经系统不断接受刺激，获得新行为、习惯和积累经验的过程'],
+        [10.8, 15.0, '它们涉及脑内{神经递质}的作用'],
+        [15.2, 19.4, '以及某些种类{蛋白质}的合成'],
+        [19.6, 23.8, '人类的记忆过程可分为{四个阶段}'],
+        [27.0, 31.6, '外界信息先形成{感觉性记忆}，大多很快消失'],
+        [31.8, 36.0, '受到{注意}的信息，进入第一级记忆'],
+        [36.2, 40.4, '经过{重复}，才能转入第二级记忆'],
+        [40.6, 44.8, '{反复运用}的信息，形成第三级记忆'],
+        [45.0, 48.0, '前两个阶段相当于{短时记忆}'],
+        [48.2, 51.4, '后两个阶段相当于{长时记忆}'],
+      ],
+      ev: [[1.0, 'pop'], [11.0, 'tick'], [15.4, 'tick'], [20.0, 'whoosh', .5], [27.2, 'bubble', .5], [32.0, 'swish', .5], [36.4, 'swish', .5], [40.8, 'swish', .5], [45.2, 'ding', .6], [48.4, 'ding', .6]],
+      draw(ctx, u, t) {
+        const aA = 1 - seg(t, 23.6, 24.4);
+        if (aA > 0) {
+          ctx.save(); ctx.globalAlpha = aA;
+          const st = [['接受刺激', C.blue, C.blueL], ['获得新的行为、习惯', C.purple, C.purpleL], ['积累经验', C.green, C.greenL]];
+          const xs = [160, 700, 1360], ws = [400, 520, 400];
+          st.forEach(([s, col, fill], i) => {
+            const a = seg(t, 4.8 + i * 1.4, 5.5 + i * 1.4); if (a <= 0) return;
+            rect(ctx, xs[i], 250, ws[i], 140, { fill, color: col, w: 5, r: 18, alpha: a });
+            txt(ctx, s, xs[i] + ws[i] / 2, 320, { size: 40, bold: true, color: col, alpha: a });
+            if (i > 0) arrow(ctx, xs[i - 1] + ws[i - 1] + 14, 320, xs[i] - 14, 320, { color: C.ink, w: 5, alpha: a });
+          });
+          if (t > .6) title(ctx, '学习和记忆', 960, 160, { size: 56, color: C.purple, alpha: seg(t, .6, 1.4) });
+          const aD = seg(t, 10.8, 11.6);
+          if (aD > 0) {
+            txt(ctx, '涉及：', 420, 560, { size: 42, bold: true, alpha: aD });
+            tag(ctx, '脑内神经递质的作用', 760, 560, { size: 38, color: C.teal, alpha: aD });
+            tag(ctx, '某些种类蛋白质的合成', 1300, 560, { size: 38, color: C.brown, alpha: seg(t, 15.2, 16.0) });
+          }
+          if (t > 4.8) txt(ctx, '例：学会骑车、记住新单词', 960, 460, { size: 32, color: C.sub, alpha: seg(t, 8.6, 9.4) });
+          ctx.restore();
+        }
+        if (t > 23.6) {
+          const kB = clamp((t - 23.8) / .5);
+          swg131MemFlow(ctx, S131_MG, { k: kB * 4, arrows: 0 + seg(t, 31.8, 32.6) + seg(t, 36.2, 37.0) + seg(t, 40.6, 41.4), forget: seg(t, 31.8, 32.6), brace: [seg(t, 45.0, 45.8), seg(t, 48.2, 49.0)], nameDy: -48, hl: t > 27 && t < 31.8 ? 0 : t < 36.2 && t > 31.8 ? 1 : t < 40.6 && t > 36.2 ? 2 : t > 40.6 && t < 45 ? 3 : null });
+          if (t > 26.6) txt(ctx, '外界信息', 70, 240, { size: 30, color: C.sub, alpha: seg(t, 26.6, 27.2) });
+          S131_DOTS.forEach(d => { const s = s131DotAt(d, t); if (s && s.a > 0) dot(ctx, s.p[0], s.p[1], 10, { fill: d.col, alpha: s.a }); });
+          note(ctx, '（示意，点数不是实测）');
+        }
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '短时记忆与长时记忆', dur: 25,
+      caps: [
+        [0.6, 6.0, '短时记忆可能与神经元之间即时的信息交流有关'],
+        [6.2, 11.2, '尤其与大脑皮层下一个形状像{海马}的脑区有关'],
+        [11.4, 16.0, '长时记忆可能与{突触}形态及功能的改变有关'],
+        [16.2, 19.8, '以及{新突触}的建立有关'],
+        [20.0, 24.4, '所以，及时复习、反复运用，记得更牢'],
+      ],
+      ev: [[1.0, 'pop'], [6.4, 'pop'], [11.6, 'tick'], [16.4, 'ding', .6], [20.2, 'chime', .5]],
+      draw(ctx, u, t) {
+        // 左：大脑外侧面 + 海马（示意，位于皮层下的深处，用虚线表示）
+        const ab = seg(t, .3, 1.2);
+        swg131LeftBrain(ctx, 460, 500, .85, { alpha: ab, areas: [], sulci: true });
+        const ah = seg(t, 6.2, 7.0);
+        if (ah > 0) {
+          const hp = swcSmooth([[380, 560], [430, 590], [500, 590], [545, 560], [560, 525], [545, 505]], 6);
+          poly(ctx, hp, { color: C.orange, w: 9, dash: [14, 8], alpha: ah });
+          circle(ctx, 545, 505, 12, { fill: C.orangeL, color: C.orange, w: 4, alpha: ah });
+          leaderLabel(ctx, '海马（在皮层下深处）', 470, 590, 640, 800, { size: 30, bold: true, color: C.orange, alpha: ah });
+        }
+        txt(ctx, '大脑（示意）', 460, 200, { size: 30, color: C.sub, alpha: ab });
+        // 右：两个神经元与突触
+        const an = seg(t, .3, 1.2);
+        const A = swgSynNeuron(ctx, 1060, 430, 330, { alpha: an });
+        const bx = A.nextX(16, 46);
+        swgSynNeuron(ctx, bx, 430, 220, { noLeft: true, alpha: an, color: C.teal, fill: C.tealL });
+        if (an > 0) {
+          txt(ctx, '神经元', 1060, 590, { size: 30, color: C.purple, alpha: an });
+          txt(ctx, '神经元', bx, 590, { size: 30, color: C.teal, alpha: an });
+        }
+        // 即时的信息交流：冲动小点沿轴突跑到突触小体
+        if (t > .6) {
+          const ph = ((t - .6) % 1.4) / 1.4;
+          const xx = lerp(A.ax0, A.knob[0], ph);
+          dot(ctx, xx, 430, 11, { fill: C.orange, alpha: ph < .9 ? 1 : (1 - ph) * 10 });
+          if (ph > .85) circle(ctx, bx, 430, 60, { color: C.orange, w: 4, alpha: (ph - .85) / .15 });
+        }
+        // 突触形态、功能改变：突触小体变大（示意）
+        const kg = seg(t, 11.4, 13.0);
+        if (kg > 0) {
+          circle(ctx, A.knob[0], 430, A.kr + 8 * kg, { fill: C.orangeL, color: C.orange, w: 5 });
+          leaderLabel(ctx, '突触改变', A.knob[0], 430 - A.kr - 8, 1300, 300, { size: 30, bold: true, color: C.orange, alpha: kg });
+        }
+        // 新突触的建立：从轴突长出分支，接到下一个神经元
+        const kn = seg(t, 16.2, 18.4);
+        if (kn > 0) {
+          const br = swcSmooth([[1250, 438], [1270, 530], [1370, 560], [1440, 500]], 8);
+          polyPart(ctx, br, kn, { color: C.purple, w: 8 });
+          if (kn > .95) {
+            circle(ctx, 1446, 492, 18, { fill: C.orangeL, color: C.orange, w: 5 });
+            leaderLabel(ctx, '新突触', 1446, 510, 1560, 640, { size: 30, bold: true, color: C.orange });
+          }
+        }
+        const ta = vis(t, .6, 11.2), tb = seg(t, 11.4, 12.2);
+        if (ta > 0) tag(ctx, '短时记忆：即时的信息交流', 1340, 200, { size: 34, color: C.blue, alpha: ta });
+        if (tb > 0) tag(ctx, '长时记忆：突触改变、新突触建立', 1340, 200, { size: 34, color: C.green, alpha: tb });
+        if (t > 20.0) txt(ctx, '复习 → 重复 → 记得牢', 1340, 780, { size: 40, bold: true, color: C.green, alpha: seg(t, 20, 20.8) });
+        note(ctx, '（示意）');
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '情绪', dur: 36,
+      caps: [
+        [0.6, 4.6, '{情绪}也是大脑的高级功能之一'],
+        [4.8, 9.0, '情绪是人对环境所作出的反应'],
+        [9.2, 13.4, '考试前紧张、取得进步时高兴'],
+        [13.6, 17.8, '有时也会出现{消极情绪}，这很正常'],
+        [18.0, 22.4, '建立和维系良好的{人际关系}'],
+        [22.6, 26.6, '适量{运动}、学会{调节压力}'],
+        [26.8, 31.0, '都能帮助我们更好地应对情绪波动'],
+        [31.2, 35.6, '情绪持续低落时，要主动向家人、老师求助'],
+      ],
+      ev: [[1.0, 'pop'], [9.4, 'tick'], [11.4, 'ding', .5], [18.2, 'pop'], [22.8, 'pop'], [24.8, 'pop'], [31.4, 'chime', .5]],
+      draw(ctx, u, t) {
+        const dimK = 1 - .8 * seg(t, 31.2, 32.0);
+        ctx.save(); ctx.globalAlpha = dimK;
+        // 一周心情曲线（示意）
+        const ac = seg(t, 4.8, 5.6);
+        if (ac > 0) {
+          line(ctx, 250, 330, 1630, 330, { color: C.grid, w: 3, dash: DASHES[1], alpha: ac });
+          txt(ctx, '平静', 220, 330, { size: 30, color: C.sub, align: 'right', alpha: ac });
+          txt(ctx, '心情（示意）', 220, 170, { size: 30, color: C.sub, align: 'right', alpha: ac });
+          ['一', '二', '三', '四', '五', '六', '日'].forEach((d, i) => txt(ctx, '周' + d, 300 + i * 210, 520, { size: 30, color: C.sub, alpha: ac }));
+          polyPart(ctx, S131_MOODPTS, segL(t, 5.0, 9.0), { color: C.purple, w: 6 });
+        }
+        const aN = seg(t, 9.2, 10.0), aP = seg(t, 11.2, 12.0);
+        if (aN > 0) {
+          s131Face(ctx, 720, 372, 30, -1, { color: C.blue, fill: C.blueL, alpha: aN });
+          txt(ctx, '考试前：紧张', 900, 450, { size: 32, bold: true, color: C.blue, align: 'left', alpha: aN });
+        }
+        if (aP > 0) {
+          s131Face(ctx, 1140, 211 - 50, 34, 1, { color: C.orange, fill: C.orangeL, alpha: aP });
+          txt(ctx, '取得进步：高兴', 1200, 160, { size: 32, bold: true, color: C.orange, align: 'left', alpha: aP });
+        }
+        if (t > 13.6) {
+          const a = seg(t, 13.6, 14.4);
+          hlBox(ctx, 600, 340, 260, 140, { color: C.blue, w: 4, alpha: a });
+          tag(ctx, '消极情绪：正常现象', 400, 450, { size: 30, color: C.blue, alpha: a });
+        }
+        // 三种应对办法
+        const cardsK = [seg(t, 18.0, 18.8), seg(t, 22.6, 23.4), seg(t, 24.6, 25.4)];
+        const cx = [160, 700, 1240];
+        if (cardsK[0] > 0) {
+          card(ctx, cx[0], 580, 520, 290, { alpha: cardsK[0] });
+          person(ctx, cx[0] + 190, 800, { h: 170, color: C.green, pose: 'wave', t, dir: 1, alpha: cardsK[0] });
+          person(ctx, cx[0] + 330, 800, { h: 170, color: C.blue, pose: 'stand', dir: -1, alpha: cardsK[0] });
+          txt(ctx, '良好的人际关系', cx[0] + 260, 835, { size: 34, bold: true, alpha: cardsK[0] });
+        }
+        if (cardsK[1] > 0) {
+          card(ctx, cx[1], 580, 520, 290, { alpha: cardsK[1] });
+          person(ctx, cx[1] + 260, 800, { h: 180, color: C.orange, pose: 'walk', t, dir: 1, alpha: cardsK[1] });
+          txt(ctx, '适量运动', cx[1] + 260, 835, { size: 34, bold: true, alpha: cardsK[1] });
+        }
+        if (cardsK[2] > 0) {
+          card(ctx, cx[2], 580, 520, 290, { alpha: cardsK[2] });
+          s131Face(ctx, cx[2] + 150, 700, 56, 0, { color: C.teal, fill: C.tealL, alpha: cardsK[2] });
+          lines(ctx, ['合理安排', '学习与休息'], cx[2] + 240, 675, { size: 32, color: C.ink, lh: 50, alpha: cardsK[2], align: 'left' });
+          txt(ctx, '学会调节压力', cx[2] + 260, 835, { size: 34, bold: true, alpha: cardsK[2] });
+        }
+        ctx.restore();
+        if (t > 31.2) {
+          const a = seg(t, 31.2, 32.0);
+          rect(ctx, 360, 340, 1200, 260, { fill: '#FFFFFF', color: C.green, w: 5, r: 20, alpha: a });
+          txt(ctx, '情绪持续低落时', 960, 420, { size: 46, bold: true, color: C.green, alpha: a });
+          txt(ctx, '主动向家人、老师倾诉，寻求帮助', 960, 510, { size: 40, color: C.ink, alpha: a });
+        }
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 33,
+      caps: [
+        [0.6, 4.8, '误区一：看不懂文字，就是视觉中枢坏了'],
+        [5.0, 9.2, '不对：视觉中枢受损，是{看不见}'],
+        [9.4, 13.6, '看得见字却看不懂，是 {V 区}受损'],
+        [13.8, 18.0, '误区二：H 区受损，就听不见声音'],
+        [18.2, 22.6, '不对：能听见声音，只是{听不懂话}'],
+        [22.8, 27.0, '误区三：看过一遍，就能长久记住'],
+        [27.2, 31.6, '不对：要经过{重复}，才会转为长时记忆'],
+      ],
+      ev: [[1.0, 'thud', .5], [5.2, 'ding', .5], [14.0, 'thud', .5], [18.4, 'ding', .5], [23.0, 'thud', .5], [27.4, 'ding', .5]],
+      draw(ctx, u, t) {
+        s131Myth(ctx, 230, ['看不懂文字', '→ 视觉中枢坏了'], ['视觉中枢受损：看不见', '看得见却看不懂：V 区受损'], seg(t, .6, 1.3), seg(t, 5.0, 5.8));
+        s131Myth(ctx, 470, ['H 区受损', '→ 听不见声音'], ['听得见声音', '但听不懂话'], seg(t, 13.8, 14.5), seg(t, 18.2, 19.0));
+        s131Myth(ctx, 710, ['看过一遍', '→ 就能长久记住'], ['经过重复、反复运用', '才会转为长时记忆'], seg(t, 22.8, 23.5), seg(t, 27.2, 28.0));
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 20,
+      caps: [
+        [0.6, 4.8, '言语区：W 写、V 看、S 说、H 听'],
+        [5.0, 9.2, '学习和记忆：短时记忆与长时记忆'],
+        [9.4, 13.8, '长时记忆可能与新突触的建立有关'],
+        [14.0, 18.6, '情绪也是大脑的高级功能，要学会调节'],
+      ],
+      ev: [[1.0, 'pop'], [5.2, 'pop'], [9.6, 'pop'], [14.2, 'success', .6]],
+      draw(ctx, u, t) {
+        title(ctx, '人脑的高级功能', 960, 150, { size: 60, color: C.purple, alpha: seg(t, .3, 1) });
+        const rows = [
+          [.6, C.green, '语言', '言语区：W 写 · V 看 · S 说 · H 听'],
+          [5.0, C.purple, '学习与记忆', '感觉性 → 第一级 → 第二级 → 第三级'],
+          [9.4, C.purple, '', '短时：海马　长时：突触改变、新突触'],
+          [14.0, C.pink, '情绪', '人际关系 · 适量运动 · 调节压力'],
+        ];
+        rows.forEach(([t0, col, h, s], i) => {
+          const a = seg(t, t0, t0 + .7); if (a <= 0) return;
+          const y = 290 + i * 150;
+          rect(ctx, 200, y - 58, 1520, 116, { fill: '#FFFFFF', color: col, w: 4, r: 18, alpha: a });
+          if (h) txt(ctx, h, 330, y, { size: 40, bold: true, color: col, alpha: a });
+          txt(ctx, s, 1060, y, { size: 38, color: C.ink, alpha: a });
+        });
+      },
+    },
+  ],
+  sandbox: {
+    title: '言语区受损了会怎样？', hint: '「选择受损部位」看听、说、读、写哪些能做；「猜一猜」根据表现判断受损部位',
+    controls: [
+      { key: 'mode', label: '模式', type: 'select', options: [['explore', '选择受损部位'], ['quiz', '猜一猜']], value: 'explore' },
+      { key: 'dmg', label: '受损部位', type: 'select', options: [['none', '无（正常）'], ['W', 'W 区'], ['V', 'V 区'], ['S', 'S 区'], ['H', 'H 区'], ['vis', '视觉中枢'], ['aud', '听觉中枢']], value: 'S', hidden: P => P.mode !== 'explore' },
+      { key: 'reveal', label: '揭晓答案', type: 'toggle', value: false, hidden: P => P.mode !== 'quiz' },
+    ],
+    buttons: [
+      { label: '换一位病例', hidden: P => P.mode !== 'quiz', action(P, S) { S.idx = ((S.idx || 0) + 1) % S131_QUIZ.length; P.reveal = false; return S; } },
+    ],
+    init(P) { return { idx: 0 }; },
+    update(P, S, dt) {},
+    draw(ctx, P, S) {
+      const quiz = P.mode === 'quiz';
+      const dmg = quiz ? S131_QUIZ[S.idx || 0] : (P.dmg || 'none');
+      const show = !quiz || P.reveal;
+      swg131LeftBrain(ctx, 520, 470, 1, { areas: ['W', 'V', 'S', 'H', 'vis', 'aud'], dmg: show && dmg !== 'none' ? dmg : null, hl: show && dmg !== 'none' ? dmg : null, labels: ['vis', 'aud'], labelAt: { vis: [330, 150], aud: [-120, 250] } });
+      txt(ctx, '大脑左半球（示意）', 520, 840, { size: 30, color: C.sub });
+      txt(ctx, quiz ? '病例 ' + ((S.idx || 0) + 1) + '：表现如下' : '受损部位：' + S131_NAME[dmg], 1080, 140, { size: 40, bold: true, color: quiz ? C.ink : (dmg === 'none' ? C.green : C.red), align: 'left' });
+      S131_TASKS.forEach(([key, s, ic], i) => {
+        const ok = s131Ok(dmg, key), y = 230 + i * 92;
+        rect(ctx, 1080, y - 40, 720, 80, { fill: ok ? '#FFFFFF' : C.redL, color: ok ? '#AEB5BF' : C.red, w: ok ? 3 : 4, r: 14 });
+        swg131Icon(ctx, ic, 1140, y, 60, { off: !ok });
+        txt(ctx, s, 1200, y, { size: 36, bold: true, align: 'left' });
+        if (ok) checkMark(ctx, 1740, y, 36); else crossMark(ctx, 1740, y, 36);
+      });
+      if (show) {
+        rect(ctx, 1080, 790, 720, 90, { fill: C.grayL, color: null, r: 14 });
+        txt(ctx, S131_WHY[dmg], 1440, 835, { size: 32, bold: true, color: dmg === 'none' ? C.green : C.red, maxW: 690 });
+      } else txt(ctx, '哪个部位受损？想好后打开「揭晓答案」', 1440, 835, { size: 32, color: C.sub, maxW: 700 });
+      note(ctx, '（示意）');
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

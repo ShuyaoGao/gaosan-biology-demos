@@ -1,0 +1,640 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>捕获光能的色素和结构 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG112 捕获光能的色素和叶绿体的结构（高中生物学 · 必修 1《分子与细胞》）
+ * 结构：问题引入 → 四种色素（回顾纸层析，衔接 SWG030）→ 色素溶液使光谱变暗 → 吸收光谱曲线 → 规范表述
+ *       → 叶绿体的结构（衔接 SWG008）→ 恩格尔曼实验（极细光束 / 完全受光）→ 三棱镜分光 → 例子：补光灯 → 常见错误 → 小结
+ * 吸收光谱用 90-SWG112.js 的 PGA_PIG 模型（示意：峰位按教材常见图，形状不是实测）；
+ * 细菌分布用 pgaEngelPts 按「放氧多少」拒绝抽样真算，第 8 段柱状图是抽样结果的真实计数。
+ * 术语按人教版 2019 版必修 1：需氧细菌、类囊体薄膜、基粒、基质、叶绿素a/b、类胡萝卜素。 */
+
+/* ---------- 预计算 ---------- */
+// 第 7 段：显微镜圆形视野里的水绵与需氧细菌
+const S112_V = { cx: 560, cy: 500, R: 360, x0: 220, x1: 900, fh: 72, BX: 600 };
+const S112_BOX = [S112_V.cx - S112_V.R, S112_V.cy - S112_V.R, S112_V.cx + S112_V.R, S112_V.cy + S112_V.R];
+const s112In = x => x > S112_V.x0 + 6 && x < S112_V.x1 - 6 ? 1 : 0;
+const S112_COMMON = { n: 140, box: S112_BOX, circle: [S112_V.cx, S112_V.cy, S112_V.R], yc: S112_V.cy, fh: S112_V.fh };
+const S112_P0 = pgaEngelPts(Object.assign({}, S112_COMMON, { seed: 11, air: true }));
+const S112_P1 = pgaEngelPts(Object.assign({}, S112_COMMON, { seed: 12, base: .0015, sigma: 40, oxy: x => s112In(x) * Math.exp(-(((x - S112_V.BX) / 22) ** 2)) }));
+const S112_P2 = pgaEngelPts(Object.assign({}, S112_COMMON, { seed: 13, base: .0015, sigma: 30, oxy: s112In }));
+const s112Mix = (A, B, k) => A.map((p, i) => lerp2(p, B[i], k));
+
+// 第 8 段：三棱镜分光照在一长段水绵上（x 160→1760 对应 400→700 nm）
+const S112_F = { x0: 160, x1: 1760, y0: 200, y1: 560, yc: 380, fh: 64 };
+const s112NM = x => 400 + (x - S112_F.x0) / (S112_F.x1 - S112_F.x0) * 300;
+const S112_FBOX = [S112_F.x0, S112_F.y0 + 14, S112_F.x1, S112_F.y1 - 14];
+const S112_Q0 = pgaEngelPts({ n: 240, seed: 21, box: S112_FBOX, yc: S112_F.yc, fh: S112_F.fh, air: true });
+const S112_Q1 = pgaEngelPts({ n: 240, seed: 22, box: S112_FBOX, yc: S112_F.yc, fh: S112_F.fh, base: .002, sigma: 36, oxy: x => pgaTotal(s112NM(x)) });
+const S112_BINS = (() => {                       // 每 25 nm 一组，数一数细菌（真实计数）
+  const b = Array(12).fill(0);
+  S112_Q1.forEach(([x]) => { const i = Math.min(11, Math.floor((s112NM(x) - 400) / 25)); if (i >= 0) b[i]++; });
+  return b;
+})();
+const S112_BMAX = Math.max(...S112_BINS);
+
+// 第 9 段：两种补光灯被色素吸收的比例（灯的光谱 × 总吸收，按波长求和）
+const s112LampG = nm => Math.exp(-(((nm - 530) / 15) ** 2));
+const s112LampRB = nm => .5 * Math.exp(-(((nm - 450) / 12) ** 2)) + .5 * Math.exp(-(((nm - 660) / 12) ** 2));
+function s112AbsFrac(S) { let a = 0, s = 0; for (let nm = 400; nm <= 700; nm++) { a += S(nm) * pgaTotal(nm); s += S(nm); } return a / s; }
+const S112_FG = s112AbsFrac(s112LampG), S112_FRB = s112AbsFrac(s112LampRB);
+
+/* ---------- 本集小部件 ---------- */
+// 水平方向的「光」：粗灰线 + 箭头（白光示意）
+function s112Ray(ctx, x1, y1, x2, y2, o = {}) {
+  arrow(ctx, x1, y1, x2, y2, { color: o.color || C.gray, w: o.w || 8, head: 26, alpha: o.alpha });
+}
+// 卡片里一行色素名：色块 + 名称 + 颜色
+function s112PigRow(ctx, x, y, key, o = {}) {
+  const p = swgPigList.find(q => q.key === key);
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  rect(ctx, x, y - 16, 56, 32, { fill: p.color, color: C.ink, w: 2, r: 4 });
+  txt(ctx, p.name, x + 76, y, { size: 32, bold: true, color: p.tc, align: 'left' });
+  txt(ctx, p.colorName, x + 290, y, { size: 30, color: C.sub, align: 'left' });
+  ctx.restore();
+}
+// 第 7 段显微镜视野内容
+function s112Field(ctx, t, pts, o = {}) {
+  const V = S112_V;
+  microscopeView(ctx, V.cx, V.cy, V.R, c => {
+    swcPgSpirogyra(c, V.x0, V.cy, V.x1 - V.x0, V.fh, { n: 6 });
+    if (o.dark > 0) { c.save(); c.globalAlpha = .32 * o.dark; c.fillStyle = C.gray; c.fillRect(V.cx - V.R, V.cy - V.R, 2 * V.R, 2 * V.R); c.restore(); }
+    if (o.beam > 0) {
+      c.save(); c.globalAlpha *= o.beam;
+      c.fillStyle = '#FFFFFF'; c.globalAlpha *= .9; c.fillRect(V.BX - 14, V.cy - V.R, 28, 2 * V.R); c.globalAlpha /= .9;
+      line(c, V.BX - 14, V.cy - V.R, V.BX - 14, V.cy + V.R, { color: C.gold, w: 3, dash: [10, 8] });
+      line(c, V.BX + 14, V.cy - V.R, V.BX + 14, V.cy + V.R, { color: C.gold, w: 3, dash: [10, 8] });
+      c.restore();
+      if (o.dark > 0) { c.save(); c.globalAlpha *= o.beam; c.beginPath(); c.rect(V.BX - 14, V.cy - V.fh / 2, 28, V.fh); c.clip(); swcPgSpirogyra(c, V.x0, V.cy, V.x1 - V.x0, V.fh, { n: 6 }); c.restore(); }
+    }
+    pgaBacteria(c, pts, { t, seed: 5, alpha: o.bact == null ? 1 : o.bact });
+  });
+}
+// 第 8 段：光谱照在装片上
+function s112Prism(ctx, t, pts, o = {}) {
+  const F = S112_F, k = o.k == null ? 1 : o.k;
+  rect(ctx, F.x0 - 20, F.y0, F.x1 - F.x0 + 40, F.y1 - F.y0, { fill: '#FFFFFF', color: C.ink, w: 3, r: 10 });
+  if (k > 0) {
+    ctx.save(); ctx.globalAlpha *= .3 * k;
+    for (let x = F.x0; x < F.x1; x += 4) { ctx.fillStyle = wlColor(s112NM(x + 2)); ctx.fillRect(x, F.y0 + 2, 4.6, F.y1 - F.y0 - 4); }
+    ctx.restore();
+  }
+  swcPgSpirogyra(ctx, F.x0, F.yc, F.x1 - F.x0, F.fh, { n: 14 });
+  pgaBacteria(ctx, pts, { t, seed: 9 });
+}
+function s112Row(ctx, x, y, w, s, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  rect(ctx, x, y - 34, w, 68, { fill: o.fill || '#FFFFFF', color: o.color || C.gray, w: o.bold ? 5 : 3, r: 12 });
+  ctx.restore();
+  rich(ctx, s, x + 24, y, { size: o.size || 30, bold: !!o.bold, color: o.tc || C.ink, hl: o.hl, align: 'left', alpha: o.alpha });
+}
+
+const EPISODE = {
+  id: 'SWG112', title: '捕获光能的色素和结构', subtitle: '吸收光谱与恩格尔曼实验',
+  subject: '生物学', stage: '高中', grade: '高一·必修1', outline: 'SWG-5.6',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）必修 1「分子与细胞」：说明植物细胞的叶绿体从太阳光中捕获能量，这些能量在二氧化碳和水转变为糖与氧气的过程中，转换并储存为糖分子中的化学能（按通行表述摘要，条目编号与原文措辞待核）',
+  music: { seed: 112 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '叶片为什么是绿色', dur: 22,
+      caps: [
+        [0.6, 4.6, '阳光里有红、橙、黄、绿、蓝、紫各色的光'],
+        [4.8, 8.8, '叶片吸收哪些光，又反射了哪些光？'],
+        [9.0, 13.0, '捕获光能的，是叶绿体里的{光合色素}'],
+        [13.2, 17.4, '它们有哪几种？各自吸收什么光？'],
+        [17.6, 21.4, '今天讲：{捕获光能的色素和结构}'],
+      ],
+      ev: [[1.0, 'whoosh', .4], [5.0, 'tick'], [9.2, 'pop'], [13.4, 'tick'], [17.7, 'chime']],
+      draw(ctx, u, t) {
+        const a0 = seg(t, .4, 1.4);
+        pgaSpecBar(ctx, 160, 150, 900, 56, { k: seg(t, .5, 3.2) });
+        txt(ctx, '白光中的各色光（示意）', 610, 250, { size: 28, color: C.sub, alpha: a0 });
+        leaf(ctx, 520, 820, { len: 330, angle: -Math.PI / 2 + .35, alpha: a0 });
+        s112Ray(ctx, 160, 330, 420, 520, { alpha: seg(t, 1.4, 2.2) });
+        txt(ctx, '阳光', 180, 400, { size: 30, alpha: seg(t, 1.4, 2.2) });
+        if (t > 4.8) {
+          const a = seg(t, 4.8, 5.6);
+          tag(ctx, '吸收哪些？', 300, 620, { color: C.blue, size: 30, alpha: a });
+          arrow(ctx, 640, 520, 860, 360, { color: C.gray, w: 5, head: 22, dash: [14, 10], alpha: a });
+          tag(ctx, '反射哪些？', 900, 320, { color: C.purple, size: 30, alpha: a });
+        }
+        if (t > 9.0) {
+          const a = seg(t, 9.0, 9.8);
+          arrow(ctx, 1080, 560, 1180, 560, { color: C.gray, w: 4, alpha: a });
+          chloroplast(ctx, 1460, 560, 440, 220, { alpha: a });
+          txt(ctx, '叶绿体（示意）', 1460, 710, { size: 30, alpha: a });
+        }
+        if (t > 13.2) {
+          const a = seg(t, 13.2, 14);
+          tag(ctx, '几种色素？', 1300, 800, { color: C.green, size: 30, alpha: a });
+          tag(ctx, '各吸收什么光？', 1620, 800, { color: C.orange, size: 30, alpha: a });
+        }
+        if (t > 17.6) title(ctx, '色素 · 吸收光谱 · 叶绿体', 1460, 300, { size: 52, color: C.green, alpha: seg(t, 17.6, 18.6) });
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '四种光合色素', dur: 24,
+      caps: [
+        [0.6, 4.8, '回顾实验：纸层析分出{四条色素带}'],
+        [5.0, 10.4, '从上到下：胡萝卜素、叶黄素、叶绿素a、叶绿素b'],
+        [10.6, 14.8, '叶绿素a和叶绿素b，合称{叶绿素}'],
+        [15.0, 19.2, '胡萝卜素和叶黄素，合称{类胡萝卜素}'],
+        [19.4, 23.6, '叶绿素约占 3/4，类胡萝卜素约占 1/4'],
+      ],
+      ev: [[1.0, 'pop'], [5.2, 'tick'], [10.8, 'ding', .5], [15.2, 'ding', .5], [19.6, 'chime', .5]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const lab = clamp((t - 5.0) / 5.0) ;
+        swgChromaTube(ctx, 380, 140, { len: 700, w: 170, front: 1, labels: lab, colorNames: false, size: 30, alpha: seg(t, .3, 1.1) });
+        txt(ctx, '操作步骤见「绿叶中色素的提取和分离」一集', 380, 870, { size: 26, color: C.sub, alpha: seg(t, .6, 1.4) });
+        // 右：两组
+        if (t > 10.6) {
+          const a = seg(t, 10.6, 11.4);
+          card(ctx, 1020, 460, 820, 210, { title: '叶绿素', titleFill: C.tealL, alpha: a });
+          s112PigRow(ctx, 1060, 560, 'ca', { alpha: a });
+          s112PigRow(ctx, 1060, 630, 'cb', { alpha: a });
+        }
+        if (t > 15.0) {
+          const a = seg(t, 15.0, 15.8);
+          card(ctx, 1020, 170, 820, 210, { title: '类胡萝卜素', titleFill: C.goldL, alpha: a });
+          s112PigRow(ctx, 1060, 270, 'car', { alpha: a });
+          s112PigRow(ctx, 1060, 340, 'lut', { alpha: a });
+        }
+        if (t > 19.4) {
+          const a = seg(t, 19.4, 20.2);
+          tag(ctx, '约 1/4', 1740, 200, { color: C.gold, size: 30, alpha: a });
+          tag(ctx, '约 3/4', 1740, 490, { color: C.teal, size: 30, alpha: a });
+          txt(ctx, '色素带越宽，含量越多', 1430, 760, { size: 30, color: C.sub, alpha: a });
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '光谱上的暗带', dur: 22,
+      caps: [
+        [0.6, 4.4, '怎样知道色素吸收了哪些光？'],
+        [4.6, 9.2, '让白光先穿过色素溶液，再用三棱镜分光'],
+        [9.4, 13.4, '光谱上有些区域{变暗}了：光被吸收了'],
+        [13.6, 17.8, '叶绿素溶液：红光区和蓝紫光区变暗'],
+        [18.0, 21.6, '绿光区却几乎不暗'],
+      ],
+      ev: [[4.8, 'whoosh', .4], [9.6, 'pop'], [13.8, 'tick'], [18.2, 'tick']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const a1 = seg(t, .4, 1.2), a2 = seg(t, 4.6, 5.4);
+        // 上：装置示意
+        rect(ctx, 120, 200, 160, 110, { fill: C.grayL, color: C.ink, w: 4, r: 10, alpha: a1 });
+        txt(ctx, '光源', 200, 255, { size: 30, alpha: a1 });
+        s112Ray(ctx, 290, 255, 520, 255, { alpha: a2 });
+        txt(ctx, '白光', 400, 215, { size: 28, color: C.sub, alpha: a2 });
+        rect(ctx, 540, 175, 120, 160, { fill: C.greenL, color: C.green, w: 4, r: 8, alpha: a2 });
+        txt(ctx, '色素溶液', 600, 370, { size: 28, color: C.green, alpha: a2 });
+        s112Ray(ctx, 670, 255, 790, 255, { alpha: a2 });
+        const P = prismPoly(880, 270, 170);
+        prismShape(ctx, P, { label: '三棱镜', alpha: a2 });
+        if (t > 6.2) {
+          const a = seg(t, 6.2, 7);
+          ctx.save(); ctx.globalAlpha *= a;
+          for (let i = 0; i <= 30; i++) { const nm = 400 + i * 10; line(ctx, 960, 270, 1180, 170 + i * 6.4, { color: wlColor(nm), w: 3 }); }
+          ctx.restore();
+          line(ctx, 1190, 150, 1190, 380, { color: C.ink, w: 5, alpha: a });
+          txt(ctx, '光屏', 1250, 265, { size: 28, alpha: a, align: 'left' });
+        }
+        // 下：两条光谱
+        const bx = 300, bw = 1300;
+        if (t > 9.4) {
+          const a = seg(t, 9.4, 10.2);
+          txt(ctx, '白光直接分光', bx - 20, 520, { size: 30, align: 'right', alpha: a });
+          pgaSpecBar(ctx, bx, 490, bw, 60, { alpha: a });
+          txt(ctx, '先穿过叶绿素溶液', bx - 20, 680, { size: 30, align: 'right', alpha: a });
+          const r = pgaSpecBar(ctx, bx, 650, bw, 60, { absorb: nm => pgaAbs('chl', nm) * seg(t, 10.2, 12.6), alpha: a });
+          [['蓝紫光', 445], ['绿光', 535], ['黄光', 585], ['红光', 660]].forEach(([s, nm]) => txt(ctx, s, r.X(nm), 755, { size: 28, color: C.sub, alpha: a }));
+          if (t > 13.6) {
+            const b = seg(t, 13.6, 14.4);
+            hlBox(ctx, r.X(400) - 6, 640, r.X(480) - r.X(400) + 12, 80, { color: C.purple, alpha: b });
+            hlBox(ctx, r.X(630) - 6, 640, r.X(680) - r.X(630) + 12, 80, { color: C.red, alpha: b, dash: [14, 8] });
+            tag(ctx, '变暗', r.X(440), 820, { color: C.purple, size: 30, alpha: b });
+            tag(ctx, '变暗', r.X(655), 820, { color: C.red, size: 30, alpha: b });
+          }
+          if (t > 18.0) tag(ctx, '几乎不暗', r.X(540), 820, { color: C.green, size: 30, alpha: seg(t, 18, 18.8) });
+        }
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '吸收光谱', dur: 40,
+      caps: [
+        [0.6, 4.8, '把吸收的多少画成曲线：{吸收光谱}'],
+        [5.0, 9.2, '横轴是光的波长，纵轴是吸收的相对多少'],
+        [9.4, 13.8, '{叶绿素a}和{叶绿素b}：各有两个吸收高峰'],
+        [14.0, 18.6, '一个在{蓝紫光}区，一个在{红光}区'],
+        [18.8, 23.2, '{类胡萝卜素}：高峰只在蓝紫光区'],
+        [23.4, 27.6, '红光区几乎不吸收'],
+        [27.8, 32.2, '三条曲线在{绿光}区都很低'],
+        [32.4, 36.2, '绿光吸收最少，大多被反射'],
+        [36.4, 39.4, '所以叶片看起来是{绿色}的'],
+      ],
+      ev: [[1.0, 'pop'], [9.6, 'whoosh', .4], [14.2, 'tick'], [19.0, 'whoosh', .4], [28.0, 'tick'], [36.6, 'chime', .5]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const k = { ca: seg(t, 9.6, 12.4), cb: seg(t, 10.6, 13.4), car: seg(t, 19.0, 21.8) };
+        const bands = [[400, 490, C.purpleL, C.purple, t > 14], [620, 700, C.redL, C.red, t > 14], [500, 570, C.greenL, C.green, t > 27.8]];
+        const X = nm => 200 + (nm - 400) / 300 * 1080;
+        bands.forEach(([n0, n1, f, c, on]) => { if (on) rect(ctx, X(n0), 200, X(n1) - X(n0), 540, { fill: f, color: null, alpha: .55 * seg(t, n0 === 500 ? 27.8 : 14, (n0 === 500 ? 27.8 : 14) + .8) }); });
+        const r = pgaChart(ctx, 200, 200, 1080, 540, { axisK: seg(t, .4, 1.6), k, legend: t > 9.4 ? [640, 250] : null, hl: t > 18.8 && t < 27.6 ? { car: true } : null });
+        if (t > 5.0) {
+          const a = seg(t, 5, 5.8);
+          leaderLabel(ctx, '波长', 1260, 760, 1360, 860, { size: 28, alpha: a * vis(t, 5, 9.4) });
+        }
+        [['蓝紫光', 445], ['绿光', 535], ['红光', 660]].forEach(([s, nm]) => txt(ctx, s, r.X(nm), 856, { size: 28, color: C.sub, alpha: seg(t, 14, 14.8) }));
+        // 右侧结论
+        const RX = 1480;
+        if (t > 14.0) s112Row(ctx, RX, 260, 400, '叶绿素：{红光}+{蓝紫光}', { alpha: seg(t, 14, 14.8), color: C.teal, hl: C.teal });
+        if (t > 18.8) s112Row(ctx, RX, 360, 400, '类胡萝卜素：{蓝紫光}', { alpha: seg(t, 18.8, 19.6), color: C.orange, hl: C.orange });
+        if (t > 27.8) s112Row(ctx, RX, 460, 400, '{绿光}：吸收最少', { alpha: seg(t, 27.8, 28.6), color: C.green, hl: C.green });
+        if (t > 32.4) {
+          const a = seg(t, 32.4, 33.2);
+          leaf(ctx, 1600, 840, { len: 200, angle: -Math.PI / 2 + .3, alpha: a });
+          arrow(ctx, 1700, 700, 1820, 600, { color: C.green, w: 6, head: 22, alpha: a });
+          txt(ctx, '反射', 1800, 680, { size: 28, color: C.green, alpha: a, align: 'left' });
+        }
+        if (t > 36.4) tag(ctx, '叶片呈绿色', 1680, 560, { color: C.green, size: 32, alpha: seg(t, 36.4, 37.2) });
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '规范表述', dur: 16,
+      caps: [
+        [0.6, 4.8, '叶绿素主要吸收{红光}和{蓝紫光}'],
+        [5.0, 9.2, '类胡萝卜素主要吸收{蓝紫光}'],
+        [9.4, 15.4, '吸收的光能，用于光合作用'],
+      ],
+      ev: [[1.0, 'ding', .6], [5.2, 'ding', .6], [9.6, 'chime', .5]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const a1 = seg(t, .6, 1.4), a2 = seg(t, 5, 5.8), a3 = seg(t, 9.4, 10.2);
+        rich(ctx, '{叶绿素}主要吸收{红光}和{蓝紫光}', 160, 230, { size: 48, bold: true, hl: C.teal, align: 'left', alpha: a1 });
+        pgaSpecBar(ctx, 160, 300, 1100, 60, { absorb: nm => 1 - pgaAbs('chl', nm) * 1.6, dark: .85, shade: '#FFFFFF', alpha: a1 });
+        txt(ctx, '保留颜色的部分 = 主要被吸收的光', 1300, 330, { size: 28, color: C.sub, align: 'left', alpha: a1 });
+        rich(ctx, '{类胡萝卜素}主要吸收{蓝紫光}', 160, 470, { size: 48, bold: true, hl: C.orange, align: 'left', alpha: a2 });
+        pgaSpecBar(ctx, 160, 540, 1100, 60, { absorb: nm => 1 - pgaAbs('car', nm) * 1.6, dark: .85, shade: '#FFFFFF', alpha: a2 });
+        if (t > 9.4) {
+          rect(ctx, 160, 680, 1600, 130, { fill: C.greenL, color: C.green, w: 4, r: 16, alpha: a3 });
+          txt(ctx, '这些色素吸收的光能，都可用于光合作用', 960, 745, { size: 44, bold: true, color: C.green, alpha: a3 });
+        }
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '叶绿体的结构', dur: 26,
+      caps: [
+        [0.6, 4.6, '这些色素在哪里？叶绿体有{双层膜}'],
+        [4.8, 9.0, '内部有许多{基粒}，基粒之间是{基质}'],
+        [9.2, 13.4, '每个基粒由一个个{类囊体}堆叠而成'],
+        [13.6, 17.8, '光合色素分布在{类囊体薄膜}上'],
+        [18.0, 21.8, '类囊体堆叠，大大扩展了膜面积'],
+        [22.0, 25.6, '所需的酶：在类囊体薄膜上和基质中'],
+      ],
+      ev: [[1.0, 'pop'], [4.9, 'tick'], [9.3, 'tick'], [13.7, 'ding', .6], [22.1, 'tick']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const X = 540, Y = 500, Wc = 860, Hc = 440;
+        const G = orgChloroplastBig(ctx, X, Y, Wc, Hc, { alpha: seg(t, .3, 1.1), hl: t > 9.2 ? 1 : null });
+        const la = (a) => seg(t, a, a + .6);
+        leaderLabel(ctx, '外膜', X - 300, G.outer(-300), 180, 170, { size: 30, alpha: la(1.0) });
+        leaderLabel(ctx, '内膜', X + 240, G.inner(240), 900, 170, { size: 30, alpha: la(1.6) });
+        const g1 = G.grana[1], g3 = G.grana[3];
+        leaderLabel(ctx, '基粒', g1.x, g1.y + g1.h / 2 + 12, 300, 830, { size: 30, alpha: la(4.8) });
+        leaderLabel(ctx, '基质', (G.grana[2].x + g3.x) / 2, Y + 120, 720, 830, { size: 30, alpha: la(6.4) });
+        // 右：基粒放大
+        const zk = seg(t, 9.2, 10.2);
+        if (zk > 0) {
+          ctx.save(); ctx.globalAlpha *= zk;
+          card(ctx, 1110, 150, 760, 620, { title: '基粒放大（示意）', titleFill: C.greenL });
+          line(ctx, g1.x + 40, g1.y - g1.h / 2 - 10, 1110, 210, { color: C.gray, w: 3, dash: [10, 8] });
+          line(ctx, g1.x + 40, g1.y + g1.h / 2 + 10, 1110, 770, { color: C.gray, w: 3, dash: [10, 8] });
+          const glow = t > 13.6 ? pulse(t, 13.6, 17.8, 1) : 0;
+          for (let i = 0; i < 4; i++) thylakoidSac(ctx, 1460, 290 + i * 104, 460, 86, { glow });
+          ctx.restore();
+          leaderLabel(ctx, '类囊体', 1690, 600, 1730, 720, { size: 30, alpha: zk, align: 'left' });
+        }
+        if (t > 13.6) {
+          const a = la(13.6);
+          leaderLabel(ctx, '光合色素', 1366, 637, 1330, 720, { size: 30, color: C.green, bold: true, alpha: a, align: 'right' }); if (0) leaderLabel(ctx, '', 0, 0, 0, 0, { size: 30, color: C.green, bold: true, alpha: a });
+          leaderLabel(ctx, '类囊体薄膜', 1600, 248, 1700, 205, { size: 28, alpha: a, align: 'left' });
+        }
+        if (t > 18.0) tag(ctx, '膜面积大：利于吸收光能', 1490, 830, { color: C.blue, size: 30, alpha: la(18) });
+        if (t > 22.0) label(ctx, '酶：类囊体薄膜上 + 基质中', 1490, 880, { size: 30, bold: true, color: C.purple, border: C.purple, alpha: la(22) });
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '恩格尔曼的实验', dur: 48,
+      caps: [
+        [0.6, 4.4, '叶绿体是光合作用的场所，怎么证明？'],
+        [4.6, 8.8, '恩格尔曼用{水绵}和{需氧细菌}做临时装片'],
+        [9.0, 13.0, '水绵的叶绿体呈{螺旋带状}，便于观察'],
+        [13.2, 17.2, '需氧细菌会聚到{氧气}多的地方'],
+        [17.4, 21.8, '装片放在{没有空气}的小室里，黑暗中'],
+        [22.0, 26.0, '用{极细的光束}照射水绵'],
+        [26.2, 30.4, '细菌集中到叶绿体{被光照到的部位}'],
+        [30.6, 34.4, '再把装片{完全暴露在光下}'],
+        [34.6, 38.8, '细菌分布在叶绿体{所有受光的部位}'],
+        [39.0, 43.0, '说明：氧气由{叶绿体}释放'],
+        [43.2, 47.6, '叶绿体是进行光合作用的场所'],
+      ],
+      ev: [[1.0, 'pop'], [4.8, 'tick'], [17.6, 'thud', .4], [22.2, 'zap', .4], [26.4, 'pop'], [30.8, 'whoosh', .4], [34.8, 'pop'], [39.2, 'ding', .6], [43.4, 'chime', .5]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const k1 = seg(t, 23.0, 27.0), k2 = seg(t, 31.6, 35.0);
+        const pts = t < 31 ? s112Mix(S112_P0, S112_P1, k1) : s112Mix(S112_P1, S112_P2, k2);
+        const dark = seg(t, 17.4, 18.4) * (1 - seg(t, 30.6, 31.6));
+        const beam = seg(t, 22.2, 22.8) * (1 - seg(t, 30.6, 31.6));
+        s112Field(ctx, t, pts, { dark, beam, bact: seg(t, 4.6, 5.6), alpha: seg(t, .3, 1.1) });
+        txt(ctx, '显微镜下（示意）', S112_V.cx, 900, { size: 28, color: C.sub, alpha: seg(t, .3, 1.1) });
+        if (t > 4.6) leaderLabel(ctx, '水绵', 280, S112_V.cy - 20, 140, 220, { size: 30, alpha: seg(t, 4.6, 5.2) * vis(t, 4.6, 22) });
+        if (t > 9.0) leaderLabel(ctx, '螺旋带状叶绿体', 380, S112_V.cy - 22, 300, 830, { size: 28, color: C.green, alpha: seg(t, 9, 9.6) * vis(t, 9, 22) });
+        if (t > 22.0) leaderLabel(ctx, '极细光束', S112_V.BX + 14, 200, 760, 140, { size: 28, color: C.gold, align: 'left', alpha: seg(t, 22.2, 22.8) * vis(t, 22, 30.8) });
+        // 右：步骤
+        const RX = 1010, RW = 860;
+        if (t > 4.6) {
+          const a = seg(t, 4.6, 5.4);
+          card(ctx, RX, 120, RW, 150, { title: '材料', titleFill: C.purpleL, alpha: a });
+          txt(ctx, '水绵 + 需氧细菌 → 临时装片', RX + RW / 2, 222, { size: 30, alpha: a });
+        }
+        if (t > 13.2) txt(ctx, '需氧细菌：哪里氧气多，就聚到哪里', RX + RW / 2, 310, { size: 28, color: C.purple, alpha: seg(t, 13.2, 14) });
+        if (t > 17.4) {
+          s112Row(ctx, RX, 390, RW, '① {没有空气}的小室，黑暗中', { alpha: seg(t, 17.4, 18.2), hl: C.blue });
+          txt(ctx, '（排除空气中氧气的影响）', RX + RW - 20, 448, { size: 26, color: C.sub, align: 'right', alpha: seg(t, 18.4, 19.2) });
+        }
+        if (t > 22.0) s112Row(ctx, RX, 520, RW, '② {极细光束}照射 → 聚到受光部位', { alpha: seg(t, 22, 22.8), hl: C.gold });
+        if (t > 30.6) s112Row(ctx, RX, 630, RW, '③ {完全受光} → 分布在所有受光部位', { alpha: seg(t, 30.6, 31.4), hl: C.orange });
+        if (t > 39.0) {
+          const a = seg(t, 39, 39.8);
+          rect(ctx, RX, 720, RW, 150, { fill: C.greenL, color: C.green, w: 5, r: 16, alpha: a });
+          rich(ctx, '氧气由{叶绿体}释放', RX + RW / 2, 765, { size: 36, bold: true, hl: C.green, alpha: a });
+          if (t > 43.2) txt(ctx, '叶绿体是进行光合作用的场所', RX + RW / 2, 828, { size: 36, bold: true, color: C.green, alpha: seg(t, 43.2, 44) });
+        }
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '三棱镜分光照射', dur: 26,
+      caps: [
+        [0.6, 4.8, '他又用透过{三棱镜}的光照射水绵'],
+        [5.0, 9.2, '水绵不同区段照到不同颜色的光'],
+        [9.4, 13.8, '细菌大量聚集在{红光}和{蓝紫光}区域'],
+        [14.0, 17.8, '绿光区的细菌很少'],
+        [18.0, 22.2, '细菌分布和色素的{吸收光谱}一致'],
+        [22.4, 25.6, '吸收多的光，放出的氧气也多'],
+      ],
+      ev: [[1.0, 'whoosh', .4], [9.6, 'pop'], [14.2, 'tick'], [18.2, 'ding', .6], [22.6, 'chime', .5]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const pts = s112Mix(S112_Q0, S112_Q1, seg(t, 9.4, 13.2));
+        s112Prism(ctx, t, pts, { k: seg(t, .8, 2.4) });
+        txt(ctx, '透过三棱镜的光照在装片上（示意）', 960, 160, { size: 28, color: C.sub, alpha: seg(t, .4, 1.2) });
+        const X = x => x;
+        [['蓝紫光', 445], ['绿光', 535], ['黄光', 585], ['红光', 660]].forEach(([s, nm]) => txt(ctx, s, S112_F.x0 + (nm - 400) / 300 * 1600, 590, { size: 28, color: C.sub, alpha: seg(t, 5, 5.8) }));
+        if (t > 14.0) hlBox(ctx, S112_F.x0 + 100 / 300 * 1600, S112_F.y0 + 6, 70 / 300 * 1600, S112_F.y1 - S112_F.y0 - 12, { color: C.green, dash: [14, 8], alpha: seg(t, 14, 14.8) * vis(t, 14, 18.2) });
+        // 下：每 25 nm 的细菌个数（真实计数）+ 总吸收曲线
+        if (t > 18.0) {
+          const a = seg(t, 18, 18.8), y0 = 880, hh = 200, bw = 1600 / 12;
+          S112_BINS.forEach((c, i) => {
+            const h = c / S112_BMAX * hh, x = S112_F.x0 + i * bw;
+            rect(ctx, x + 10, y0 - h * seg(t, 18, 19.4), bw - 20, h * seg(t, 18, 19.4), { fill: wlColor(412.5 + i * 25), color: C.ink, w: 2, alpha: a * .85 });
+            txt(ctx, String(c), x + bw / 2, y0 - h - 22, { size: 26, color: C.ink, alpha: seg(t, 19.4, 20) });
+          });
+          line(ctx, S112_F.x0, y0, S112_F.x1, y0, { color: C.axis, w: 3, alpha: a });
+          txt(ctx, '柱：每 25 nm 一段里的细菌个数', S112_F.x1, y0 - hh - 30, { size: 26, color: C.sub, align: 'right', alpha: a });
+          const b = seg(t, 19.6, 21);
+          if (b > 0) {
+            const cp = []; for (let x = S112_F.x0; x <= S112_F.x0 + 1600 * b; x += 4) cp.push([x, y0 - pgaTotal(s112NM(x)) * hh]);
+            poly(ctx, cp, { color: C.ink, w: 4, dash: [12, 8] });
+            if (b > .9) leaderLabel(ctx, '色素总吸收（示意）', S112_F.x0 + 200, y0 - pgaTotal(437) * hh, 520, y0 - hh - 30, { size: 26, alpha: seg(t, 20.6, 21.2), align: 'left' });
+          }
+        }
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '例子：选补光灯', dur: 24,
+      caps: [
+        [0.6, 4.6, '小林要给温室里的生菜补光'],
+        [4.8, 8.8, '甲：绿光灯；乙：红光加蓝光的灯'],
+        [9.0, 13.2, '对照吸收光谱，算被色素吸收的比例'],
+        [13.4, 17.6, '灯的光能相同时，选{乙}更有利'],
+        [17.8, 23.6, '理想化：只比较光的颜色，其他条件相同'],
+      ],
+      ev: [[1.0, 'pop'], [5.0, 'tick'], [9.2, 'whoosh', .4], [13.6, 'ding', .6]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const lamps = [['甲：绿光灯', s112LampG, S112_FG, 120], ['乙：红光 + 蓝光灯', s112LampRB, S112_FRB, 1000]];
+        lamps.forEach(([nm, S, F, x], i) => {
+          const a = seg(t, 4.8 + i * .8, 5.6 + i * .8);
+          if (a <= 0) return;
+          card(ctx, x, 140, 800, 620, { title: nm, titleFill: i ? C.purpleL : C.greenL, alpha: a });
+          ctx.save(); ctx.globalAlpha *= a;
+          const r = pgaChart(ctx, x + 80, 300, 540, 280, { keys: [], total: seg(t, 9, 10), bar: 20, numSize: 24, ylabel: ' ' });
+          const pts = [[r.X(400), r.Y(0)]];
+          for (let n = 400; n <= 700; n += 2) pts.push([r.X(n), r.Y(S(n) * .9)]);
+          pts.push([r.X(700), r.Y(0)]);
+          poly(ctx, pts, { close: true, fill: i ? C.purpleL : C.greenL, color: i ? C.purple : C.green, w: 4 });
+          ctx.restore();
+          txt(ctx, '灯的光谱', x + 120, 250, { size: 26, color: i ? C.purple : C.green, align: 'left', alpha: a });
+          if (t > 9.0) {
+            txt(ctx, '虚线：色素总吸收', x + 380, 250, { size: 26, color: C.sub, align: 'left', alpha: seg(t, 9, 9.8) });
+            const b = seg(t, 10.2, 11);
+            rich(ctx, '被吸收的比例约 {' + F.toFixed(2) + '}', x + 400, 700, { size: 36, bold: true, hl: i ? C.purple : C.green, alpha: b });
+          }
+        });
+        if (t > 13.4) { const a = seg(t, 13.4, 14.2); hlBox(ctx, 990, 130, 820, 640, { color: C.purple, w: 6, alpha: a }); checkMark(ctx, 1760, 190, 50, { k: a }); }
+        if (t > 17.8) txt(ctx, '理想化：两灯光能相同；温度、CO₂ 等其他条件相同', 960, 850, { size: 30, color: C.sub, alpha: seg(t, 17.8, 18.6) });
+      },
+    },
+    /* 10 ----------------------------------------------------------- */
+    {
+      name: '常见错误', dur: 28,
+      caps: [
+        [0.6, 4.0, '这几种说法，错在哪里？'],
+        [4.2, 8.4, '说法一：叶绿素完全不吸收绿光'],
+        [8.6, 12.4, '不对：绿光吸收{最少}，但不是零'],
+        [12.6, 16.8, '说法二：类胡萝卜素主要吸收红光'],
+        [17.0, 20.8, '不对：它主要吸收{蓝紫光}'],
+        [21.0, 24.2, '说法三：色素分布在叶绿体内膜上'],
+        [24.4, 27.6, '不对：在{类囊体薄膜}上'],
+      ],
+      ev: [[4.4, 'thud', .5], [8.8, 'ding', .5], [12.8, 'thud', .5], [17.2, 'ding', .5], [21.2, 'thud', .5], [24.6, 'ding', .5]],
+      draw(ctx, u, t) {
+        const rows = [
+          [4.2, 8.6, '叶绿素完全不吸收绿光', '绿光吸收{最少}，但不是零', 210],
+          [12.6, 17.0, '类胡萝卜素主要吸收红光', '主要吸收{蓝紫光}', 480],
+          [21.0, 24.4, '色素分布在叶绿体内膜上', '分布在{类囊体薄膜}上', 750],
+        ];
+        rows.forEach(([t1, t2, bad, good, y], i) => {
+          if (t < t1) return;
+          const a = seg(t, t1, t1 + .6), b = seg(t, t2, t2 + .6);
+          crossMark(ctx, 150, y - 40, 44, { alpha: a });
+          txt(ctx, bad, 200, y - 40, { size: 36, align: 'left', color: C.sub, alpha: a });
+          line(ctx, 200, y - 40, 200 + txtW(ctx, bad, 36) * b, y - 40, { color: C.red, w: 4 });
+          if (b > 0) { checkMark(ctx, 150, y + 30, 44, { k: b }); rich(ctx, good, 200, y + 30, { size: 36, bold: true, hl: C.green, align: 'left', alpha: b }); }
+          // 右侧小图
+          ctx.save(); ctx.globalAlpha *= a;
+          if (i === 0) {
+            const X = nm => 1200 + (nm - 400) / 300 * 520;
+            if (b > 0) rect(ctx, X(500), y - 100, X(570) - X(500), 160, { fill: C.greenL, color: null, alpha: b });
+            pgaChart(ctx, 1200, y - 100, 520, 160, { keys: ['ca', 'cb'], bar: 0, numSize: 24, ylabel: ' ' });
+          } else if (i === 1) {
+            pgaChart(ctx, 1200, y - 100, 520, 160, { keys: ['car'], bar: 0, numSize: 24, ylabel: ' ' });
+          } else {
+            for (let j = 0; j < 2; j++) thylakoidSac(ctx, 1460, y - 60 + j * 80, 400, 70, { glow: b });
+          }
+          ctx.restore();
+        });
+        if (t > 4.2) note(ctx, '（小图为示意）');
+      },
+    },
+    /* 11 ----------------------------------------------------------- */
+    {
+      name: '小结', dur: 20,
+      caps: [
+        [0.6, 4.8, '四种色素：胡萝卜素、叶黄素、叶绿素a、b'],
+        [5.0, 8.8, '叶绿素主要吸收红光和蓝紫光'],
+        [9.0, 12.4, '类胡萝卜素主要吸收蓝紫光'],
+        [12.6, 16.0, '色素分布在类囊体薄膜上'],
+        [16.2, 19.6, '叶绿体是进行光合作用的场所'],
+      ],
+      ev: [[1.0, 'pop'], [5.2, 'pop'], [9.2, 'pop'], [12.8, 'pop'], [16.4, 'success', .6]],
+      draw(ctx, u, t) {
+        title(ctx, '捕获光能的色素和结构', 960, 150, { size: 60, color: C.green, alpha: seg(t, .2, 1) });
+        const items = [
+          [0.6, '四种色素：{胡萝卜素、叶黄素、叶绿素a、叶绿素b}', C.ink],
+          [5.0, '叶绿素主要吸收{红光和蓝紫光}', C.teal],
+          [9.0, '类胡萝卜素主要吸收{蓝紫光}', C.orange],
+          [12.6, '色素分布在{类囊体薄膜}上（扩大的膜面积）', C.green],
+          [16.2, '恩格尔曼实验：{叶绿体}是进行光合作用的场所', C.purple],
+        ];
+        items.forEach(([t0, s, c], i) => {
+          if (t < t0) return;
+          const a = seg(t, t0, t0 + .6), y = 290 + i * 120;
+          checkMark(ctx, 260, y, 40, { k: a, color: c });
+          rich(ctx, s, 320, y, { size: 40, hl: c, align: 'left', alpha: a });
+        });
+      },
+    },
+  ],
+
+  /* ---------- 沙盒：用不同的光照射水绵 ---------- */
+  sandbox: {
+    title: '恩格尔曼实验：用不同的光照射水绵',
+    hint: '选照光方式，看需氧细菌聚到哪里（细菌按放氧多少的稳态分布抽样，示意）',
+    controls: [
+      { key: 'mode', label: '照光方式', type: 'select', options: [['beam', '极细光束'], ['full', '完全受光'], ['prism', '三棱镜分光'], ['mono', '单色光']], value: 'beam' },
+      { key: 'bx', label: '光束位置', min: 0.05, max: 0.95, step: 0.01, value: 0.5, hidden: P => P.mode !== 'beam' },
+      { key: 'nm', label: '波长 / nm', min: 400, max: 700, step: 5, value: 550, hidden: P => P.mode !== 'mono' },
+      { key: 'air', label: '小室里有空气', type: 'toggle', value: false },
+      { key: 'curve', label: '显示吸收曲线', type: 'toggle', value: true, hidden: P => P.mode !== 'prism' && P.mode !== 'mono' },
+    ],
+    buttons: [
+      { label: '重新撒细菌', action(P, S) { S.key = ''; S.pts = pgaEngelPts({ n: 220, seed: 31 + (S.seed = (S.seed || 0) + 1), box: S112_FBOX, yc: S112_F.yc, fh: S112_F.fh, air: true }); return S; } },
+    ],
+    init(P) {
+      return { pts: pgaEngelPts({ n: 220, seed: 30, box: S112_FBOX, yc: S112_F.yc, fh: S112_F.fh, air: true }), key: '', tgt: null, seed: 0, time: 0 };
+    },
+    update(P, S, dt) {
+      S.time += dt;
+      const key = [P.mode, P.bx, P.nm, P.air].join('|');
+      if (key !== S.key) {
+        S.key = key;
+        const F = S112_F, bx = F.x0 + (F.x1 - F.x0) * P.bx;
+        const oxy = P.mode === 'beam' ? x => Math.exp(-(((x - bx) / 22) ** 2))
+          : P.mode === 'full' ? () => 1
+            : P.mode === 'prism' ? x => pgaTotal(s112NM(x))
+              : () => pgaTotal(P.nm);
+        S.oxyLevel = P.mode === 'mono' ? pgaTotal(P.nm) : null;
+        const tg = pgaEngelPts({ n: S.pts.length, seed: 40 + (S.seed || 0), box: S112_FBOX, yc: F.yc, fh: F.fh, air: P.air, base: P.mode === 'beam' ? .002 : P.mode === 'mono' ? .03 : .003, sigma: P.mode === 'beam' ? 40 : 34, oxy });
+        S.pts.sort((a, b) => a[0] - b[0]);
+        S.tgt = tg;
+      }
+      if (S.tgt) {
+        const sp = 260 * dt;
+        S.pts = S.pts.map((p, i) => {
+          const q = S.tgt[i], dx = q[0] - p[0], dy = q[1] - p[1], d = Math.hypot(dx, dy);
+          return d <= sp ? [q[0], q[1]] : [p[0] + dx / d * sp, p[1] + dy / d * sp];
+        });
+      }
+      return S;
+    },
+    draw(ctx, P, S) {
+      schematic(ctx);
+      const F = S112_F;
+      rect(ctx, F.x0 - 20, F.y0, F.x1 - F.x0 + 40, F.y1 - F.y0, { fill: '#FFFFFF', color: C.ink, w: 3, r: 10 });
+      ctx.save(); ctx.beginPath(); ctx.rect(F.x0 - 18, F.y0 + 2, F.x1 - F.x0 + 36, F.y1 - F.y0 - 4); ctx.clip();
+      if (P.mode === 'beam') {
+        ctx.save(); ctx.globalAlpha = .3; ctx.fillStyle = C.gray; ctx.fillRect(F.x0 - 20, F.y0, F.x1 - F.x0 + 40, F.y1 - F.y0); ctx.restore();
+        const bx = F.x0 + (F.x1 - F.x0) * P.bx;
+        ctx.fillStyle = '#FFFFFF'; ctx.fillRect(bx - 14, F.y0, 28, F.y1 - F.y0);
+        line(ctx, bx - 14, F.y0, bx - 14, F.y1, { color: C.gold, w: 3, dash: [10, 8] });
+        line(ctx, bx + 14, F.y0, bx + 14, F.y1, { color: C.gold, w: 3, dash: [10, 8] });
+      } else if (P.mode === 'prism') {
+        ctx.save(); ctx.globalAlpha = .3;
+        for (let x = F.x0; x < F.x1; x += 4) { ctx.fillStyle = wlColor(s112NM(x + 2)); ctx.fillRect(x, F.y0, 4.6, F.y1 - F.y0); }
+        ctx.restore();
+      } else if (P.mode === 'mono') {
+        ctx.save(); ctx.globalAlpha = .3; ctx.fillStyle = wlColor(P.nm); ctx.fillRect(F.x0 - 20, F.y0, F.x1 - F.x0 + 40, F.y1 - F.y0); ctx.restore();
+      }
+      ctx.restore();
+      swcPgSpirogyra(ctx, F.x0, F.yc, F.x1 - F.x0, F.fh, { n: 14 });
+      pgaBacteria(ctx, S.pts, { t: S.time, seed: 9 });
+      const names = { beam: '黑暗中用极细光束照射', full: '完全暴露在光下', prism: '透过三棱镜的光', mono: '单一颜色的光照射' };
+      txt(ctx, '照光方式：' + names[P.mode] + (P.air ? '（小室里有空气）' : '（没有空气）'), 960, 150, { size: 30, bold: true });
+      if (P.air) txt(ctx, '有空气时到处都有氧气，细菌不再集中——所以要在没有空气的小室里做', 960, 620, { size: 28, color: C.red });
+      if (P.mode === 'prism' && !P.air) [['蓝紫光', 445], ['绿光', 535], ['红光', 660]].forEach(([s, nm]) => txt(ctx, s, F.x0 + (nm - 400) / 300 * 1600, 600, { size: 28, color: C.sub }));
+      if (P.curve && (P.mode === 'prism' || P.mode === 'mono')) {
+        pgaChart(ctx, 720, 700, 700, 150, { keys: ['ca', 'cb', 'car'], bar: 18, numSize: 24, ylabel: ' ', mark: P.mode === 'mono' ? P.nm : null, legend: [1600, 720] });
+      }
+      if (P.mode === 'mono') {
+        const v = pgaTotal(P.nm);
+        readout(ctx, P.nm + ' nm 处色素总吸收（相对）', v.toFixed(2), 80, 780, { size: 28 });
+      }
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

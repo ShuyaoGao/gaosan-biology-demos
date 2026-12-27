@@ -1,0 +1,645 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>细胞免疫 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG027 细胞免疫；体液免疫与细胞免疫的协调（高中生物学 · 选择性必修 1《稳态与调节》）
+ * 结构：问题引入（病毒藏进细胞，抗体够不着）→ 靶细胞 → 细胞毒性 T 细胞的活化 → 裂解靶细胞
+ *       → 过程梳理（规范表述）→ 记忆 T 细胞与再次感染 → 病毒感染时二者如何配合 → 思维实验（模型检验）
+ *       → 常见错误 → 小结
+ * 术语按人教版 2019 版选择性必修 1：靶细胞、细胞毒性 T 细胞、辅助性 T 细胞、细胞因子、抗原呈递细胞、
+ * 记忆 T 细胞、裂解、暴露、抗体与之结合、被其他细胞吞噬。
+ * 曲线来自 cimRun（engine/kit/90-SWG027.js）的定性简化模型：只看先后与升降，数值无生理意义（画面标「示意」）。
+ * 90-SWG026.js（imm 前缀）制作时尚不存在，本集部件用 cim 前缀。 */
+
+/* ---------- 预计算：模型 ---------- */
+const C27_R1 = cimRun({ days: 24 });                    // 第一次感染（两种免疫都正常）
+const C27_R2 = cimRun({ days: 24, mem: true });         // 再次感染（有记忆细胞）
+const C27_HUM = cimRun({ days: 24, cell: false });      // 只有体液免疫
+const C27_CELL = cimRun({ days: 24, hum: false });      // 只有细胞免疫
+const C27_P1T = C27_R1.peak('T'), C27_P2T = C27_R2.peak('T');
+const C27_P1I = C27_R1.peak('I'), C27_P2I = C27_R2.peak('I');
+
+/* ---------- 本集小部件 ---------- */
+function c27Box(ctx, s, x, y, w, o = {}) {
+  const h = o.h || 76, a = o.alpha == null ? 1 : o.alpha; if (a <= 0) return;
+  ctx.save(); ctx.globalAlpha *= a;
+  rect(ctx, x - w / 2, y - h / 2, w, h, { fill: o.fill || '#FFFFFF', color: o.color || C.gray, w: o.bw || 4, r: 14, dash: o.dash });
+  ctx.restore();
+  txt(ctx, s, x, y, { size: o.size || 30, bold: true, color: o.tcolor || C.ink, alpha: a });
+}
+function c27Ok(ctx, x, y, s = 24, o = {}) { poly(ctx, [[x - s, y], [x - s * 0.3, y + s * 0.7], [x + s, y - s * 0.8]], { color: C.green, w: 7, alpha: o.alpha }); }
+function c27No(ctx, x, y, s = 20, o = {}) { line(ctx, x - s, y - s, x + s, y + s, { color: C.red, w: 7, alpha: o.alpha }); line(ctx, x + s, y - s, x - s, y + s, { color: C.red, w: 7, alpha: o.alpha }); }
+// 抗体的两臂指向点 (px,py)：抗体放在离该点 d 处
+function c27AbTo(ctx, px, py, ang, d, s, o = {}) {
+  const x = px + d * Math.cos(ang), y = py + d * Math.sin(ang);
+  immAntibody(ctx, x, y, s, ang + Math.PI, { alpha: o.alpha });
+}
+// 6 个病毒在靶细胞中的位置；e 为向外散开的程度
+function c27VirusPos(cx, cy, R, e) {
+  const out = [];
+  for (let i = 0; i < 6; i++) {
+    const th = i / 6 * Math.PI * 2 + 0.5;
+    const rr = R * (0.55 + 0.08 * (i % 2)) + e * R * (0.6 + 0.12 * (i % 3));
+    out.push([cx + rr * Math.cos(th), cy + rr * Math.sin(th), th]);
+  }
+  return out;
+}
+// 两条曲线对比图（第一次 / 再次感染）
+function c27Compare(ctx, x, y, w, h, t1, o = {}) {
+  const T = 16, ymax = 1.2;
+  const X = t => x + t / T * w, Y = v => y + h - clamp(v / ymax, 0, 1.02) * h;
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  line(ctx, x, y + h, x + w + 20, y + h, { color: C.axis, w: 3 });
+  line(ctx, x, y + h, x, y - 20, { color: C.axis, w: 3 });
+  arrow(ctx, x + w, y + h, x + w + 30, y + h, { color: C.axis, w: 3, head: 16 });
+  arrow(ctx, x, y, x, y - 30, { color: C.axis, w: 3, head: 16 });
+  txt(ctx, '感染后的时间', x + w + 20, y + h + 38, { size: 26, color: C.sub, align: 'right' });
+  txt(ctx, '相对量', x + 14, y - 40, { size: 26, color: C.sub, align: 'left' });
+  const draw = (run, key, color, dash, k) => {
+    const pts = run.series(key, t1 * k).filter(p => p[0] <= T).map(([t, v]) => [X(t), Y(v)]);
+    if (pts.length > 1) poly(ctx, pts, { color, w: 5, dash });
+  };
+  const kk = o.k == null ? 1 : o.k;
+  draw(C27_R1, 'T', C.teal, undefined, 1); draw(C27_R1, 'I', C.gray, undefined, 1);
+  if (kk > 0) { draw(C27_R2, 'T', C.teal, [16, 10], kk); draw(C27_R2, 'I', C.gray, [16, 10], kk); }
+  ctx.restore();
+  return { X, Y };
+}
+
+const EPISODE = {
+  id: 'SWG027', title: '细胞免疫', subtitle: '体液免疫与细胞免疫的协调配合',
+  subject: '生物学', stage: '高中', grade: '高二·选择性必修1', outline: 'SWG-16.3',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）选择性必修 1「稳态与调节」概念 1.5：阐明特异性免疫是通过体液免疫和细胞免疫两种方式，针对特定病原体发生的免疫应答（按通行表述摘要，条目编号与原文措辞待核）',
+  music: { seed: 27 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 21,
+      caps: [
+        [0.6, 4.6, '病毒钻进了呼吸道黏膜的细胞里'],
+        [4.8, 9.4, '抗体在体液中，进不到细胞内部'],
+        [9.6, 14.2, '藏在细胞里的病毒，该怎么清除？'],
+        [14.4, 20.4, '今天学习{细胞免疫}，以及它和体液免疫的配合'],
+      ],
+      ev: [[1.0, 'pop'], [5.2, 'thud', .5], [9.8, 'ding', .5], [14.6, 'chime']],
+      draw(ctx, u, t) {
+        const a0 = seg(t, .3, 1.1);
+        txt(ctx, '体液', 360, 160, { size: 34, bold: true, color: C.sub, alpha: a0 });
+        const cx = 1150, cy = 470;
+        cimTarget(ctx, cx, cy, 230, { virus: 6, vt: t, alpha: a0, seed: 3 });
+        label(ctx, '细胞内', cx, cy - 130, { size: 30, bold: true, color: C.gray, alpha: a0 });
+        // 体液中游离的病毒（左侧）
+        const fv = [[260, 380], [420, 560], [560, 300], [300, 700]];
+        fv.forEach(([x, y], i) => cimVirus(ctx, x + 8 * Math.sin(t * 1.2 + i), y + 6 * Math.cos(t + i), 20, { rot: t * .3 + i, alpha: a0 }));
+        // 抗体：从左侧飞来，被细胞膜挡住
+        const a1 = seg(t, 4.8, 5.6);
+        if (a1 > 0) {
+          [[-0.35, 0], [0, 1], [0.35, 2]].forEach(([dy, i]) => {
+            const th = Math.PI + dy;
+            const k = seg(t, 5.0 + i * .3, 6.4 + i * .3);
+            const d = lerp(560, 275, k);
+            const px = cx + d * Math.cos(th), py = cy + d * Math.sin(th);
+            immAntibody(ctx, px, py, 30, th + Math.PI, { alpha: a1 });
+            if (k >= 1) c27No(ctx, cx + 245 * Math.cos(th) - 14, cy + 245 * Math.sin(th) - 50, 14, { alpha: seg(t, 6.6 + i * .3, 7) });
+          });
+          tag(ctx, '抗体', 620, 830, { color: C.purple, size: 30, alpha: a1 });
+          immAntibody(ctx, 540, 840, 22, -Math.PI / 2, { alpha: a1 });
+        }
+        if (t > 9.6) bubble(ctx, '怎么清除？', 1560, 170, cx + 120, cy - 120, { size: 32, alpha: seg(t, 9.6, 10.4) });
+        if (t > 14.4) title(ctx, '细胞免疫', 360, 860, { size: 60, color: C.teal, alpha: seg(t, 14.4, 15.2) });
+        note(ctx, '（示意）');
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '靶细胞', dur: 24,
+      caps: [
+        [0.6, 4.8, '被病原体感染的宿主细胞，叫作{靶细胞}'],
+        [5.0, 9.8, '病毒在靶细胞内利用宿主细胞增殖'],
+        [10.0, 15.0, '靶细胞膜表面的某些分子会{发生变化}'],
+        [15.2, 20.0, '这种变化，就是可以被识别的信号'],
+        [20.2, 23.4, '谁来识别这个信号？'],
+      ],
+      ev: [[1.0, 'pop'], [5.2, 'bubble', .4], [10.2, 'tick'], [15.4, 'ding', .5], [20.4, 'pop']],
+      draw(ctx, u, t) {
+        const cx = 760, cy = 500, R = 240;
+        const nv = 2 + Math.floor(4 * seg(t, 5.2, 9.6, x => x));
+        const mk = seg(t, 10.2, 13.4, x => x);
+        cimTarget(ctx, cx, cy, R, { virus: nv, vt: t, marks: mk, alpha: seg(t, .3, 1), seed: 5 });
+        const nameA = seg(t, .8, 1.6);
+        title(ctx, '靶细胞', cx, 165, { size: 52, color: C.gray, alpha: nameA });
+        if (t > 2.6) txt(ctx, '（被病原体感染的宿主细胞）', cx, 222, { size: 28, color: C.sub, alpha: seg(t, 2.6, 3.4) });
+        if (t > 5.0) leaderLabel(ctx, '病毒在细胞内增殖', cx - 140, cy + 50, 260, 820, { size: 28, color: C.red, alpha: seg(t, 5.2, 6) });
+        if (mk > 0) {
+          const th = 0.39 + Math.PI * 2 / 8 * 7;
+          const ax = cx + R * 1.12 * Math.cos(th), ay = cy + R * 1.12 * Math.sin(th);
+          leaderLabel(ctx, '膜表面某些分子发生变化', ax, ay, 1130, 250, { size: 30, color: C.orange, bold: true, alpha: seg(t, 11, 11.8) });
+        }
+        if (t > 15.2) {
+          const a = seg(t, 15.2, 16);
+          tag(ctx, '信号', 1300, 470, { color: C.orange, size: 34, alpha: a });
+          poly(ctx, [[1215, 470], [1195, 458], [1195, 482]], { close: true, fill: C.orange, color: C.orange, alpha: a });
+        }
+        if (t > 20.2) {
+          const a = seg(t, 20.2, 21);
+          const x = lerp(1800, 1560, seg(t, 20.2, 21.6));
+          immCell(ctx, 'Tc', x, 640, 62, { alpha: a });
+          txt(ctx, '？', x, 520, { size: 60, bold: true, color: C.teal, alpha: a });
+        }
+        note(ctx, '（示意）');
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '细胞毒性 T 细胞的活化', dur: 40,
+      caps: [
+        [0.6, 5.0, '{细胞毒性 T 细胞}能识别靶细胞的这种变化'],
+        [5.2, 9.8, '识别信号后，它开始{分裂并分化}'],
+        [10.0, 15.2, '辅助性 T 细胞分泌的{细胞因子}能加速这一过程'],
+        [15.4, 20.4, '辅助性 T 细胞，由抗原呈递细胞呈递抗原而活化'],
+        [20.6, 25.6, '分化形成{新的}细胞毒性 T 细胞'],
+        [25.8, 30.4, '同时形成{记忆 T 细胞}，留在体内'],
+        [30.6, 35.6, '新的细胞毒性 T 细胞在体液中循环'],
+        [35.8, 39.6, '去搜寻被同样病原体感染的靶细胞'],
+      ],
+      ev: [[1.0, 'pop'], [5.4, 'pop'], [10.2, 'bubble', .5], [15.6, 'tick'], [20.8, 'pop'], [26.0, 'pop'], [30.8, 'whoosh', .4]],
+      draw(ctx, u, t) {
+        const tx = 280, ty = 600, tr = 130;
+        cimTarget(ctx, tx, ty, tr, { virus: 4, vt: t, marks: 1, alpha: seg(t, .3, 1), seed: 5 });
+        txt(ctx, '靶细胞', tx, ty + tr + 50, { size: 30, bold: true, color: C.gray, alpha: seg(t, .3, 1) });
+        // 细胞毒性 T 细胞：靠近、识别
+        const cxT = lerp(760, tx + tr + 78, seg(t, .6, 2.6)), cyT = ty;
+        const recog = seg(t, 2.6, 3.4);
+        immCell(ctx, 'Tc', cxT, cyT, 62, { alpha: seg(t, .3, 1), hl: t > 2.6 && t < 5.2 });
+        txt(ctx, '细胞毒性 T 细胞', cxT + 10, cyT + 128, { size: 28, bold: true, color: C.teal, alpha: seg(t, .6, 1.4) });
+        if (recog > 0 && t < 20.6) tag(ctx, '识别', cxT, cyT - 128, { color: C.teal, size: 28, alpha: recog * vis(t, 2.6, 20.6) });
+        // 分裂并分化 → 箭头
+        const aDiv = seg(t, 5.2, 6.2);
+        if (aDiv > 0) {
+          arrow(ctx, 580, ty, 820, ty, { color: C.teal, w: 6, alpha: aDiv });
+          txt(ctx, '分裂、分化', 700, ty - 40, { size: 30, bold: true, color: C.teal, alpha: aDiv });
+        }
+        // 辅助性 T 细胞与细胞因子
+        const thx = 700, thy = 300;
+        const aTh = seg(t, 10.0, 10.8);
+        if (aTh > 0) {
+          immCell(ctx, 'Th', thx, thy, 58, { alpha: aTh });
+          txt(ctx, '辅助性 T 细胞', thx + 190, thy - 70, { size: 28, bold: true, color: C.green, alpha: aTh });
+          if (t > 10.4) immCytokines(ctx, thx, thy + 70, 640, ty - 75, { t: t - 10.4, n: 6, alpha: aTh });
+          txt(ctx, '细胞因子', thx + 150, 445, { size: 28, bold: true, color: C.green, alpha: seg(t, 10.8, 11.6) });
+          if (t > 10.0 && t < 15.2) txt(ctx, '加速', 760, ty - 90, { size: 28, bold: true, color: C.green, alpha: vis(t, 10.8, 15.2) });
+        }
+        const aApc = seg(t, 15.4, 16.2);
+        if (aApc > 0) {
+          immCell(ctx, 'dc', 300, 260, 62, { alpha: aApc, rot: .3 });
+          txt(ctx, '抗原呈递细胞', 300, 360, { size: 28, bold: true, color: C.orange, alpha: aApc });
+          arrow(ctx, 390, 270, thx - 80, thy, { color: C.orange, w: 5, alpha: aApc });
+          txt(ctx, '呈递抗原', 515, 235, { size: 26, bold: true, color: C.orange, alpha: seg(t, 16, 16.8) });
+        }
+        // 新的细胞毒性 T 细胞 + 记忆 T 细胞
+        const newPos = [[1000, 470], [1170, 470], [1000, 650], [1170, 650]];
+        const circ = seg(t, 30.6, 32, x => x);
+        newPos.forEach(([x, y], i) => {
+          const a = seg(t, 20.8 + i * .3, 21.6 + i * .3); if (a <= 0) return;
+          const ph = (t - 30.6) * 1.4 + i * 1.6;
+          const dx = circ > 0 ? circ * (70 * Math.sin(ph) + 30 * i) : 0, dy = circ > 0 ? circ * 40 * Math.cos(ph * 1.3) : 0;
+          immCell(ctx, 'Tc', x + dx, y + dy, 55, { alpha: a });
+        });
+        if (t > 20.8) txt(ctx, '新的细胞毒性 T 细胞', 1085 + 40 * circ, 790, { size: 30, bold: true, color: C.teal, alpha: seg(t, 21.6, 22.4) });
+        [[1560, 470], [1560, 650]].forEach(([x, y], i) => {
+          const a = seg(t, 26.0 + i * .3, 26.8 + i * .3); if (a <= 0) return;
+          immCell(ctx, 'memT', x, y, 55, { alpha: a });
+        });
+        if (t > 26.0) txt(ctx, '记忆 T 细胞', 1560, 790, { size: 30, bold: true, color: C.teal, alpha: seg(t, 26.8, 27.6) });
+        if (t > 30.6) tag(ctx, '在体液中循环，搜寻靶细胞', 1200, 868, { color: C.teal, size: 28, alpha: seg(t, 30.8, 31.6) });
+        note(ctx, '（示意）');
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '裂解靶细胞', dur: 30,
+      caps: [
+        [0.6, 5.0, '新的细胞毒性 T 细胞识别并{接触}靶细胞'],
+        [5.2, 9.6, '使靶细胞{裂解、死亡}'],
+        [9.8, 14.6, '藏在里面的病原体就{暴露}出来了'],
+        [14.8, 19.4, '这时，{抗体}可以与这些病原体结合'],
+        [19.6, 24.4, '或者被其他细胞，例如巨噬细胞吞噬掉'],
+        [24.6, 29.4, '注意：它裂解的是靶细胞，不直接杀死病毒'],
+      ],
+      ev: [[1.0, 'whoosh', .4], [4.6, 'click'], [6.0, 'zap', .5], [10.0, 'pop'], [15.4, 'tick'], [20.4, 'bubble', .5], [24.8, 'ding', .5]],
+      draw(ctx, u, t) {
+        const cx = 1000, cy = 480, R = 175;
+        const lyse = seg(t, 5.8, 9.2);
+        const mx = lerp(260, cx - R - 76, seg(t, .6, 4.4)) - 170 * seg(t, 9.6, 11.6), my = cy;
+        // 病毒位置（裂解后散开）
+        const vp = c27VirusPos(cx, cy, R, seg(t, 7.5, 12, easeOut));
+        cimTarget(ctx, cx, cy, R, { virus: 0, marks: lyse > 0 ? 0 : 1, lyse, alpha: seg(t, .3, 1) * (1 - 0.6 * seg(t, 10, 13)), seed: 5 });
+        if (lyse <= 0) txt(ctx, '靶细胞', cx, cy + R + 60, { size: 30, bold: true, color: C.gray, alpha: seg(t, .3, 1) });
+        // Tc
+        const tcA = 1 - seg(t, 12, 13) * .5;
+        immCell(ctx, 'Tc', mx, my, 62, { alpha: seg(t, .3, 1) * tcA, hl: t > 4.4 && t < 9.6 });
+        txt(ctx, '细胞毒性 T 细胞', mx - 30, my + 128, { size: 28, bold: true, color: C.teal, alpha: seg(t, .6, 1.4) * tcA });
+        if (t > 4.4 && t < 9.6) tag(ctx, '接触', mx + 30, my - 130, { color: C.teal, size: 28, alpha: vis(t, 4.4, 9.6) });
+        if (t > 5.4) tag(ctx, '裂解、死亡', cx, 150, { color: C.gray, size: 32, alpha: seg(t, 5.6, 6.4) });
+        // 病毒：吞噬 4、5 号，抗体结合 0–3 号
+        const mac = seg(t, 19.8, 22.6);
+        const macTarget = [(vp[4][0] + vp[5][0]) / 2, (vp[4][1] + vp[5][1]) / 2];
+        vp.forEach(([x, y, th], i) => {
+          let a = 1, vx = x, vy = y;
+          if (i >= 4) { const g = seg(t, 21.6, 23.4); vx = lerp(x, macTarget[0], g); vy = lerp(y, macTarget[1], g); a = 1 - g; }
+          cimVirus(ctx, vx, vy, 20, { rot: th, alpha: a });
+          if (i < 4) {
+            const ab = seg(t, 15.0 + i * .5, 16.4 + i * .5);
+            if (ab > 0) {
+              const ang = th + 0.5 * (i % 2 ? 1 : -1);
+              c27AbTo(ctx, x, y, ang, lerp(260, 52, ab), 26, { alpha: ab });
+              c27AbTo(ctx, x, y, ang - 1.4, lerp(260, 52, ab), 26, { alpha: ab });
+            }
+          }
+        });
+        if (t > 9.8) label(ctx, '病原体暴露', cx, cy, { size: 32, bold: true, color: C.red, alpha: seg(t, 10.2, 11) });
+        if (t > 14.8) {
+          const a = seg(t, 15.0, 15.8);
+          tag(ctx, '抗体与病原体结合', 1560, 230, { color: C.purple, size: 30, alpha: a });
+        }
+        if (mac > 0) {
+          const mxx = lerp(1500, macTarget[0] + 70, mac), myy = lerp(860, macTarget[1] + 60, mac);
+          immCell(ctx, 'mac', mxx, myy, 80, { alpha: seg(t, 19.6, 20.4), rot: .8 });
+          txt(ctx, '巨噬细胞', mxx + 170, myy + 20, { size: 28, bold: true, color: C.brown, alpha: seg(t, 20, 20.8), align: 'left' });
+        }
+        if (t > 24.6) {
+          const a = seg(t, 24.6, 25.4);
+          rect(ctx, 150, 790, 560, 100, { fill: '#FFFFFF', color: C.orange, w: 5, r: 14, alpha: a });
+          txt(ctx, '细胞毒性 T 细胞 → 靶细胞', 430, 822, { size: 30, bold: true, color: C.teal, alpha: a });
+          txt(ctx, '抗体 / 吞噬 → 病原体', 430, 862, { size: 30, bold: true, color: C.purple, alpha: a });
+        }
+        note(ctx, '（示意）');
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '细胞免疫的过程', dur: 30,
+      caps: [
+        [0.6, 4.6, '把细胞免疫的过程连起来看'],
+        [4.8, 9.4, '靶细胞变化，细胞毒性 T 细胞识别信号'],
+        [9.6, 14.6, '在细胞因子作用下，{分裂并分化}'],
+        [14.8, 19.6, '形成新的细胞毒性 T 细胞和{记忆 T 细胞}'],
+        [19.8, 24.6, '新的细胞毒性 T 细胞{裂解靶细胞}'],
+        [24.8, 29.6, '病原体暴露，再由抗体结合或被吞噬'],
+      ],
+      ev: [[0.8, 'pop'], [5.0, 'tick'], [9.8, 'tick'], [15.0, 'tick'], [20.0, 'tick'], [25.0, 'tick']],
+      draw(ctx, u, t) {
+        const L = 440, M = 1060, Rr = 1610;
+        const A = (t0) => seg(t, t0, t0 + .7);
+        c27Box(ctx, '病原体侵入宿主细胞', L, 170, 520, { color: C.red, alpha: A(.8) });
+        if (t > 1.3) arrow(ctx, L, 210, L, 280, { color: C.gray, w: 4, head: 16, alpha: A(1.3) });
+        c27Box(ctx, '靶细胞膜表面某些分子变化', L, 320, 520, { color: C.orange, alpha: A(1.6) });
+        if (t > 5.0) arrow(ctx, L, 360, L, 430, { color: C.gray, w: 4, head: 16, alpha: A(5.0) });
+        c27Box(ctx, '细胞毒性 T 细胞识别信号', L, 470, 520, { color: C.teal, alpha: A(5.2) });
+        if (t > 9.8) arrow(ctx, L, 510, L, 580, { color: C.gray, w: 4, head: 16, alpha: A(9.8) });
+        c27Box(ctx, '分裂并分化', L, 620, 520, { color: C.teal, fill: C.tealL, alpha: A(10.0) });
+        c27Box(ctx, '辅助性 T 细胞分泌细胞因子', L, 800, 520, { color: C.green, alpha: A(11.0) });
+        if (t > 11.6) {
+          arrow(ctx, L, 760, L, 662, { color: C.green, w: 4, head: 16, dash: [10, 8], alpha: A(11.6) });
+          txt(ctx, '加速', L + 50, 712, { size: 28, bold: true, color: C.green, align: 'left', alpha: A(11.6) });
+        }
+        if (t > 15.0) {
+          arrow(ctx, 700, 610, 846, 488, { color: C.gray, w: 4, head: 16, alpha: A(15.0) });
+          arrow(ctx, 700, 630, 846, 760, { color: C.gray, w: 4, head: 16, alpha: A(16.4) });
+        }
+        c27Box(ctx, '新的细胞毒性 T 细胞', M, 470, 420, { color: C.teal, fill: C.tealL, alpha: A(15.2) });
+        c27Box(ctx, '记忆 T 细胞', M, 770, 420, { color: C.teal, dash: [12, 8], alpha: A(16.6) });
+        if (t > 20.0) arrow(ctx, 1270, 470, 1376, 470, { color: C.gray, w: 4, head: 16, alpha: A(20.0) });
+        c27Box(ctx, '识别、接触、裂解靶细胞', Rr, 470, 460, { color: C.teal, alpha: A(20.2), size: 28 });
+        if (t > 25.0) arrow(ctx, Rr, 510, Rr, 580, { color: C.gray, w: 4, head: 16, alpha: A(25.0) });
+        c27Box(ctx, '病原体暴露', Rr, 620, 460, { color: C.red, alpha: A(25.2) });
+        if (t > 25.8) arrow(ctx, Rr, 660, Rr, 730, { color: C.gray, w: 4, head: 16, alpha: A(25.8) });
+        c27Box(ctx, '与抗体结合，或被其他细胞吞噬', Rr, 770, 460, { color: C.purple, alpha: A(26.0), size: 28 });
+        // 当前一步的强调
+        const hl = [[4.8, 9.4, L, 470, 520], [9.6, 14.6, L, 620, 520], [14.8, 19.6, M, 620, 420], [19.8, 24.6, Rr, 470, 460]];
+        hl.forEach(([a, b, x, y, w]) => { if (t > a && t < b) { const hh = y === 620 && x === M ? 400 : 96; hlBox(ctx, x - w / 2 - 12, y - hh / 2, w + 24, hh, { alpha: vis(t, a, b) }); } });
+        if (t > 24.8 && t < 29.6) hlBox(ctx, Rr - 242, 572, 484, 246, { alpha: vis(t, 24.8, 29.6) });
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '记忆 T 细胞', dur: 30,
+      caps: [
+        [0.6, 5.0, '记忆 T 细胞可以在体内存活较长时间'],
+        [5.2, 9.6, '当同样的病原体再次入侵时'],
+        [9.8, 14.8, '记忆 T 细胞会立即{分化}为细胞毒性 T 细胞'],
+        [15.0, 19.8, '迅速、高效地产生免疫反应'],
+        [20.0, 25.2, '模型里：再次感染时，细胞毒性 T 细胞来得更早'],
+        [25.4, 29.6, '被感染的细胞也少得多（示意）'],
+      ],
+      ev: [[1.0, 'pop'], [5.4, 'thud', .4], [10.0, 'pop'], [15.2, 'ding', .5], [20.2, 'whoosh', .4]],
+      draw(ctx, u, t) {
+        // 左：记忆 T 细胞 → 细胞毒性 T 细胞
+        const a0 = seg(t, .3, 1);
+        immCell(ctx, 'memT', 240, 400, 62, { alpha: a0 });
+        txt(ctx, '记忆 T 细胞', 240, 510, { size: 30, bold: true, color: C.teal, alpha: a0 });
+        if (t > 5.2) {
+          const a = seg(t, 5.2, 6);
+          [[180, 200], [300, 180], [380, 260]].forEach(([x, y], i) => cimVirus(ctx, x, y, 20, { rot: t * .4 + i, alpha: a }));
+          txt(ctx, '同样的病原体', 280, 120, { size: 28, bold: true, color: C.red, alpha: a });
+        }
+        if (t > 9.8) {
+          const a = seg(t, 9.8, 10.6);
+          arrow(ctx, 240, 560, 240, 640, { color: C.teal, w: 6, alpha: a });
+          txt(ctx, '立即分化', 270, 600, { size: 28, bold: true, color: C.teal, align: 'left', alpha: a });
+          [[120, 720], [240, 720], [360, 720], [180, 830], [300, 830]].forEach(([x, y], i) => immCell(ctx, 'Tc', x, y, 45, { alpha: seg(t, 10.2 + i * .2, 10.8 + i * .2) }));
+        }
+        if (t > 15.0) tag(ctx, '迅速、高效', 520, 400, { color: C.orange, size: 30, alpha: seg(t, 15.0, 15.8) });
+        // 右：模型曲线
+        if (t > 19.8) {
+          const a = seg(t, 19.8, 20.6);
+          const x = 760, y = 220, w = 1000, h = 520;
+          const tt = lerp(0, 16, seg(t, 20.2, 24.6, x => x));
+          const g = c27Compare(ctx, x, y, w, h, 16, { alpha: a, k: seg(t, 20.2, 24.6, x => x) });
+          // 图例
+          const lx = 1340, ly = 140;
+          line(ctx, lx, ly, lx + 56, ly, { color: C.ink, w: 5, alpha: a }); txt(ctx, '第一次感染', lx + 70, ly, { size: 26, bold: true, align: 'left', alpha: a });
+          line(ctx, lx + 230, ly, lx + 286, ly, { color: C.ink, w: 5, dash: [16, 10], alpha: a }); txt(ctx, '再次感染', lx + 300, ly, { size: 26, bold: true, align: 'left', alpha: a });
+          // 峰值标注
+          if (tt >= C27_P2T.t) {
+            const p2 = [g.X(C27_P2T.t), g.Y(C27_P2T.v)];
+            dot(ctx, p2[0], p2[1], 9, { color: C.teal, alpha: a });
+            label(ctx, '细胞毒性 T 细胞（再次）', p2[0] + 20, p2[1] - 40, { size: 26, color: C.teal, bold: true, align: 'left', alpha: seg(t, 22, 22.8) });
+          }
+          const p1 = [g.X(C27_P1T.t), g.Y(C27_P1T.v)];
+          dot(ctx, p1[0], p1[1], 9, { color: C.teal, alpha: a });
+          label(ctx, '细胞毒性 T 细胞（第一次）', p1[0] + 16, p1[1] - 40, { size: 26, color: C.teal, bold: true, align: 'left', alpha: a });
+          const q1 = [g.X(C27_P1I.t), g.Y(C27_P1I.v)];
+          label(ctx, '被感染的细胞（第一次）', q1[0] + 20, q1[1] - 34, { size: 26, color: C.gray, bold: true, align: 'left', alpha: a });
+          if (t > 25.4) {
+            const q2 = [g.X(C27_P2I.t), g.Y(C27_P2I.v)];
+            const aa = seg(t, 25.4, 26.2);
+            dot(ctx, q2[0], q2[1], 9, { color: C.gray, alpha: aa });
+            label(ctx, '被感染的细胞（再次）', q2[0] - 10, q2[1] + 50, { size: 26, color: C.gray, bold: true, align: 'left', alpha: aa });
+            txt(ctx, '峰值约为第一次的 ' + Math.round(C27_P2I.v / C27_P1I.v * 100) + '%', 1260, 820, { size: 30, bold: true, color: C.gray, alpha: aa });
+          }
+          note(ctx, '（示意：简化模型）');
+        }
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '二者如何配合', dur: 42,
+      caps: [
+        [0.6, 5.0, '病毒感染时，两种免疫是怎样配合的？'],
+        [5.2, 10.2, '病毒进入细胞前，在体液中：靠{体液免疫}'],
+        [10.4, 15.4, '抗体与病毒结合，抑制它对细胞的黏附'],
+        [15.6, 20.6, '病毒一旦进入细胞，就要靠{细胞免疫}'],
+        [20.8, 25.6, '细胞毒性 T 细胞裂解靶细胞，病毒暴露'],
+        [25.8, 30.6, '再由抗体结合，或被其他细胞吞噬'],
+        [30.8, 36.0, '两条路都离不开{辅助性 T 细胞}'],
+        [36.2, 41.4, '它分泌的细胞因子，促进 B 细胞和细胞毒性 T 细胞'],
+      ],
+      ev: [[0.8, 'pop'], [5.4, 'tick'], [10.6, 'tick'], [15.8, 'tick'], [21.0, 'zap', .4], [26.0, 'tick'], [31.0, 'ding', .5], [36.4, 'bubble', .4]],
+      draw(ctx, u, t) {
+        const P = [[90, '① 病毒在体液中', 5.2, C.purpleL], [680, '② 病毒进入细胞', 15.6, C.tealL], [1270, '③ 靶细胞裂解后', 20.8, C.purpleL]];
+        P.forEach(([x, s, t0, f]) => {
+          const a = seg(t, t0, t0 + .8); if (a <= 0) return;
+          card(ctx, x, 100, 560, 500, { title: s, titleFill: f, alpha: a });
+        });
+        if (t < 5.2) {
+          title(ctx, '病毒感染时', 960, 330, { size: 60, alpha: seg(t, .5, 1.2) });
+          [[700, 470], [880, 520], [1060, 470], [1240, 520]].forEach(([x, y], i) => cimVirus(ctx, x, y, 22, { rot: t * .5 + i, alpha: seg(t, .8, 1.6) }));
+        }
+        // ① 体液中：抗体结合病毒；细胞表面（下方膜）
+        const a1 = seg(t, 5.4, 6.2);
+        if (a1 > 0) {
+          ctx.save(); ctx.globalAlpha *= a1;
+          poly(ctx, [[110, 560], [630, 560]], { color: C.gray, w: 6 });
+          txt(ctx, '细胞', 370, 585, { size: 26, color: C.gray, bold: true });
+          ctx.restore();
+          const vs = [[230, 300], [400, 260], [520, 380], [300, 440]];
+          vs.forEach(([x, y], i) => {
+            cimVirus(ctx, x, y, 20, { rot: i, alpha: a1 });
+            const ab = seg(t, 10.6 + i * .4, 11.8 + i * .4);
+            if (ab > 0) { c27AbTo(ctx, x, y, -0.6 + i, lerp(160, 50, ab), 24, { alpha: ab }); c27AbTo(ctx, x, y, 1.4 + i, lerp(160, 50, ab), 24, { alpha: ab }); }
+          });
+          if (t > 12.6) { c27No(ctx, 300, 510, 14, { alpha: seg(t, 12.6, 13.4) }); txt(ctx, '不能黏附', 400, 512, { size: 26, bold: true, color: C.red, align: 'left', alpha: seg(t, 12.6, 13.4) }); }
+          tag(ctx, '体液免疫', 370, 650, { color: C.purple, size: 30, alpha: seg(t, 6.2, 7) });
+        }
+        // ② 病毒在细胞内：细胞毒性 T 细胞裂解靶细胞
+        const a2 = seg(t, 15.8, 16.6);
+        if (a2 > 0) {
+          const cx = 1040, cy = 380, R = 120, ly = seg(t, 21.4, 24);
+          cimTarget(ctx, cx, cy, R, { virus: 4, vt: t, marks: 1, lyse: ly, alpha: a2, seed: 6 });
+          const mx = lerp(700 + 40, cx - R - 60, seg(t, 16.2, 20.6));
+          immCell(ctx, 'Tc', mx + 30, 380, 48, { alpha: a2 });
+          txt(ctx, '靶细胞', cx, 545, { size: 26, bold: true, color: C.gray, alpha: a2 * (1 - ly) });
+          tag(ctx, '细胞免疫', 960, 650, { color: C.teal, size: 30, alpha: seg(t, 16.6, 17.4) });
+        }
+        // ③ 暴露后：抗体结合 + 吞噬
+        const a3 = seg(t, 21.0, 21.8);
+        if (a3 > 0) {
+          const vs = [[1400, 300], [1560, 250], [1700, 330], [1480, 450]];
+          vs.forEach(([x, y], i) => {
+            const g = i === 3 ? seg(t, 28.4, 30) : 0;
+            cimVirus(ctx, lerp(x, 1600, g), lerp(y, 480, g), 20, { rot: i, alpha: a3 * (1 - g) });
+            if (i < 3) {
+              const ab = seg(t, 26.0 + i * .4, 27.2 + i * .4);
+              if (ab > 0) { c27AbTo(ctx, x, y, 0.4 + i * 1.3, lerp(150, 50, ab), 24, { alpha: ab }); c27AbTo(ctx, x, y, 2.2 + i * 1.3, lerp(150, 50, ab), 24, { alpha: ab }); }
+            }
+          });
+          if (t > 27.4) immCell(ctx, 'mac', lerp(1760, 1650, seg(t, 27.4, 29)), 500, 62, { rot: .8, alpha: seg(t, 27.4, 28.2) });
+          tag(ctx, '体液免疫 + 吞噬', 1550, 650, { color: C.purple, size: 30, alpha: seg(t, 26.0, 26.8) });
+        }
+        // 辅助性 T 细胞：枢纽
+        const ah = seg(t, 30.8, 31.6);
+        if (ah > 0) {
+          immCell(ctx, 'Th', 960, 790, 60, { alpha: ah });
+          const ap = seg(t, 36.2, 37.2);
+          arrow(ctx, 880, 790, 700, 790, { color: C.green, w: 6, alpha: ap });
+          arrow(ctx, 1040, 790, 1220, 790, { color: C.green, w: 6, alpha: ap });
+          if (ap > 0) {
+            immCytokines(ctx, 890, 750, 720, 750, { t, n: 4, spread: 10, alpha: ap }); immCytokines(ctx, 1030, 750, 1200, 750, { t, n: 4, spread: 10, alpha: ap });
+          }
+          c27Box(ctx, 'B 细胞 → 体液免疫', 480, 790, 400, { color: C.blue, alpha: ap, size: 30 });
+          c27Box(ctx, '细胞毒性 T 细胞 → 细胞免疫', 1500, 790, 520, { color: C.teal, alpha: ap, size: 30 });
+          txt(ctx, '辅助性 T 细胞', 960, 878, { size: 28, bold: true, color: C.green, alpha: ah });
+        }
+        note(ctx, '（示意）');
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '思维实验', dur: 31,
+      caps: [
+        [0.6, 5.0, '用简化模型做个思维实验：只留一种免疫'],
+        [5.2, 10.0, '只有体液免疫：游离的病毒被压下去'],
+        [10.2, 15.0, '但被感染的细胞一直清除不掉'],
+        [15.2, 20.0, '只有细胞免疫：靶细胞被裂解'],
+        [20.2, 25.0, '暴露的病毒没有抗体结合，又去感染'],
+        [25.2, 30.4, '两者配合，病毒和靶细胞才被{清除}'],
+      ],
+      ev: [[0.8, 'pop'], [5.4, 'tick'], [10.4, 'thud', .4], [15.4, 'tick'], [20.4, 'thud', .4], [25.4, 'success', .5]],
+      draw(ctx, u, t) {
+        const xs = [110, 720, 1330], w = 470, h = 380, y = 250;
+        const runs = [[C27_HUM, '只有体液免疫', 5.2, C.purple], [C27_CELL, '只有细胞免疫', 15.2, C.teal], [C27_R1, '两者配合', 25.2, C.orange]];
+        runs.forEach(([run, s, t0, c], i) => {
+          const a = seg(t, i === 2 ? 25.2 : t0, (i === 2 ? 25.2 : t0) + .8); if (a <= 0) return;
+          const x = xs[i];
+          tag(ctx, s, x + w / 2, 140, { color: c, size: 32, alpha: a });
+          const prog = seg(t, t0 + .2, t0 + 4.0, x => x);
+          cimChart(ctx, run, x, y, w, h, { keys: ['I', 'V'], t1: run.days * prog, ymax: 2.0, legend: false, alpha: a, xlabel: '时间' });
+          const end = run.at(run.days);
+          const cleared = run.clearT != null;
+          const ra = seg(t, t0 + 4.2, t0 + 5);
+          if (ra > 0) {
+            if (cleared) { c27Ok(ctx, x + 70, 730, 22, { alpha: ra }); txt(ctx, '病毒和靶细胞被清除', x + 110, 730, { size: 28, bold: true, color: C.green, align: 'left', alpha: ra }); }
+            else {
+              c27No(ctx, x + 70, 730, 18, { alpha: ra });
+              txt(ctx, end.I > end.V ? '靶细胞一直残留' : '病毒一直残留', x + 110, 730, { size: 28, bold: true, color: C.red, align: 'left', alpha: ra });
+            }
+          }
+        });
+        // 图例
+        const a = seg(t, 5.4, 6.2);
+        line(ctx, 620, 830, 676, 830, { color: C.gray, w: 5, alpha: a }); txt(ctx, '被感染的细胞', 690, 830, { size: 28, bold: true, color: C.gray, align: 'left', alpha: a });
+        line(ctx, 1000, 830, 1056, 830, { color: C.red, w: 5, dash: [4, 8], alpha: a }); txt(ctx, '游离的病毒', 1070, 830, { size: 28, bold: true, color: C.red, align: 'left', alpha: a });
+        note(ctx, '（示意：简化模型）');
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 29,
+      caps: [
+        [0.6, 5.0, '错误一：细胞毒性 T 细胞直接消灭病毒'],
+        [5.2, 9.8, '正确：它裂解靶细胞，病原体再被抗体等清除'],
+        [10.0, 14.6, '错误二：记忆 T 细胞能直接裂解靶细胞'],
+        [14.8, 19.4, '正确：它要先分化为细胞毒性 T 细胞'],
+        [19.6, 24.0, '错误三：抗体能进入细胞，消灭病毒'],
+        [24.2, 28.6, '正确：抗体在体液中与病原体结合'],
+      ],
+      ev: [[0.8, 'thud', .4], [5.4, 'ding', .5], [10.2, 'thud', .4], [15.0, 'ding', .5], [19.8, 'thud', .4], [24.4, 'ding', .5]],
+      draw(ctx, u, t) {
+        const rows = [
+          [0.6, 5.2, '细胞毒性 T 细胞直接消灭病毒', '它裂解靶细胞；病原体由抗体结合或被吞噬'],
+          [10.0, 14.8, '记忆 T 细胞能直接裂解靶细胞', '再次感染时，先分化为细胞毒性 T 细胞'],
+          [19.6, 24.2, '抗体能进入细胞，消灭里面的病毒', '抗体在体液中与病原体结合'],
+        ];
+        rows.forEach(([tw, tr, sw, sr], i) => {
+          const y = 200 + i * 240;
+          const a = seg(t, tw, tw + .7); if (a <= 0) return;
+          rect(ctx, 120, y - 70, 1680, 200, { fill: '#FFFFFF', color: '#AEB5BF', w: 3, r: 16, alpha: a });
+          c27No(ctx, 190, y - 10, 18, { alpha: a });
+          txt(ctx, '错误：' + sw, 240, y - 10, { size: 34, bold: true, color: C.red, align: 'left', alpha: a });
+          const b = seg(t, tr, tr + .7);
+          if (b > 0) {
+            c27Ok(ctx, 190, y + 62, 22, { alpha: b });
+            txt(ctx, '正确：' + sr, 240, y + 62, { size: 34, bold: true, color: C.green, align: 'left', alpha: b });
+          }
+        });
+      },
+    },
+    /* 10 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 20,
+      caps: [
+        [0.6, 5.0, '细胞免疫：靠细胞毒性 T 细胞裂解靶细胞'],
+        [5.2, 9.8, '活化需要靶细胞的信号和细胞因子的作用'],
+        [10.0, 14.6, '分化出记忆 T 细胞，再次感染时反应更快'],
+        [14.8, 19.4, '两种免疫协调配合，辅助性 T 细胞是枢纽'],
+      ],
+      ev: [[0.8, 'chime']],
+      draw(ctx, u, t) {
+        title(ctx, '细胞免疫', 960, 140, { size: 60, color: C.teal, alpha: seg(t, .3, 1) });
+        const rows = [
+          [0.6, '对象', C.gray, '靶细胞：被病原体感染的宿主细胞'],
+          [0.6, '效应', C.teal, '细胞毒性 T 细胞识别、接触并裂解靶细胞'],
+          [5.2, '活化', C.green, '靶细胞膜表面分子的变化 + 辅助性 T 细胞的细胞因子'],
+          [10.0, '记忆', C.teal, '记忆 T 细胞：再次感染时迅速分化为细胞毒性 T 细胞'],
+          [14.8, '配合', C.green, '病原体暴露后由抗体结合或被吞噬；两者都依赖辅助性 T 细胞'],
+        ];
+        rows.forEach(([t0, k, c, s], i) => {
+          const a = seg(t, t0 + (i % 2) * .4, t0 + (i % 2) * .4 + .7); if (a <= 0) return;
+          tag(ctx, k, 230, 270 + i * 120, { color: c, size: 32, alpha: a });
+          txt(ctx, s, 330, 270 + i * 120, { size: 34, align: 'left', alpha: a });
+        });
+      },
+    },
+  ],
+
+  sandbox: {
+    title: '病毒感染时的特异性免疫（简化模型）', hint: '勾选或取消各项，看被感染的细胞、游离的病毒、细胞毒性 T 细胞和抗体怎么变（示意，只看先后与升降）',
+    controls: [
+      { key: 'helper', label: '辅助性 T 细胞正常', type: 'toggle', value: true, reset: true },
+      { key: 'hum', label: '体液免疫（抗体）', type: 'toggle', value: true, reset: true },
+      { key: 'cell', label: '细胞免疫（细胞毒性 T 细胞）', type: 'toggle', value: true, reset: true },
+      { key: 'mem', label: '再次感染（已有记忆细胞）', type: 'toggle', value: false, reset: true },
+      { key: 't', label: '时间（模型）', min: 0, max: 24, step: 0.1, value: 0 },
+      { key: 'play', label: '自动播放', type: 'toggle', value: true },
+    ],
+    buttons: [
+      { label: '从头播放', action(P, S) { P.t = 0; P.play = true; return S; } },
+    ],
+    init(P) { return { run: cimRun({ days: 24, helper: !!P.helper, hum: !!P.hum, cell: !!P.cell, mem: !!P.mem }) }; },
+    update(P, S, dt) {
+      if (P.play) { P.t = Math.min(24, P.t + Math.min(dt, .1) * 2); if (P.t >= 24) P.play = false; }
+      return S;
+    },
+    draw(ctx, P, S) {
+      note(ctx, '（示意：简化模型）');
+      const run = S.run;
+      cimChart(ctx, run, 140, 200, 1060, 600, { keys: ['I', 'V', 'T', 'A'], t1: P.t, cursor: true, ymax: 2.6, legendX: 860, legendY: 150, xlabel: '时间（模型）' });
+      const v = run.at(P.t), X = 1320;
+      card(ctx, X, 140, 540, 760, { title: '当前状态（示意）', titleFill: C.tealL });
+      const items = [['被感染的细胞', v.I, C.gray], ['游离的病毒', v.V, C.red], ['细胞毒性 T 细胞', v.T, C.teal], ['抗体', v.A, C.purple]];
+      items.forEach(([n, val, c], i) => {
+        const y = 240 + i * 74;
+        txt(ctx, n, X + 30, y, { size: 28, bold: true, color: c, align: 'left' });
+        rect(ctx, X + 260, y - 16, 250, 32, { fill: '#FFFFFF', color: C.gray, w: 2, r: 6 });
+        rect(ctx, X + 260, y - 16, 250 * clamp(val / 2.6), 32, { fill: c, color: null, r: 6 });
+      });
+      const msgs = [];
+      if (!P.helper) msgs.push(['辅助性 T 细胞缺失：两种免疫都很弱', C.green]);
+      if (!P.cell) msgs.push(['无细胞免疫：靶细胞清除不掉', C.teal]);
+      if (!P.hum) msgs.push(['无抗体：暴露的病毒又去感染', C.purple]);
+      if (P.mem) msgs.push(['有记忆细胞：应答更快更强', C.teal]);
+      const fin = run.clearT;
+      if (P.t >= 24 || (fin != null && P.t >= fin)) msgs.push(fin != null ? ['病毒和靶细胞已被清除', C.green] : ['到结束时仍未清除', C.red]);
+      else if (v.I > 0.02 && v.T < 0.05 && P.cell) msgs.push(['病毒在增殖，免疫应答正在启动', C.orange]);
+      else if (v.T >= 0.05 && P.cell) msgs.push(['细胞毒性 T 细胞正在裂解靶细胞', C.teal]);
+      msgs.slice(0, 5).forEach(([s, c], i) => txt(ctx, s, X + 270, 580 + i * 62, { size: 27, bold: true, color: c }));
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

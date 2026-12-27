@@ -1,0 +1,657 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>基因工程的应用 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG102 基因工程的应用（高中生物学 · 选择性必修 3《生物技术与工程》）
+ * 结构：生活中的基因工程 → 农业：抗虫植物 → 农业：抗病与改良品质 → 医药：工程菌生产人胰岛素
+ *       → 例子：工程菌繁殖有多快（真算 2ⁿ）→ 医药：乳腺生物反应器 → 食品工业：凝乳酶等酶制剂 → 常见错误 → 小结
+ * 只讲教材原理层面，不给任何操作参数。复用 90-SWG029（gepFrag / gepArc / gepCotton / gepCaterpillar / gepRod）、
+ * 90-SWC083（swc83Zygote 显微注射）、90-SWG049（scnEmbryo）、90-SWG050（embrCow）、90-SWG043（fermMicrobe），
+ * 新部件在 90-SWG102.js（gappVector 表达载体、gappTank 发酵罐、gappVial 药瓶、gappCheese 奶酪、gappMold 霉菌）。
+ * 例子里「每 30 分钟分裂一次」是为了好算而设的假设（理想化：营养充足、不考虑死亡），不是实测数据。 */
+
+/* ---------- 字幕自动排时 ---------- */
+function s102Caps(list, t0 = 0.6) {
+  let t = t0; const out = [];
+  list.forEach(it => {
+    const s = Array.isArray(it) ? it[0] : it, extra = Array.isArray(it) ? it[1] : 0;
+    const d = Math.max(1.9, capPlain(s).length / 4.7 + 0.5) + extra;
+    out.push([+t.toFixed(1), +(t + d).toFixed(1), s]); t += d + 0.2;
+  });
+  return out;
+}
+const s102End = caps => caps[caps.length - 1][1];
+const S102A = (caps, i) => caps[i][0];
+const S102B = (caps, i) => caps[i][1];
+
+/* ---------- 例子：工程菌数量（理想化，每 30 分钟分裂一次） ---------- */
+const S102_HALF_H = 0.5;                                   // 假设的分裂间隔（小时）
+const S102_ROWS = [0, 1, 4, 8].map(h => { const n = Math.round(h / S102_HALF_H); return { h, n, N: Math.pow(2, n) }; });
+(function s102SelfTest() {
+  const want = [1, 4, 256, 65536];
+  S102_ROWS.forEach((r, i) => { if (r.N !== want[i]) throw new Error('S102_ROWS 自检失败'); });
+})();
+
+/* ---------- 沙盒：判断设计是否合理（只按教材原理） ---------- */
+const S102_GOAL = {
+  cot: { name: '培育抗虫棉', gene: 'Bt 抗虫蛋白基因', col: C.purple },
+  ins: { name: '发酵大规模生产人胰岛素', gene: '人胰岛素基因', col: C.blue },
+  milk: { name: '从牛奶中获得药用蛋白', gene: '药用蛋白基因', col: C.purple },
+  chy: { name: '发酵批量生产凝乳酶', gene: '牛凝乳酶基因', col: C.orange },
+};
+const S102_HOST = {
+  plant: { name: '棉花细胞', how: '农杆菌转化法', col: C.green },
+  ecoli: { name: '大肠杆菌', how: 'Ca²⁺ 处理后导入', col: C.purple },
+  yeast: { name: '酵母菌', how: '导入微生物细胞', col: C.gold },
+  zyg: { name: '牛的受精卵', how: '显微注射', col: C.pink },
+};
+const S102_PRO = { gen: '受体细胞中能起作用的启动子', mam: '乳腺中特异表达的基因的启动子' };
+function s102Judge(goal, host, pro) {
+  const H = S102_HOST[host], micro = host === 'ecoli' || host === 'yeast';
+  if (pro === 'mam' && host !== 'zyg') return { v: 'bad', why: ['乳腺特异启动子只在乳腺细胞中起作用', H.name + '中，目的基因不能表达'] };
+  if (goal === 'cot') {
+    if (host === 'plant') return { v: 'good', why: ['转化的棉花细胞经组织培养，长成转基因棉', '叶片中产生 Bt 抗虫蛋白，能抗虫'] };
+    if (micro) return { v: 'bad', why: ['菌体能产生 Bt 抗虫蛋白', '但棉花自身没有这个基因，仍不抗虫'] };
+    return { v: 'bad', why: ['受精卵发育成的是牛，得不到抗虫棉'] };
+  }
+  if (goal === 'ins' || goal === 'chy') {
+    const prod = goal === 'ins' ? '人胰岛素' : '凝乳酶';
+    if (micro) return { v: 'good', why: ['得到能高效表达外源基因的工程菌', '工程菌繁殖快，发酵大规模生产' + prod] };
+    if (host === 'zyg' && pro === 'mam') return { v: 'warn', why: ['原理上可从乳汁中获得' + prod + '（乳腺生物反应器）', '但这不是题目要求的发酵生产'] };
+    return { v: 'bad', why: [host === 'plant' ? '得到的是转基因植物，要靠种植收获' : '得到的是转基因牛', '不是用微生物发酵生产' + prod] };
+  }
+  // milk
+  if (host !== 'zyg') return { v: 'bad', why: [H.name + '不是哺乳动物，不产生乳汁'] };
+  if (pro === 'gen') return { v: 'bad', why: ['没有乳腺特异启动子', '药用蛋白基因不能只在乳腺中表达，乳汁中不一定有'] };
+  return { v: 'good', why: ['早期胚胎经胚胎移植，发育成转基因牛', '雌性个体泌乳期，乳汁中含药用蛋白'] };
+}
+(function s102JudgeTest() {
+  const ok = s102Judge('milk', 'zyg', 'mam').v === 'good' && s102Judge('milk', 'zyg', 'gen').v === 'bad'
+    && s102Judge('ins', 'ecoli', 'gen').v === 'good' && s102Judge('ins', 'ecoli', 'mam').v === 'bad'
+    && s102Judge('cot', 'plant', 'gen').v === 'good' && s102Judge('chy', 'yeast', 'gen').v === 'good';
+  if (!ok) throw new Error('s102Judge 自检失败');
+})();
+
+/* ---------- 本集小部件 ---------- */
+// 受体图标
+function s102Host(ctx, host, x, y, o = {}) {
+  const a = o.alpha == null ? 1 : o.alpha; if (a <= 0) return;
+  const H = S102_HOST[host];
+  if (host === 'plant') plantCell(ctx, x, y, 190, 130, { labels: false, show: ['wall', 'membrane', 'cytoplasm', 'nucleus', 'vacuole'], alpha: a });
+  else if (host === 'ecoli') gepRod(ctx, x, y, 170, { color: C.purple, plasmid: true, alpha: a });
+  else if (host === 'yeast') fermMicrobe(ctx, 'yeast', x, y, 130, { alpha: a });
+  else swc83Zygote(ctx, x, y, 62, { hold: false, alpha: a });
+  txt(ctx, H.name, x, y + 98, { size: 28, bold: true, color: H.col, alpha: a });
+}
+// 错误对比行
+function s102ErrRow(ctx, y, t, t0, t1, tagS, wrong, right) {
+  const a = seg(t, t0, t0 + .6); if (a <= 0) return;
+  tag(ctx, tagS, 200, y + 40, { color: C.red, size: 30, alpha: a });
+  txt(ctx, '✗ ' + wrong, 310, y + 40, { size: 36, bold: true, align: 'left', color: C.red, alpha: a });
+  const b = seg(t, t1, t1 + .6); if (b <= 0) return;
+  txt(ctx, '✓ ' + right, 310, y + 104, { size: 32, bold: true, align: 'left', color: C.green, alpha: b });
+}
+// 一行小杆菌（例子：2ⁿ 个）
+function s102RodRow(ctx, n, x0, y, k, a = 1) {
+  const N = Math.pow(2, n), gap = n >= 4 ? 34 : 56;
+  for (let i = 0; i < N; i++) {
+    const kk = clamp(k * N - i); if (kk <= 0) break;
+    gepRod(ctx, x0 + i * gap, y, n >= 4 ? 30 : 46, { color: C.blue, alpha: a * kk });
+  }
+}
+// 三大领域的颜色
+const S102_AREA = [['农牧业', C.green], ['医药卫生', C.blue], ['食品工业', C.orange]];
+
+/* ---------- 字幕 ---------- */
+const CAP1 = s102Caps([
+  '抗虫的棉花、治疗糖尿病的{胰岛素}',
+  '还有做奶酪时用的{凝乳酶}',
+  '它们的生产，都用到了{基因工程}',
+  '上一节学了基因工程的{基本操作程序}',
+  '这一节看：基因工程能{用在哪里}',
+  '主要在{农牧业}、{医药卫生}和{食品工业}',
+]);
+const CAP2 = s102Caps([
+  '棉铃虫等害虫，会使棉花等作物减产',
+  '把{抗虫基因}导入植物，培育转基因抗虫植物',
+  '常用的有 {Bt 抗虫蛋白基因}',
+  '以及{蛋白酶抑制剂基因}等',
+  '害虫取食抗虫棉的叶片后会死亡',
+  '这样就减少了{化学杀虫剂}的使用',
+  '既降低了成本，又减少了{环境污染}',
+]);
+const CAP3 = s102Caps([
+  '病毒、真菌等病原体，也会让作物患病',
+  '抗病毒：导入{病毒外壳蛋白基因}',
+  '或者{病毒的复制酶基因}等',
+  '抗真菌：如导入{几丁质酶基因}等',
+  '还能{改良品质}：如提高玉米的{赖氨酸}含量',
+  '赖氨酸是人体的一种{必需氨基酸}',
+  '动物也行：如导入{肠乳糖酶基因}的奶牛',
+  '它的乳汁中，{乳糖}含量大大降低',
+]);
+const CAP4 = s102Caps([
+  '糖尿病患者常需要注射{胰岛素}',
+  '过去从动物的胰腺中提取，产量有限',
+  '把{人胰岛素基因}构建成基因表达载体',
+  '导入{大肠杆菌}等微生物',
+  '得到能高效表达外源基因的{工程菌}',
+  '工程菌繁殖快，可以{发酵}大规模生产',
+  '还能生产{细胞因子}、{抗体}、{疫苗}、{激素}等',
+]);
+const CAP5 = s102Caps([
+  '算一算：假设工程菌每 30 分钟分裂一次',
+  '营养充足、不考虑死亡（理想化）',
+  '1 个工程菌，1 小时后有 {4} 个',
+  '4 小时分裂 8 次：2⁸ = {256} 个',
+  ['8 小时分裂 16 次：2¹⁶ = {65536} 个', .4],
+  '数量增加极快，适合{大规模发酵}生产',
+]);
+const CAP6 = s102Caps([
+  '有些药用蛋白，能不能从{乳汁}中获得？',
+  '把{药用蛋白基因}和一种启动子连在一起',
+  '这是{乳腺中特异表达的基因的启动子}',
+  '用{显微注射}，导入哺乳动物的{受精卵}',
+  '早期胚胎经{胚胎移植}，发育成转基因动物',
+  '雌性个体进入{泌乳期}后',
+  '就能通过分泌的{乳汁}来生产所需的药物',
+  '这就是{乳腺生物反应器}',
+  '已用于生产{抗凝血酶}、{血清白蛋白}等',
+]);
+const CAP7 = s102Caps([
+  '做奶酪，要用{凝乳酶}使牛奶凝固',
+  '传统上，凝乳酶从{小牛的胃}中获得',
+  '把编码{牛凝乳酶}的基因导入微生物',
+  '如{大肠杆菌}、{黑曲霉}或{酵母菌}',
+  '再通过{工业发酵}，批量生产凝乳酶',
+  '基因工程菌还能生产其他{食品工业用酶}',
+  '以及{氨基酸}、{维生素}等',
+]);
+const CAP8 = s102Caps([
+  '错误一：药用蛋白基因只存在于乳腺细胞',
+  '导入受精卵后，体细胞都有该基因，只在乳腺中{表达}',
+  '错误二：工程菌天生就能生产人胰岛素',
+  '工程菌是{导入了外源基因}、能高效表达的菌株',
+  '错误三：转基因产品要么绝对安全，要么一定有害',
+  '要{科学评估}、{依法监管}，下一章再详细讨论',
+]);
+const CAP9 = s102Caps([
+  '农牧业：{抗虫}、{抗病}、{改良品质}',
+  '医药卫生：{工程菌}生产药物、{乳腺生物反应器}',
+  '食品工业：工程菌生产{凝乳酶}等酶制剂',
+  '关键：让目的基因在合适的受体中{表达}',
+  ['转基因产品的{安全性}，要科学看待', .4],
+]);
+
+const EPISODE = {
+  id: 'SWG102', title: '基因工程的应用', subtitle: '农牧业、医药卫生与食品工业',
+  subject: '生物学', stage: '高中', grade: '高二·选择性必修3', outline: 'SWG-24.4',
+  std: '《普通高中生物学课程标准（2017 年版 2025 年修订）》选择性必修 3「生物技术与工程」概念 5 基因工程：5.1 重组 DNA 技术——举例说明基因工程在农牧、食品及医药等行业的广泛应用改善了人类的生活品质（按通行表述摘要，修订版原文措辞待核）',
+  music: { seed: 102 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '生活中的基因工程', dur: s102End(CAP1) + .6, caps: CAP1,
+      ev: [[1.0, 'pop'], [S102A(CAP1, 0) + 1.6, 'pop'], [S102A(CAP1, 1) + .3, 'pop'], [S102A(CAP1, 2) + .5, 'whoosh'], [S102A(CAP1, 5) + .3, 'chime']],
+      draw(ctx, u, t) {
+        const c = CAP1;
+        note(ctx, '（示意）');
+        const aCards = 1 - seg(t, S102A(c, 3) - .5, S102A(c, 3));
+        if (aCards > 0) {
+          const k1 = seg(t, .6, 1.3) * aCards, k2 = seg(t, S102A(c, 0) + 1.4, S102A(c, 0) + 2) * aCards, k3 = seg(t, S102A(c, 1), S102A(c, 1) + .6) * aCards;
+          card(ctx, 110, 120, 520, 560, { title: '抗虫棉', titleFill: C.greenL, alpha: k1 });
+          gepCotton(ctx, 370, 640, 420, { bolls: 3, open: 1, alpha: k1 });
+          card(ctx, 700, 120, 520, 560, { title: '人胰岛素（药物）', titleFill: C.blueL, alpha: k2 });
+          gappVial(ctx, 960, 620, 330, { text: '胰岛素', alpha: k2 });
+          card(ctx, 1290, 120, 520, 560, { title: '奶酪与凝乳酶', titleFill: C.orangeL, alpha: k3 });
+          gappCheese(ctx, 1450, 610, 250, { alpha: k3 });
+          gappVial(ctx, 1700, 620, 230, { text: '凝乳酶', color: C.orange, alpha: k3 });
+          const g = seg(t, S102A(c, 2), S102A(c, 2) + .8) * aCards;
+          if (g > 0) {
+            gepFrag(ctx, 300, 1620, 790, { kL: null, kR: null, parts: [{ s0: 290, s1: 1630, color: C.purple, dir: 1 }], alpha: g });
+            label(ctx, '基因工程', 960, 790, { size: 34, bold: true, color: C.purple, border: C.purple, alpha: g });
+            [370, 960, 1550].forEach((x, i) => arrow(ctx, x, 764, x, 700, { color: C.purple, w: 4, head: 16, alpha: stagger(t, S102A(c, 2) + .6, i, .25, .4) * aCards }));
+          }
+        }
+        // 上一节：四步
+        const aSteps = seg(t, S102A(c, 3), S102A(c, 3) + .6) * (1 - seg(t, S102A(c, 4) - .4, S102A(c, 4)));
+        if (aSteps > 0) {
+          tag(ctx, '上一节', 960, 330, { color: C.sub, size: 30, alpha: aSteps });
+          const st = ['获取目的基因', '构建表达载体', '导入受体细胞', '检测与鉴定'];
+          st.forEach((s, i) => {
+            const x = 330 + i * 420, k = stagger(t, S102A(c, 3) + .3, i, .3, .4) * aSteps;
+            rect(ctx, x - 180, 440, 360, 90, { r: 14, fill: C.grayL, color: C.gray, w: 3, alpha: k });
+            txt(ctx, s, x, 485, { size: 32, bold: true, alpha: k });
+            if (i < 3) arrow(ctx, x + 184, 485, x + 236, 485, { color: C.gray, w: 4, head: 14, alpha: k });
+          });
+          txt(ctx, '学会了「怎样做」，现在看「做什么」', 960, 640, { size: 32, color: C.sub, alpha: aSteps });
+        }
+        // 本节：三大领域
+        const aT = seg(t, S102A(c, 4), S102A(c, 4) + .6);
+        if (aT > 0) {
+          title(ctx, '基因工程的应用', 960, 300, { alpha: aT });
+          const sub = ['抗虫 · 抗病 · 改良品质', '工程菌 · 乳腺生物反应器', '酶制剂 等'];
+          S102_AREA.forEach(([nm, col], i) => {
+            const x = 420 + i * 540, k = stagger(t, S102A(c, 5), i, .5, .5);
+            tag(ctx, nm, x, 520, { color: col, size: 44, alpha: k });
+            txt(ctx, sub[i], x, 610, { size: 30, color: C.sub, alpha: k });
+          });
+        }
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '农业：转基因抗虫植物', dur: s102End(CAP2) + .6, caps: CAP2,
+      ev: [[S102A(CAP2, 1) + .4, 'whoosh'], [S102A(CAP2, 2) + .2, 'tick'], [S102A(CAP2, 3) + .2, 'tick'], [S102A(CAP2, 4) + .5, 'thud'], [S102A(CAP2, 6) + .3, 'ding']],
+      draw(ctx, u, t) {
+        const c = CAP2;
+        note(ctx, '（示意）');
+        const a0 = seg(t, .3, 1);
+        // 左：普通棉花
+        card(ctx, 70, 100, 560, 640, { title: '普通棉花', alpha: a0 });
+        const chewL = seg(t, 1, S102B(c, 0) + 2) * .9;
+        gepCotton(ctx, 350, 700, 460, { chew: chewL, alpha: a0 });
+        gepCaterpillar(ctx, 220, 450, 100, { t, alpha: a0 });
+        gepCaterpillar(ctx, 480, 380, 86, { t: t + .5, dir: -1, alpha: a0 });
+        // 右：抗虫棉
+        const aR = seg(t, S102A(c, 1) + .8, S102A(c, 1) + 1.5);
+        card(ctx, 1290, 100, 560, 640, { title: '转基因抗虫棉', titleFill: C.purpleL, alpha: Math.max(a0 * .35, aR) });
+        if (aR > 0) {
+          gepCotton(ctx, 1570, 700, 460, { chew: .1 * seg(t, S102A(c, 1) + 1.5, S102A(c, 4)), alpha: aR });
+          const dead = seg(t, S102A(c, 4) + .3, S102A(c, 4) + 1.3);
+          const cy1 = lerp(450, 650, dead), cy2 = lerp(380, 640, dead);
+          gepCaterpillar(ctx, 1440, cy1, 100, { t: dead > 0 ? 0 : t, color: dead > .5 ? C.gray : C.green, alpha: aR * (1 - .4 * dead) });
+          gepCaterpillar(ctx, 1700, cy2, 86, { t: dead > 0 ? 0 : t + .5, dir: -1, color: dead > .5 ? C.gray : C.green, alpha: aR * (1 - .4 * dead) });
+          if (dead > 0) txt(ctx, '害虫取食后死亡', 1570, 190, { size: 30, bold: true, color: C.red, alpha: dead });
+        }
+        // 中：抗虫基因
+        const g = seg(t, S102A(c, 1), S102A(c, 1) + .6);
+        if (g > 0) {
+          gepFrag(ctx, 760, 1160, 220, { kL: null, kR: null, parts: [{ s0: 750, s1: 1170, color: C.purple, dir: 1 }], alpha: g });
+          txt(ctx, '抗虫基因', 960, 160, { size: 34, bold: true, color: C.purple, alpha: g });
+          curveArrow(ctx, [1170, 220], [1260, 220], [1330, 330], { color: C.purple, w: 5, alpha: g * aR });
+          arrow(ctx, 1316, 312, 1336, 340, { color: C.purple, w: 5, head: 18, alpha: g * aR });
+        }
+        const k2 = seg(t, S102A(c, 2), S102A(c, 2) + .6), k3 = seg(t, S102A(c, 3), S102A(c, 3) + .6);
+        tag(ctx, 'Bt 抗虫蛋白基因', 960, 340, { color: C.purple, size: 32, alpha: k2 });
+        txt(ctx, '（来自苏云金杆菌）', 960, 400, { size: 26, color: C.sub, alpha: k2 });
+        tag(ctx, '蛋白酶抑制剂基因', 960, 490, { color: C.teal, size: 32, alpha: k3 });
+        txt(ctx, '……', 960, 560, { size: 32, color: C.sub, alpha: k3 });
+        // 下：好处
+        const k5 = seg(t, S102A(c, 5), S102A(c, 5) + .6), k6 = seg(t, S102A(c, 6), S102A(c, 6) + .6);
+        if (k5 > 0) {
+          rect(ctx, 170, 780, 1580, 110, { r: 16, fill: C.greenL, color: C.green, w: 3, alpha: k5 });
+          txt(ctx, '化学杀虫剂的使用 ↓', 480, 835, { size: 34, bold: true, color: C.green, alpha: k5 });
+          txt(ctx, '生产成本 ↓', 1000, 835, { size: 34, bold: true, color: C.green, alpha: k6 });
+          txt(ctx, '环境污染 ↓', 1430, 835, { size: 34, bold: true, color: C.green, alpha: k6 });
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '农业：抗病与改良品质', dur: s102End(CAP3) + .6, caps: CAP3,
+      ev: [[S102A(CAP3, 1) + .2, 'tick'], [S102A(CAP3, 3) + .2, 'tick'], [S102A(CAP3, 4) + .2, 'pop'], [S102A(CAP3, 6) + .2, 'pop'], [S102A(CAP3, 7) + .4, 'ding']],
+      draw(ctx, u, t) {
+        const c = CAP3;
+        note(ctx, '（示意）');
+        const a0 = seg(t, .3, 1);
+        const xs = [60, 520, 980, 1440], W4 = 420;
+        const heads = [['抗病毒', C.red], ['抗真菌', C.brown], ['改良品质（植物）', C.gold], ['改良品质（动物）', C.teal]];
+        const show = [a0, a0, seg(t, S102A(c, 4), S102A(c, 4) + .6), seg(t, S102A(c, 6), S102A(c, 6) + .6)];
+        heads.forEach(([nm, col], i) => { if (show[i] > 0) card(ctx, xs[i], 110, W4, 760, { title: nm, titleFill: bioLight(col), alpha: show[i] }); });
+        // 抗病毒
+        leaf(ctx, 270, 640, { len: 300, angle: -Math.PI / 2 + .2, width: .6, alpha: a0 });
+        const vir = [[200, 330], [340, 300], [380, 420], [180, 470]];
+        const fight = seg(t, S102A(c, 1) + .8, S102B(c, 2));
+        vir.forEach(([x, y], i) => cimVirus(ctx, x, y, 20, { rot: t * .5 + i, alpha: a0 * (1 - .75 * fight) }));
+        txt(ctx, '病毒', 270, 230, { size: 28, bold: true, color: C.red, alpha: a0 });
+        tag(ctx, '病毒外壳蛋白基因', 270, 730, { color: C.red, size: 28, alpha: seg(t, S102A(c, 1), S102A(c, 1) + .6) });
+        tag(ctx, '病毒的复制酶基因', 270, 810, { color: C.red, size: 28, alpha: seg(t, S102A(c, 2), S102A(c, 2) + .6) });
+        // 抗真菌
+        gappMold(ctx, 730, 520, 230, { alpha: a0 });
+        txt(ctx, '真菌（示意）', 730, 570, { size: 28, bold: true, color: C.brown, alpha: a0 });
+        const k3 = seg(t, S102A(c, 3), S102A(c, 3) + .6);
+        tag(ctx, '几丁质酶基因', 730, 690, { color: C.brown, size: 30, alpha: k3 });
+        txt(ctx, '几丁质：真菌细胞壁', 730, 765, { size: 26, color: C.sub, alpha: k3 });
+        txt(ctx, '的主要成分之一', 730, 805, { size: 26, color: C.sub, alpha: k3 });
+        // 改良品质：玉米
+        if (show[2] > 0) {
+          swcCornPlant(ctx, 1190, 640, 420, { alpha: show[2] });
+          tag(ctx, '赖氨酸含量 ↑', 1190, 710, { color: C.gold, size: 30, alpha: show[2] });
+          const k5 = seg(t, S102A(c, 5), S102A(c, 5) + .6);
+          txt(ctx, '赖氨酸：人体', 1190, 775, { size: 26, color: C.sub, alpha: k5 });
+          txt(ctx, '必需氨基酸之一', 1190, 815, { size: 26, color: C.sub, alpha: k5 });
+        }
+        // 改良品质：奶牛
+        if (show[3] > 0) {
+          embrCow(ctx, 1640, 560, .85, { kind: 'holstein', alpha: show[3] });
+          tag(ctx, '肠乳糖酶基因', 1650, 650, { color: C.teal, size: 30, alpha: show[3] });
+          const k7 = seg(t, S102A(c, 7), S102A(c, 7) + .6);
+          txt(ctx, '乳汁中乳糖含量', 1650, 740, { size: 28, bold: true, color: C.teal, alpha: k7 });
+          txt(ctx, '大大降低', 1650, 785, { size: 28, bold: true, color: C.teal, alpha: k7 });
+          txt(ctx, '其他营养成分不受影响', 1650, 830, { size: 24, color: C.sub, alpha: k7 });
+        }
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '医药：工程菌生产药物', dur: s102End(CAP4) + .6, caps: CAP4,
+      ev: [[S102A(CAP4, 2) + .4, 'pop'], [S102A(CAP4, 3) + .5, 'whoosh'], [S102A(CAP4, 4) + .3, 'ding'], [S102A(CAP4, 5) + .5, 'bubble'], [S102A(CAP4, 6) + .3, 'chime']],
+      draw(ctx, u, t) {
+        const c = CAP4;
+        note(ctx, '（示意）');
+        // 引入
+        const aI = seg(t, .3, 1) * (1 - seg(t, S102A(c, 2) - .5, S102A(c, 2)));
+        if (aI > 0) {
+          gappVial(ctx, 700, 700, 420, { text: '胰岛素', alpha: aI });
+          txt(ctx, '胰岛素：能降低血糖的激素', 1250, 360, { size: 36, bold: true, color: C.blue, alpha: aI });
+          const k1 = seg(t, S102A(c, 1), S102A(c, 1) + .6) * aI;
+          txt(ctx, '过去：从动物的胰腺中提取', 1250, 480, { size: 34, alpha: k1 });
+          txt(ctx, '产量有限', 1250, 550, { size: 34, bold: true, color: C.red, alpha: k1 });
+        }
+        if (t < S102A(c, 2) - .3) return;
+        const y = 380;
+        const k2 = seg(t, S102A(c, 2), S102A(c, 2) + .6);
+        gepFrag(ctx, 90, 330, y, { kL: null, kR: null, parts: [{ s0: 80, s1: 340, color: C.blue, dir: 1 }], alpha: k2 });
+        txt(ctx, '人胰岛素基因', 210, y + 60, { size: 28, bold: true, color: C.blue, alpha: k2 });
+        arrow(ctx, 350, y, 440, y, { color: C.gray, w: 4, head: 16, alpha: k2 });
+        gappVector(ctx, 620, y, 110, { gene: seg(t, S102A(c, 2) + .5, S102A(c, 2) + 1.4), geneColor: C.blue, geneName: '人胰岛素基因', labels: ['gene', 'pro', 'term', 'mark'], size: 24, center: '表达载体', centerSize: 28, alpha: k2 });
+        const k3 = seg(t, S102A(c, 3), S102A(c, 3) + .6);
+        arrow(ctx, 820, y, 900, y, { color: C.gray, w: 4, head: 16, alpha: k3 });
+        txt(ctx, '导入', 860, y - 30, { size: 26, color: C.sub, alpha: k3 });
+        gepRod(ctx, 1010, y, 180, { color: C.purple, plasmid: true, alpha: k3, label: '大肠杆菌', size: 28 });
+        const k4 = seg(t, S102A(c, 4), S102A(c, 4) + .6);
+        tag(ctx, '工程菌', 1010, y - 90, { color: C.purple, size: 32, alpha: k4 });
+        if (k4 > 0) {
+          rect(ctx, 90, 560, 1100, 150, { r: 14, fill: C.purpleL, color: C.purple, w: 3, alpha: k4 });
+          txt(ctx, '工程菌：用基因工程的方法，使外源基因', 640, 605, { size: 30, bold: true, alpha: k4 });
+          txt(ctx, '得到高效表达的菌类细胞株系', 640, 662, { size: 30, bold: true, alpha: k4 });
+        }
+        const k5 = seg(t, S102A(c, 5), S102A(c, 5) + .6);
+        arrow(ctx, 1120, y, 1240, y, { color: C.gray, w: 4, head: 16, alpha: k5 });
+        txt(ctx, '发酵', 1180, y - 30, { size: 26, color: C.sub, alpha: k5 });
+        gappTank(ctx, 1410, 720, { w: 240, h: 330, microbe: 'rod', n: 3 + 16 * seg(t, S102A(c, 5), S102B(c, 5) + 1), t, outlet: seg(t, S102A(c, 5) + 1, S102A(c, 5) + 2), label: '发酵罐', alpha: k5 });
+        gappVial(ctx, 1740, 720, 230, { text: '人胰岛素', size: 26, alpha: seg(t, S102A(c, 5) + 1.5, S102A(c, 5) + 2.1) });
+        const k6 = seg(t, S102A(c, 6), S102A(c, 6) + .6);
+        if (k6 > 0) {
+          txt(ctx, '还能生产：', 150, 830, { size: 30, bold: true, align: 'left', alpha: k6 });
+          ['细胞因子', '抗体', '疫苗', '激素'].forEach((s, i) => tag(ctx, s, 400 + i * 190, 830, { color: C.blue, size: 30, alpha: stagger(t, S102A(c, 6) + .2, i, .3, .4) }));
+          txt(ctx, '等', 1090, 830, { size: 30, color: C.sub, alpha: k6 });
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '例子：工程菌繁殖有多快', dur: s102End(CAP5) + .8, caps: CAP5,
+      ev: [[S102A(CAP5, 2) + .3, 'tick'], [S102A(CAP5, 3) + .3, 'tick'], [S102A(CAP5, 4) + .3, 'ding'], [S102A(CAP5, 5) + .3, 'success']],
+      draw(ctx, u, t) {
+        const c = CAP5;
+        note(ctx, '（理想化假设）');
+        const a0 = seg(t, .3, 1);
+        card(ctx, 70, 100, 880, 790, { title: '每分裂一次，数量加倍（示意）', titleFill: C.blueL, alpha: a0 });
+        for (let n = 0; n <= 4; n++) {
+          const ky = 220 + n * 140;
+          const k = n === 0 ? a0 : seg(t, S102A(c, 1) + (n - 1) * .7, S102A(c, 1) + (n - 1) * .7 + .8);
+          if (k <= 0) continue;
+          txt(ctx, '分裂 ' + n + ' 次', 120, ky, { size: 28, bold: true, align: 'left', alpha: k });
+          s102RodRow(ctx, n, 300, ky, k, 1);
+          txt(ctx, Math.pow(2, n) + ' 个', 920, ky, { size: 28, bold: true, color: C.blue, align: 'right', alpha: k });
+        }
+        // 右：表
+        const tx = [1130, 1400, 1700], ty0 = 200;
+        const ah = seg(t, S102A(c, 0), S102A(c, 0) + .6);
+        ['时间', '分裂次数 n', '工程菌数量'].forEach((s, i) => txt(ctx, s, tx[i], ty0, { size: 30, bold: true, color: C.sub, alpha: ah }));
+        line(ctx, 1000, ty0 + 36, 1860, ty0 + 36, { color: C.gray, w: 3, alpha: ah });
+        const rowT = [ah, seg(t, S102A(c, 2), S102A(c, 2) + .6), seg(t, S102A(c, 3), S102A(c, 3) + .6), seg(t, S102A(c, 4), S102A(c, 4) + .6)];
+        S102_ROWS.forEach((r, i) => {
+          const k = rowT[i]; if (k <= 0) return;
+          const y = ty0 + 100 + i * 90;
+          txt(ctx, r.h + ' 小时', tx[0], y, { size: 32, alpha: k });
+          txt(ctx, String(r.n), tx[1], y, { size: 32, alpha: k });
+          txt(ctx, String(r.N), tx[2], y, { size: 34, bold: true, color: C.blue, alpha: k });
+        });
+        const kf = seg(t, S102A(c, 2) + .8, S102A(c, 2) + 1.4);
+        if (kf > 0) {
+          fml(ctx, 'N=2^{n}', 1400, 690, { size: 56, align: 'center', show: 1 + 4 * seg(t, S102A(c, 2) + .8, S102A(c, 3)), alpha: kf });
+          txt(ctx, '（1 个开始，每次分裂数量加倍）', 1400, 765, { size: 26, color: C.sub, alpha: kf });
+        }
+        const k5 = seg(t, S102A(c, 5), S102A(c, 5) + .6);
+        if (k5 > 0) label(ctx, '数量增加极快 → 适合大规模发酵生产', 1400, 845, { size: 32, bold: true, color: C.green, border: C.green, alpha: k5 });
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '医药：乳腺生物反应器', dur: s102End(CAP6) + .6, caps: CAP6,
+      ev: [[S102A(CAP6, 1) + .3, 'pop'], [S102A(CAP6, 2) + .3, 'pop'], [S102A(CAP6, 3) + .6, 'click'], [S102A(CAP6, 4) + .4, 'whoosh'], [S102A(CAP6, 6) + .4, 'bubble'], [S102A(CAP6, 7) + .2, 'chime']],
+      draw(ctx, u, t) {
+        const c = CAP6;
+        note(ctx, '（示意）');
+        const a0 = seg(t, .3, 1);
+        // 牛与药瓶
+        const hl = seg(t, S102A(c, 5), S102A(c, 5) + .6);
+        embrCow(ctx, 1200, 760, 1, { kind: 'holstein', alpha: a0 });
+        if (hl > 0) {
+          circle(ctx, 1160, 676, 46, { color: C.orange, w: 5, alpha: hl });
+          txt(ctx, '乳腺', 1160, 610, { size: 28, bold: true, color: C.orange, alpha: hl * (1 - seg(t, S102A(c, 6), S102A(c, 6) + .5)) });
+        }
+        const kc = seg(t, S102A(c, 4) + 1, S102A(c, 4) + 1.6);
+        txt(ctx, '转基因牛（雌性）', 1200, 470, { size: 30, bold: true, color: C.purple, alpha: kc });
+        gappVial(ctx, 1690, 790, 240, { text: '药用蛋白', color: C.purple, size: 26, level: .7 * seg(t, S102A(c, 6) + .8, S102B(c, 6)), alpha: a0 });
+        if (t < S102A(c, 1)) txt(ctx, '乳汁 → 药物？', 960, 300, { size: 48, bold: true, color: C.purple, alpha: seg(t, S102A(c, 0) + .5, S102A(c, 0) + 1.1) * (1 - seg(t, S102A(c, 1) - .4, S102A(c, 1))) });
+        // 乳汁
+        const km = seg(t, S102A(c, 6), S102A(c, 6) + .6);
+        if (km > 0) {
+          curveArrow(ctx, [1165, 712], [1350, 900], [1590, 740], { color: C.purple, w: 5, dash: [14, 10], alpha: km });
+          arrow(ctx, 1570, 752, 1600, 732, { color: C.purple, w: 5, head: 18, alpha: km });
+          txt(ctx, '乳汁', 1362, 850, { size: 28, bold: true, color: C.purple, alpha: km });
+        }
+        // 构建：启动子 + 药用蛋白基因 + 终止子
+        const k1 = seg(t, S102A(c, 1), S102A(c, 1) + .6), k2 = seg(t, S102A(c, 2), S102A(c, 2) + .6);
+        if (k1 > 0) {
+          const parts = [{ s0: 790, s1: 1190, color: C.purple, dir: 1 }, { s0: 1190, s1: 1370, color: C.red }];
+          if (k2 > 0) parts.unshift({ s0: 550, s1: 790, color: C.green, dir: 1 });
+          gepFrag(ctx, 560, 1360, 190, { kL: null, kR: null, parts, alpha: k1 });
+          txt(ctx, '药用蛋白基因', 990, 250, { size: 28, bold: true, color: C.purple, alpha: k1 });
+          txt(ctx, '终止子', 1275, 250, { size: 26, bold: true, color: C.red, alpha: k1 });
+          txt(ctx, '乳腺中特异表达的', 672, 250, { size: 26, bold: true, color: C.green, alpha: k2 });
+          txt(ctx, '基因的启动子', 672, 290, { size: 26, bold: true, color: C.green, alpha: k2 });
+        }
+        // 显微注射 → 早期胚胎
+        const k3 = seg(t, S102A(c, 3), S102A(c, 3) + .6);
+        if (k3 > 0) {
+          swc83Zygote(ctx, 300, 600, 90, { needle: seg(t, S102A(c, 3) + .3, S102A(c, 3) + 1.3), gene: seg(t, S102A(c, 3) + 1.3, S102B(c, 3)), geneColor: C.purple, alpha: k3 });
+          txt(ctx, '受精卵', 300, 735, { size: 30, bold: true, color: C.pink, alpha: k3 });
+          txt(ctx, '显微注射', 520, 440, { size: 28, bold: true, color: C.gray, alpha: k3 });
+          curveArrow(ctx, [700, 300], [560, 360], [470, 480], { color: C.purple, w: 4, dash: [10, 8], alpha: k3 * (1 - seg(t, S102A(c, 4), S102A(c, 4) + .6)) });
+        }
+        const k4 = seg(t, S102A(c, 4), S102A(c, 4) + .6);
+        if (k4 > 0) {
+          arrow(ctx, 610, 690, 730, 690, { color: C.gray, w: 4, head: 16, alpha: k4 });
+          scnEmbryo(ctx, 820, 640, 62, 'blast', { alpha: k4 });
+          txt(ctx, '早期胚胎', 820, 750, { size: 28, bold: true, color: C.orange, alpha: k4 });
+          const k4b = seg(t, S102A(c, 4) + .8, S102A(c, 4) + 1.4);
+          arrow(ctx, 900, 640, 1000, 640, { color: C.gray, w: 4, head: 16, alpha: k4b });
+          txt(ctx, '胚胎移植', 950, 600, { size: 26, color: C.sub, bold: true, alpha: k4b });
+          txt(ctx, '发育', 950, 680, { size: 26, color: C.sub, alpha: k4b });
+        }
+        const k7 = seg(t, S102A(c, 7), S102A(c, 7) + .6);
+        tag(ctx, '乳腺生物反应器', 1650, 200, { color: C.purple, size: 34, alpha: k7 });
+        txt(ctx, '（也叫乳房生物反应器）', 1650, 260, { size: 26, color: C.sub, alpha: k7 });
+        const k8 = seg(t, S102A(c, 8), S102A(c, 8) + .6);
+        txt(ctx, '如：抗凝血酶、血清白蛋白 等', 1650, 330, { size: 28, bold: true, color: C.purple, alpha: k8 });
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '食品工业：酶制剂', dur: s102End(CAP7) + .6, caps: CAP7,
+      ev: [[S102A(CAP7, 0) + .3, 'pop'], [S102A(CAP7, 2) + .3, 'pop'], [S102A(CAP7, 3) + .3, 'tick'], [S102A(CAP7, 4) + .5, 'bubble'], [S102A(CAP7, 6) + .3, 'ding']],
+      draw(ctx, u, t) {
+        const c = CAP7;
+        note(ctx, '（示意）');
+        const a0 = seg(t, .3, 1);
+        card(ctx, 60, 100, 500, 380, { title: '做奶酪', titleFill: C.orangeL, alpha: a0 });
+        gappCheese(ctx, 230, 400, 230, { alpha: a0 });
+        gappVial(ctx, 450, 420, 200, { text: '凝乳酶', color: C.orange, alpha: seg(t, S102A(c, 0) + .5, S102A(c, 0) + 1.1) });
+        const k1 = seg(t, S102A(c, 1), S102A(c, 1) + .6);
+        card(ctx, 60, 510, 500, 380, { title: '传统来源', alpha: k1 });
+        embrCow(ctx, 300, 820, .8, { kind: 'local', calf: true, alpha: k1 });
+        txt(ctx, '小牛的胃', 300, 860, { size: 28, bold: true, color: C.brown, alpha: k1 });
+        // 基因 → 微生物
+        const k2 = seg(t, S102A(c, 2), S102A(c, 2) + .6);
+        gepFrag(ctx, 740, 1060, 180, { kL: null, kR: null, parts: [{ s0: 730, s1: 1070, color: C.orange, dir: 1 }], alpha: k2 });
+        txt(ctx, '牛凝乳酶基因', 900, 240, { size: 30, bold: true, color: C.orange, alpha: k2 });
+        const k3 = seg(t, S102A(c, 3), S102A(c, 3) + .6);
+        const mx = [700, 900, 1100];
+        mx.forEach((x, i) => arrow(ctx, 900 + (x - 900) * .3, 280, x, 380, { color: C.gray, w: 4, head: 14, alpha: stagger(t, S102A(c, 3), i, .3, .4) }));
+        gepRod(ctx, 700, 450, 130, { color: C.purple, plasmid: true, alpha: k3 });
+        txt(ctx, '大肠杆菌', 700, 540, { size: 28, bold: true, color: C.purple, alpha: k3 });
+        gappMold(ctx, 900, 500, 130, { alpha: k3 });
+        txt(ctx, '黑曲霉', 900, 540, { size: 28, bold: true, color: C.ink, alpha: k3 });
+        fermMicrobe(ctx, 'yeast', 1100, 450, 90, { alpha: k3 });
+        txt(ctx, '酵母菌', 1100, 540, { size: 28, bold: true, color: C.gold, alpha: k3 });
+        // 工业发酵
+        const k4 = seg(t, S102A(c, 4), S102A(c, 4) + .6);
+        arrow(ctx, 1170, 450, 1290, 450, { color: C.gray, w: 4, head: 16, alpha: k4 });
+        gappTank(ctx, 1460, 680, { w: 240, h: 320, microbe: 'yeast', mColor: C.gold, n: 12, t, outlet: seg(t, S102A(c, 4) + 1, S102A(c, 4) + 2), outColor: C.orange, label: '工业发酵', alpha: k4 });
+        gappVial(ctx, 1770, 680, 210, { text: '凝乳酶', color: C.orange, size: 26, alpha: seg(t, S102A(c, 4) + 1.5, S102A(c, 4) + 2.1) });
+        // 其他产品
+        const k5 = seg(t, S102A(c, 5), S102A(c, 5) + .6), k6 = seg(t, S102A(c, 6), S102A(c, 6) + .6);
+        if (k5 > 0) {
+          rect(ctx, 620, 780, 1240, 110, { r: 16, fill: C.orangeL, color: C.orange, w: 3, alpha: k5 });
+          tag(ctx, '食品工业用酶', 830, 835, { color: C.orange, size: 32, alpha: k5 });
+          tag(ctx, '氨基酸', 1150, 835, { color: C.orange, size: 32, alpha: k6 });
+          tag(ctx, '维生素', 1380, 835, { color: C.orange, size: 32, alpha: k6 });
+          txt(ctx, '等', 1560, 835, { size: 32, color: C.sub, alpha: k6 });
+        }
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: s102End(CAP8) + .6, caps: CAP8,
+      ev: [[S102A(CAP8, 0) + .2, 'thud'], [S102A(CAP8, 2) + .2, 'thud'], [S102A(CAP8, 4) + .2, 'thud']],
+      draw(ctx, u, t) {
+        const c = CAP8;
+        s102ErrRow(ctx, 130, t, S102A(c, 0), S102A(c, 1), '错误一', '药用蛋白基因只存在于乳腺细胞中', '导入的是受精卵：体细胞都含该基因，只在乳腺细胞中表达');
+        s102ErrRow(ctx, 380, t, S102A(c, 2), S102A(c, 3), '错误二', '工程菌天生就能生产人胰岛素', '工程菌是导入了外源基因、并能高效表达的菌类细胞株系');
+        s102ErrRow(ctx, 630, t, S102A(c, 4), S102A(c, 5), '错误三', '转基因产品要么绝对安全，要么一定有害', '要科学评估、依法监管（详见「生物技术的安全性」一章）');
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: s102End(CAP9) + .8, caps: CAP9,
+      ev: [[S102A(CAP9, 0) + .2, 'pop'], [S102A(CAP9, 1) + .2, 'pop'], [S102A(CAP9, 2) + .2, 'pop'], [S102A(CAP9, 3) + .2, 'chime']],
+      draw(ctx, u, t) {
+        const c = CAP9;
+        title(ctx, '基因工程的应用', 960, 160, { alpha: seg(t, .3, 1) });
+        const rows = [
+          ['抗虫：Bt 抗虫蛋白基因等', '抗病：病毒外壳蛋白基因等', '改良品质：赖氨酸含量提高'],
+          ['工程菌：人胰岛素、疫苗等', '乳腺生物反应器：', '从乳汁中获得药用蛋白'],
+          ['工程菌生产凝乳酶', '其他食品工业用酶', '氨基酸、维生素等'],
+        ];
+        S102_AREA.forEach(([nm, col], i) => {
+          const k = seg(t, S102A(c, i), S102A(c, i) + .6); if (k <= 0) return;
+          const x = 90 + i * 600;
+          card(ctx, x, 250, 540, 440, { title: nm, titleFill: bioLight(col), alpha: k });
+          rows[i].forEach((s, j) => txt(ctx, s, x + 30, 370 + j * 90, { size: 30, align: 'left', bold: j === 0, color: j === 0 ? col : C.ink, alpha: k }));
+        });
+        const k3 = seg(t, S102A(c, 3), S102A(c, 3) + .6);
+        if (k3 > 0) rich(ctx, '关键：选好{目的基因}和{受体}，让目的基因{表达}出所需产物', 960, 770, { size: 36, bold: true, align: 'center', alpha: k3 });
+        const k4 = seg(t, S102A(c, 4), S102A(c, 4) + .6);
+        if (k4 > 0) txt(ctx, '转基因产品的安全性：需要科学评估、依法监管', 960, 850, { size: 30, color: C.sub, alpha: k4 });
+      },
+    },
+  ],
+
+  /* ---------- 沙盒 ---------- */
+  sandbox: {
+    title: '设计一个基因工程应用', hint: '先选应用目标，再选受体细胞和启动子，点「组装并检验」，看能否达到目标（只按教材原理判断，示意）',
+    controls: [
+      { key: 'goal', label: '应用目标', type: 'select', reset: true, options: [['cot', '培育抗虫棉'], ['ins', '发酵大规模生产人胰岛素'], ['milk', '从牛奶中获得药用蛋白'], ['chy', '发酵批量生产凝乳酶']], value: 'ins' },
+      { key: 'host', label: '受体细胞', type: 'select', reset: true, options: [['plant', '棉花细胞'], ['ecoli', '大肠杆菌'], ['yeast', '酵母菌'], ['zyg', '牛的受精卵']], value: 'ecoli' },
+      { key: 'pro', label: '启动子', type: 'select', reset: true, options: [['gen', '受体细胞中能起作用的启动子'], ['mam', '乳腺中特异表达的基因的启动子']], value: 'gen' },
+    ],
+    buttons: [
+      { label: '组装并检验', action(P, S) { S.tau = 0; S.play = true; return S; } },
+    ],
+    init(P) { return { tau: 0, play: false }; },
+    update(P, S, dt) {
+      if (S.play) { S.tau = Math.min(1, S.tau + Math.min(dt, .05) / 1.8); if (S.tau >= 1) S.play = false; }
+      return S;
+    },
+    draw(ctx, P, S) {
+      note(ctx, '（示意）');
+      const G = S102_GOAL[String(P.goal)] || S102_GOAL.ins, H = S102_HOST[String(P.host)] || S102_HOST.ecoli, pro = String(P.pro) === 'mam' ? 'mam' : 'gen';
+      const host = S102_HOST[String(P.host)] ? String(P.host) : 'ecoli';
+      label(ctx, '目标：' + G.name, 960, 110, { size: 34, bold: true, color: C.ink, border: C.gray });
+      const k = S.tau, y = 340;
+      // 目的基因
+      gepFrag(ctx, 90, 330, y, { kL: null, kR: null, parts: [{ s0: 80, s1: 340, color: G.col, dir: 1 }] });
+      txt(ctx, G.gene, 210, y + 60, { size: 26, bold: true, color: G.col });
+      txt(ctx, '目的基因', 210, y - 60, { size: 26, color: C.sub });
+      arrow(ctx, 350, y, 430, y, { color: C.gray, w: 4, head: 16 });
+      // 表达载体
+      gappVector(ctx, 610, y, 100, { gene: 1, geneColor: G.col, geneName: '目的基因', labels: ['gene', 'pro'], proName: pro === 'mam' ? '乳腺特异启动子' : '启动子', size: 24, center: '表达载体', centerSize: 26 });
+      txt(ctx, S102_PRO[pro], 610, y + 165, { size: 24, color: C.green, bold: true });
+      // 导入
+      const ka = seg(k, .15, .4);
+      arrow(ctx, 790, y, 930, y, { color: C.gray, w: 4, head: 16 });
+      txt(ctx, H.how, 860, y - 34, { size: 24, color: C.sub, bold: true });
+      s102Host(ctx, host, 1080, y);
+      if (ka > 0 && ka < 1) dot(ctx, lerp(800, 1060, ka), y, 10, { color: G.col });
+      // 结果
+      rect(ctx, 90, 560, 1740, 320, { r: 16, fill: '#FFFFFF', color: '#AEB5BF', w: 3 });
+      if (k <= 0) { txt(ctx, '选好目标、受体细胞和启动子后，点「组装并检验」', 960, 720, { size: 32, color: C.sub }); return; }
+      if (k < .5) { txt(ctx, '导入并培养中……', 960, 720, { size: 32, color: C.sub }); return; }
+      const r = s102Judge(String(P.goal), host, pro), a = seg(k, .5, .9);
+      const col = r.v === 'good' ? C.green : r.v === 'warn' ? C.gold : C.red;
+      const head = r.v === 'good' ? '✓ 能达到目标' : r.v === 'warn' ? '△ 原理上可行，但不符合题目要求' : '✗ 达不到目标';
+      txt(ctx, head, 130, 615, { size: 36, bold: true, color: col, align: 'left', alpha: a });
+      r.why.forEach((s, i) => txt(ctx, '· ' + s, 130, 690 + i * 56, { size: 30, align: 'left', alpha: a }));
+      // 右侧：产物去向小图
+      const px = 1560, py = 740;
+      if (r.v === 'good' || r.v === 'warn') {
+        if (String(P.goal) === 'cot') gepCotton(ctx, px, py + 120, 230, { bolls: 3, open: 1, alpha: a });
+        else if (host === 'zyg') { embrCow(ctx, px, py + 110, .6, { kind: 'holstein', alpha: a }); }
+        else gappTank(ctx, px, py + 130, { w: 150, h: 170, microbe: host === 'yeast' ? 'yeast' : 'rod', n: 6, stir: false, alpha: a });
+      } else {
+        txt(ctx, '✗', px, py, { size: 96, bold: true, color: C.red, alpha: a });
+      }
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

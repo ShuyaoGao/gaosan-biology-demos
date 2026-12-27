@@ -1,0 +1,739 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>细胞膜的功能 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG073 细胞膜的功能（高中生物学 · 必修 1《分子与细胞》）
+ * 结构：问题引入 → 功能一：分隔（原始海洋示意，真模拟分子运动） → 功能二：控制物质进出（相对性）
+ *       → 为什么要信息交流 → 方式①化学物质随血液运输（激素—受体—靶细胞，真模拟） → 方式②细胞膜直接接触（精卵识别）
+ *       → 方式③胞间连丝 → 归纳 → 例子检验 → 常见错误 → 小结
+ * 衔接：SWG032（细胞膜的结构）讲结构，本集只讲功能；物质进出的具体方式留给 SWG007。
+ * 模拟：sw73SepRun 为分子匀速运动 + 弹性反射（确定性），圈内分子数是真实数出来的；
+ *       sw73Hormone 为激素随血流运动、在靶细胞旁按概率与空闲受体结合（rng 固定种子），计数为模拟真实结果。 */
+
+/* ---------- 第 2 段：分隔（分子运动模拟） ---------- */
+const SW73_SEP = { x0: 200, x1: 1720, y0: 150, y1: 860, cx: 960, cy: 505, R: 220, r: 9, N: 80, tClose: 9.0, T: 26 };
+const SW73_SEPRUN = (() => {
+  const G = SW73_SEP, rr = rng(73), P = [];
+  for (let i = 0; i < G.N; i++) {
+    const a = rr() * 6.283, v = 70 + rr() * 80;
+    P.push({ x: G.x0 + 20 + rr() * (G.x1 - G.x0 - 40), y: G.y0 + 20 + rr() * (G.y1 - G.y0 - 40), vx: v * Math.cos(a), vy: v * Math.sin(a), side: 0, c: i % 3 });
+  }
+  const dt = 1 / 30, frames = [], inC = [];
+  let closed = false;
+  for (let f = 0; f <= G.T * 30; f++) {
+    const t = f * dt;
+    if (!closed && t >= G.tClose) {
+      closed = true;
+      P.forEach(p => {
+        const dx = p.x - G.cx, dy = p.y - G.cy, d = Math.hypot(dx, dy) || 1;
+        p.side = d < G.R ? 1 : -1;
+        if (p.side === 1 && d > G.R - G.r - 8) { p.x = G.cx + dx / d * (G.R - G.r - 8); p.y = G.cy + dy / d * (G.R - G.r - 8); }
+        if (p.side === -1 && d < G.R + G.r + 8) { p.x = G.cx + dx / d * (G.R + G.r + 8); p.y = G.cy + dy / d * (G.R + G.r + 8); }
+      });
+    }
+    frames.push(P.map(p => [p.x, p.y]));
+    inC.push(P.filter(p => Math.hypot(p.x - G.cx, p.y - G.cy) < G.R).length);
+    P.forEach(p => {
+      p.x += p.vx * dt; p.y += p.vy * dt;
+      if (p.x < G.x0 + G.r) { p.x = 2 * (G.x0 + G.r) - p.x; p.vx = -p.vx; }
+      if (p.x > G.x1 - G.r) { p.x = 2 * (G.x1 - G.r) - p.x; p.vx = -p.vx; }
+      if (p.y < G.y0 + G.r) { p.y = 2 * (G.y0 + G.r) - p.y; p.vy = -p.vy; }
+      if (p.y > G.y1 - G.r) { p.y = 2 * (G.y1 - G.r) - p.y; p.vy = -p.vy; }
+      if (closed) {
+        const dx = p.x - G.cx, dy = p.y - G.cy, d = Math.hypot(dx, dy), nx = dx / d, ny = dy / d;
+        const hit = p.side === 1 ? d > G.R - G.r : d < G.R + G.r;
+        if (hit) {
+          const vn = p.vx * nx + p.vy * ny;
+          if ((p.side === 1 && vn > 0) || (p.side === -1 && vn < 0)) { p.vx -= 2 * vn * nx; p.vy -= 2 * vn * ny; }
+          const tgt = p.side === 1 ? G.R - G.r : G.R + G.r;
+          p.x = G.cx + nx * tgt; p.y = G.cy + ny * tgt;
+        }
+      }
+    });
+  }
+  return { at: t => frames[clamp(Math.round(t * 30), 0, frames.length - 1)], inAt: t => inC[clamp(Math.round(t * 30), 0, inC.length - 1)] };
+})();
+const SW73_IN_MIN = (() => { let a = 1e9, b = -1; for (let t = 1; t < SW73_SEP.tClose; t += 1 / 30) { const n = SW73_SEPRUN.inAt(t); a = Math.min(a, n); b = Math.max(b, n); } return [a, b]; })();
+const SW73_IN_CLOSED = SW73_SEPRUN.inAt(SW73_SEP.tClose + .1);
+
+/* ---------- 第 5 段与沙盒：激素随血液运输（血管环 + 6 个细胞） ---------- */
+const SW73_G = { X0: 420, X1: 1500, Y0: 340, Y1: 640, R: 110, VW: 60, cr: 58 };
+const SW73_PATH = (() => {
+  const G = SW73_G, a = G.X1 - G.X0 - 2 * G.R, b = G.Y1 - G.Y0 - 2 * G.R, q = Math.PI * G.R / 2;
+  const L = 2 * a + 2 * b + 4 * q;
+  const segs = [a, q, b, q, a, q, b, q];
+  return { a, b, q, L, segs };
+})();
+/** 血管中线上弧长 s 处的点：返回 [x, y, nx, ny]（n 为指向环外的单位法向） */
+function sw73PathPt(s) {
+  const G = SW73_G, P = SW73_PATH, R = G.R;
+  s = ((s % P.L) + P.L) % P.L;
+  let i = 0; while (i < 7 && s > P.segs[i]) { s -= P.segs[i]; i++; }
+  const arc = (cx, cy, a0) => { const th = a0 + s / R; return [cx + R * Math.cos(th), cy + R * Math.sin(th), Math.cos(th), Math.sin(th)]; };
+  switch (i) {
+    case 0: return [G.X0 + R + s, G.Y0, 0, -1];
+    case 1: return arc(G.X1 - R, G.Y0 + R, -Math.PI / 2);
+    case 2: return [G.X1, G.Y0 + R + s, 1, 0];
+    case 3: return arc(G.X1 - R, G.Y1 - R, 0);
+    case 4: return [G.X1 - R - s, G.Y1, 0, 1];
+    case 5: return arc(G.X0 + R, G.Y1 - R, Math.PI / 2);
+    case 6: return [G.X0, G.Y1 - R - s, -1, 0];
+    default: return arc(G.X0 + R, G.Y0 + R, Math.PI);
+  }
+}
+const SW73_GLAND = { x: SW73_G.X0 - SW73_G.VW / 2 - 50 - SW73_G.cr, y: 490 };
+const SW73_SENTRY = 2 * SW73_PATH.a + SW73_PATH.b + 3 * SW73_PATH.q + (SW73_G.Y1 - SW73_G.R - SW73_GLAND.y);
+const SW73_CELLS = [[640, 1, 1], [960, 1, 0], [1280, 1, 1], [640, 0, 0], [960, 0, 1], [1280, 0, 0]].map(([x, top, tgt]) => {
+  const G = SW73_G, P = SW73_PATH, cy = top ? G.Y0 - G.VW / 2 - 50 - G.cr : G.Y1 + G.VW / 2 + 50 + G.cr, ang = top ? Math.PI / 2 : -Math.PI / 2;
+  return { x, y: cy, top: !!top, tgt: !!tgt, ang, s0: top ? x - (G.X0 + G.R) : P.a + P.b + 2 * P.q + (G.X1 - G.R - x), geo: swgTargetCellGeo(x, cy, G.cr, { ang, n: 3, spread: .55 }) };
+});
+
+/** 激素模拟（确定性）。o: kB（在靶细胞旁、有空闲受体时每秒结合的概率率 1.4）, v（血流速度 px/s，240）, win（细胞旁结合窗口半宽 px，70）, norec（靶细胞没有相应受体） */
+function sw73Hormone(seed, o = {}) {
+  const rr = rng(seed), S = { t: 0, parts: [], occ: SW73_CELLS.map(() => [0, 0, 0]), kB: o.kB || 1.4, v: o.v || 240, win: o.win || 70, norec: !!o.norec, speed: 1 };
+  S.release = (n, delay = 0) => {
+    for (let i = 0; i < n; i++) S.parts.push({ st: 0, tt: -(delay + i * .12), d: (rr() - .5) * 34, vk: .85 + rr() * .3, a0: rr() * 6.28, spin: (rr() - .5) * 3, gy: (rr() - .5) * 50, x: SW73_GLAND.x, y: SW73_GLAND.y, s: 0 });
+  };
+  S.step = dt => {
+    S.t += dt;
+    S.parts.forEach(p => {
+      p.tt += dt;
+      if (p.st === 0) {                                   // 从内分泌细胞进入血管
+        if (p.tt < 0) return;
+        const k = easeIO(clamp(p.tt / .8));
+        const e = sw73PathPt(SW73_SENTRY);
+        p.x = lerp(SW73_GLAND.x + 20, e[0] + e[2] * p.d, k); p.y = lerp(SW73_GLAND.y + p.gy, e[1] + e[3] * p.d, k);
+        if (p.tt >= .8) { p.st = 1; p.s = SW73_SENTRY; p.tt = 0; }
+      } else if (p.st === 1) {                            // 随血液流动
+        p.s = (p.s + S.v * S.speed * p.vk * dt) % SW73_PATH.L;
+        const q = sw73PathPt(p.s), wob = 6 * Math.sin(p.a0 + S.t * 2.1);
+        p.x = q[0] + q[2] * (p.d + wob); p.y = q[1] + q[3] * (p.d + wob);
+        SW73_CELLS.forEach((c, ci) => {
+          if (p.st !== 1 || !c.tgt || S.norec) return;
+          let ds = Math.abs(p.s - c.s0); ds = Math.min(ds, SW73_PATH.L - ds);
+          if (ds > S.win) return;
+          const free = [0, 1, 2].filter(j => !S.occ[ci][j]); if (!free.length) return;
+          if (rr() < 1 - Math.exp(-S.kB * dt * S.speed)) {
+            free.sort((m, n) => Math.abs(c.geo.rec[m].bx - p.x) - Math.abs(c.geo.rec[n].bx - p.x));
+            const j = free[0]; S.occ[ci][j] = 1;
+            p.st = 2; p.tt = 0; p.fx = p.x; p.fy = p.y; p.ci = ci; p.rj = j;
+          }
+        });
+      } else if (p.st === 2) {                            // 离开血管、与受体结合
+        const r = SW73_CELLS[p.ci].geo.rec[p.rj], k = easeIO(clamp(p.tt / .7));
+        p.x = lerp(p.fx, r.bx, k); p.y = lerp(p.fy, r.by, k);
+        if (p.tt >= .7) p.st = 3;
+      }
+    });
+    return S;
+  };
+  S.counts = () => {
+    let blood = 0, tgt = 0;
+    S.parts.forEach(p => { if (p.st === 1 || (p.st === 0 && p.tt >= 0)) blood++; if (p.st === 3) tgt++; });
+    return { blood, tgt, non: 0, total: S.parts.length };
+  };
+  S.snap = () => ({
+    p: S.parts.map(p => [p.x, p.y, p.a0 + p.spin * S.t, p.st, p.tt]),
+    rb: SW73_CELLS.map((c, ci) => [0, 1, 2].map(j => S.parts.some(p => p.st === 3 && p.ci === ci && p.rj === j) ? 1 : 0)),
+    ...S.counts(),
+  });
+  return S;
+}
+const SW73_N = 16, SW73_REL = 1.6, SW73_T5 = 42;
+const SW73_RUN = (() => {
+  const S = sw73Hormone(731), fr = [];
+  let released = false;
+  for (let f = 0; f <= SW73_T5 * 30; f++) {
+    const t = f / 30;
+    if (!released && t >= SW73_REL) { S.release(SW73_N); released = true; }
+    fr.push(S.snap()); S.step(1 / 30);
+  }
+  return { at: t => fr[clamp(Math.round(t * 30), 0, fr.length - 1)] };
+})();
+const SW73_C26 = SW73_RUN.at(26);              // 第 26 秒的计数（写进字幕）
+
+/** 画血管环、内分泌细胞、6 个细胞和激素。snap 为 S.snap() 的结果。o: kCells（细胞出现 0~1）, kVessel, hlTgt（靶细胞涂浅橙 0~1）, labels（0~1）, norec, alpha */
+function sw73DrawLoop(ctx, snap, o = {}) {
+  const G = SW73_G, a = o.alpha == null ? 1 : o.alpha, kv = (o.kVessel == null ? 1 : o.kVessel) * a, kc = (o.kCells == null ? 1 : o.kCells) * a;
+  // 血管
+  if (kv > 0) {
+    ctx.save(); ctx.globalAlpha *= kv;
+    const path = () => {
+      const R = G.R; ctx.beginPath();
+      ctx.moveTo(G.X0 + R, G.Y0); ctx.lineTo(G.X1 - R, G.Y0); ctx.arc(G.X1 - R, G.Y0 + R, R, -Math.PI / 2, 0);
+      ctx.lineTo(G.X1, G.Y1 - R); ctx.arc(G.X1 - R, G.Y1 - R, R, 0, Math.PI / 2);
+      ctx.lineTo(G.X0 + R, G.Y1); ctx.arc(G.X0 + R, G.Y1 - R, R, Math.PI / 2, Math.PI);
+      ctx.lineTo(G.X0, G.Y0 + R); ctx.arc(G.X0 + R, G.Y0 + R, R, Math.PI, Math.PI * 1.5); ctx.closePath();
+    };
+    path(); ctx.lineWidth = G.VW + 8; ctx.strokeStyle = C.red; ctx.stroke();
+    path(); ctx.lineWidth = G.VW; ctx.strokeStyle = C.redL; ctx.stroke();
+    ctx.restore();
+    // 血流方向
+    [300, 1000, 1500, 2150].forEach(s => {
+      const p = sw73PathPt(s), q = sw73PathPt(s + 34);
+      arrow(ctx, p[0], p[1], q[0], q[1], { color: C.red, w: 3, head: 12, alpha: kv * .9 });
+    });
+  }
+  // 内分泌细胞
+  swgTargetCell(ctx, SW73_GLAND.x, SW73_GLAND.y, G.cr, { kind: null, fill: C.orangeL, color: C.orange, ang: 0, alpha: kc });
+  SW73_CELLS.forEach((c, ci) => swgTargetCell(ctx, c.x, c.y, G.cr, {
+    kind: c.tgt ? (o.norec ? null : 'tri') : 'sq', ang: c.ang, n: 3, spread: .55, bound: snap ? snap.rb[ci] : 0,
+    hl: c.tgt && snap ? (o.hlTgt || 0) * (snap.rb[ci].some(v => v) ? 1 : 0) : 0, alpha: kc,
+  }));
+  // 激素
+  if (snap) snap.p.forEach(p => {
+    if (p[3] === 3 || (p[3] === 0 && p[4] < 0)) return;
+    swgSignalMol(ctx, p[0], p[1], 'tri', 11, { ang: p[2], alpha: a });
+  });
+  const kl = (o.labels == null ? 1 : o.labels) * a;
+  if (kl > 0) {
+    txt(ctx, '内分泌细胞', SW73_GLAND.x, SW73_GLAND.y + G.cr + 36, { size: 28, bold: true, color: C.orange, alpha: kl });
+    SW73_CELLS.forEach(c => txt(ctx, c.tgt ? (o.norec ? '无相应受体' : '靶细胞') : '非靶细胞', c.x, c.top ? c.y - G.cr - 30 : c.y + G.cr + 30, { size: 28, bold: true, color: c.tgt ? C.purple : C.teal, alpha: kl }));
+    txt(ctx, '血液', G.X1 + G.VW / 2 + 16, 470, { size: 28, bold: true, color: C.red, align: 'left', alpha: kl });
+    txt(ctx, '（血管）', G.X1 + G.VW / 2 + 16, 510, { size: 26, color: C.sub, align: 'left', alpha: kl });
+  }
+}
+/** 图例（右上） */
+function sw73Legend(ctx, x, y, a = 1) {
+  swgSignalMol(ctx, x, y, 'tri', 11, { alpha: a });
+  txt(ctx, '激素', x + 30, y, { size: 26, align: 'left', alpha: a });
+  swgReceptor(ctx, x - 22, y + 56, 0, 'tri', { alpha: a });
+  txt(ctx, '相应受体', x + 30, y + 56, { size: 26, align: 'left', alpha: a });
+  swgReceptor(ctx, x - 22, y + 112, 0, 'sq', { alpha: a });
+  txt(ctx, '其他受体', x + 30, y + 112, { size: 26, align: 'left', alpha: a });
+}
+
+/* ---------- 其他小部件 ---------- */
+/** 精子（示意）：头部中心 x,y，朝 ang 方向游动 */
+function sw73Sperm(ctx, x, y, ang, t, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  ctx.translate(x, y); ctx.rotate(ang);
+  const pts = []; for (let i = 0; i <= 30; i++) { const u = i / 30; pts.push([-22 - u * 130, Math.sin(u * 9 - t * 10) * 10 * u]); }
+  poly(ctx, pts, { color: C.blue, w: 4 });
+  ctx.beginPath(); ctx.ellipse(0, 0, 24, 15, 0, 0, Math.PI * 2); ctx.fillStyle = C.blueL; ctx.fill(); ctx.lineWidth = 4; ctx.strokeStyle = C.blue; ctx.stroke();
+  ctx.restore();
+}
+/** 病毒（示意） */
+function sw73Virus(ctx, x, y, r, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; line(ctx, x + r * Math.cos(a), y + r * Math.sin(a), x + (r + 9) * Math.cos(a), y + (r + 9) * Math.sin(a), { color: C.red, w: 4 }); dot(ctx, x + (r + 10) * Math.cos(a), y + (r + 10) * Math.sin(a), 4, { fill: C.red }); }
+  circle(ctx, x, y, r, { fill: C.redL, color: C.red, w: 4 });
+  ctx.restore();
+}
+/** 有害物质（示意）：红色方块 */
+function sw73Harm(ctx, x, y, a = 1) { rect(ctx, x - 12, y - 12, 24, 24, { fill: C.red, color: null, alpha: a }); }
+/** 第 3 段的一条通道上周期运动的粒子：y0→y1，返回 [y, 透明度] */
+function sw73Lane(t, t0, per, i, n, y0, y1) {
+  const ph = (((t - t0) / per + i / n) % 1 + 1) % 1;
+  return [lerp(y0, y1, ph), Math.min(1, ph * 6, (1 - ph) * 6)];
+}
+
+const EPISODE = {
+  id: 'SWG073', title: '细胞膜的功能', subtitle: '分隔、控制物质进出与细胞间信息交流',
+  subject: '生物学', stage: '高中', grade: '高一·必修1', outline: 'SWG-3.2',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）必修 1「分子与细胞」1.2：概述细胞都由质膜包裹，质膜将细胞与其生活环境分开，能控制物质进出，并参与细胞间的信息交流（摘要，原文措辞待核）；教材「细胞膜的结构和功能」一节：细胞膜的功能',
+  music: { seed: 73 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 18,
+      caps: [
+        [0.6, 4.4, '上一集我们看清了细胞膜的{结构}'],
+        [4.6, 8.6, '这层很薄的膜，对细胞有什么用？'],
+        [8.8, 12.8, '细胞膜的功能可以归纳为{三项}'],
+        [13.0, 17.4, '分隔内外、控制进出、{信息交流}'],
+      ],
+      ev: [[1, 'pop'], [4.8, 'tick'], [9, 'ding'], [13.2, 'chime']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const a0 = seg(t, .3, 1.3);
+        animalCell(ctx, 540, 500, 620, 480, { show: ['membrane', 'cytoplasm', 'nucleus', 'mitochondrion'], hl: t > 4.6 ? 'membrane' : null, alpha: a0 });
+        if (t > .8) leaderLabel(ctx, '细胞膜', 820, 400, 900, 230, { size: 32, bold: true, color: C.orange, alpha: seg(t, .8, 1.6) });
+        if (t > 4.6 && t < 8.8) txt(ctx, '？', 1380, 500, { size: 96, bold: true, color: C.orange, alpha: vis(t, 4.6, 8.8) });
+        const items = [['①', '将细胞与外界环境分隔开', C.gold], ['②', '控制物质进出细胞', C.green], ['③', '进行细胞间的信息交流', C.purple]];
+        items.forEach((it, i) => {
+          const a = t < 13 ? seg(t, 9 + i * .9, 9.8 + i * .9) : 1; if (a <= 0) return;
+          const y = 330 + i * 150, on = t > 13 && (i === 2 ? true : false);
+          card(ctx, 1060, y - 55, 720, 110, { fill: on ? C.purpleL : '#FFFFFF', color: it[2], w: on ? 5 : 3, alpha: a });
+          txt(ctx, it[0], 1110, y, { size: 40, bold: true, color: it[2], alpha: a });
+          txt(ctx, it[1], 1160, y, { size: 34, bold: true, align: 'left', alpha: a });
+        });
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '功能一：分隔', dur: 26,
+      caps: [
+        [0.6, 4.6, '在原始海洋中，生命物质的分子四处运动'],
+        [4.8, 8.8, '膜的出现，把一部分物质{包裹}起来'],
+        [9.0, 13.2, `圈内分子数从此稳定在 ${SW73_IN_CLOSED} 个`],
+        [13.4, 17.8, '膜将生命物质与{外界环境分隔开}'],
+        [18.0, 22.0, '这是生命起源中至关重要的一步'],
+        [22.2, 25.6, '细胞膜保障了{细胞内部环境}的相对稳定'],
+      ],
+      ev: [[1, 'bubble', .4], [5, 'swish', .5], [9.1, 'ding'], [13.6, 'pop'], [22.4, 'chime']],
+      draw(ctx, u, t) {
+        note(ctx, '（示意；分子运动为模拟）');
+        const G = SW73_SEP, a0 = seg(t, .3, 1.2);
+        rect(ctx, G.x0, G.y0, G.x1 - G.x0, G.y1 - G.y0, { fill: C.water, color: C.waterEdge, w: 3, r: 10, alpha: a0 });
+        txt(ctx, '原始海洋（示意）', G.x0 + 20, G.y0 + 34, { size: 28, bold: true, color: C.blue, align: 'left', alpha: a0 });
+        const fr = SW73_SEPRUN.at(t), cols = [C.blue, C.green, C.purple];
+        fr.forEach((p, i) => dot(ctx, p[0], p[1], G.r, { fill: cols[i % 3], alpha: a0 }));
+        // 观察用虚线圈（未闭合前）与膜
+        if (t > 1 && t < G.tClose + .5) circle(ctx, G.cx, G.cy, G.R, { color: C.gray, w: 3, dash: [12, 10], alpha: vis(t, 1, G.tClose + .5) });
+        if (t > 5) {
+          const k = segL(t, 5, G.tClose), a1 = -Math.PI / 2;
+          ctx.save();
+          ctx.lineWidth = 5; ctx.strokeStyle = C.gold;
+          for (const dr of [-7, 7]) { ctx.beginPath(); ctx.arc(G.cx, G.cy, G.R + dr, a1 - Math.PI * k, a1 + Math.PI * k); ctx.stroke(); }
+          ctx.restore();
+          if (k >= 1) label(ctx, '膜', G.cx + G.R * .72, G.cy - G.R * .72 - 16, { size: 30, bold: true, color: C.gold });
+        }
+        if (t > 1) {
+          const n = SW73_SEPRUN.inAt(t), a = seg(t, 1, 1.8);
+          readout(ctx, t < G.tClose ? '虚线圈内的分子数' : '膜内的分子数', n + ' 个', 1240, 220, { size: 30, minW: 400, alpha: a, color: t >= G.tClose ? C.gold : C.gray });
+          if (t > 9) tag(ctx, `闭合前在 ${SW73_IN_MIN[0]}～${SW73_IN_MIN[1]} 个之间变动`, 1440, 300, { size: 26, color: C.sub, alpha: seg(t, 9, 9.8) });
+        }
+        if (t > 13.4) {
+          const a = seg(t, 13.4, 14.2);
+          tag(ctx, '内部', G.cx, G.cy, { size: 32, color: C.gold, alpha: a });
+          tag(ctx, '外界环境', 420, 800, { size: 30, color: C.blue, alpha: a });
+        }
+        if (t > 18) tag(ctx, '原始的细胞：相对独立的系统', 1400, 800, { size: 30, color: C.orange, alpha: seg(t, 18, 18.8) });
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '功能二：控制物质进出', dur: 32,
+      caps: [
+        [0.6, 4.4, '但细胞不能与外界{完全隔绝}'],
+        [4.6, 8.6, '细胞需要的{营养物质}可以进入细胞'],
+        [8.8, 12.8, '细胞产生的{代谢废物}排到细胞外'],
+        [13.0, 17.2, '抗体、激素等物质{分泌}到细胞外'],
+        [17.4, 21.6, '细胞不需要的物质{不容易}进入细胞'],
+        [21.8, 25.8, '但细胞膜的控制作用是{相对的}'],
+        [26.0, 31.4, '有些有害物质、病毒和病菌也能进入细胞'],
+      ],
+      ev: [[1, 'tick'], [4.8, 'pop'], [9, 'pop'], [13.2, 'pop'], [17.6, 'thud', .5], [22, 'ding'], [26.4, 'whoosh', .5]],
+      draw(ctx, u, t) {
+        note(ctx, '（示意；怎样进出见「物质跨膜运输」）');
+        const MY = 520, a0 = seg(t, .3, 1.2);
+        bilayer(ctx, 120, MY, 1680, { mw: 70, alpha: a0 });
+        txt(ctx, '细胞外', 140, 250, { size: 30, bold: true, color: C.blue, align: 'left', alpha: a0 });
+        txt(ctx, '细胞内', 140, 800, { size: 30, bold: true, color: C.orange, align: 'left', alpha: a0 });
+        txt(ctx, '细胞膜', 1800, MY - 66, { size: 28, bold: true, color: C.gold, align: 'right', alpha: a0 });
+        const lanes = [
+          { x: 460, t0: 4.6, dn: true, name: '营养物质', col: C.green, draw: (x, y, a) => solute(ctx, x, y, 'hex', 14, { alpha: a }) },
+          { x: 820, t0: 8.8, dn: false, name: '代谢废物', col: C.gray, draw: (x, y, a) => solute(ctx, x, y, 'dot', 14, { color: C.gray, alpha: a }) },
+          { x: 1180, t0: 13, dn: false, name: '抗体、激素等', col: C.orange, draw: (x, y, a) => swgSignalMol(ctx, x, y, 'tri', 11, { alpha: a }) },
+        ];
+        lanes.forEach(L => {
+          if (t < L.t0) return;
+          const a = seg(t, L.t0, L.t0 + .8);
+          for (let i = 0; i < 3; i++) {
+            const [y, al] = sw73Lane(t, L.t0, 3.6, i, 3, L.dn ? 300 : 760, L.dn ? 760 : 300);
+            L.draw(L.x, y, a * al);
+          }
+          arrow(ctx, L.x + 44, L.dn ? 400 : 640, L.x + 44, L.dn ? 640 : 400, { color: L.col, w: 4, head: 16, alpha: a });
+          label(ctx, L.name, L.x, L.dn ? 190 : 860, { size: 28, bold: true, color: L.col, alpha: a });
+        });
+        // 有害物质：大多被挡回
+        if (t > 17.4) {
+          const a = seg(t, 17.4, 18.2), x = 1540;
+          for (let i = 0; i < 3; i++) {
+            const ph = (((t - 17.4) / 3.2 + i / 3) % 1);
+            const y = 300 + (MY - 50 - 300) * (1 - Math.abs(2 * ph - 1));
+            sw73Harm(ctx, x + (i - 1) * 40, y, a * Math.min(1, ph * 6, (1 - ph) * 6));
+          }
+          label(ctx, '不需要、有害的物质', x, 190, { size: 28, bold: true, color: C.red, alpha: a });
+        }
+        if (t > 21.8) {
+          const a = seg(t, 21.8, 22.6);
+          tag(ctx, '控制作用是相对的', 1500, 660, { size: 30, color: C.red, alpha: a });
+        }
+        if (t > 26) {
+          const k = seg(t, 26.2, 30), x = 1700;
+          sw73Virus(ctx, x, lerp(250, 760, k), 20, { alpha: seg(t, 26, 26.6) });
+          if (t > 26.4) label(ctx, '病毒', x - 50, lerp(250, 760, k), { size: 28, bold: true, color: C.red, align: 'right', alpha: seg(t, 26.4, 27) });
+        }
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '为什么要信息交流', dur: 18,
+      caps: [
+        [0.6, 4.6, '多细胞生物体由许许多多的细胞组成'],
+        [4.8, 8.8, '各细胞分工合作，功能要{协调一致}'],
+        [9.0, 13.4, '这既靠物质和能量交换，也靠{信息交流}'],
+        [13.6, 17.6, '细胞间信息交流主要有{三种方式}'],
+      ],
+      ev: [[1, 'pop'], [5, 'tick'], [9.2, 'ding'], [13.8, 'chime']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const k = 1 - seg(t, 13.2, 14);
+        if (k > 0) {
+          ctx.save(); ctx.globalAlpha *= k;
+          const cells = [];
+          for (let j = 0; j < 4; j++) for (let i = 0; i < 6; i++) cells.push([520 + i * 176 + (j % 2) * 88, 270 + j * 150]);
+          cells.forEach((c, i) => {
+            const a = seg(t, .4 + i * .04, 1.2 + i * .04);
+            circle(ctx, c[0], c[1], 76, { fill: C.grayL, color: C.gray, w: 4, alpha: a });
+            circle(ctx, c[0] - 10, c[1] - 6, 22, { fill: '#FFFFFF', color: C.gray, w: 3, alpha: a });
+          });
+          if (t > 9) {
+            const pairs = [[0, 7], [8, 9], [14, 15], [4, 11], [17, 22], [19, 20], [2, 3]];
+            pairs.forEach(([i, j], n) => {
+              const a = seg(t, 9.2 + n * .3, 9.8 + n * .3), p = cells[i], q = cells[j];
+              const mx = (p[0] + q[0]) / 2, my = (p[1] + q[1]) / 2;
+              const dx = q[0] - p[0], dy = q[1] - p[1], d = Math.hypot(dx, dy);
+              arrow(ctx, mx - dx / d * 40, my - dy / d * 40, mx + dx / d * 40, my + dy / d * 40, { color: C.purple, w: 5, head: 16, both: true, alpha: a });
+            });
+          }
+          ctx.restore();
+          if (t > 4.8) tag(ctx, '分工合作、协调一致', 960, 860, { size: 30, color: C.blue, alpha: seg(t, 4.8, 5.6) * k });
+        }
+        if (t > 13.6) {
+          const ms = [['①', '化学物质随血液运输'], ['②', '细胞膜直接接触'], ['③', '相邻细胞间形成通道']];
+          ms.forEach((m, i) => {
+            const a = seg(t, 13.8 + i * .5, 14.6 + i * .5), x = 160 + i * 560;
+            card(ctx, x, 380, 520, 200, { color: C.purple, w: 4, alpha: a });
+            txt(ctx, m[0], x + 260, 440, { size: 48, bold: true, color: C.purple, alpha: a });
+            txt(ctx, m[1], x + 260, 520, { size: 32, bold: true, alpha: a });
+          });
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '方式①：化学物质随血液运输', dur: SW73_T5,
+      caps: [
+        [0.6, 4.6, '第一种：细胞分泌{化学物质}，如激素'],
+        [4.8, 8.8, '激素进入血液，随血液到达{全身各处}'],
+        [9.0, 13.0, '沿途经过许多细胞，并不都起作用'],
+        [13.2, 17.4, '细胞膜上有相应{受体}的细胞才能接受'],
+        [17.6, 21.4, '这样的细胞叫这种激素的{靶细胞}'],
+        [21.6, 25.8, '激素与受体结合，把信息传给靶细胞'],
+        [26.0, 30.6, `模拟：靶细胞上结合 ${SW73_C26.tgt} 个，非靶细胞 0 个`],
+        [30.8, 35.0, '受体只能识别与它相适应的{信号分子}'],
+        [35.2, 41.4, '内分泌细胞→激素→血液→受体→靶细胞'],
+      ],
+      ev: [[1.6, 'pop'], [4.8, 'whoosh', .4], [13.4, 'tick'], [17.8, 'ding'], [26.2, 'tick'], [35.4, 'chime']],
+      draw(ctx, u, t) {
+        note(ctx, '（示意；时间已压缩）');
+        const snap = SW73_RUN.at(t), a0 = seg(t, .3, 1.2);
+        sw73DrawLoop(ctx, snap, { kVessel: a0, kCells: a0, labels: seg(t, 13.2, 14), hlTgt: seg(t, 21.6, 22.4) });
+        if (t < 13.2) txt(ctx, '内分泌细胞', SW73_GLAND.x, SW73_GLAND.y + SW73_G.cr + 36, { size: 28, bold: true, color: C.orange, alpha: a0 });
+        if (t > 13.2) sw73Legend(ctx, 1640, 160, seg(t, 13.2, 14));
+        if (t > 21.6) {
+          const a = seg(t, 21.6, 22.4), c = snap;
+          readout(ctx, '血液中', c.blood + ' 个', 470, 420, { size: 26, minW: 300, alpha: a, color: C.red });
+          readout(ctx, '靶细胞上', c.tgt + ' 个', 800, 420, { size: 26, minW: 300, alpha: a, color: C.purple });
+          readout(ctx, '非靶细胞上', c.non + ' 个', 1130, 420, { size: 26, minW: 310, alpha: a, color: C.teal });
+        }
+        if (t > 35.2) {
+          const steps = ['内分泌细胞', '激素', '血液运输', '受体', '靶细胞'], cols = [C.orange, C.orange, C.red, C.purple, C.purple];
+          let x = 480;
+          steps.forEach((s, i) => {
+            const a = seg(t, 35.4 + i * .5, 36 + i * .5);
+            const w = tag(ctx, s, x, 540, { size: 28, color: cols[i], align: 'left', alpha: a });
+            if (i < 4) arrow(ctx, x + w + 6, 540, x + w + 42, 540, { color: C.ink, w: 4, head: 12, alpha: seg(t, 35.7 + i * .5, 36.2 + i * .5) });
+            x += w + 50;
+          });
+        }
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '方式②：细胞膜直接接触', dur: 30,
+      caps: [
+        [0.6, 4.6, '第二种：相邻两个细胞的{细胞膜接触}'],
+        [4.8, 8.8, '一个细胞膜上带着{信号分子}'],
+        [9.0, 13.0, '与另一个细胞膜上的{受体}结合'],
+        [13.2, 17.2, '信息就从一个细胞传给另一个细胞'],
+        [17.4, 21.6, '例如{精子和卵细胞}之间的识别和结合'],
+        [21.8, 25.8, '两者的细胞膜接触，相互识别'],
+        [26.0, 29.6, '然后结合，形成{受精卵}'],
+      ],
+      ev: [[1, 'pop'], [5, 'tick'], [11.6, 'ding'], [17.6, 'pop'], [22.4, 'ding'], [26.4, 'success']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const r = 120, cyc = 470, xb = 760;
+        const mv = seg(t, 9, 11.6), xa = lerp(250, xb - 2 * r - 47, mv);
+        const a0 = seg(t, .3, 1.2);
+        // 发出信号的细胞（膜上带信号分子）
+        ctx.save(); ctx.globalAlpha *= a0;
+        circle(ctx, xa, cyc, r, { fill: C.grayL, color: C.gray, w: 5 });
+        circle(ctx, xa - 30, cyc, 34, { fill: '#FFFFFF', color: C.gray, w: 3 });
+        line(ctx, xa + r - 6, cyc, xa + r + 8, cyc, { color: C.orange, w: 5 });
+        swgSignalMol(ctx, xa + r + 18, cyc, 'tri', 11, { ang: 0 });
+        ctx.restore();
+        txt(ctx, '发出信息的细胞', xa, cyc + r + 40, { size: 28, bold: true, alpha: a0 * (1 - seg(t, 9, 9.6)) });
+        // 靶细胞
+        const got = seg(t, 11.6, 12.6);
+        swgTargetCell(ctx, xb, cyc, r, { kind: 'tri', ang: Math.PI, n: 1, hl: seg(t, 13.2, 14.2), alpha: a0 });
+        txt(ctx, '靶细胞', xb, cyc + r + 40, { size: 28, bold: true, color: C.purple, alpha: a0 });
+        if (t > 4.8) leaderLabel(ctx, '与膜结合的信号分子', xa + r + 18, cyc - 10, xa + r - 40, 250, { size: 28, color: C.orange, bold: true, align: 'right', alpha: seg(t, 4.8, 5.6) * (1 - seg(t, 8.6, 9)) });
+        if (t > 9) leaderLabel(ctx, '受体', xb - r - 20, cyc - 14, xb - 60, 250, { size: 28, color: C.purple, bold: true, align: 'left', alpha: seg(t, 9, 9.8) });
+        if (got > 0) hlBox(ctx, xb - r - 60, cyc - 40, 80, 80, { color: C.orange, alpha: got });
+        if (t > 13.2) tag(ctx, '信息传递', (xa + xb) / 2, 760, { size: 30, color: C.orange, alpha: seg(t, 13.2, 14) });
+        // 精子与卵细胞
+        if (t > 17.4) {
+          const a = seg(t, 17.4, 18.4), ex = 1490, ey = 470, er = 175;
+          const fu = seg(t, 26, 28);
+          circle(ctx, ex, ey, er, { fill: C.pinkL, color: C.pink, w: 5, alpha: a });
+          circle(ctx, ex + 20, ey + 10, 50, { fill: '#FFFFFF', color: C.pink, w: 3, alpha: a * (1 - fu) });
+          if (fu > 0) { circle(ctx, ex + 10, ey + 6, 54, { fill: '#FFFFFF', color: C.purple, w: 4, alpha: fu }); }
+          const th = deg(-150), px = ex + (er + 26) * Math.cos(th), py = ey + (er + 26) * Math.sin(th);
+          const k = seg(t, 18, 21.8);
+          const sx = lerp(px - 340, px, k), sy = lerp(py - 80, py, k);
+          sw73Sperm(ctx, lerp(sx, ex + (er - 30) * Math.cos(th), fu), lerp(sy, ey + (er - 30) * Math.sin(th), fu), lerp(Math.atan2(80, 340), th + Math.PI, k), t, { alpha: a * (1 - fu) });
+          if (t > 21.8 && t < 26.6) circle(ctx, ex + er * Math.cos(th), ey + er * Math.sin(th), 34, { color: C.orange, w: 4, alpha: vis(t, 21.8, 26.6) });
+          txt(ctx, fu < .5 ? '卵细胞' : '受精卵', ex, ey + er + 44, { size: 30, bold: true, color: C.pink, alpha: a });
+          txt(ctx, '精子', lerp(sx, ex + (er - 30) * Math.cos(th), fu) - 40, lerp(sy, ey + (er - 30) * Math.sin(th), fu) - 60, { size: 30, bold: true, color: C.blue, alpha: a * (1 - fu) });
+          if (t > 21.8) tag(ctx, '识别、结合', ex, 200, { size: 30, color: C.orange, alpha: seg(t, 21.8, 22.6) });
+        }
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '方式③：胞间连丝', dur: 26,
+      caps: [
+        [0.6, 4.6, '第三种：相邻两个细胞之间形成{通道}'],
+        [4.8, 8.8, '高等植物细胞之间有{胞间连丝}'],
+        [9.0, 13.2, '它穿过细胞壁，把相邻细胞连接起来'],
+        [13.4, 17.6, '携带信息的物质通过通道进入另一个细胞'],
+        [17.8, 21.8, '这样也实现了细胞间的{信息交流}'],
+        [22.0, 25.6, '这种方式不需要细胞膜表面的受体'],
+      ],
+      ev: [[1, 'pop'], [5, 'ding'], [9.2, 'swish', .4], [13.6, 'bubble', .5], [22.2, 'chime']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const a0 = seg(t, .3, 1.2);
+        swgPlasmoCells(ctx, 960, 470, {
+          w: 460, h: 340, n: 4, k: seg(t, 1, 2.4), t: t > 13.4 ? t - 13.4 : null,
+          labels: { wall: seg(t, 9, 9.8), pd: seg(t, 4.8, 5.6), mem: seg(t, 9.6, 10.4), cyto: 0 }, alpha: a0,
+        });
+        if (t > 9) {
+          const a = seg(t, 9, 9.8);
+          hlBox(ctx, 960 - 40, 470 - 200, 80, 400, { color: C.orange, alpha: a * (1 - seg(t, 13, 13.6)) });
+        }
+        if (t > 13.4) {
+          const a = seg(t, 13.4, 14.2);
+          dot(ctx, 560, 820, 9, { fill: C.orange, alpha: a });
+          txt(ctx, '携带信息的物质', 580, 820, { size: 28, align: 'left', alpha: a });
+          arrow(ctx, 1080, 820, 1300, 820, { color: C.orange, w: 5, head: 18, alpha: a });
+        }
+        if (t > 22) tag(ctx, '不需要膜表面受体', 1560, 160, { size: 30, color: C.purple, alpha: seg(t, 22, 22.8) });
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '归纳：三种方式', dur: 22,
+      caps: [
+        [0.6, 4.4, '归纳细胞间信息交流的三种方式'],
+        [4.6, 8.8, '① 化学物质（如激素）随{血液}到达靶细胞'],
+        [9.0, 13.0, '② 相邻两个细胞的{细胞膜直接接触}'],
+        [13.2, 17.2, '③ 相邻细胞间形成{通道}，如胞间连丝'],
+        [17.4, 21.6, '细胞间信息交流大多与细胞膜的结构和功能有关'],
+      ],
+      ev: [[1, 'tick'], [4.8, 'pop'], [9.2, 'pop'], [13.4, 'pop'], [17.6, 'chime']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const cols = [[4.6, '①', '化学物质随血液运输', '实例：激素作用于靶细胞'], [9, '②', '细胞膜直接接触', '实例：精子和卵细胞识别'], [13.2, '③', '相邻细胞间形成通道', '实例：高等植物的胞间连丝']];
+        cols.forEach((c, i) => {
+          const a = seg(t, c[0], c[0] + .8); if (a <= 0) return;
+          const x = 110 + i * 580, w = 540, cx = x + w / 2;
+          card(ctx, x, 140, w, 640, { color: C.purple, w: 4, alpha: a });
+          txt(ctx, c[1], cx, 200, { size: 48, bold: true, color: C.purple, alpha: a });
+          txt(ctx, c[2], cx, 270, { size: 32, bold: true, alpha: a });
+          txt(ctx, c[3], cx, 720, { size: 28, color: C.sub, alpha: a });
+          ctx.save(); ctx.globalAlpha *= a;
+          if (i === 0) {
+            swgTargetCell(ctx, x + 100, 480, 56, { kind: null, fill: C.orangeL, color: C.orange });
+            rect(ctx, x + 190, 380, 44, 200, { fill: C.redL, color: C.red, w: 4, r: 10 });
+            [[x + 212, 430], [x + 212, 500], [x + 212, 560]].forEach((p, j) => swgSignalMol(ctx, p[0], p[1], 'tri', 10, { ang: j }));
+            swgTargetCell(ctx, x + 400, 480, 60, { kind: 'tri', ang: Math.PI, n: 2, spread: .8, bound: [1, 0] });
+            txt(ctx, '血液', x + 212, 610, { size: 26, color: C.red });
+          } else if (i === 1) {
+            swgTargetCell(ctx, x + 150, 480, 74, { kind: null });
+            line(ctx, x + 224, 480, x + 236, 480, { color: C.orange, w: 5 });
+            swgTargetCell(ctx, x + 150 + 74 + 47 + 74, 480, 74, { kind: 'tri', ang: Math.PI, n: 1, bound: 1, hl: 1 });
+          } else {
+            swgPlasmoCells(ctx, cx, 480, { w: 190, h: 180, n: 3, wall: 34, ch: 16, nucleus: false, t: t });
+          }
+          ctx.restore();
+        });
+        if (t > 17.4) tag(ctx, '大多与细胞膜的结构和功能有关', 960, 850, { size: 30, color: C.blue, alpha: seg(t, 17.4, 18.2) });
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '试一试', dur: 28,
+      caps: [
+        [0.6, 4.4, '试一试：下面三种情况各属于哪种方式？'],
+        [4.6, 8.8, '甲：胰岛 B 细胞分泌胰岛素，作用于肝细胞'],
+        [9.0, 13.0, '激素随血液运输——属于方式{①}'],
+        [13.2, 17.4, '乙：免疫细胞与被病毒感染的细胞接触识别'],
+        [17.6, 21.4, '细胞膜直接接触——属于方式{②}'],
+        [21.6, 27.6, '丙：相邻玉米叶肉细胞间传递信号——方式{③}'],
+      ],
+      ev: [[1, 'tick'], [4.8, 'pop'], [9.2, 'ding'], [13.4, 'pop'], [17.8, 'ding'], [21.8, 'pop'], [24.4, 'success']],
+      draw(ctx, u, t) {
+        const rows = [
+          [4.6, 9, '甲', ['胰岛 B 细胞分泌胰岛素，', '作用于肝细胞'], '① 化学物质随血液运输'],
+          [13.2, 17.6, '乙', ['免疫细胞与被病毒感染的', '细胞接触并识别它'], '② 细胞膜直接接触'],
+          [21.6, 24.2, '丙', ['相邻的玉米叶肉细胞之间', '传递信号物质'], '③ 胞间连丝（通道）'],
+        ];
+        rows.forEach((r, i) => {
+          const a = seg(t, r[0], r[0] + .8); if (a <= 0) return;
+          const y = 230 + i * 230;
+          card(ctx, 140, y - 85, 860, 170, { alpha: a });
+          txt(ctx, r[2], 200, y, { size: 44, bold: true, color: C.blue, alpha: a });
+          lines(ctx, r[3], 260, y - 22, { size: 32, align: 'left', lh: 46, alpha: a });
+          const b = seg(t, r[1], r[1] + .8); if (b <= 0) return;
+          arrow(ctx, 1020, y, 1140, y, { color: C.ink, w: 5, head: 18, alpha: b });
+          tag(ctx, r[4], 1160, y, { size: 32, color: C.purple, align: 'left', alpha: b });
+          checkMark(ctx, 1760, y, 44, { k: seg(t, r[1] + .4, r[1] + 1), alpha: b });
+        });
+        if (t > 0.6) txt(ctx, '判断信息交流的方式', 960, 110, { size: 34, bold: true, color: C.sub, alpha: seg(t, .6, 1.4) });
+      },
+    },
+    /* 10 ----------------------------------------------------------- */
+    {
+      name: '常见错误', dur: 28,
+      caps: [
+        [0.6, 4.6, '误区一：细胞膜能把有害物质全部挡在外面'],
+        [5.0, 9.0, '控制作用是{相对的}，病毒、病菌也能侵入'],
+        [9.4, 13.4, '误区二：激素只被运到靶细胞那里'],
+        [13.6, 17.8, '激素随血液到达{全身}，只作用于靶细胞'],
+        [18.2, 22.4, '误区三：细胞间信息交流都要靠膜表面受体'],
+        [22.6, 27.6, '胞间连丝靠{通道}传递，不需要膜表面受体'],
+      ],
+      ev: [[1, 'thud', .5], [5.2, 'ding'], [9.6, 'thud', .5], [13.8, 'ding'], [18.4, 'thud', .5], [22.8, 'ding']],
+      draw(ctx, u, t) {
+        const rows = [
+          [0.6, 5, '有害物质全部被挡在外面', '控制作用是相对的'],
+          [9.4, 13.6, '激素只被运到靶细胞', '运到全身，只作用于靶细胞'],
+          [18.2, 22.6, '信息交流都靠膜表面受体', '胞间连丝不需要膜表面受体'],
+        ];
+        rows.forEach((r, i) => {
+          const y = 230 + i * 230;
+          const a = seg(t, r[0], r[0] + .8);
+          if (a > 0) {
+            card(ctx, 110, y - 75, 820, 150, { fill: C.redL, color: C.red, alpha: a });
+            crossMark(ctx, 180, y, 40, { alpha: a });
+            txt(ctx, r[2], 250, y, { size: 32, bold: true, align: 'left', alpha: a });
+          }
+          const b = seg(t, r[1], r[1] + .8);
+          if (b > 0) {
+            card(ctx, 990, y - 75, 820, 150, { fill: C.greenL, color: C.green, alpha: b });
+            checkMark(ctx, 1060, y, 40, { alpha: b });
+            txt(ctx, r[3], 1130, y, { size: 32, bold: true, align: 'left', alpha: b });
+          }
+        });
+      },
+    },
+    /* 11 ----------------------------------------------------------- */
+    {
+      name: '小结', dur: 18,
+      caps: [
+        [0.6, 4.6, '细胞膜：①将细胞与外界环境分隔开'],
+        [4.8, 8.8, '②控制物质进出细胞，控制是{相对的}'],
+        [9.0, 13.2, '③进行细胞间的{信息交流}，主要有三种方式'],
+        [13.4, 17.4, '细胞膜是细胞这个系统的{边界}'],
+      ],
+      ev: [[1, 'chime'], [13.6, 'success']],
+      draw(ctx, u, t) {
+        title(ctx, '细胞膜的功能', 960, 170, { size: 60, color: C.blue, alpha: seg(t, .3, 1.2) });
+        const rows = [
+          [0.6, '①', '将细胞与外界环境分隔开', '保障细胞内部环境的相对稳定', C.gold],
+          [4.8, '②', '控制物质进出细胞', '控制作用是相对的', C.green],
+          [9, '③', '进行细胞间的信息交流', '化学物质随血液运输 · 细胞膜直接接触 · 胞间连丝', C.purple],
+        ];
+        rows.forEach((r, i) => {
+          const a = seg(t, r[0], r[0] + .8); if (a <= 0) return;
+          const y = 320 + i * 150;
+          txt(ctx, r[1], 260, y, { size: 44, bold: true, color: r[4], alpha: a });
+          txt(ctx, r[2], 320, y - 22, { size: 36, bold: true, align: 'left', alpha: a });
+          txt(ctx, r[3], 320, y + 30, { size: 28, color: C.sub, align: 'left', alpha: a });
+        });
+        if (t > 13.4) tag(ctx, '细胞膜：系统的边界', 960, 800, { size: 34, color: C.blue, alpha: seg(t, 13.4, 14.2) });
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: '激素随血液运输，只作用于靶细胞', hint: '点「释放激素」，看激素随血液流到全身；只有膜上有相应受体的靶细胞能结合激素。可以改血流速度，或假设靶细胞没有相应受体。（示意，时间已压缩）',
+    controls: [
+      { key: 'n', label: '每次释放的激素数', min: 4, max: 24, step: 2, value: 12 },
+      { key: 'speed', label: '血流速度（倍）', min: .5, max: 2, step: .1, value: 1 },
+      { key: 'norec', label: '假设靶细胞膜上没有相应受体', type: 'toggle', value: false, reset: true },
+    ],
+    buttons: [
+      { label: '释放激素', action(P, S) { S.sim.release(P.n); return S; } },
+      { label: '重新开始', action(P, S) { return sw73SbInit(P); } },
+    ],
+    init(P) { return sw73SbInit(P); },
+    update(P, S, dt) {
+      S.sim.speed = P.speed;
+      let left = Math.min(dt, .2);
+      while (left > 1e-9) { const h = Math.min(1 / 30, left); left -= h; S.sim.step(h); }
+      return S;
+    },
+    draw(ctx, P, S) {
+      const snap = S.sim.snap();
+      sw73DrawLoop(ctx, snap, { hlTgt: 1, norec: P.norec });
+      sw73Legend(ctx, 1640, 160, 1);
+      readout(ctx, '血液中', snap.blood + ' 个', 470, 420, { size: 26, minW: 300, color: C.red });
+      readout(ctx, '靶细胞上', snap.tgt + ' 个', 800, 420, { size: 26, minW: 300, color: C.purple });
+      readout(ctx, '非靶细胞上', snap.non + ' 个', 1130, 420, { size: 26, minW: 310, color: C.teal });
+      const freeRec = P.norec ? 0 : 9 - snap.tgt;
+      const info = P.norec ? '没有相应受体：激素一直在血液里循环，不能传递信息' : freeRec === 0 ? '靶细胞的受体都已结合（共 9 个）；多余的激素留在血液中' : `靶细胞上还有 ${freeRec} 个空闲受体`;
+      txt(ctx, info, 960, 540, { size: 26, bold: true, color: P.norec ? C.red : C.ink, maxW: 960 });
+    },
+  },
+};
+
+function sw73SbInit(P) {
+  const sim = sw73Hormone(7300, { norec: P.norec });
+  sim.speed = P.speed;
+  sim.release(P.n);
+  return { sim };
+}
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

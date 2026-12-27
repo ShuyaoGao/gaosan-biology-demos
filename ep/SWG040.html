@@ -1,0 +1,883 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>种群的数量特征 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG040 种群的数量特征与调查方法（高中生物学 · 选择性必修 2《生物与环境》）
+ * 结构：问题引入 → 种群密度 → 样方法（五点取样、计数原则、等距取样） → 标记重捕法（rng 真模拟）
+ *       → 其他数量特征及其关系 → 常见错误 → 小结（衔接 SWG005 种群数量的变化）
+ * 数字：
+ *   草地 10 m × 10 m，600 株蒲公英，位置 rng(1) 均匀随机（第一次用的种子）；株的半径按 0.1 m 算，
+ *   「压线」= 株体碰到样方边线。计数规则：只计上边、左边及左上角（计上不计下，计左不计右）。
+ *   五点取样（中心 (5,5)、对角线上 (2.5,2.5)…）真数：4、6、10、7、5 → 平均 6.4 株/m²（实际 6 株/m²）。
+ *   狭长地块 30 m × 3 m，450 株（rng(11)），等距取 10 个样方。
+ *   标记重捕：岛上实际 400 只（与 SWG005 的 K 值一致），M = 50，n = 60；随机抽样用 rng(种子) 洗牌。
+ *   主画面用种子 2（m = 7，N ≈ 429，结果较典型，角注说明）；种子 1–8 的 8 次结果都画出来。 */
+
+/* ---------- 预计算：样方法 ---------- */
+const SW40_RHO = 0.1;                                    // 株的半径（m）
+function sw40Field(seed, n, w, h) { const r = rng(seed); return Array.from({ length: n }, () => [r() * w, r() * h]); }
+// 计数：rule 'std' 只计上、左两边及其夹角；'all' 压线的都计
+function sw40In(p, x0, y0, s, rule) {
+  const hi = rule === 'all' ? SW40_RHO : -SW40_RHO;
+  return p[0] >= x0 - SW40_RHO && p[0] < x0 + s + hi && p[1] >= y0 - SW40_RHO && p[1] < y0 + s + hi;
+}
+function sw40Count(P, x0, y0, s, rule = 'std') { let c = 0; for (const p of P) if (sw40In(p, x0, y0, s, rule)) c++; return c; }
+const SW40_F = sw40Field(1, 600, 10, 10);
+const SW40_Q5 = [[5, 5], [2.5, 2.5], [7.5, 2.5], [2.5, 7.5], [7.5, 7.5]].map(c => [c[0] - .5, c[1] - .5]); // 样方左上角
+const SW40_C5 = SW40_Q5.map(q => sw40Count(SW40_F, q[0], q[1], 1));          // 10 4 6 7 5
+const SW40_C5ALL = SW40_Q5.map(q => sw40Count(SW40_F, q[0], q[1], 1, 'all'));
+const sw40Mean = a => a.reduce((x, y) => x + y, 0) / a.length;
+const SW40_M5 = sw40Mean(SW40_C5), SW40_M5ALL = sw40Mean(SW40_C5ALL);
+// 主观选点：专挑最密的 5 处（0.5 m 网格上找，互不重叠）
+const SW40_DENSE = (() => {
+  const b = [];
+  for (let x = 0; x <= 9; x += .5) for (let y = 0; y <= 9; y += .5) b.push([sw40Count(SW40_F, x, y, 1), x, y]);
+  b.sort((p, q) => q[0] - p[0]);
+  const pick = [];
+  for (const c of b) { if (pick.every(p => Math.abs(p[1] - c[1]) >= 1.5 || Math.abs(p[2] - c[2]) >= 1.5)) pick.push(c); if (pick.length === 5) break; }
+  return pick;
+})();
+const SW40_MDENSE = sw40Mean(SW40_DENSE.map(p => p[0]));
+// 放大的样方：中心样方 (4.5, 4.5)，看附近的株
+const SW40_ZQ = SW40_Q5[0];
+const SW40_ZP = SW40_F.filter(p => p[0] > SW40_ZQ[0] - .3 && p[0] < SW40_ZQ[0] + 1.3 && p[1] > SW40_ZQ[1] - .3 && p[1] < SW40_ZQ[1] + 1.3);
+// 状态：0 在外面，1 计数（框内或压上/左边），2 压线不计（压下/右边）
+function sw40State(p, q) {
+  if (sw40In(p, q[0], q[1], 1, 'std')) return 1;
+  if (sw40In(p, q[0], q[1], 1, 'all')) return 2;
+  return 0;
+}
+// 计数顺序：从上到下、从左到右
+const SW40_ZCOUNT = SW40_ZP.filter(p => sw40State(p, SW40_ZQ) === 1).sort((a, b) => a[1] - b[1] || a[0] - b[0]);
+// 狭长地块 30 m × 3 m，等距 10 个样方
+const SW40_S = sw40Field(11, 450, 30, 3);
+const SW40_SQ = Array.from({ length: 10 }, (_, i) => [1 + 3 * i, 1]);
+const SW40_SC = SW40_SQ.map(q => sw40Count(SW40_S, q[0], q[1], 1));
+const SW40_SM = sw40Mean(SW40_SC);
+
+/* ---------- 预计算：标记重捕法 ---------- */
+const SW40_N = 400, SW40_M = 50, SW40_n = 60;
+function sw40Shuffle(seed, N) { const r = rng(seed), a = Array.from({ length: N }, (_, i) => i); for (let i = N - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function sw40Survey(seed, N, M, n, lost = 0) {
+  const first = sw40Shuffle(seed, N).slice(0, M), marked = new Set(first);
+  if (lost > 0) { const r = rng(seed + 500); for (const i of first) if (r() < lost) marked.delete(i); }
+  const second = sw40Shuffle(seed + 100, N).slice(0, n);
+  const m = second.filter(i => marked.has(i)).length;
+  return { first, second, marked, m, est: m > 0 ? M * n / m : Infinity };
+}
+const SW40_SV = sw40Survey(2, SW40_N, SW40_M, SW40_n);                      // m = 7
+const SW40_REP = Array.from({ length: 8 }, (_, i) => sw40Survey(i + 1, SW40_N, SW40_M, SW40_n));
+const SW40_REPM = sw40Mean(SW40_REP.map(s => s.est));
+// 岛上位置（椭圆内均匀）
+const SW40_IS = { cx: 480, cy: 500, rx: 380, ry: 300 };
+function sw40Pts(seed, N, I) { const r = rng(seed), out = []; while (out.length < N) { const u = r() * 2 - 1, v = r() * 2 - 1; if (u * u + v * v < .9) out.push([I.cx + u * I.rx, I.cy + v * I.ry]); } return out; }
+const SW40_P0 = sw40Pts(50, SW40_N, SW40_IS), SW40_P1 = sw40Pts(51, SW40_N, SW40_IS);
+const SW40_FIRSTPOS = new Map(SW40_SV.first.map((id, k) => [id, k]));
+const SW40_SECPOS = new Map(SW40_SV.second.map((id, k) => [id, k]));
+
+/* ---------- 共用画图 ---------- */
+// 蒲公英（俯视简笔：莲座状叶 + 花），r 为株半径 px
+function sw40Plant(ctx, x, y, r, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  const col = o.gray ? C.gray : C.green, fill = o.gray ? C.grayL : C.greenL;
+  if (r < 10) { circle(ctx, x, y, r, { fill, color: col, w: 2 }); circle(ctx, x, y, r * .4, { fill: o.gray ? C.gray : C.gold, color: null }); ctx.restore(); return; }
+  for (let i = 0; i < 6; i++) {
+    const a = i * Math.PI / 3 + .3;
+    ctx.beginPath(); ctx.ellipse(x + Math.cos(a) * r * .5, y + Math.sin(a) * r * .5, r * .5, r * .2, a, 0, Math.PI * 2);
+    ctx.fillStyle = fill; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = col; ctx.stroke();
+  }
+  circle(ctx, x, y, r * .3, { fill: o.gray ? C.gray : C.gold, color: null });
+  ctx.restore();
+}
+// 野兔（点）：marked 为标记个体（橙色实心 + 黑边），否则空心棕色
+function sw40Hare(ctx, x, y, r, marked, o = {}) {
+  if (marked) circle(ctx, x, y, r + 1, { fill: C.orange, color: C.ink, w: 3, alpha: o.alpha });
+  else circle(ctx, x, y, r, { fill: '#FFFFFF', color: C.brown, w: 3, alpha: o.alpha });
+}
+function sw40Island(ctx, I, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  rect(ctx, I.cx - I.rx - 60, I.cy - I.ry - 50, 2 * I.rx + 120, 2 * I.ry + 100, { fill: C.water, color: null, r: 24 });
+  ctx.beginPath(); ctx.ellipse(I.cx, I.cy, I.rx, I.ry, 0, 0, Math.PI * 2);
+  ctx.fillStyle = C.greenL; ctx.fill(); ctx.lineWidth = 5; ctx.strokeStyle = C.green; ctx.stroke();
+  ctx.restore();
+}
+// 年龄结构（示意）：vals = [幼年, 成年, 老年]（%），x 为中线，y 为底
+function sw40Pyramid(ctx, x, y, vals, o = {}) {
+  const bh = o.bh || 44, sc = o.sc || 6, cols = [C.green, C.blue, C.gray], fills = [C.greenL, C.blueL, C.grayL];
+  vals.forEach((v, i) => {
+    const k = o.k == null ? 1 : clamp(o.k * 3 - i); if (k <= 0) return;
+    const w = v * sc * easeOut(k), yy = y - (i + 1) * bh;
+    rect(ctx, x - w / 2, yy, w, bh - 4, { fill: fills[i], color: cols[i], w: 3, alpha: o.alpha });
+    if (o.names) txt(ctx, ['幼年', '成年', '老年'][i], x - v * sc / 2 - 14, yy + bh / 2 - 2, { size: 26, color: C.sub, align: 'right', alpha: o.alpha });
+  });
+  if (o.label) txt(ctx, o.label, x, y + 32, { size: 32, bold: true, color: o.color || C.ink, alpha: o.alpha });
+}
+function sw40Box(ctx, s, x, y, w, h, col, o = {}) {
+  rect(ctx, x - w / 2, y - h / 2, w, h, { fill: bioLight(col), color: col, w: 4, r: 14, alpha: o.alpha });
+  txt(ctx, s, x, y + 1, { size: o.size || 34, bold: true, color: C.ink, alpha: o.alpha });
+}
+const SW40_F2S = (x0, y0, s) => p => [x0 + p[0] * s, y0 + p[1] * s];  // 米 → 屏幕
+
+const EPISODE = {
+  id: 'SWG040', title: '种群的数量特征', subtitle: '样方法与标记重捕法',
+  subject: '生物学', stage: '高中', grade: '高二·选择性必修2', outline: 'SWG-18.1',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）·选择性必修 2 生物与环境：列举种群具有种群密度、出生率和死亡率、迁入率和迁出率、年龄结构、性别比例等特征',
+  music: { seed: 40 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 22,
+      caps: [
+        [0.6, 4.4, '一片草地上，有多少株{蒲公英}？'],
+        [4.6, 8.6, '一座小岛上，又有多少只{野兔}？'],
+        [8.8, 13.0, '一株株、一只只去数，往往做不到'],
+        [13.2, 17.4, '先认识{种群的数量特征}'],
+        [17.6, 21.4, '再学会{估算}种群的数量'],
+      ],
+      ev: [[1.0, 'pop'], [4.8, 'pop'], [13.4, 'chime']],
+      draw(ctx, u, t) {
+        const a1 = seg(t, .4, 1.4);
+        const toS = SW40_F2S(160, 200, 46);
+        rect(ctx, 160, 200, 460, 460, { fill: C.greenL, color: C.green, w: 4, alpha: a1 });
+        for (const p of SW40_F) { const q = toS(p); sw40Plant(ctx, q[0], q[1], 5, { alpha: a1 }); }
+        txt(ctx, '草地上的蒲公英', 390, 700, { size: 32, bold: true, alpha: a1 });
+        if (t > 2) txt(ctx, '？株', 390, 760, { size: 44, bold: true, color: C.green, alpha: seg(t, 2, 2.8) });
+        const a2 = seg(t, 4.6, 5.6);
+        const I = { cx: 1280, cy: 430, rx: 400, ry: 230 };
+        if (a2 > 0) {
+          sw40Island(ctx, I, { alpha: a2 });
+          const sp = [[1020, 400], [1150, 330], [1300, 380], [1450, 340], [1560, 440], [1100, 500], [1250, 520], [1420, 520], [1340, 280]];
+          sp.forEach((s, i) => organism(ctx, 'rabbit', s[0], s[1], 70, { dir: i % 2 ? -1 : 1, alpha: a2 * seg(t, 5 + i * .15, 5.6 + i * .15) }));
+          txt(ctx, '岛上的野兔', 1280, 760, { size: 32, bold: true, alpha: a2 });
+          if (t > 6.4) txt(ctx, '？只', 1280, 820, { size: 44, bold: true, color: C.brown, alpha: seg(t, 6.4, 7.2) });
+        }
+        if (t > 8.8 && t < 13.2) {
+          const a = vis(t, 8.8, 13.2);
+          person(ctx, 800, 820, { h: 170, color: C.blue, pose: 'think', t, alpha: a });
+          bubble(ctx, '太多了，\n还会跑！', 860, 560, 820, 660, { size: 32, alpha: a });
+        }
+        if (t > 13.2) {
+          const a = seg(t, 13.2, 14);
+          tag(ctx, '数量特征', 640, 870, { color: C.blue, size: 34, alpha: a });
+        }
+        if (t > 17.6) tag(ctx, '调查方法（估算）', 1180, 870, { color: C.orange, size: 34, alpha: seg(t, 17.6, 18.4) });
+        schematic(ctx);
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '种群密度', dur: 28,
+      caps: [
+        [0.6, 4.6, '一定区域内，同种生物的所有个体'],
+        [4.8, 8.4, '合起来叫作一个{种群}'],
+        [8.6, 13.4, '{种群密度}：单位面积或单位体积中的个体数'],
+        [13.6, 18.2, '它是种群{最基本}的数量特征'],
+        [18.4, 23.0, '例如 4 m² 的草地上有 24 株蒲公英'],
+        [23.2, 27.6, '种群密度就是 24 ÷ 4 = {6 株/m²}'],
+      ],
+      ev: [[4.9, 'pop'], [8.8, 'ding', .5], [23.4, 'tick']],
+      draw(ctx, u, t) {
+        // 左：2 m × 2 m 的小块（24 株，rng(24) 随机位置）
+        const a0 = seg(t, .3, 1.2), X0 = 160, Y0 = 220, S = 220;
+        rect(ctx, X0, Y0, 2 * S, 2 * S, { fill: C.greenL, color: C.green, w: 5, alpha: a0 });
+        const r = rng(24);
+        for (let i = 0; i < 24; i++) {
+          const p = [.15 + r() * 1.7, .15 + r() * 1.7];
+          const k = t > 4.8 ? 1 : a0;
+          sw40Plant(ctx, X0 + p[0] * S, Y0 + p[1] * S, 26, { alpha: k });
+          if (t > 18.6) { const kk = segL(t, 18.6 + i * .12, 18.8 + i * .12); if (kk > 0) txt(ctx, String(i + 1), X0 + p[0] * S + 22, Y0 + p[1] * S - 22, { size: 24, bold: true, color: C.blue, alpha: kk }); }
+        }
+        if (t > 4.8) {
+          const a = seg(t, 4.8, 5.6);
+          hlBox(ctx, X0 - 14, Y0 - 14, 2 * S + 28, 2 * S + 28, { color: C.blue, alpha: a });
+          txt(ctx, '同一区域内的全部蒲公英 = 一个种群', X0 + S, Y0 + 2 * S + 60, { size: 30, bold: true, color: C.blue, alpha: a });
+        }
+        if (t > 18.4) {
+          const a = seg(t, 18.4, 19.2);
+          arrow(ctx, X0, Y0 - 40, X0 + 2 * S, Y0 - 40, { both: true, color: C.ink, w: 3, head: 14, alpha: a });
+          label(ctx, '2 m', X0 + S, Y0 - 40, { size: 28, alpha: a });
+          arrow(ctx, X0 + 2 * S + 40, Y0, X0 + 2 * S + 40, Y0 + 2 * S, { both: true, color: C.ink, w: 3, head: 14, alpha: a });
+          label(ctx, '2 m', X0 + 2 * S + 40, Y0 + S, { size: 28, alpha: a });
+        }
+        // 右：定义与公式
+        const RX = 1240;
+        if (t > 8.6) {
+          const a = seg(t, 8.6, 9.4);
+          card(ctx, 760, 200, 1000, 300, { title: '种群密度', alpha: a });
+          txt(ctx, '单位面积或单位体积中的个体数', RX, 300, { size: 34, alpha: a });
+          fml(ctx, '\\text{种群密度}=\\frac{\\text{个体数}}{\\text{面积（或体积）}}', RX, 410, { size: 44, align: 'center', alpha: a, show: lerp(0, 3, seg(t, 9.6, 12)) });
+        }
+        if (t > 13.6) {
+          const a = seg(t, 13.6, 14.4);
+          tag(ctx, '最基本的数量特征', RX, 560, { color: C.red, size: 34, alpha: a });
+        }
+        if (t > 23.2) {
+          const a = seg(t, 23.2, 24.2);
+          fmlCard(ctx, '\\frac{24\\,\\text{株}}{4\\,\\rm{m}^{2}}=6\\,\\text{株}/\\rm{m}^{2}', RX, 720, { size: 48, alpha: a, color: C.green, fill: C.greenL });
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '样方法', dur: 64,
+      caps: [
+        [0.6, 4.8, '范围小、个体较大的，可以{逐个计数}'],
+        [5.0, 9.4, '多数情况只能{估算}，植物常用{样方法}'],
+        [9.6, 14.0, '这块草地 10 m × 10 m，近似正方形'],
+        [14.2, 18.6, '用{五点取样法}：对角线中点和四个等距点'],
+        [18.8, 23.2, '每个样方 1 m²，{随机取样}，不挑地方'],
+        [23.4, 27.8, '放大一个样方：压在边线上的怎么办？'],
+        [28.0, 32.6, '只计相邻两条边和它们夹角上的个体'],
+        [32.8, 37.0, '通常{计上不计下，计左不计右}'],
+        [37.2, 41.6, '这个样方里一共记 {' + SW40_C5[0] + '} 株'],
+        [41.8, 46.4, '五个样方分别是 ' + SW40_C5.join('、') + ' 株'],
+        [46.6, 51.0, '平均值 ' + fmtFixed(SW40_M5, 1) + ' 株/m²，作为种群密度的估算值'],
+        [51.2, 55.6, '这块地实际 600 株，6 株/m²，相当接近'],
+        [55.8, 60.2, '狭长的地块，改用{等距取样法}'],
+        [60.4, 63.6, '活动能力弱的动物，如蚜虫，也可用样方法'],
+      ],
+      ev: [[14.4, 'pop'], [23.6, 'whoosh', .5], [37.4, 'ding', .5], [46.8, 'tick'], [55.9, 'whoosh', .5]],
+      draw(ctx, u, t) {
+        const aMain = 1 - seg(t, 55.4, 56.2);
+        if (t < 9.6) {
+          // 两种做法
+          const a = seg(t, .3, 1.2) * (1 - seg(t, 9.0, 9.6));
+          card(ctx, 160, 180, 700, 560, { title: '逐个计数', alpha: a });
+          for (let i = 0; i < 3; i++) organism(ctx, 'tree', 330 + i * 180, 450, 140, { alpha: a });
+          txt(ctx, '如：一片小树林里的古树', 510, 640, { size: 30, color: C.sub, alpha: a });
+          if (t > 5) {
+            const b = seg(t, 5, 5.8) * (1 - seg(t, 9.0, 9.6));
+            card(ctx, 1060, 180, 700, 560, { title: '估算', alpha: b, color: C.orange });
+            tag(ctx, '样方法', 1260, 380, { color: C.green, size: 36, alpha: b });
+            tag(ctx, '标记重捕法', 1560, 380, { color: C.orange, size: 36, alpha: b });
+            txt(ctx, '植物、活动能力弱的动物', 1260, 470, { size: 26, color: C.sub, alpha: b });
+            txt(ctx, '活动能力强的动物', 1560, 470, { size: 26, color: C.sub, alpha: b });
+            txt(ctx, '（下一段讲）', 1560, 520, { size: 26, color: C.sub, alpha: b });
+          }
+          return;
+        }
+        // ---- 方形草地 ----
+        const FS = 58, FX = 110, FY = 230, toS = SW40_F2S(FX, FY, FS);
+        if (aMain > 0) {
+          ctx.save(); ctx.globalAlpha *= aMain;
+          const a0 = seg(t, 9.6, 10.6);
+          rect(ctx, FX, FY, 10 * FS, 10 * FS, { fill: C.greenL, color: C.green, w: 5, alpha: a0 });
+          for (const p of SW40_F) { const q = toS(p); sw40Plant(ctx, q[0], q[1], SW40_RHO * FS, { alpha: a0 }); }
+          txt(ctx, '10 m', FX + 5 * FS, FY - 30, { size: 28, color: C.sub, alpha: a0 });
+          txt(ctx, '10 m', FX - 16, FY + 5 * FS, { size: 28, color: C.sub, align: 'right', alpha: a0 });
+          // 对角线与五个样方
+          if (t > 14.2) {
+            const k = seg(t, 14.2, 15.6);
+            line(ctx, FX, FY, lerp(FX, FX + 10 * FS, k), lerp(FY, FY + 10 * FS, k), { color: C.gray, w: 3, dash: [10, 8] });
+            line(ctx, FX + 10 * FS, FY, lerp(FX + 10 * FS, FX, k), lerp(FY, FY + 10 * FS, k), { color: C.gray, w: 3, dash: [10, 8] });
+            SW40_Q5.forEach((q, i) => {
+              const kk = seg(t, 15.6 + i * .5, 16.1 + i * .5); if (kk <= 0) return;
+              const s = toS(q);
+              rect(ctx, s[0], s[1], FS, FS, { color: i === 0 && t > 23.4 && t < 46.6 ? C.orange : C.blue, w: 5, alpha: kk });
+              if (t > 41.8) { const b = seg(t, 41.8 + i * .4, 42.3 + i * .4); label(ctx, String(SW40_C5[i]), s[0] + FS / 2, s[1] - 24, { size: 32, bold: true, color: C.blue, alpha: b }); }
+              else if (kk > 0) txt(ctx, ['①', '②', '③', '④', '⑤'][i], s[0] + FS / 2, s[1] - 22, { size: 28, color: C.blue, alpha: kk });
+            });
+          }
+          if (t > 18.8 && t < 23.4) {
+            const a = vis(t, 18.8, 23.4);
+            label(ctx, '1 m × 1 m', toS(SW40_Q5[3])[0] + FS / 2, toS(SW40_Q5[3])[1] + FS + 30, { size: 28, color: C.blue, alpha: a });
+          }
+          ctx.restore();
+        }
+        // ---- 右侧：前段讲取样原则 ----
+        if (t > 18.8 && t < 23.6) {
+          const a = vis(t, 18.8, 23.6);
+          card(ctx, 900, 260, 900, 330, { title: '取样要点', alpha: a });
+          lines(ctx, ['· 样方大小：草本植物一般 1 m × 1 m', '· 随机取样，不掺入主观因素', '· 样方数量足够多'], 940, 380, { size: 34, lh: 70, align: 'left', alpha: a });
+        }
+        // ---- 放大样方 ----
+        if (t > 23.4 && t < 46.8) {
+          const a = vis(t, 23.4, 46.8);
+          const ZS = 300, ZX = 880, ZY = 210, x0 = SW40_ZQ[0] - .25, y0 = SW40_ZQ[1] - .25;
+          const z = p => [ZX + (p[0] - x0) * ZS, ZY + (p[1] - y0) * ZS];
+          ctx.save(); ctx.globalAlpha *= a;
+          // 放大连线
+          const s0 = toS(SW40_ZQ);
+          line(ctx, s0[0] + FS, s0[1], ZX, ZY, { color: C.orange, w: 2, dash: [6, 6] });
+          line(ctx, s0[0] + FS, s0[1] + FS, ZX, ZY + 1.5 * ZS, { color: C.orange, w: 2, dash: [6, 6] });
+          ctx.save(); ctx.beginPath(); ctx.rect(ZX, ZY, 1.5 * ZS, 1.5 * ZS); ctx.clip();
+          rect(ctx, ZX, ZY, 1.5 * ZS, 1.5 * ZS, { fill: C.greenL, color: null });
+          const q0 = z(SW40_ZQ), q1 = z([SW40_ZQ[0] + 1, SW40_ZQ[1] + 1]);
+          const rule = t > 28;
+          // 边线
+          const kr = seg(t, 28, 29);
+          line(ctx, q0[0], q1[1], q1[0], q1[1], { color: rule ? C.gray : C.ink, w: 5, dash: rule ? [12, 10] : [] });
+          line(ctx, q1[0], q0[1], q1[0], q1[1], { color: rule ? C.gray : C.ink, w: 5, dash: rule ? [12, 10] : [] });
+          line(ctx, q0[0], q0[1], q1[0], q0[1], { color: rule ? C.blue : C.ink, w: rule ? 5 + 4 * kr : 5 });
+          line(ctx, q0[0], q0[1], q0[0], q1[1], { color: rule ? C.blue : C.ink, w: rule ? 5 + 4 * kr : 5 });
+          for (const p of SW40_ZP) {
+            const st = sw40State(p, SW40_ZQ), s = z(p);
+            const showSt = t > 32.8;
+            sw40Plant(ctx, s[0], s[1], SW40_RHO * ZS, { gray: showSt && st !== 1 });
+            if (showSt && st === 2) { const kk = seg(t, 32.8, 33.6); line(ctx, s[0] - 16, s[1] - 16, s[0] + 16, s[1] + 16, { color: C.red, w: 5, alpha: kk }); line(ctx, s[0] + 16, s[1] - 16, s[0] - 16, s[1] + 16, { color: C.red, w: 5, alpha: kk }); }
+          }
+          // 逐株编号
+          if (t > 37.2) {
+            const nShow = Math.floor(lerp(0, SW40_ZCOUNT.length, segL(t, 37.2, 40)) + 1e-6);
+            SW40_ZCOUNT.slice(0, nShow).forEach((p, i) => { const s = z(p); circle(ctx, s[0], s[1], 18, { fill: C.blue, color: '#FFFFFF', w: 2 }); txt(ctx, String(i + 1), s[0], s[1] + 1, { size: 24, bold: true, color: '#FFFFFF' }); });
+          }
+          ctx.restore();
+          rect(ctx, ZX, ZY, 1.5 * ZS, 1.5 * ZS, { color: C.orange, w: 4 });
+          txt(ctx, '放大的样方 ①', ZX + .75 * ZS, ZY + 1.5 * ZS + 36, { size: 28, bold: true, color: C.orange });
+          // 右侧规则说明
+          const RX = 1400;
+          if (t > 28) {
+            const b = seg(t, 28, 28.8);
+            line(ctx, RX, 270, RX + 60, 270, { color: C.blue, w: 9, alpha: b });
+            txt(ctx, '计：上边、左边', RX + 80, 270, { size: 30, bold: true, align: 'left', alpha: b });
+            txt(ctx, '和左上角', RX + 80, 312, { size: 30, bold: true, align: 'left', alpha: b });
+            line(ctx, RX, 380, RX + 60, 380, { color: C.gray, w: 5, dash: [12, 10], alpha: b });
+            txt(ctx, '不计：下边、右边', RX + 80, 380, { size: 30, bold: true, align: 'left', color: C.sub, alpha: b });
+          }
+          if (t > 32.8) {
+            const b = seg(t, 32.8, 33.6);
+            sw40Plant(ctx, RX + 30, 470, 22, { alpha: b }); txt(ctx, '计数', RX + 80, 470, { size: 30, align: 'left', alpha: b });
+            sw40Plant(ctx, RX + 30, 540, 22, { gray: true, alpha: b });
+            line(ctx, RX + 18, 528, RX + 42, 552, { color: C.red, w: 4, alpha: b }); line(ctx, RX + 42, 528, RX + 18, 552, { color: C.red, w: 4, alpha: b });
+            txt(ctx, '压线不计', RX + 80, 540, { size: 30, align: 'left', alpha: b });
+            txt(ctx, '（灰色无叉：在样方外）', RX - 10, 600, { size: 24, color: C.sub, align: 'left', alpha: b });
+          }
+          if (t > 37.2) readout(ctx, '样方 ① 计数', String(SW40_ZCOUNT.length) + ' 株', RX - 10, 690, { minW: 420, size: 32, vcolor: C.blue, alpha: seg(t, 39.6, 40.4) });
+          ctx.restore();
+        }
+        // ---- 结果表 ----
+        if (t > 46.6 && aMain > 0) {
+          const a = seg(t, 46.6, 47.4) * aMain;
+          const rows = [['样方', '①', '②', '③', '④', '⑤'], ['株数', ...SW40_C5.map(String)]];
+          ctx.save(); ctx.globalAlpha *= a;
+          table(ctx, 860, 260, rows, { colW: [140, 120, 120, 120, 120, 120], rowH: 70, size: 32 });
+          fml(ctx, '\\frac{' + SW40_C5.join('+') + '}{5}=' + fmtFixed(SW40_M5, 1) + '\\,\\text{株}/\\rm{m}^{2}', 1240, 500, { size: 44, align: 'center', show: lerp(0, 3, seg(t, 47.2, 49.4)) });
+          if (t > 49.4) txt(ctx, '估算值', 1240, 590, { size: 34, bold: true, color: C.blue, alpha: seg(t, 49.4, 50) });
+          if (t > 51.2) {
+            const b = seg(t, 51.2, 52);
+            readout(ctx, '实际', '600 ÷ 100 = 6 株/m²', 990, 700, { minW: 500, size: 32, vcolor: C.green, alpha: b });
+          }
+          ctx.restore();
+        }
+        // ---- 狭长地块 ----
+        if (t > 55.8) {
+          const a = seg(t, 55.8, 56.8);
+          const SS = 50, SX = 210, SY = 400, ts = SW40_F2S(SX, SY, SS);
+          rect(ctx, SX, SY, 30 * SS, 3 * SS, { fill: C.greenL, color: C.green, w: 5, alpha: a });
+          for (const p of SW40_S) { const q = ts(p); sw40Plant(ctx, q[0], q[1], SW40_RHO * SS, { alpha: a }); }
+          txt(ctx, '河边的狭长地块  30 m × 3 m', SX, SY - 50, { size: 30, bold: true, align: 'left', alpha: a });
+          SW40_SQ.forEach((q, i) => {
+            const kk = seg(t, 56.8 + i * .2, 57.2 + i * .2); if (kk <= 0) return;
+            const s = ts(q);
+            rect(ctx, s[0], s[1], SS, SS, { color: C.blue, w: 5, alpha: kk });
+            if (t > 58.6) txt(ctx, String(SW40_SC[i]), s[0] + SS / 2, SY + 3 * SS + 40, { size: 30, bold: true, color: C.blue, alpha: seg(t, 58.6, 59.2) });
+          });
+          if (t > 57) {
+            const b = seg(t, 57, 57.8);
+            for (let i = 0; i < 9; i++) { const xa = ts([1.5 + 3 * i, 0])[0], xb = ts([1.5 + 3 * (i + 1), 0])[0]; arrow(ctx, xa, SY - 16, xb, SY - 16, { both: true, color: C.gray, w: 2, head: 10, alpha: b }); }
+            txt(ctx, '每隔 3 m 取一个样方', SX + 15 * SS, SY - 50, { size: 30, color: C.blue, bold: true, align: 'left', alpha: b });
+          }
+          if (t > 58.6) txt(ctx, '平均 ' + fmtFixed(SW40_SM, 1) + ' 株/m²（实际 450 ÷ 90 = 5 株/m²）', 960, 680, { size: 32, bold: true, alpha: seg(t, 58.6, 59.4) });
+          if (t > 60.4) {
+            const b = seg(t, 60.4, 61.2);
+            organism(ctx, 'insect', 700, 800, 70, { alpha: b });
+            txt(ctx, '蚜虫、跳蝻、昆虫卵……也可用样方法', 760, 800, { size: 30, align: 'left', alpha: b });
+          }
+          schematic(ctx);
+        }
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '标记重捕法', dur: 62,
+      caps: [
+        [0.6, 4.8, '野兔活动能力强、范围大，样方套不住它们'],
+        [5.0, 9.4, '改用{标记重捕法}'],
+        [9.6, 14.0, '第一次捕获 {50 只}，做上标记后放回'],
+        [14.2, 18.6, '等它们和其他野兔{充分混合}'],
+        [18.8, 23.2, '过一段时间，再捕获 {60 只}'],
+        [23.4, 27.6, '其中带标记的有 {' + SW40_SV.m + ' 只}'],
+        [27.8, 32.6, '重捕中标记的比例 ≈ 全岛标记的比例'],
+        [32.8, 37.4, '设种群数量为 N，列出比例式'],
+        [37.6, 42.0, '整理得 N = Mn/m'],
+        [42.2, 46.6, 'N = 50 × 60 ÷ ' + SW40_SV.m + ' ≈ {' + Math.round(SW40_SV.est) + ' 只}'],
+        [46.8, 51.4, '换几次随机抽样，估算值会有波动'],
+        [51.6, 56.0, '这个岛实际有 {400 只}，估算大致可靠'],
+        [56.2, 61.4, '一次有误差，所以要多次调查、取平均值'],
+      ],
+      ev: [[9.8, 'whoosh', .5], [12.2, 'pop'], [19, 'whoosh', .5], [23.6, 'ding', .6], [42.4, 'chime', .6], [51.8, 'tick']],
+      draw(ctx, u, t) {
+        const I = SW40_IS;
+        const aIs = seg(t, .3, 1.2);
+        sw40Island(ctx, I, { alpha: aIs });
+        // 围栏位置
+        const PX = 1060, PY = 200, PG = 46;
+        const penPos = k => [PX + (k % 10) * PG, PY + Math.floor(k / 10) * PG];
+        const isMarked = id => SW40_SV.marked.has(id) && t > 12.2;
+        const mixK = id => { const k = seg(t, 14.2, 18.2); return k; };
+        const base = id => {
+          const k = mixK(id), p0 = SW40_P0[id], p1 = SW40_P1[id];
+          const w = Math.sin(k * Math.PI) * 30;
+          return [lerp(p0[0], p1[0], k) + w * Math.sin(id * 1.7), lerp(p0[1], p1[1], k) + w * Math.cos(id * 2.3)];
+        };
+        const aPen = 1 - seg(t, 27.6, 28.4);
+        const pos = id => {
+          let p = base(id);
+          if (SW40_FIRSTPOS.has(id) && t > 9.6 && t < 14.2) {
+            const k = SW40_FIRSTPOS.get(id), q = penPos(k);
+            const go = seg(t, 9.6 + k * .01, 11.0 + k * .01), back = seg(t, 12.6, 14.0);
+            p = lerp2(lerp2(SW40_P0[id], q, go), SW40_P0[id], back);
+          }
+          if (SW40_SECPOS.has(id) && t > 18.8) {
+            const k = SW40_SECPOS.get(id), q = penPos(k);
+            const go = seg(t, 18.8 + k * .01, 20.6 + k * .01) * (1 - seg(t, 27.8, 29.4));
+            p = lerp2(p, q, go);
+          }
+          return p;
+        };
+        if (aIs > 0) {
+          for (let id = 0; id < SW40_N; id++) {
+            const p = pos(id);
+            const inPen = (SW40_FIRSTPOS.has(id) && t > 10.6 && t < 13.4) || (SW40_SECPOS.has(id) && t > 20 && t < 28.4);
+            sw40Hare(ctx, p[0], p[1], inPen ? 13 : 8, isMarked(id), { alpha: aIs });
+          }
+        }
+        if (t < 9.6) {
+          const a = seg(t, .6, 1.4);
+          readout(ctx, '全岛野兔', '？只', 1100, 300, { minW: 420, size: 36, alpha: a });
+          if (t > 5) { const b = seg(t, 5, 5.8); tag(ctx, '标记重捕法', 1310, 430, { color: C.orange, size: 40, alpha: b }); }
+        }
+        // 围栏
+        if (t > 9.6 && t < 14.2) {
+          const a = vis(t, 9.6, 14.2);
+          rect(ctx, PX - 34, PY - 34, 10 * PG + 22, 5 * PG + 22, { color: C.orange, w: 4, r: 12, dash: [12, 8], alpha: a });
+          txt(ctx, '第一次捕获 M = 50 只', PX + 4.5 * PG, PY + 5 * PG + 40, { size: 32, bold: true, color: C.orange, alpha: a });
+          if (t > 12.2) txt(ctx, '做标记，放回', PX + 4.5 * PG, PY + 5 * PG + 90, { size: 30, color: C.sub, alpha: seg(t, 12.2, 12.8) * a });
+        }
+        if (t > 14.2 && t < 18.8) {
+          const a = vis(t, 14.2, 18.8);
+          sw40Hare(ctx, 1120, 330, 13, true, { alpha: a }); txt(ctx, '有标记', 1150, 330, { size: 30, align: 'left', alpha: a });
+          sw40Hare(ctx, 1120, 400, 13, false, { alpha: a }); txt(ctx, '无标记', 1150, 400, { size: 30, align: 'left', alpha: a });
+          txt(ctx, '标记个体在岛上混合', 1300, 500, { size: 32, bold: true, color: C.purple, alpha: a });
+        }
+        if (t > 18.8 && aPen > 0) {
+          const a = seg(t, 18.8, 19.4) * aPen;
+          rect(ctx, PX - 34, PY - 34, 10 * PG + 22, 6 * PG + 22, { color: C.blue, w: 4, r: 12, dash: [12, 8], alpha: a });
+          txt(ctx, '第二次捕获 n = 60 只', PX + 4.5 * PG, PY + 6 * PG + 30, { size: 32, bold: true, color: C.blue, alpha: a });
+          if (t > 23.4) {
+            const b = seg(t, 23.4, 24.2) * aPen;
+            txt(ctx, '其中有标记 m = ' + SW40_SV.m + ' 只', PX + 4.5 * PG, PY + 6 * PG + 80, { size: 32, bold: true, color: C.orange, alpha: b });
+            SW40_SV.second.forEach((id, k) => { if (!SW40_SV.marked.has(id)) return; const q = penPos(k); circle(ctx, q[0], q[1], 21, { color: C.orange, w: 4, alpha: b * pulse(t, 23.4, 27.6, 1.5) }); });
+          }
+        }
+        // 比例式与计算（围栏收起后占右侧）
+        const FXc = 1400, up = seg(t, 46.8, 47.8);
+        if (t > 27.8) {
+          const a = seg(t, 27.8, 28.6) * (1 - up);
+          if (a > 0) fml(ctx, '\\frac{m}{n}\\approx\\frac{M}{N}', FXc, 250, { size: 56, align: 'center', alpha: a, show: lerp(0, 3, seg(t, 28.4, 31.4)) });
+          if (t > 32.8 && t < 46.8) {
+            const b = vis(t, 32.8, 46.8);
+            txt(ctx, 'M：第一次捕获并标记的数量（50）', 1040, 380, { size: 28, align: 'left', alpha: b });
+            txt(ctx, 'n：第二次捕获的数量（60）', 1040, 430, { size: 28, align: 'left', alpha: b });
+            txt(ctx, 'm：第二次捕获中有标记的数量（' + SW40_SV.m + '）', 1040, 480, { size: 28, align: 'left', alpha: b });
+          }
+          if (t > 37.6) fmlCard(ctx, 'N=\\frac{Mn}{m}', FXc, lerp(620, 250, up), { size: 52, alpha: seg(t, 37.6, 38.4), color: C.orange, fill: C.orangeL });
+        }
+        if (t > 42.2) {
+          const a = seg(t, 42.2, 43.2);
+          fml(ctx, 'N=\\frac{50\\times 60}{' + SW40_SV.m + '}\\approx ' + Math.round(SW40_SV.est) + '\\,\\text{只}', FXc, 790, { size: 44, align: 'center', alpha: a * (1 - seg(t, 46.8, 47.2)) });
+          if (t > 47.2) txt(ctx, '这一次：N ≈ ' + Math.round(SW40_SV.est) + ' 只', FXc, 380, { size: 32, bold: true, color: C.orange, alpha: seg(t, 47.2, 47.8) });
+        }
+        // 多次调查
+        if (t > 46.8) {
+          const a = seg(t, 47.4, 48.4);
+          const nl = numberLine({ x: 1000, y: 760, w: 820, from: 200, to: 700, step: 100, numSize: 26 });
+          nl.draw(ctx, { alpha: a });
+          txt(ctx, '8 次调查的估算值 / 只', 1410, 860, { size: 28, color: C.sub, alpha: a });
+          const stackCnt = {};
+          SW40_REP.forEach((s, i) => {
+            const k = seg(t, 48.2 + i * .35, 48.6 + i * .35); if (k <= 0) return;
+            const key = Math.round(s.est); stackCnt[key] = (stackCnt[key] || 0) + 1;
+            const y = 760 - 26 - (stackCnt[key] - 1) * 34;
+            dot(ctx, nl.X(s.est), y, 13, { fill: i === 1 ? C.orange : C.blue, stroke: '#FFFFFF', w: 3, alpha: k });
+          });
+          if (t > 51.6) {
+            const b = seg(t, 51.6, 52.4);
+            line(ctx, nl.X(400), 590, nl.X(400), 770, { color: C.green, w: 5, dash: [12, 8], alpha: b });
+            label(ctx, '实际 400', nl.X(400), 590, { size: 28, bold: true, color: C.green, alpha: b });
+          }
+          if (t > 56.2) {
+            const b = seg(t, 56.2, 57);
+            readout(ctx, '8 次平均', '≈ ' + Math.round(SW40_REPM) + ' 只', 1230, 470, { minW: 340, size: 30, vcolor: C.blue, alpha: b });
+          }
+        }
+        if (t > 23.4) note(ctx, '主画面用种子 2，结果较典型');
+        if (t < 46.8) txt(ctx, '（每个圆点代表 1 只野兔）', 480, 870, { size: 26, color: C.sub, alpha: aIs });
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '其他数量特征', dur: 52,
+      caps: [
+        [0.6, 4.6, '种群密度会变。是什么让它变化？'],
+        [4.8, 9.2, '某田鼠种群年初 1000 只，一年出生 320 只'],
+        [9.4, 13.4, '死亡 120 只，迁入 30 只，迁出 50 只'],
+        [13.6, 17.8, '到年末，这个种群有 {1180 只}'],
+        [18.0, 22.6, '出生率 {32%}，死亡率 {12%}'],
+        [22.8, 27.4, '出生率和死亡率、迁入率和迁出率'],
+        [27.6, 31.6, '{直接决定}种群密度'],
+        [31.8, 36.4, '{年龄结构}：增长型、稳定型、衰退型'],
+        [36.6, 41.0, '它可以{预测}种群数量的变化趋势'],
+        [41.2, 45.8, '{性别比例}会影响出生率'],
+        [46.0, 51.6, '用性引诱剂诱杀雄虫，出生率下降，害虫密度降低'],
+      ],
+      ev: [[4.9, 'pop'], [13.8, 'ding', .5], [27.8, 'chime', .5], [31.9, 'pop'], [46.2, 'tick']],
+      draw(ctx, u, t) {
+        if (t < 23) {
+          const aOut = 1 - seg(t, 22.4, 23);
+          ctx.save(); ctx.globalAlpha *= aOut;
+          const cx = 760, cy = 470;
+          const a0 = seg(t, 4.8, 5.6);
+          rect(ctx, cx - 230, cy - 150, 460, 300, { fill: C.brownL, color: C.brown, w: 5, r: 24, alpha: a0 });
+          for (let i = 0; i < 6; i++) organism(ctx, 'mouse', cx - 150 + (i % 3) * 150, cy - 70 + Math.floor(i / 3) * 110, 80, { dir: i % 2 ? -1 : 1, alpha: a0 });
+          const nNow = t < 13.6 ? 1000 : 1180;
+          label(ctx, '田鼠种群  ' + nNow + ' 只', cx, cy + 190, { size: 34, bold: true, color: C.brown, alpha: a0 });
+          const flows = [
+            ['出生 +320', [cx - 520, cy - 220], [cx - 240, cy - 80], C.green, 5.4, false],
+            ['死亡 −120', [cx - 240, cy + 80], [cx - 520, cy + 220], C.gray, 9.4, true],
+            ['迁入 +30', [cx + 520, cy - 220], [cx + 240, cy - 80], C.blue, 11.0, false],
+            ['迁出 −50', [cx + 240, cy + 80], [cx + 520, cy + 220], C.purple, 12.4, true],
+          ];
+          flows.forEach(([s, p, q, col, t0, outw]) => {
+            const k = seg(t, t0, t0 + .8); if (k <= 0) return;
+            arrow(ctx, p[0], p[1], lerp(p[0], q[0], k), lerp(p[1], q[1], k), { color: col, w: 7, head: 26, dash: outw ? [16, 10] : [] });
+            const lp = outw ? q : p;
+            label(ctx, s, lp[0], lp[1] + (lp[1] < cy ? -34 : 34), { size: 32, bold: true, color: col, alpha: k });
+          });
+          if (t > 13.6) {
+            const a = seg(t, 13.6, 14.4);
+            fml(ctx, '1000+320-120+30-50=1180', cx, 830, { size: 44, align: 'center', alpha: a });
+          }
+          if (t > 18) {
+            const a = seg(t, 18, 18.8);
+            card(ctx, 1380, 200, 480, 460, { title: '出生率', alpha: a });
+            lines(ctx, ['单位时间内新产生的', '个体数目占种群个体', '总数的比值'], 1410, 300, { size: 28, lh: 42, align: 'left', alpha: a });
+            fml(ctx, '\\frac{320}{1000}=32\\%', 1620, 470, { size: 44, align: 'center', alpha: a });
+            fml(ctx, '\\text{死亡率}\\,\\frac{120}{1000}=12\\%', 1620, 590, { size: 40, align: 'center', alpha: seg(t, 19.6, 20.4) });
+          }
+          ctx.restore();
+          return;
+        }
+        // ---- 关系图 ----
+        const top = [960, 170];
+        const a0 = seg(t, 23, 23.8);
+        sw40Box(ctx, '种群密度', top[0], top[1], 300, 84, C.red, { size: 40, alpha: a0 });
+        const row = [['出生率', 420, C.green, '+'], ['死亡率', 760, C.gray, '−'], ['迁入率', 1160, C.blue, '+'], ['迁出率', 1500, C.purple, '−']];
+        row.forEach(([s, x, col, sg], i) => {
+          const k = seg(t, 23.4 + i * .6, 24.2 + i * .6); if (k <= 0) return;
+          sw40Box(ctx, s, x, 370, 210, 72, col, { alpha: k });
+          const ex = lerp(top[0] - 120, top[0] + 120, i / 3);
+          arrow(ctx, x, 334, ex, 214, { color: col, w: 5, head: 20, alpha: k, dash: sg === '−' ? [14, 9] : [] });
+          const m = [lerp(x, ex, .5), lerp(334, 214, .5)];
+          circle(ctx, m[0] + (x < 960 ? -26 : 26), m[1], 20, { fill: '#FFFFFF', color: col, w: 3, alpha: k });
+          txt(ctx, sg, m[0] + (x < 960 ? -26 : 26), m[1] + 1, { size: 32, bold: true, color: col, font: 'math', alpha: k });
+        });
+        if (t > 27.6) {
+          const a = seg(t, 27.6, 28.4);
+          label(ctx, '直接决定', 960, 280, { size: 32, bold: true, color: C.red, alpha: a, border: C.red });
+        }
+        // 年龄结构
+        if (t > 31.8) {
+          const a = seg(t, 31.8, 32.6);
+          sw40Box(ctx, '年龄结构', 590, 560, 220, 72, C.teal, { alpha: a });
+          arrow(ctx, 560, 524, 450, 408, { color: C.teal, w: 4, head: 18, alpha: a });
+          arrow(ctx, 625, 524, 730, 408, { color: C.teal, w: 4, head: 18, alpha: a });
+          label(ctx, '影响', 590, 460, { size: 26, color: C.teal, alpha: a });
+          const pv = [[[45, 35, 20], '增长型'], [[36, 34, 30], '稳定型'], [[20, 38, 42], '衰退型']];
+          pv.forEach(([v, s], i) => sw40Pyramid(ctx, 300 + i * 300, 830, v, { k: seg(t, 32.4 + i * .8, 33.6 + i * .8), sc: 5, bh: 42, names: i === 0, label: s, color: C.teal }));
+          if (t > 36.6) {
+            const b = seg(t, 36.6, 37.4);
+            tag(ctx, '预测变化趋势', 720, 560, { color: C.teal, size: 28, align: 'left', alpha: b });
+          }
+          note(ctx, '（年龄结构比例为示意）');
+        }
+        // 性别比例
+        if (t > 41.2) {
+          const a = seg(t, 41.2, 42);
+          sw40Box(ctx, '性别比例', 240, 560, 220, 72, C.pink, { alpha: a });
+          arrow(ctx, 270, 524, 390, 408, { color: C.pink, w: 4, head: 18, alpha: a });
+          label(ctx, '影响', 300, 460, { size: 26, color: C.pink, alpha: a });
+        }
+        if (t > 46) {
+          const steps = ['诱杀雄虫', '性别比例失调', '出生率下降', '种群密度降低'];
+          steps.forEach((s, i) => {
+            const k = seg(t, 46.2 + i * .9, 46.8 + i * .9); if (k <= 0) return;
+            const y = 660 + i * 62;
+            txt(ctx, s, 1500, y, { size: 30, bold: true, color: i === 3 ? C.red : C.ink, alpha: k });
+            if (i < 3) arrow(ctx, 1500, y + 18, 1500, y + 44, { color: C.pink, w: 3, head: 10, alpha: seg(t, 46.8 + i * .9, 47.4 + i * .9) });
+          });
+          txt(ctx, '性引诱剂', 1280, 660, { size: 28, color: C.pink, bold: true, alpha: seg(t, 46, 46.6) });
+        }
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 34,
+      caps: [
+        [0.6, 4.8, '错误一：把样方放在蒲公英多的地方'],
+        [5.0, 9.0, '主观选点，结果偏大；要{随机取样}'],
+        [9.2, 13.6, '错误二：压在边线上的个体全都计数'],
+        [13.8, 18.4, '同样五个样方，算出 ' + fmtFixed(SW40_M5ALL, 1) + ' 株/m²，偏大'],
+        [18.6, 23.0, '错误三：标记物容易脱落'],
+        [23.2, 27.8, '重捕的 m 偏小，算出的 N 就偏大'],
+        [28.0, 33.4, '标记不能影响生活，期间没有大量迁入迁出'],
+      ],
+      ev: [[0.8, 'pop'], [9.4, 'pop'], [18.8, 'pop'], [24, 'thud', .5]],
+      draw(ctx, u, t) {
+        const cards = [[80, '错误一：主观选点', 0.6], [690, '错误二：压线全计', 9.2], [1300, '错误三：标记脱落', 18.6]];
+        cards.forEach(([x, s, t0]) => { const a = seg(t, t0, t0 + .8); if (a > 0) card(ctx, x, 120, 560, 760, { title: s, alpha: a, color: C.red, titleColor: C.red }); });
+        // 错误一：小地图
+        {
+          const a = seg(t, .6, 1.4), FS = 40, FX = 160, FY = 220, toS = SW40_F2S(FX, FY, FS);
+          if (a > 0) {
+            rect(ctx, FX, FY, 400, 400, { fill: C.greenL, color: C.green, w: 3, alpha: a });
+            for (const p of SW40_F) { const q = toS(p); sw40Plant(ctx, q[0], q[1], 4, { alpha: a }); }
+            SW40_DENSE.forEach((d, i) => { const k = seg(t, 1.6 + i * .4, 2 + i * .4); const s = toS([d[1], d[2]]); rect(ctx, s[0], s[1], FS, FS, { color: C.red, w: 4, alpha: k }); });
+            if (t > 5) {
+              const b = seg(t, 5, 5.8);
+              txt(ctx, '挑密处：' + fmtFixed(SW40_MDENSE, 1) + ' 株/m²', 360, 690, { size: 30, bold: true, color: C.red, alpha: b });
+              txt(ctx, '随机（五点）：' + fmtFixed(SW40_M5, 1) + ' 株/m²', 360, 750, { size: 30, bold: true, color: C.blue, alpha: b });
+              txt(ctx, '实际：6 株/m²', 360, 810, { size: 30, color: C.green, bold: true, alpha: b });
+            }
+          }
+        }
+        // 错误二：放大样方（压线全计）
+        {
+          const a = seg(t, 9.2, 10), ZS = 260, ZX = 775, ZY = 230, x0 = SW40_ZQ[0] - .25, y0 = SW40_ZQ[1] - .25;
+          if (a > 0) {
+            const z = p => [ZX + (p[0] - x0) * ZS, ZY + (p[1] - y0) * ZS];
+            ctx.save(); ctx.globalAlpha *= a;
+            ctx.save(); ctx.beginPath(); ctx.rect(ZX, ZY, 1.5 * ZS, 1.5 * ZS); ctx.clip();
+            rect(ctx, ZX, ZY, 1.5 * ZS, 1.5 * ZS, { fill: C.greenL, color: null });
+            const q0 = z(SW40_ZQ);
+            rect(ctx, q0[0], q0[1], ZS, ZS, { color: C.ink, w: 5 });
+            for (const p of SW40_ZP) {
+              const st = sw40State(p, SW40_ZQ), s = z(p);
+              sw40Plant(ctx, s[0], s[1], SW40_RHO * ZS, { gray: st === 0 });
+              if (st === 2) circle(ctx, s[0], s[1], 30, { color: C.red, w: 4, alpha: seg(t, 10.6, 11.4) });
+            }
+            ctx.restore();
+            rect(ctx, ZX, ZY, 1.5 * ZS, 1.5 * ZS, { color: C.gray, w: 3 });
+            txt(ctx, '红圈：本不该计的压线个体', 970, 660, { size: 26, color: C.red, alpha: seg(t, 10.6, 11.4) });
+            if (t > 13.8) {
+              const b = seg(t, 13.8, 14.6);
+              txt(ctx, '压线全计：' + fmtFixed(SW40_M5ALL, 1) + ' 株/m²', 970, 730, { size: 30, bold: true, color: C.red, alpha: b });
+              txt(ctx, '计上不计下：' + fmtFixed(SW40_M5, 1) + ' 株/m²', 970, 790, { size: 30, bold: true, color: C.blue, alpha: b });
+            }
+            ctx.restore();
+          }
+        }
+        // 错误三
+        {
+          const a = seg(t, 18.6, 19.4);
+          if (a > 0) {
+            fml(ctx, 'N=\\frac{Mn}{m}', 1580, 290, { size: 52, align: 'center', alpha: a });
+            for (let i = 0; i < SW40_SV.m; i++) {
+              const lost = i >= SW40_SV.m - 2 && t > 20.4;
+              const x = 1400 + i * 52, y = 440;
+              sw40Hare(ctx, x, y, 16, !lost, { alpha: a });
+              if (lost) txt(ctx, '脱落', x, y + 44, { size: 24, color: C.red, bold: true, alpha: seg(t, 20.4, 21) });
+            }
+            txt(ctx, '重捕到的有标记个体', 1580, 380, { size: 26, color: C.sub, alpha: a });
+          }
+          if (t > 23.2) {
+            const b = seg(t, 23.2, 24);
+            const m2 = SW40_SV.m - 2;
+            fml(ctx, 'm:\\,' + SW40_SV.m + '\\to ' + m2, 1580, 580, { size: 44, align: 'center', alpha: b });
+            fml(ctx, 'N:\\,' + Math.round(SW40_SV.est) + '\\to ' + Math.round(SW40_M * SW40_n / m2), 1580, 660, { size: 44, align: 'center', alpha: seg(t, 24.2, 25), color: C.red });
+            txt(ctx, '（假设 2 只的标记脱落）', 1580, 730, { size: 26, color: C.sub, alpha: b });
+          }
+        }
+        if (t > 28) {
+          const a = seg(t, 28, 28.8);
+          rect(ctx, 1310, 770, 540, 96, { fill: C.greenL, color: C.green, w: 3, r: 12, alpha: a });
+          lines(ctx, ['标记不影响生活、不易脱落', '调查期间无大量迁入迁出、出生死亡'], 1580, 800, { size: 24, lh: 36, align: 'center', alpha: a });
+        }
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 20,
+      caps: [
+        [0.6, 4.8, '种群密度是最基本的数量特征'],
+        [5.0, 9.4, '植物和活动能力弱的动物：{样方法}'],
+        [9.6, 14.0, '活动能力强的动物：{标记重捕法}'],
+        [14.2, 19.4, '下一集：种群数量怎样随时间变化'],
+      ],
+      ev: [[0.8, 'chime']],
+      draw(ctx, u, t) {
+        const items = [
+          ['种群密度：最基本的数量特征；出生率、死亡率、迁入率、迁出率直接决定它', C.red, .6],
+          ['年龄结构预测趋势，性别比例影响出生率', C.teal, 2.6],
+          ['样方法：随机取样（五点 / 等距），计上不计下、计左不计右，取平均', C.green, 5],
+          ['标记重捕法：N = Mn/m，标记不脱落、充分混合', C.orange, 9.6],
+          ['下一集：「J」形与「S」形增长（SWG005）', C.blue, 14.2],
+        ];
+        items.forEach(([s, col, t0], i) => {
+          const a = seg(t, t0, t0 + .8); if (a <= 0) return;
+          const y = 200 + i * 135;
+          circle(ctx, 180, y, 26, { fill: col, color: null, alpha: a });
+          txt(ctx, String(i + 1), 180, y + 1, { size: 30, bold: true, color: '#FFFFFF', alpha: a });
+          txt(ctx, s, 230, y, { size: 38, bold: true, align: 'left', alpha: a });
+        });
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: '种群密度调查模拟', hint: '样方法：换取样方式、样方大小和计数规则；标记重捕法：改 N、M、n，点「调查一次」看估算值的波动',
+    controls: [
+      { key: 'mode', label: '方法', type: 'select', options: [['quad', '样方法'], ['mark', '标记重捕法']], value: 'quad' },
+      { key: 'way', label: '取样方式', type: 'select', options: [['five', '五点取样（方形地块）'], ['equal', '等距取样（狭长地块）']], value: 'five', hidden: P => P.mode !== 'quad' },
+      { key: 'dens', label: '实际密度（株/m²）', min: 2, max: 12, step: 1, value: 6, reset: true, hidden: P => P.mode !== 'quad' },
+      { key: 'size', label: '样方边长（m）', min: .5, max: 2, step: .5, value: 1, hidden: P => P.mode !== 'quad' },
+      { key: 'rule', label: '计上不计下、计左不计右', type: 'toggle', value: true, hidden: P => P.mode !== 'quad' },
+      { key: 'N', label: '实际数量 N', min: 100, max: 1000, step: 50, value: 400, reset: true, hidden: P => P.mode !== 'mark', fmt: v => String(v) },
+      { key: 'M', label: '第一次捕获并标记 M', min: 20, max: 200, step: 10, value: 50, hidden: P => P.mode !== 'mark', fmt: v => String(v) },
+      { key: 'n', label: '第二次捕获 n', min: 20, max: 200, step: 10, value: 60, hidden: P => P.mode !== 'mark', fmt: v => String(v) },
+      { key: 'lost', label: '标记脱落比例', min: 0, max: .5, step: .1, value: 0, hidden: P => P.mode !== 'mark', fmt: v => Math.round(v * 100) + '%' },
+    ],
+    buttons: [
+      { label: '换一块地', hidden: P => P.mode !== 'quad', action(P, S) { S.seed++; sw40SbField(P, S); return S; } },
+      { label: '调查一次', hidden: P => P.mode !== 'mark', action(P, S) { sw40SbSurvey(P, S, 1); return S; } },
+      { label: '连做 20 次', hidden: P => P.mode !== 'mark', action(P, S) { sw40SbSurvey(P, S, 20); return S; } },
+      { label: '清空记录', hidden: P => P.mode !== 'mark', action(P, S) { S.hist = []; S.last = null; return S; } },
+    ],
+    init(P) { const S = { seed: 1, k: 1, hist: [], last: null }; sw40SbField(P, S); return S; },
+    draw(ctx, P, S) {
+      if (P.mode === 'quad') sw40SbQuad(ctx, P, S); else sw40SbMark(ctx, P, S);
+    },
+  },
+};
+
+/* ---------- 沙盒辅助 ---------- */
+function sw40SbField(P, S) {
+  S.sq = sw40Field(1000 + S.seed, Math.round(P.dens * 100), 10, 10);
+  S.st = sw40Field(2000 + S.seed, Math.round(P.dens * 90), 30, 3);
+  S.dens = P.dens; S.hist = S.hist || [];
+}
+function sw40SbSurvey(P, S, times) {
+  for (let i = 0; i < times; i++) {
+    const n = Math.min(P.n, P.N), M = Math.min(P.M, P.N);
+    const sv = sw40Survey(5000 + S.k, P.N, M, n, P.lost);
+    S.k++;
+    S.last = { N: P.N, M, n, m: sv.m, est: sv.est, marked: sv.marked, second: new Set(sv.second) };
+    S.hist.push({ N: P.N, est: sv.est });
+  }
+  if (S.hist.length > 200) S.hist = S.hist.slice(-200);
+}
+function sw40SbQuad(ctx, P, S) {
+  if (S.dens !== P.dens) sw40SbField(P, S);
+  const s = P.size, rule = P.rule ? 'std' : 'all';
+  let quads, pts, toS, fw, fh, FS;
+  if (P.way === 'five') {
+    FS = 64; fw = 10; fh = 10; pts = S.sq; toS = SW40_F2S(120, 150, FS);
+    quads = [[5, 5], [2.5, 2.5], [7.5, 2.5], [2.5, 7.5], [7.5, 7.5]].map(c => [c[0] - s / 2, c[1] - s / 2]);
+  } else {
+    FS = 56; fw = 30; fh = 3; pts = S.st; toS = SW40_F2S(120, 260, FS);
+    quads = Array.from({ length: 10 }, (_, i) => [1.5 + 3 * i - s / 2, 1.5 - s / 2]);
+  }
+  const o = toS([0, 0]);
+  rect(ctx, o[0], o[1], fw * FS, fh * FS, { fill: C.greenL, color: C.green, w: 4 });
+  for (const p of pts) { const q = toS(p); sw40Plant(ctx, q[0], q[1], SW40_RHO * FS, {}); }
+  if (P.way === 'five') { line(ctx, o[0], o[1], o[0] + fw * FS, o[1] + fh * FS, { color: C.gray, w: 2, dash: [8, 8] }); line(ctx, o[0] + fw * FS, o[1], o[0], o[1] + fh * FS, { color: C.gray, w: 2, dash: [8, 8] }); }
+  const cs = quads.map(q => sw40Count(pts, q[0], q[1], s, rule));
+  quads.forEach((q, i) => {
+    const a = toS(q);
+    rect(ctx, a[0], a[1], s * FS, s * FS, { color: C.blue, w: 4 });
+    if (P.way === 'five') label(ctx, String(cs[i]), a[0] + s * FS / 2, a[1] - 22, { size: 28, bold: true, color: C.blue });
+    else txt(ctx, String(cs[i]), a[0] + s * FS / 2, o[1] + fh * FS + 36, { size: 28, bold: true, color: C.blue });
+  });
+  const est = sw40Mean(cs) / (s * s), real = pts.length / (fw * fh);
+  const X = P.way === 'five' ? 900 : 300, Y = P.way === 'five' ? 200 : 560;
+  txt(ctx, P.way === 'five' ? '方形地块 10 m × 10 m，五点取样' : '狭长地块 30 m × 3 m，等距取样（每隔 3 m）', P.way === 'five' ? 120 : 120, P.way === 'five' ? 110 : 200, { size: 28, bold: true, align: 'left' });
+  readout(ctx, '每个样方面积', fmtFixed(s * s, 2) + ' m²', X, Y, { minW: 560, size: 30 });
+  readout(ctx, '样方计数', cs.join('、'), X, Y + 80, { minW: 560, size: 30, vcolor: C.blue });
+  readout(ctx, '估算密度', fmtFixed(est, 2) + ' 株/m²', X, Y + 160, { minW: 560, size: 30, vcolor: C.blue });
+  readout(ctx, '实际密度', fmtFixed(real, 2) + ' 株/m²', X, Y + 240, { minW: 560, size: 30, vcolor: C.green });
+  const err = (est - real) / real * 100;
+  txt(ctx, '相对误差 ' + (err >= 0 ? '+' : '−') + Math.abs(err).toFixed(0) + '%', X + 280, Y + 320, { size: 30, bold: true, color: Math.abs(err) > 25 ? C.red : C.sub });
+  if (!P.rule) txt(ctx, '压线的个体全计：结果偏大', X + 280, Y + 380, { size: 30, bold: true, color: C.red });
+}
+function sw40SbMark(ctx, P, S) {
+  const I = { cx: 470, cy: 430, rx: 360, ry: 260 };
+  sw40Island(ctx, I);
+  const L = S.last;
+  const Nn = L ? L.N : P.N;
+  const pp = sw40Pts(77, Nn, I);
+  for (let i = 0; i < Nn; i++) {
+    const mk = L ? L.marked.has(i) : false, cap = L ? L.second.has(i) : false;
+    sw40Hare(ctx, pp[i][0], pp[i][1], 6, mk, {});
+    if (cap) rect(ctx, pp[i][0] - 10, pp[i][1] - 10, 20, 20, { color: C.blue, w: 2.5 });
+  }
+  sw40Hare(ctx, 160, 790, 10, true); txt(ctx, '有标记', 180, 790, { size: 26, align: 'left' });
+  rect(ctx, 320, 780, 20, 20, { color: C.blue, w: 2.5 }); txt(ctx, '第二次捕获', 352, 790, { size: 26, align: 'left' });
+  const X = 1000;
+  if (L) {
+    readout(ctx, 'M（标记）', String(L.M), X, 140, { minW: 380, size: 30, vcolor: C.orange });
+    readout(ctx, 'n（重捕）', String(L.n), X + 420, 140, { minW: 380, size: 30, vcolor: C.blue });
+    readout(ctx, 'm（重捕中有标记）', String(L.m), X, 220, { minW: 380, size: 30, vcolor: C.orange });
+    readout(ctx, '估算 N', L.m > 0 ? String(Math.round(L.est)) : 'm = 0，无法估算', X + 420, 220, { minW: 380, size: 30, vcolor: C.purple });
+  } else txt(ctx, '点「调查一次」', X + 400, 180, { size: 40, bold: true, color: C.teal });
+  // 记录（只看与当前 N 相同的）
+  const H = S.hist.filter(h => h.N === P.N && isFinite(h.est));
+  const lo = 0, hi = P.N * 3;
+  const nl = numberLine({ x: X, y: 720, w: 800, from: lo, to: hi, step: P.N / 2, numSize: 24 });
+  nl.draw(ctx);
+  line(ctx, nl.X(P.N), 360, nl.X(P.N), 730, { color: C.green, w: 4, dash: [12, 8] });
+  label(ctx, '实际 ' + P.N, nl.X(P.N), 360, { size: 26, bold: true, color: C.green });
+  const bins = {};
+  H.forEach(h => { const v = Math.min(h.est, hi); const b = Math.round(v / (hi / 80)); bins[b] = (bins[b] || 0) + 1; const yy = 720 - 14 - (bins[b] - 1) * 14; if (yy > 385) dot(ctx, nl.X(v), yy, 6, { fill: C.blue, stroke: null }); });
+  if (H.length) {
+    const mean = sw40Mean(H.map(h => h.est));
+    readout(ctx, '已调查 ' + H.length + ' 次，平均', String(Math.round(mean)), X, 820, { minW: 800, size: 30, vcolor: C.blue });
+  } else txt(ctx, '估算值记录（同一个 N）', X + 400, 820, { size: 28, color: C.sub });
+  if (P.lost > 0) txt(ctx, '标记脱落 → m 偏小 → N 偏大', X + 400, 290, { size: 28, bold: true, color: C.red });
+}
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

@@ -1,0 +1,752 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>基因的自由组合定律 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG011 基因的自由组合定律（高中生物学 · 必修 2《遗传与进化》）
+ * 结构：问题引入 → 两对相对性状的杂交实验 → 每对性状单独看 → 对自由组合现象的解释（四种配子）
+ *       → 棋盘格（16 种结合、9 种基因型、4 种表型） → 随机模拟 F₁ 自交 → 测交验证 → 自由组合定律
+ *       → 常见错误 → 小结
+ * 数字：F₂ 315 : 101 : 108 : 32（黄圆 : 黄皱 : 绿圆 : 绿皱，共 556 粒）与测交（F₁ 作母本）31 : 27 : 26 : 26
+ *       为孟德尔原始统计数据（已核对）；棋盘格由 dihyCross 逐格真算；
+ *       模拟全部来自固定种子：F₁ 自交 rng(1)，测交 rng(2)，种子都是第一次就用的，没有挑选。
+ * 部件：engine/kit/90-SWG011.js（dihy*，本集新增）；90-SWC009.js 的 swcGtFml、swcChromPair；60-bio 的 pea。 */
+
+/* ---------- 预计算 ---------- */
+const KEYS = ['YR', 'Yr', 'yR', 'yr'];
+const PH = {
+  YR: { name: '黄色圆粒', s: '黄圆', col: C.gold, fill: C.goldL },
+  Yr: { name: '黄色皱粒', s: '黄皱', col: C.orange, fill: C.orangeL },
+  yR: { name: '绿色圆粒', s: '绿圆', col: C.green, fill: C.greenL },
+  yr: { name: '绿色皱粒', s: '绿皱', col: C.teal, fill: C.tealL },
+};
+const MEN = { YR: 315, Yr: 101, yR: 108, yr: 32 };            // 孟德尔 F₂ 原始数据
+const MEN_N = 556;
+const MEN_TC = { YR: 31, Yr: 27, yR: 26, yr: 26 };            // 孟德尔测交（F₁ 作母本）
+const F2 = dihyCross('YyRr', 'YyRr');                          // 棋盘格真算
+const F2_PH = {}; F2.pheno.forEach(p => { F2_PH[p.key] = p.n; });
+const F2_GROUPS = KEYS.map(k => F2.geno.filter(g => dihyPheno(g.gt) === k));   // 每种表型包含的基因型
+const CELLS_OF = k => { const a = []; F2.cells.forEach((row, i) => row.forEach((g, j) => { if (dihyPheno(g) === k) a.push([i, j]); })); return a; };
+// 每对性状单独看
+const YEL = MEN.YR + MEN.Yr, GRN = MEN.yR + MEN.yr, RND = MEN.YR + MEN.yR, WRK = MEN.Yr + MEN.yr;
+// 随机模拟 F₁ 自交：每个后代每一对基因分别从雌、雄方随机取一个
+const SIM = (() => {
+  const r = rng(1), c = { YR: 0, Yr: 0, yR: 0, yr: 0 }, at = {}, seq = [];
+  for (let i = 1; i <= 10000; i++) {
+    const k = dihyPheno(dihySample('YyRr', 'YyRr', r)); c[k]++;
+    if (i <= MEN_N) seq.push(k);
+    if ([16, 100, MEN_N, 10000].includes(i)) at[i] = Object.assign({ n: i }, c);
+  }
+  return { at, seq };
+})();
+const cnt4 = s => KEYS.map(k => s[k]).join(' : ');
+// 测交模拟
+const TC = (() => { const r = rng(2), c = { YR: 0, Yr: 0, yR: 0, yr: 0, n: 1000 }; for (let i = 0; i < 1000; i++) c[dihyPheno(dihySample('YyRr', 'yyrr', r))]++; return c; })();
+
+/* ---------- 本集小部件 ---------- */
+const GT = (ctx, g, x, y, o = {}) => fml(ctx, swcGtFml(g), x, y, { size: o.size || 48, align: o.align || 'center', alpha: o.alpha });
+const peaK = (ctx, key, x, y, r, o = {}) => pea(ctx, x, y, r, { shape: key[1] === 'R' ? 'round' : 'wrinkled', color: key[0] === 'Y' ? 'yellow' : 'green', alpha: o.alpha });
+// 豌豆 + 表型名（右侧）
+function phLine(ctx, key, x, y, o = {}) {
+  const r = o.r || 26;
+  peaK(ctx, key, x, y, r, o);
+  txt(ctx, o.short ? PH[key].s : PH[key].name, x + r + 14, y, { size: o.size || 30, bold: true, align: 'left', color: PH[key].col, alpha: o.alpha });
+}
+// 个体（体细胞）：圆圈 + 基因型，边框按表型着色
+function cellZ(ctx, x, y, gt, o = {}) {
+  const r = o.r || 66;
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  circle(ctx, x, y, r, { fill: '#FFFFFF', color: PH[dihyPheno(gt)].col, w: 5 });
+  ctx.restore();
+  if (o.letters !== false) GT(ctx, gt, x, y, { size: o.size || 36, alpha: o.alpha });
+}
+// 配子：白底紫边小圆 + 基因字母
+function gamZ(ctx, x, y, g, o = {}) {
+  const r = o.r || 46;
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  circle(ctx, x, y, r, { fill: '#FFFFFF', color: C.purple, w: 4 });
+  ctx.restore();
+  if (g) GT(ctx, g, x, y, { size: o.size || 40, alpha: o.alpha });
+}
+const conn = (ctx, a, b, o = {}) => line(ctx, a[0], a[1], b[0], b[1], { color: C.sub, w: 3, ...o });
+const gen = (ctx, s, x, y, o = {}) => txt(ctx, s, x, y, { size: o.size || 44, bold: true, color: C.ink, alpha: o.alpha });
+// 四种表型的比例条
+const barParts = s => { const n = KEYS.reduce((a, k) => a + s[k], 0); return KEYS.map(k => ({ v: s[k] / n, fill: PH[k].fill })); };
+const TICKS16 = [9 / 16, 12 / 16, 15 / 16];
+// 模拟点阵里的一粒：颜色 = 表型色，形状：圆粒画圆、皱粒画方块（色弱友好）
+function seedDot(ctx, x, y, key, o = {}) {
+  if (key[1] === 'R') circle(ctx, x, y, 10, { fill: PH[key].col, color: null, alpha: o.alpha });
+  else rect(ctx, x - 9, y - 9, 18, 18, { fill: PH[key].col, color: null, alpha: o.alpha });
+}
+// 棋盘格每格左上角的小豌豆
+const cellIcon = (ctx, x, y, key, a) => peaK(ctx, key, x, y, 14, { alpha: a });
+const PSTYLE = key => ({ fill: PH[key].fill, color: PH[key].col });
+// 「错误」标签
+const errTag = (ctx, s, o = {}) => tag(ctx, s, 170, 140, { color: C.red, size: 32, alpha: o.alpha });
+
+const EPISODE = {
+  id: 'SWG011', title: '基因的自由组合定律', subtitle: '孟德尔的两对相对性状杂交实验',
+  subject: '生物学', stage: '高中', grade: '高一·必修2', outline: 'SWG-7.2',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）·必修 2 遗传与进化 3.2.3：阐明有性生殖中基因的分离和自由组合使得子代的基因型和表型有多种可能，并可由此预测子代的遗传性状',
+  music: { seed: 37 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 23.6,
+      caps: [
+        [0.5, 4.4, '黄色圆粒豌豆和绿色皱粒豌豆杂交'],
+        [4.6, 8.0, '子一代全是{黄色圆粒}'],
+        [8.2, 12.2, '子一代自交，子二代出现了四种豌豆'],
+        [12.4, 17.2, '{黄色皱粒}和{绿色圆粒}，亲本里都没有'],
+        [17.4, 20.4, '这些{新组合}是怎么来的？'],
+        [20.6, 23.2, '今天学习：{基因的自由组合定律}'],
+      ],
+      ev: [[0.8, 'pop'], [4.8, 'tick'], [8.4, 'tick'], [12.6, 'pop'], [20.8, 'chime']],
+      draw(ctx, u, t) {
+        const a0 = seg(t, .3, 1.2);
+        gen(ctx, 'P', 420, 200, { alpha: a0 });
+        peaK(ctx, 'YR', 300, 430, 60, { alpha: a0 }); txt(ctx, '黄色圆粒', 300, 530, { size: 30, bold: true, color: PH.YR.col, alpha: a0 });
+        txt(ctx, '×', 420, 430, { size: 60, bold: true, alpha: a0 });
+        peaK(ctx, 'yr', 540, 430, 60, { alpha: a0 }); txt(ctx, '绿色皱粒', 540, 530, { size: 30, bold: true, color: PH.yr.col, alpha: a0 });
+        if (t > 4.6) {
+          const a = seg(t, 4.6, 5.4);
+          arrow(ctx, 650, 430, 760, 430, { color: C.sub, w: 4, alpha: a });
+          txt(ctx, '杂交', 705, 390, { size: 28, color: C.sub, alpha: a });
+          gen(ctx, 'F₁', 900, 200, { alpha: a });
+          [300, 430, 560].forEach((y, i) => peaK(ctx, 'YR', 900, y, 50, { alpha: seg(t, 4.8 + i * .3, 5.6 + i * .3) }));
+          txt(ctx, '全是黄色圆粒', 900, 660, { size: 30, bold: true, color: PH.YR.col, alpha: seg(t, 5.8, 6.6) });
+        }
+        if (t > 8.2) {
+          const a = seg(t, 8.2, 9);
+          arrow(ctx, 1020, 430, 1130, 430, { color: C.sub, w: 4, alpha: a });
+          txt(ctx, '自交', 1075, 390, { size: 28, color: C.sub, alpha: a });
+          gen(ctx, 'F₂', 1540, 200, { alpha: a });
+          const P4 = [[1380, 340, 'YR'], [1700, 340, 'Yr'], [1380, 620, 'yR'], [1700, 620, 'yr']];
+          P4.forEach(([x, y, k], i) => {
+            const b = seg(t, 8.6 + i * .5, 9.4 + i * .5); if (b <= 0) return;
+            peaK(ctx, k, x, y, 58, { alpha: b });
+            txt(ctx, PH[k].name, x, y + 96, { size: 30, bold: true, color: PH[k].col, alpha: b });
+          });
+          if (t > 12.4) {
+            const b = seg(t, 12.4, 13.2);
+            [P4[1], P4[2]].forEach(([x, y]) => {
+              hlBox(ctx, x - 120, y - 80, 240, 210, { color: C.red, w: 4 + 3 * pulse(t, 12.4, 20.6, 1), alpha: b * vis(t, 12.4, 20.6) });
+              tag(ctx, '新组合', x, y - 112, { color: C.red, size: 28, alpha: b * vis(t, 12.4, 20.6) });
+            });
+          }
+          note(ctx, '（示意）');
+        }
+        if (t > 17.4 && t < 20.6) txt(ctx, '？', 1540, 480, { size: 96, bold: true, color: C.red, alpha: vis(t, 17.4, 20.6) });
+        if (t > 20.6) {
+          const k = seg(t, 20.6, 21.4);
+          dim(ctx, .85 * k);
+          title(ctx, '基因的自由组合定律', 960, 470, { size: 72, color: C.blue, alpha: k });
+        }
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '两对相对性状的杂交实验', dur: 28,
+      caps: [
+        [0.6, 5.0, '孟德尔同时研究两对相对性状：粒色和粒形'],
+        [5.2, 9.2, 'F₁ 全是黄圆：{黄色}、{圆粒}是显性性状'],
+        [9.4, 13.4, 'F₁ 自交，F₂ 共得到 {556} 粒种子'],
+        [13.6, 18.4, '黄圆 315、黄皱 101、绿圆 108、绿皱 32'],
+        [18.6, 22.8, '四种表型的数量比接近 {9 : 3 : 3 : 1}'],
+        [23.0, 27.4, '黄皱和绿圆是新出现的{重组类型}'],
+      ],
+      ev: [[0.8, 'pop'], [5.4, 'tick'], [9.6, 'tick'], [13.8, 'tick'], [18.8, 'ding'], [23.2, 'pop']],
+      draw(ctx, u, t) {
+        // 左：实验过程
+        const a = seg(t, .4, 1.2);
+        gen(ctx, 'P', 130, 230, { alpha: a });
+        phLine(ctx, 'YR', 220, 230, { alpha: a, short: true }); txt(ctx, '×', 400, 230, { size: 48, bold: true, alpha: a }); phLine(ctx, 'yr', 470, 230, { alpha: a, short: true });
+        if (t < 5.2) {
+          const b = vis(t, .8, 5.2);
+          tag(ctx, '粒色：黄色 / 绿色', 390, 420, { color: C.gold, size: 30, alpha: b });
+          tag(ctx, '粒形：圆粒 / 皱粒', 390, 520, { color: C.teal, size: 30, alpha: b });
+        }
+        if (t > 5.2) {
+          const b = seg(t, 5.2, 6);
+          arrow(ctx, 380, 275, 380, 345, { color: C.sub, w: 4, alpha: b });
+          gen(ctx, 'F₁', 130, 400, { alpha: b });
+          phLine(ctx, 'YR', 300, 400, { alpha: b, short: true });
+          tag(ctx, '显性：黄色、圆粒', 380, 480, { color: C.blue, size: 28, alpha: seg(t, 6.2, 7) });
+        }
+        if (t > 9.4) {
+          const b = seg(t, 9.4, 10.2);
+          arrow(ctx, 380, 530, 380, 610, { color: C.sub, w: 4, alpha: b });
+          txt(ctx, '自交', 410, 570, { size: 28, color: C.sub, align: 'left', alpha: b });
+          gen(ctx, 'F₂', 130, 670, { alpha: b });
+          txt(ctx, '共 556 粒', 380, 670, { size: 34, bold: true, alpha: b });
+        }
+        // 右：F₂ 统计
+        if (t > 13.6) {
+          const X = 820, BX = 1060, BW = 460;
+          txt(ctx, '孟德尔的 F₂ 统计', X, 170, { size: 32, bold: true, align: 'left', alpha: seg(t, 13.6, 14.2) });
+          KEYS.forEach((k, i) => {
+            const b = seg(t, 13.8 + i * 1.1, 14.6 + i * 1.1); if (b <= 0) return;
+            const y = 260 + i * 110;
+            phLine(ctx, k, X + 30, y, { alpha: b });
+            rect(ctx, BX, y - 28, BW * MEN[k] / MEN.YR * b, 56, { fill: PH[k].fill, color: PH[k].col, w: 3, alpha: b });
+            txt(ctx, String(MEN[k]), BX + BW * MEN[k] / MEN.YR * b + 16, y, { size: 34, bold: true, align: 'left', font: 'math', alpha: b });
+            if (t > 23.0) {
+              const rec = k === 'Yr' || k === 'yR';
+              tag(ctx, rec ? '重组类型' : '亲本类型', 1730, y, { color: rec ? C.red : C.gray, size: 26, alpha: seg(t, 23.0 + (rec ? .6 : 0), 23.8 + (rec ? .6 : 0)) });
+            }
+          });
+        }
+        if (t > 18.6) {
+          const src = '{315}:{101}:{108}:{32}';
+          fml(ctx, src, 1060, 720, { size: 48, align: 'center', show: lerp(0, fmlCount(src), seg(t, 18.6, 19.8)) });
+          fml(ctx, '\\approx 9.8:3.2:3.4:1', 1500, 720, { size: 44, align: 'center', color: C.sub, alpha: seg(t, 19.8, 20.6) });
+          tag(ctx, '接近 9 : 3 : 3 : 1', 1290, 820, { color: C.red, size: 36, alpha: seg(t, 20.6, 21.4) });
+        }
+        if (t > 23.0) hlBox(ctx, 830, 352, 970, 196, { color: C.red, w: 4, alpha: seg(t, 23.6, 24.4) });
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '每对性状单独看', dur: 26.2,
+      caps: [
+        [0.6, 5.0, '把两对性状{分开}看：先看粒色'],
+        [5.2, 9.4, `黄色 ${YEL} 粒，绿色 ${GRN} 粒`],
+        [9.6, 13.2, `黄 : 绿 ≈ {${fmtFixed(YEL / GRN, 2)} : 1}，接近 3 : 1`],
+        [13.4, 17.6, `再看粒形：圆粒 ${RND} 粒，皱粒 ${WRK} 粒`],
+        [17.8, 21.4, `圆 : 皱 ≈ {${fmtFixed(RND / WRK, 2)} : 1}，也接近 3 : 1`],
+        [21.6, 25.6, '每一对相对性状仍然遵循{分离定律}'],
+      ],
+      ev: [[0.8, 'pop'], [5.4, 'tick'], [9.8, 'ding', .6], [13.6, 'tick'], [18, 'ding', .6], [21.8, 'chime']],
+      draw(ctx, u, t) {
+        const panel = (x, title0, ta, rows, ratioS, tb) => {
+          const a = seg(t, ta, ta + .8); if (a <= 0) return;
+          card(ctx, x, 150, 800, 560, { title: title0, titleFill: C.grayL, alpha: a });
+          rows.forEach(([lab, src, keys, t0], i) => {
+            const b = seg(t, t0, t0 + .8); if (b <= 0) return;
+            const y = 290 + i * 100;
+            keys.forEach((k, m) => peaK(ctx, k, x + 60 + m * 52, y, 22, { alpha: b }));
+            txt(ctx, lab, x + 170, y, { size: 32, bold: true, align: 'left', alpha: b });
+            fml(ctx, src, x + 290, y, { size: 44, alpha: b });
+          });
+          const n1 = rows[0][4], n2 = rows[1][4];
+          const b = seg(t, rows[1][3] + .4, rows[1][3] + 1.4);
+          if (b > 0) dihyBar(ctx, x + 60, 500, 680, 64, [{ v: n1 / MEN_N, fill: rows[0][5] }, { v: n2 / MEN_N, fill: rows[1][5] }], { k: b, ticks: b >= 1 ? [0.75] : [] });
+          if (b >= 1) txt(ctx, '红色虚线：理论 3/4', x + 740, 600, { size: 26, color: C.red, align: 'right' });
+          if (t > tb) fml(ctx, ratioS, x + 400, 660, { size: 44, align: 'center', color: C.blue, alpha: seg(t, tb, tb + .8) });
+        };
+        panel(120, '粒色', .4, [
+          ['黄色', '\\c{gold}{315}+\\c{orange}{101}=416', ['YR', 'Yr'], 5.2, YEL, C.goldL],
+          ['绿色', '\\c{green}{108}+\\c{teal}{32}=140', ['yR', 'yr'], 6.6, GRN, C.greenL],
+        ], `\\text{黄}:\\text{绿}\\approx ${fmtFixed(YEL / GRN, 2)}:1`, 9.6);
+        panel(1000, '粒形', 13.4, [
+          ['圆粒', '\\c{gold}{315}+\\c{green}{108}=423', ['YR', 'yR'], 13.6, RND, C.goldL],
+          ['皱粒', '\\c{orange}{101}+\\c{teal}{32}=133', ['Yr', 'yr'], 15.0, WRK, C.tealL],
+        ], `\\text{圆}:\\text{皱}\\approx ${fmtFixed(RND / WRK, 2)}:1`, 17.8);
+        if (t > 21.6) tag(ctx, '每一对：都接近 3 : 1，遵循分离定律', 960, 800, { color: C.blue, size: 36, alpha: seg(t, 21.6, 22.4) });
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '对自由组合现象的解释', dur: 40.4,
+      caps: [
+        [0.6, 4.6, '孟德尔假设：粒色由遗传因子 {Y、y} 控制'],
+        [4.8, 8.4, '粒形由遗传因子 {R、r} 控制'],
+        [8.6, 13.0, '亲本黄圆是 YYRR，绿皱是 yyrr'],
+        [13.2, 17.4, '它们分别只产生 YR 和 yr 一种配子'],
+        [17.6, 21.8, 'F₁ 是 {YyRr}，表现为黄色圆粒'],
+        [22.0, 26.4, 'F₁ 产生配子时，{每对遗传因子彼此分离}'],
+        [26.6, 30.8, '{不同对的遗传因子自由组合}'],
+        [31.0, 35.6, 'Y 可与 R 或 r 组合，产生{四种配子}'],
+        [35.8, 39.8, '它们的数量比为 {1 : 1 : 1 : 1}'],
+      ],
+      ev: [[0.8, 'pop'], [8.8, 'tick'], [13.4, 'whoosh', .5], [17.8, 'ding', .6], [22.2, 'whoosh', .5], [26.8, 'swish', .5], [36, 'success']],
+      draw(ctx, u, t) {
+        // 开头：两对遗传因子
+        if (t < 8.6) {
+          const a = vis(t, .4, 8.6);
+          GT(ctx, 'Y', 620, 380, { size: 110, alpha: a }); GT(ctx, 'y', 820, 380, { size: 110, alpha: a });
+          txt(ctx, '黄色（显性）', 620, 490, { size: 30, bold: true, color: C.blue, alpha: a });
+          txt(ctx, '绿色（隐性）', 820, 490, { size: 30, bold: true, color: C.orange, alpha: a });
+          const b = seg(t, 4.8, 5.6) * a;
+          GT(ctx, 'R', 1100, 380, { size: 110, alpha: b }); GT(ctx, 'r', 1300, 380, { size: 110, alpha: b });
+          txt(ctx, '圆粒（显性）', 1100, 490, { size: 30, bold: true, color: C.blue, alpha: b });
+          txt(ctx, '皱粒（隐性）', 1300, 490, { size: 30, bold: true, color: C.orange, alpha: b });
+          tag(ctx, '控制粒色', 720, 250, { color: C.gold, size: 30, alpha: a });
+          tag(ctx, '控制粒形', 1200, 250, { color: C.teal, size: 30, alpha: b });
+          return;
+        }
+        schematic(ctx);
+        // 左：P → 配子 → F₁
+        const a = seg(t, 8.6, 9.4);
+        const PL = [300, 230], PR = [620, 230], GL = [300, 460], GR = [620, 460], F1 = [460, 690];
+        gen(ctx, 'P', 120, PL[1], { alpha: a });
+        cellZ(ctx, PL[0], PL[1], 'YYRR', { alpha: a }); txt(ctx, '×', 460, PL[1], { size: 52, bold: true, alpha: a }); cellZ(ctx, PR[0], PR[1], 'yyrr', { alpha: a });
+        txt(ctx, '黄色圆粒', PL[0], PL[1] + 96, { size: 28, bold: true, color: PH.YR.col, alpha: a });
+        txt(ctx, '绿色皱粒', PR[0], PR[1] + 96, { size: 28, bold: true, color: PH.yr.col, alpha: a });
+        if (t > 13.2) {
+          const b = seg(t, 13.2, 14.4);
+          gen(ctx, '配子', 120, GL[1], { size: 34, alpha: b });
+          conn(ctx, [PL[0], PL[1] + 120], [GL[0], GL[1] - 48], { alpha: b }); conn(ctx, [PR[0], PR[1] + 120], [GR[0], GR[1] - 48], { alpha: b });
+          gamZ(ctx, GL[0], GL[1], 'YR', { alpha: b }); gamZ(ctx, GR[0], GR[1], 'yr', { alpha: b });
+        }
+        if (t > 17.6) {
+          const b = seg(t, 17.6, 18.6);
+          gen(ctx, 'F₁', 120, F1[1], { alpha: b });
+          conn(ctx, [GL[0], GL[1] + 48], [F1[0] - 40, F1[1] - 54], { alpha: b }); conn(ctx, [GR[0], GR[1] + 48], [F1[0] + 40, F1[1] - 54], { alpha: b });
+          cellZ(ctx, F1[0], F1[1], 'YyRr', { alpha: b });
+          txt(ctx, '黄色圆粒', F1[0], F1[1] + 96, { size: 28, bold: true, color: PH.YR.col, alpha: b });
+          hlBox(ctx, F1[0] - 78, F1[1] - 78, 156, 156, { color: C.blue, w: 4, alpha: seg(t, 22, 22.6) });
+          if (t > 22) arrow(ctx, F1[0] + 100, F1[1], 1010, 420, { color: C.blue, w: 3, dash: [10, 8], alpha: seg(t, 22, 22.8) });
+        }
+        // 右：F₁ 形成配子（放大）
+        if (t > 21.8) {
+          const A = seg(t, 21.8, 22.6), CX = 1390, CY = 300, R = 168;
+          circle(ctx, CX, CY, R, { fill: '#FFFFFF', color: PH.YR.col, w: 5, alpha: A });
+          txt(ctx, 'F₁ 形成配子', CX, CY - R - 34, { size: 30, bold: true, color: C.sub, alpha: A });
+          txt(ctx, '粒色', CX - R - 20, CY - 55, { size: 28, bold: true, color: C.gold, align: 'right', alpha: A });
+          txt(ctx, '粒形', CX - R - 20, CY + 55, { size: 28, bold: true, color: C.teal, align: 'right', alpha: A });
+          const sp = 60 + 50 * seg(t, 22.6, 24.6);   // 每对彼此分离：左右拉开
+          const pos = { Y: [CX - sp, CY - 55], y: [CX + sp, CY - 55], R: [CX - sp, CY + 55], r: [CX + sp, CY + 55] };
+          Object.keys(pos).forEach(g => GT(ctx, g, pos[g][0], pos[g][1], { size: 64, alpha: A }));
+          if (t > 23.4) {
+            const b = seg(t, 23.4, 24.2) * vis(t, 23.4, 31);
+            line(ctx, CX, CY - R + 24, CX, CY + R - 24, { color: C.red, w: 3, dash: [10, 8], alpha: b });
+            label(ctx, '彼此分离', CX, CY, { size: 28, bold: true, color: C.red, alpha: b });
+          }
+          // 四种配子：字母从细胞里飞出组合
+          const GX = [1030, 1270, 1510, 1750], GY = 660;
+          KEYS.forEach((g, i) => {
+            const t0 = 26.8 + i * 1.6, k = seg(t, t0, t0 + 1.2); if (k <= 0) return;
+            const hlNow = t > 31 && t < 35.6 && g[0] === 'Y';
+            conn(ctx, [CX + (GX[i] - CX) * 0.22, CY + R - 10], [GX[i], GY - 60], { alpha: k, color: hlNow ? C.red : C.sub, w: hlNow ? 5 : 3 });
+            gamZ(ctx, GX[i], GY, null, { r: 56, alpha: k });
+            if (k >= 1) { GT(ctx, g, GX[i], GY, { size: 44 }); return; }
+            const l1 = lerp2(pos[g[0]], [GX[i] - 14, GY], easeIO(k)), l2 = lerp2(pos[g[1]], [GX[i] + 14, GY], easeIO(k));
+            GT(ctx, g[0], l1[0], l1[1], { size: 44 }); GT(ctx, g[1], l2[0], l2[1], { size: 44 });
+          });
+          if (t > 26.6 && t < 31) label(ctx, '不同对：自由组合', CX, 520, { size: 30, bold: true, color: C.purple, alpha: vis(t, 26.6, 31) });
+          if (t > 31) tag(ctx, '四种配子', CX, 520, { color: C.purple, size: 30, alpha: seg(t, 31, 31.8) });
+          if (t > 35.8) {
+            const b = seg(t, 35.8, 36.6);
+            GX.forEach(x => txt(ctx, '1/4', x, GY + 86, { size: 30, color: C.sub, font: 'math', alpha: b }));
+            const src = swcGtFml('YR') + ':' + swcGtFml('Yr') + ':' + swcGtFml('yR') + ':' + swcGtFml('yr') + '=1:1:1:1';
+            fml(ctx, src, CX, 840, { size: 48, align: 'center', alpha: seg(t, 36.4, 37.4) });
+          }
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '棋盘格', dur: 35.6,
+      caps: [
+        [0.6, 4.6, '受精时，雌雄配子{随机结合}'],
+        [4.8, 9.0, '4 种雌配子 × 4 种雄配子，{16} 种结合方式'],
+        [9.2, 13.2, '每一格出现的机会相等，各占 1/16'],
+        [13.4, 17.4, `数一数，F₂ 共有 {${F2.geno.length}} 种基因型`],
+        [17.6, 22.0, `按表型着色：黄圆 ${F2_PH.YR} 格、黄皱 ${F2_PH.Yr} 格`],
+        [22.2, 26.0, `绿圆 ${F2_PH.yR} 格、绿皱 ${F2_PH.yr} 格`],
+        [26.2, 30.4, '表型比 黄圆:黄皱:绿圆:绿皱 = {9:3:3:1}'],
+        [30.6, 35.0, '这正是 (3:1)×(3:1) 展开的结果'],
+      ],
+      ev: [[0.8, 'pop'], [5, 'tick'], [9.4, 'tick'], [13.6, 'tick'], [17.8, 'pop'], [22.4, 'pop'], [26.4, 'ding'], [30.8, 'chime']],
+      draw(ctx, u, t) {
+        const PX = 150, PY = 180, CS = 124;
+        const a = seg(t, .4, 1.2);
+        const kFill = lerp(0, 16, seg(t, 4.8, 9.0, easeOut));
+        const groupT = [17.6, 19.8, 22.2, 24.1, 26.2];
+        let gi = -1; for (let i = 0; i < 4; i++) if (t >= groupT[i] && t < groupT[i + 1]) gi = i;
+        const base = { gm: F2.gm, gf: F2.gf, cell: CS, k: kFill, alpha: a, size: 34, probs: t > 9.2 ? true : false };
+        dihyPunnett(ctx, PX, PY, Object.assign({ fill: false }, base));
+        const cf = seg(t, 17.6, 18.4);
+        if (cf > 0) dihyPunnett(ctx, PX, PY, Object.assign({}, base, { alpha: a * cf, style: PSTYLE, icon: cellIcon, hl: gi >= 0 ? CELLS_OF(KEYS[gi]) : [], hlColor: gi >= 0 ? PH[KEYS[gi]].col : C.red, dimOthers: gi >= 0 }));
+        if (t > 9.2 && t < 13.4) txt(ctx, '每格各占 1/16', PX + CS * 3, PY + CS * 5 + 40, { size: 30, bold: true, color: C.purple, alpha: vis(t, 9.2, 13.4) });
+        // 右：按表型分组的基因型
+        const X = 870;
+        if (t > 13.4) txt(ctx, `${F2.geno.length} 种基因型（按表型分组）`, X, 190, { size: 32, bold: true, align: 'left', alpha: seg(t, 13.4, 14) });
+        F2_GROUPS.forEach((grp, i) => {
+          const b = seg(t, 13.6 + i * .8, 14.4 + i * .8); if (b <= 0) return;
+          const k = KEYS[i], y = 290 + i * 120;
+          const src = grp.map(g => (g.n > 1 ? g.n + '\\,' : '') + g.gt).join('+');
+          fml(ctx, src, X + 250, y, { size: 38, alpha: b });
+          const c = seg(t, groupT[i], groupT[i] + .6);
+          if (c > 0) {
+            peaK(ctx, k, X + 30, y, 26, { alpha: c });
+            txt(ctx, PH[k].s, X + 70, y, { size: 32, bold: true, color: PH[k].col, align: 'left', alpha: c });
+            txt(ctx, `${F2_PH[k]} 格`, 1850, y, { size: 34, bold: true, color: PH[k].col, align: 'right', alpha: c });
+            if (gi === i) hlBox(ctx, X - 10, y - 46, 1000, 92, { color: PH[k].col, w: 4 });
+          }
+        });
+        if (t > 26.2) {
+          const src = '{\\text{黄圆}}:{\\text{黄皱}}:{\\text{绿圆}}:{\\text{绿皱}}={9}:{3}:{3}:{1}';
+          fml(ctx, src, 1360, 790, { size: 44, align: 'center', show: lerp(0, fmlCount(src), seg(t, 26.2, 28.6)) });
+        }
+        if (t > 30.6) txt(ctx, '（3 黄 : 1 绿）×（3 圆 : 1 皱）＝ 9 黄圆 : 3 黄皱 : 3 绿圆 : 1 绿皱', 1360, 870, { size: 28, color: C.sub, alpha: seg(t, 30.6, 31.4) });
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '随机模拟 F₁ 自交', dur: 30.4,
+      caps: [
+        [0.6, 4.4, '用电脑随机模拟 F₁ 自交'],
+        [4.6, 8.8, '每粒种子：随机抽一个雌配子、一个雄配子'],
+        [9.0, 12.8, `前 16 粒：${cnt4(SIM.at[16])}，粒数还太少`],
+        [13.0, 16.8, '模拟到 556 粒，和孟德尔的粒数相同'],
+        [17.0, 21.0, `得到 ${cnt4(SIM.at[MEN_N])}`],
+        [21.2, 25.4, `10000 粒：${KEYS.map(k => SIM.at[10000][k]).join(':')}`],
+        [25.6, 29.8, '粒数越多，越接近 {9 : 3 : 3 : 1}'],
+      ],
+      ev: [[0.8, 'pop'], [9.2, 'tick'], [13.2, 'whoosh', .4], [17.2, 'tick'], [21.4, 'tick'], [25.8, 'ding']],
+      draw(ctx, u, t) {
+        note(ctx, '随机种子 1（未挑选）');
+        const a = seg(t, .4, 1.2);
+        // 图例
+        KEYS.forEach((k, i) => { seedDot(ctx, 140 + i * 210, 170, k, { alpha: a }); txt(ctx, PH[k].s, 162 + i * 210, 170, { size: 28, bold: true, align: 'left', color: PH[k].col, alpha: a }); });
+        txt(ctx, '圆点＝圆粒　方块＝皱粒', 140, 860, { size: 26, color: C.sub, align: 'left', alpha: a });
+        // 点阵：28 列 × 20 行
+        const n = t < 9.0 ? 0 : t < 13.0 ? Math.floor(lerp(0, 16, segL(t, 9.0, 10.4))) : Math.floor(lerp(16, MEN_N, segL(t, 13.0, 16.6)));
+        for (let i = 0; i < n; i++) seedDot(ctx, 140 + (i % 28) * 30.5, 236 + Math.floor(i / 28) * 30.5, SIM.seq[i]);
+        if (t > 4.6 && t < 9.0) {
+          const b = vis(t, 4.6, 9.0);
+          rect(ctx, 200, 380, 700, 230, { fill: '#FFFFFF', color: C.purple, w: 3, r: 14, alpha: b });
+          txt(ctx, '雌配子：四种各 1/4，随机抽 1 个', 550, 450, { size: 30, alpha: b });
+          txt(ctx, '雄配子：四种各 1/4，随机抽 1 个', 550, 540, { size: 30, alpha: b });
+        }
+        if (t > 9.0) readout(ctx, '已模拟', `${n} 粒`, 640, 860, { minW: 300, size: 28 });
+        // 右：比例条
+        const X0 = 1170, BW = 600, BH = 54;
+        const rows = [
+          [`n = 16`, SIM.at[16], 9.2],
+          [`n = 100`, SIM.at[100], 14.6],
+          [`n = 556`, SIM.at[MEN_N], 17.0],
+          ['孟德尔', Object.assign({ n: MEN_N }, MEN), 19.0],
+          [`n = 10000`, SIM.at[10000], 21.2],
+        ];
+        if (t > 9.2) {
+          const b = seg(t, 9.2, 10);
+          txt(ctx, '四种表型所占比例', X0, 150, { size: 30, bold: true, align: 'left', alpha: b });
+          txt(ctx, '红色虚线：理论 9/16、12/16、15/16', X0 + BW, 870, { size: 26, color: C.red, align: 'right', alpha: b });
+        }
+        rows.forEach(([lab, s, t0], i) => {
+          const b = seg(t, t0, t0 + .9); if (b <= 0) return;
+          const y = 200 + i * 128;
+          txt(ctx, lab, X0 - 20, y + BH / 2, { size: 28, align: 'right', bold: lab === '孟德尔', font: lab === '孟德尔' ? 'sans' : 'math', alpha: b });
+          dihyBar(ctx, X0, y, BW, BH, barParts(s), { k: b, ticks: b >= 1 ? TICKS16 : [] });
+          txt(ctx, cnt4(s), X0 + BW / 2, y + BH + 28, { size: 28, bold: true, font: 'math', color: lab === '孟德尔' ? C.purple : C.ink, alpha: b });
+        });
+        if (t > 25.6) hlBox(ctx, X0 - 6, 200 + 4 * 128 - 8, BW + 12, BH + 16, { color: C.red, w: 4 + 2 * pulse(t, 25.6, 30, 1) });
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '测交验证', dur: 28.4,
+      caps: [
+        [0.6, 4.6, '这个解释对不对？孟德尔用{测交}来检验'],
+        [4.8, 8.8, 'F₁ YyRr 与绿色皱粒 yyrr 杂交'],
+        [9.0, 13.4, 'yyrr 只产生一种配子 {yr}'],
+        [13.6, 18.4, '预期：后代有四种表型，比例 {1:1:1:1}'],
+        [18.6, 23.2, '孟德尔实验（F₁ 作母本）：31:27:26:26'],
+        [23.4, 27.8, '接近 1:1:1:1，解释得到了验证'],
+      ],
+      ev: [[0.8, 'pop'], [5, 'tick'], [9.2, 'tick'], [13.8, 'whoosh', .4], [18.8, 'tick'], [23.6, 'success']],
+      draw(ctx, u, t) {
+        const a = seg(t, 4.8, 5.6);
+        if (t < 4.8) { title(ctx, '解释 → 要检验', 960, 440, { size: 64, color: C.purple, alpha: vis(t, .4, 4.8) }); return; }
+        const P1 = [380, 200], P2 = [760, 200];
+        txt(ctx, '测交', 130, P1[1], { size: 34, bold: true, alpha: a });
+        cellZ(ctx, P1[0], P1[1], 'YyRr', { r: 62, alpha: a }); txt(ctx, '×', 570, P1[1], { size: 48, bold: true, alpha: a }); cellZ(ctx, P2[0], P2[1], 'yyrr', { r: 62, alpha: a });
+        txt(ctx, '黄色圆粒（F₁）', P1[0], 296, { size: 26, bold: true, color: PH.YR.col, alpha: a });
+        txt(ctx, '绿色皱粒', P2[0], 296, { size: 26, bold: true, color: PH.yr.col, alpha: a });
+        const GX = [200, 320, 440, 560], GY = 420, OX = [200, 400, 600, 800], OY = 590;
+        if (t > 9.0) {
+          const b = seg(t, 9.0, 10);
+          txt(ctx, '配子', 100, GY, { size: 30, bold: true, alpha: b });
+          GX.forEach((x, i) => { conn(ctx, [P1[0], P1[1] + 118], [x, GY - 44], { alpha: b }); gamZ(ctx, x, GY, KEYS[i], { r: 44, size: 36, alpha: b }); });
+          const c = seg(t, 9.6, 10.4);
+          conn(ctx, [P2[0], P2[1] + 118], [800, GY - 44], { alpha: c }); gamZ(ctx, 800, GY, 'yr', { r: 44, size: 36, alpha: c });
+          if (t < 13.6) hlBox(ctx, 744, GY - 56, 112, 112, { color: C.red, w: 4, alpha: vis(t, 10.4, 13.6) });
+        }
+        if (t > 13.6) {
+          const b = seg(t, 13.6, 14.6);
+          txt(ctx, '后代', 100, OY, { size: 30, bold: true, alpha: b });
+          KEYS.forEach((k, i) => {
+            const g = dihyZygote(k, 'yr');
+            conn(ctx, [GX[i], GY + 44], [OX[i], OY - 58], { alpha: b * .8 });
+            conn(ctx, [800, GY + 44], [OX[i], OY - 58], { alpha: b * .35, dash: [6, 6] });
+            cellZ(ctx, OX[i], OY, g, { r: 56, size: 34, alpha: b });
+            peaK(ctx, k, OX[i], OY + 100, 24, { alpha: b });
+            txt(ctx, PH[k].s, OX[i], OY + 150, { size: 28, bold: true, color: PH[k].col, alpha: b });
+          });
+          tag(ctx, '预期 1 : 1 : 1 : 1', 500, 830, { color: C.purple, size: 32, alpha: seg(t, 15.4, 16.2) });
+        }
+        // 右：孟德尔数据 + 模拟
+        if (t > 18.6) {
+          const X = 1000, BX = 1240, BW = 360;
+          txt(ctx, '孟德尔的测交实验（F₁ 作母本）', X, 170, { size: 30, bold: true, align: 'left', alpha: seg(t, 18.6, 19.2) });
+          KEYS.forEach((k, i) => {
+            const b = seg(t, 18.8 + i * .6, 19.6 + i * .6); if (b <= 0) return;
+            const y = 260 + i * 92;
+            phLine(ctx, k, X + 30, y, { alpha: b, r: 24 });
+            rect(ctx, BX, y - 26, BW * MEN_TC[k] / 31 * b, 52, { fill: PH[k].fill, color: PH[k].col, w: 3, alpha: b });
+            txt(ctx, String(MEN_TC[k]), BX + BW * MEN_TC[k] / 31 * b + 16, y, { size: 32, bold: true, align: 'left', font: 'math', alpha: b });
+          });
+          fml(ctx, '31:27:26:26\\approx 1:1:1:1', 1400, 650, { size: 46, align: 'center', alpha: seg(t, 23.4, 24.2) });
+        }
+        if (t > 23.4) {
+          const b = seg(t, 24.4, 25.4);
+          txt(ctx, `模拟 1000 粒（rng(2)，未挑选）：${cnt4(TC)}`, 1400, 740, { size: 26, color: C.sub, alpha: b });
+          dihyBar(ctx, 1100, 776, 600, 44, barParts(TC), { k: b, ticks: b >= 1 ? [.25, .5, .75] : [] });
+        }
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '自由组合定律', dur: 31,
+      caps: [
+        [0.6, 3.8, '{自由组合定律}可以这样表述'],
+        [4.0, 8.4, '控制不同性状的遗传因子的分离和组合'],
+        [8.6, 11.6, '是{互不干扰}的'],
+        [11.8, 16.0, '在形成配子时，决定同一性状的'],
+        [16.2, 19.8, '成对的遗传因子{彼此分离}'],
+        [20.0, 24.4, '决定不同性状的遗传因子{自由组合}'],
+        [24.6, 30.4, '后面会学到：这两对等位基因位于{两对同源染色体}上'],
+      ],
+      ev: [[0.8, 'chime'], [8.8, 'tick'], [16.4, 'whoosh', .5], [20.2, 'swish', .5], [24.8, 'ding']],
+      draw(ctx, u, t) {
+        card(ctx, 90, 140, 1060, 560, { title: '基因的自由组合定律', titleFill: C.blueL, alpha: seg(t, .4, 1.2) });
+        const L = [
+          ['控制不同性状的遗传因子的分离和组合', 4.0, C.blue],
+          ['是{互不干扰}的；', 8.6, C.blue],
+          ['在形成配子时，决定同一性状的', 11.8, C.orange],
+          ['成对的遗传因子{彼此分离}，', 16.2, C.orange],
+          ['决定不同性状的遗传因子{自由组合}。', 20.0, C.purple],
+        ];
+        L.forEach(([s, t0, col], i) => { const b = seg(t, t0, t0 + .8); if (b > 0) rich(ctx, s, 130, 270 + i * 84, { size: 38, align: 'left', alpha: b, hl: col }); });
+        // 右：F₁ 的配子（与定律一一对应）
+        if (t < 24.6) {
+          const A = seg(t, 4.0, 4.8) * vis(t, 0, 24.6), CX = 1530;
+          cellZ(ctx, CX, 270, 'YyRr', { r: 78, size: 46, alpha: A });
+          txt(ctx, 'F₁', CX - 120, 270, { size: 40, bold: true, align: 'right', alpha: A });
+          const GX = [1260, 1440, 1620, 1800];
+          KEYS.forEach((g, i) => { conn(ctx, [CX, 350], [GX[i], 520], { alpha: A }); gamZ(ctx, GX[i], 570, g, { r: 50, alpha: A }); });
+          if (t > 16.2) label(ctx, '每对彼此分离', CX, 430, { size: 28, bold: true, color: C.orange, alpha: seg(t, 16.2, 17) });
+          if (t > 20) txt(ctx, '不同对自由组合 → 四种配子 1 : 1 : 1 : 1', CX, 680, { size: 28, bold: true, color: C.purple, alpha: seg(t, 20, 20.8) });
+          return;
+        }
+        // 适用条件：两对等位基因位于两对同源染色体上
+        const b = seg(t, 24.6, 25.6);
+        schematic(ctx);
+        rect(ctx, 90, 740, 1060, 140, { fill: C.purpleL, color: C.purple, w: 3, r: 14, alpha: b });
+        txt(ctx, '适用条件（第 2 章还会学到）', 120, 780, { size: 28, bold: true, color: C.purple, align: 'left', alpha: b });
+        txt(ctx, '两对等位基因分别位于两对同源染色体上', 120, 838, { size: 34, bold: true, align: 'left', alpha: b });
+        swcChromPair(ctx, 1380, 400, { len: 280, w: 34, at: 0.3, genes: ['Y', 'y'], size: 48, alpha: b });
+        swcChromPair(ctx, 1700, 400, { len: 280, w: 34, at: 0.62, genes: ['R', 'r'], size: 48, alpha: b });
+        txt(ctx, '一对同源染色体', 1380, 590, { size: 28, color: C.sub, alpha: b });
+        txt(ctx, '另一对同源染色体', 1700, 590, { size: 28, color: C.sub, alpha: b });
+        const c = seg(t, 26.4, 27.2);
+        fml(ctx, swcGtFml('Y') + '\\text{ 与 }' + swcGtFml('y') + '\\text{：等位基因}', 1540, 670, { size: 34, align: 'center', alpha: c });
+        fml(ctx, swcGtFml('Y') + '\\text{ 与 }' + swcGtFml('R') + '\\text{：非同源染色体上的非等位基因}', 1540, 740, { size: 34, align: 'center', alpha: seg(t, 27.6, 28.4) });
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 35,
+      caps: [
+        [0.6, 5.0, '错误一：9:3:3:1 里的「3」只是一种基因型？'],
+        [5.2, 10.6, '黄皱 3 份＝1 份 YYrr＋2 份 Yyrr'],
+        [10.8, 15.0, '错误二：F₁ 产生的配子比是 9:3:3:1？'],
+        [15.2, 19.8, '配子是 {1:1:1:1}，9:3:3:1 是 F₂ 表型比'],
+        [20.0, 24.4, '错误三（拓展）：重组类型一定占 6/16？'],
+        [24.6, 29.0, '若亲本换成黄皱 YYrr × 绿圆 yyRR'],
+        [29.2, 34.4, '重组类型变成黄圆和绿皱，占 {10/16}'],
+      ],
+      ev: [[0.8, 'pop'], [5.4, 'tick'], [11, 'pop'], [15.4, 'tick'], [20.2, 'pop'], [24.8, 'tick'], [29.4, 'ding']],
+      draw(ctx, u, t) {
+        if (t < 10.8) {
+          const A = vis(t, 0, 10.8);
+          errTag(ctx, '错误一', { alpha: A });
+          txt(ctx, '9 : 3 : 3 : 1 里的「3」只是一种基因型？', 960, 210, { size: 44, bold: true, alpha: A });
+          [['Yr', 520, F2_GROUPS[1]], ['yR', 1400, F2_GROUPS[2]]].forEach(([k, cx, grp], m) => {
+            const b = seg(t, 5.2 + m * 2.4, 6 + m * 2.4) * A; if (b <= 0) return;
+            const list = []; grp.forEach(g => { for (let q = 0; q < g.n; q++) list.push(g.gt); });
+            phLine(ctx, k, cx - 90, 330, { alpha: b });
+            list.forEach((g, q) => cellZ(ctx, cx - 170 + q * 170, 480, g, { r: 66, size: 38, alpha: b }));
+            const src = `${F2_PH[k]}=` + grp.map(g => (g.n > 1 ? g.n + '\\,' : '1\\,') + swcGtFml(g.gt)).join('+');
+            fml(ctx, src, cx, 640, { size: 46, align: 'center', alpha: b });
+          });
+          if (t > 8) tag(ctx, '每个「3」都含两种基因型（1 份纯合子 + 2 份杂合子）', 960, 790, { color: C.blue, size: 32, alpha: seg(t, 8.4, 9.2) * A });
+          return;
+        }
+        if (t < 20.0) {
+          const A = vis(t, 10.8, 20.0);
+          errTag(ctx, '错误二', { alpha: A });
+          txt(ctx, 'F₁ 产生的配子比是 9 : 3 : 3 : 1？', 960, 210, { size: 44, bold: true, alpha: A });
+          const b = seg(t, 15.2, 16) * A;
+          card(ctx, 140, 300, 780, 470, { title: 'F₁（YyRr）产生的配子', titleFill: C.purpleL, alpha: b });
+          KEYS.forEach((g, i) => gamZ(ctx, 260 + i * 180, 480, g, { r: 54, alpha: b }));
+          fml(ctx, '1:1:1:1', 530, 660, { size: 56, align: 'center', color: C.purple, alpha: b });
+          const c = seg(t, 16.8, 17.6) * A;
+          card(ctx, 1000, 300, 780, 470, { title: 'F₂ 的表型', titleFill: C.goldL, alpha: c });
+          KEYS.forEach((k, i) => { peaK(ctx, k, 1120 + i * 180, 470, 40, { alpha: c }); txt(ctx, PH[k].s, 1120 + i * 180, 550, { size: 28, bold: true, color: PH[k].col, alpha: c }); });
+          fml(ctx, '9:3:3:1', 1390, 660, { size: 56, align: 'center', color: C.gold, alpha: c });
+          if (t > 11.6) okMark(ctx, 1640, 210, false, { r: 26, alpha: A * seg(t, 11.6, 12.2) * (1 - b) });
+          return;
+        }
+        const A = seg(t, 20.0, 20.8);
+        errTag(ctx, '错误三', { alpha: A });
+        tag(ctx, '拓展', 330, 140, { color: C.purple, size: 30, alpha: A });
+        txt(ctx, '重组类型（与亲本不同的表型）一定占 6/16？', 960, 210, { size: 42, bold: true, alpha: A });
+        const rowsP = [
+          { y: 400, pk: ['YR', 'yr'], t0: 20.4, lab: '亲本 黄圆 × 绿皱' },
+          { y: 650, pk: ['Yr', 'yR'], t0: 24.6, lab: '亲本 黄皱 × 绿圆' },
+        ];
+        rowsP.forEach((R, ri) => {
+          const b = seg(t, R.t0, R.t0 + .8); if (b <= 0) return;
+          txt(ctx, R.lab, 150, R.y - 92, { size: 30, bold: true, align: 'left', alpha: b });
+          txt(ctx, 'F₂ 仍是 9 : 3 : 3 : 1', 520, R.y - 92, { size: 28, color: C.sub, align: 'left', alpha: b });
+          let rec = 0;
+          KEYS.forEach((k, i) => {
+            const x = 240 + i * 250, isRec = !R.pk.includes(k);
+            if (isRec) rec += F2_PH[k];
+            rect(ctx, x - 105, R.y - 55, 210, 110, { fill: PH[k].fill, color: PH[k].col, w: 3, r: 12, alpha: b });
+            peaK(ctx, k, x - 55, R.y, 26, { alpha: b });
+            txt(ctx, PH[k].s, x + 30, R.y - 18, { size: 28, bold: true, color: PH[k].col, alpha: b });
+            txt(ctx, `${F2_PH[k]}/16`, x + 30, R.y + 22, { size: 28, font: 'math', alpha: b });
+            const showRec = ri === 0 ? seg(t, 21.4, 22.2) : seg(t, 29.2, 30);
+            if (isRec && showRec > 0) { hlBox(ctx, x - 112, R.y - 62, 224, 124, { color: C.red, w: 5, alpha: showRec }); txt(ctx, '重组', x, R.y + 86, { size: 26, bold: true, color: C.red, alpha: showRec }); }
+          });
+          const showF = ri === 0 ? seg(t, 22.2, 23) : seg(t, 30, 30.8);
+          fml(ctx, `\\text{重组类型}=\\frac{${rec}}{16}`, 1440, R.y, { size: 46, align: 'center', color: ri ? C.red : C.ink, alpha: showF });
+          if (ri === 1 && t > 24.6) fml(ctx, swcGtFml('YYrr') + '\\times ' + swcGtFml('yyRR'), 1440, R.y - 92, { size: 40, align: 'center', alpha: b });
+          if (ri === 0) fml(ctx, swcGtFml('YYRR') + '\\times ' + swcGtFml('yyrr'), 1440, R.y - 92, { size: 40, align: 'center', alpha: b });
+        });
+      },
+    },
+    /* 10 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 18,
+      caps: [
+        [0.6, 4.8, '每对遗传因子彼此分离，不同对的{自由组合}'],
+        [5.0, 9.0, 'YyRr 产生四种配子 {1:1:1:1}'],
+        [9.2, 13.4, 'F₂：16 种结合，9 种基因型，4 种表型'],
+        [13.6, 17.6, '表型 9:3:3:1，测交 1:1:1:1'],
+      ],
+      ev: [[0.8, 'chime'], [13.8, 'success']],
+      draw(ctx, u, t) {
+        title(ctx, '基因的自由组合定律', 960, 170, { size: 64, color: C.blue, alpha: seg(t, .3, 1) });
+        const rows = [
+          ['同一对彼此分离，不同对的遗传因子{自由组合}', 0.6, C.purple],
+          ['F₁ 产生四种配子，比例 {1 : 1 : 1 : 1}', 5.0, C.purple],
+          ['F₂：16 种结合方式，{9} 种基因型，{4} 种表型', 9.2, C.blue],
+          ['F₂ 表型比 {9 : 3 : 3 : 1}；测交 {1 : 1 : 1 : 1}', 13.6, C.green],
+        ];
+        rows.forEach(([s, t0, col], i) => {
+          const b = seg(t, t0, t0 + .8); if (b <= 0) return;
+          const y = 310 + i * 130;
+          circle(ctx, 300, y, 30, { fill: col, color: col, w: 3, alpha: b });
+          txt(ctx, String(i + 1), 300, y + 1, { size: 32, bold: true, color: '#FFFFFF', alpha: b });
+          rich(ctx, s, 360, y, { size: 40, align: 'left', hl: col, alpha: b });
+        });
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: '两对基因杂交模拟器', hint: '选雌、雄亲本每一对的基因组成，看配子、棋盘格和理论比例；点按钮随机产生后代，看真实频率（红色虚线＝理论值）',
+    controls: [
+      { key: 'm1', label: '雌·粒色', type: 'select', value: 'Yy', reset: true, options: [['YY', 'YY'], ['Yy', 'Yy'], ['yy', 'yy']] },
+      { key: 'm2', label: '雌·粒形', type: 'select', value: 'Rr', reset: true, options: [['RR', 'RR'], ['Rr', 'Rr'], ['rr', 'rr']] },
+      { key: 'f1', label: '雄·粒色', type: 'select', value: 'Yy', reset: true, options: [['YY', 'YY'], ['Yy', 'Yy'], ['yy', 'yy']] },
+      { key: 'f2', label: '雄·粒形', type: 'select', value: 'Rr', reset: true, options: [['RR', 'RR'], ['Rr', 'Rr'], ['rr', 'rr']] },
+      { key: 'seed', label: '随机种子', min: 1, max: 99, step: 1, value: 1, reset: true, fmt: v => String(v) },
+    ],
+    buttons: [
+      { label: '随机产生 100 个后代', action(P, S) { sbBreed(P, S, 100); return S; } },
+      { label: '再产生 1000 个', action(P, S) { sbBreed(P, S, 1000); return S; } },
+    ],
+    init(P) { return { r: rng(P.seed), n: 0, c: { YR: 0, Yr: 0, yR: 0, yr: 0 }, last: [] }; },
+    draw(ctx, P, S) {
+      const m = P.m1 + P.m2, f = P.f1 + P.f2, cr = dihyCross(m, f);
+      // 左上：亲本
+      txt(ctx, '雌', 120, 130, { size: 30, color: C.sub, bold: true });
+      GT(ctx, m, 230, 130, { size: 50 });
+      txt(ctx, '×', 350, 130, { size: 44, bold: true });
+      GT(ctx, f, 470, 130, { size: 50 });
+      txt(ctx, '雄', 580, 130, { size: 30, color: C.sub, bold: true });
+      peaK(ctx, dihyPheno(m), 650, 130, 22); txt(ctx, PH[dihyPheno(m)].s, 682, 130, { size: 28, bold: true, align: 'left', color: PH[dihyPheno(m)].col });
+      peaK(ctx, dihyPheno(f), 790, 130, 22); txt(ctx, PH[dihyPheno(f)].s, 822, 130, { size: 28, bold: true, align: 'left', color: PH[dihyPheno(f)].col });
+      // 配子
+      const gl = (gs, y, who) => {
+        txt(ctx, who + '配子：', 90, y, { size: 28, bold: true, align: 'left' });
+        fml(ctx, gs.map(swcGtFml).join('\\quad '), 250, y, { size: 38 });
+        txt(ctx, gs.length === 1 ? '（只有 1 种）' : `（${gs.length} 种，各 1/${gs.length}）`, 250 + fmlW(ctx, gs.join('\\quad '), 38) + 20, y, { size: 26, color: C.sub, align: 'left' });
+      };
+      gl(cr.gm, 205, '雌'); gl(cr.gf, 265, '雄');
+      // 棋盘格（大小随配子种类变化）
+      const nMax = Math.max(cr.gm.length, cr.gf.length), cs = Math.min(130, Math.floor(520 / (nMax + 1)));
+      dihyPunnett(ctx, 150, 360, { gm: cr.gm, gf: cr.gf, cell: cs, size: cs >= 100 ? 30 : 34, headSize: 32, style: PSTYLE, icon: cs >= 100 ? cellIcon : null, titleSize: 26 });
+      // 右：理论与统计
+      const X = 900, BX = 1100, BW = 520, BH = 48;
+      const present = cr.pheno.map(p => p.key), rat = dihyRatio(cr.pheno.map(p => p.n));
+      txt(ctx, `理论：${cr.total} 种结合方式，${cr.geno.length} 种基因型，${cr.pheno.length} 种表型`, X, 360, { size: 28, bold: true, align: 'left' });
+      txt(ctx, '表型比 ' + present.map(k => PH[k].s).join(' : ') + ' = ' + rat.join(' : '), X, 410, { size: 28, align: 'left', color: C.blue, bold: true });
+      KEYS.forEach((k, i) => {
+        const y = 470 + i * 78, th = (cr.pheno.find(p => p.key === k) || { n: 0 }).n / cr.total, f0 = S.n ? S.c[k] / S.n : 0;
+        peaK(ctx, k, X + 24, y + BH / 2, 20);
+        txt(ctx, PH[k].s, X + 56, y + BH / 2, { size: 28, bold: true, align: 'left', color: PH[k].col });
+        rect(ctx, BX, y, BW, BH, { fill: '#FFFFFF', color: C.gray, w: 2 });
+        if (f0 > 0) rect(ctx, BX, y, BW * f0, BH, { fill: PH[k].fill, color: PH[k].col, w: 3 });
+        line(ctx, BX + BW * th, y - 10, BX + BW * th, y + BH + 10, { color: C.red, w: 3, dash: [8, 6] });
+        txt(ctx, `${S.c[k]}（${S.n ? fmtFixed(f0 * 100, 1) : '0.0'}%）`, BX + BW + 18, y + BH / 2, { size: 26, bold: true, align: 'left', font: 'math' });
+      });
+      readout(ctx, '已产生后代', String(S.n), X, 810, { minW: 360, size: 28 });
+      if (S.n === 0) txt(ctx, '点「随机产生 100 个后代」开始', X + 400, 810, { size: 28, bold: true, color: C.teal, align: 'left' });
+      else {
+        txt(ctx, '最近 10 个：', X + 400, 770, { size: 26, color: C.sub, align: 'left' });
+        S.last.forEach((g, i) => fml(ctx, swcGtFml(g), X + 450 + (i % 5) * 112, 820 + Math.floor(i / 5) * 46, { size: 30, align: 'center' }));
+      }
+    },
+  },
+};
+function sbBreed(P, S, k) {
+  const m = P.m1 + P.m2, f = P.f1 + P.f2;
+  for (let i = 0; i < k && S.n < 100000; i++) {
+    const g = dihySample(m, f, S.r); S.c[dihyPheno(g)]++; S.n++;
+    S.last.push(g); if (S.last.length > 10) S.last.shift();
+  }
+}
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

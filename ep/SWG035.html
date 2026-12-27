@@ -1,0 +1,672 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>基因突变 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG035 基因突变（高中生物学 · 必修 2《遗传与进化》）
+ * 结构：问题引入（镰状红细胞）→ 追根溯源（红细胞→氨基酸→mRNA→DNA）→ 基因突变的概念（替换、增添、缺失）
+ *       → 对蛋白质的影响（逐个密码子真翻译）→ 原因 → 特点 → 能否遗传与意义 → 常见错误 → 小结
+ * 数字：密码子按 CODON_TABLE（90-SWG009，标准遗传密码表，内置自检）查出；突变用 mutApply（90-SWG035）真做，
+ *       翻译用 mutRead / mutCompare 真读。镰状细胞贫血片段为人类 β 珠蛋白基因第 5–7 个密码子（CCT GAG GAG，第 6 个 GAG→GTG）。
+ *       第 4 段的「基因」是自编序列（原创）。 */
+
+/* ---------- 预计算 ---------- */
+// 镰状细胞贫血：β 链第 5–7 位（脯氨酸、谷氨酸、谷氨酸），编码链 DNA
+const M35_HB = 'CCTGAGGAG', M35_HBS = mutApply(M35_HB, { type: 'sub', pos: 4, base: 'T' });
+const M35_HBR = M35_HB.replace(/T/g, 'U'), M35_HBSR = M35_HBS.replace(/T/g, 'U');
+const M35_HBA = mutRead(M35_HBR).list, M35_HBSA = mutRead(M35_HBSR).list;
+(function m35Check() {
+  if (M35_HBS !== 'CCTGTGGAG') throw new Error('镰状突变序列错');
+  if (M35_HBA.map(x => x.name).join() !== '脯氨酸,谷氨酸,谷氨酸') throw new Error('正常 β 链片段错');
+  if (M35_HBSA.map(x => x.name).join() !== '脯氨酸,缬氨酸,谷氨酸') throw new Error('镰状 β 链片段错');
+})();
+
+// 第 3 段：概念示意用的 12 个碱基对
+const M35_S3 = 'GCTCAGTGGAAA';
+const M35_S3V = [
+  { tag: '原来', col: C.gray, seq: M35_S3, hl: [], note: '' },
+  { tag: '替换', col: C.blue, seq: mutApply(M35_S3, { type: 'sub', pos: 4, base: 'G' }), hl: [4], note: 'A–T 换成 G–C：碱基对数目不变' },
+  { tag: '增添', col: C.green, seq: mutApply(M35_S3, { type: 'ins', pos: 6, base: 'T' }), hl: [6], note: '多了一对 T–A：碱基对数目 +1' },
+  { tag: '缺失', col: C.orange, seq: mutApply(M35_S3, { type: 'del', pos: 6 }), hl: [], del: 6, note: '少了一对 T–A：碱基对数目 −1' },
+];
+
+// 第 4 段：自编基因（编码链），8 个氨基酸 + 终止密码子
+const M35_G = 'ATGGCTCAGTGGAAACTTGGCCGTTAA';
+const M35_R = s => s.replace(/T/g, 'U');
+const M35_MUT = [
+  { tag: '原来', col: C.gray, m: null },
+  { tag: '替换', col: C.blue, m: { type: 'sub', pos: 13, base: 'G' } },
+  { tag: '增添', col: C.green, m: { type: 'ins', pos: 7, base: 'G' } },
+  { tag: '缺失', col: C.orange, m: { type: 'del', pos: 10 } },
+].map(v => {
+  const dna = v.m ? mutApply(M35_G, v.m) : M35_G, mr = M35_R(dna), cmp = mutCompare(M35_R(M35_G), mr);
+  return { ...v, dna, mr, cmp, hl: v.m && v.m.type !== 'del' ? [v.m.pos] : [], ins: v.m && v.m.type === 'ins' ? v.m.pos : null, del: v.m && v.m.type === 'del' ? v.m.pos : null };
+});
+const M35_ORIG = M35_MUT[0].cmp.A.list, M35_NAA = M35_ORIG.filter(x => !x.stop).length;
+const M35_SUBI = Math.floor(13 / 3);   // 替换落在第几个密码子
+(function m35Check4() {
+  const [o, s, i, d] = M35_MUT;
+  if (M35_NAA !== 8 || !M35_ORIG[8].stop) throw new Error('自编基因应为 8 个氨基酸 + 终止');
+  if (s.cmp.kind !== 'one') throw new Error('替换例应只改 1 个氨基酸');
+  if (i.cmp.kind !== 'shift' || i.cmp.B.list.some(x => x.stop)) throw new Error('增添例应为错位且读不到终止');
+  if (d.cmp.kind !== 'stop' || d.cmp.B.list[3].codon !== 'UGA') throw new Error('缺失例应在第 4 个密码子提前终止（UGA）');
+  if (i.cmp.changed.slice(2).some(c => !c)) throw new Error('增添例插入点后应全部改变');
+})();
+const M35_SUBTXT = `${M35_ORIG[M35_SUBI].name} → ${M35_MUT[1].cmp.B.list[M35_SUBI].name}`;
+
+// 第 1 段：显微镜视野里的红细胞（固定种子摆放）
+const M35_FIELD = (() => {
+  const r = rng(35), a = [];
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) a.push({ dx: (j - 1) * 150 + (r() - .5) * 40, dy: (i - 1) * 150 + (r() - .5) * 40, rot: r() * 6.28, s: .85 + r() * .25 });
+  return a;
+})();
+const M35_SICKLE = [1, 1, 0, 1, 1, 1, 0, 1, 1];   // 患者视野：大多镰刀状，少数仍为圆饼状
+
+// 第 6 段：随机性——在 3 条 DNA 上依次出现的突变位置（固定种子）
+const M35_RAND = (() => { const r = rng(7), a = []; for (let i = 0; i < 7; i++) a.push({ row: Math.floor(r() * 3), x: .05 + r() * .9 }); return a; })();
+// 第 6 段：低频性示意——60 份复制产物中只标 1 份（示意，真实频率远低于此）
+const M35_LOW = 37;
+
+/* ---------- 本集小部件 ---------- */
+function m35Virus(ctx, x, y, r, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  for (let i = 0; i < 10; i++) {
+    const a = i / 10 * Math.PI * 2;
+    line(ctx, x + r * Math.cos(a), y + r * Math.sin(a), x + (r + 16) * Math.cos(a), y + (r + 16) * Math.sin(a), { color: C.purple, w: 4 });
+    circle(ctx, x + (r + 18) * Math.cos(a), y + (r + 18) * Math.sin(a), 6, { fill: C.purple, color: null });
+  }
+  circle(ctx, x, y, r, { fill: C.purpleL, color: C.purple, w: 4 });
+  const pts = []; for (let s = 0; s <= 1.0001; s += .05) pts.push([x - r * .55 + s * r * 1.1, y + Math.sin(s * 12) * r * .18]);
+  poly(ctx, pts, { color: C.orange, w: 4 });
+  ctx.restore();
+}
+function m35Waves(ctx, x1, y1, x2, y2, o = {}) {   // 射线（波浪箭头）
+  const n = 40, dx = x2 - x1, dy = y2 - y1, L = Math.hypot(dx, dy), ux = dx / L, uy = dy / L, pts = [];
+  for (let i = 0; i <= n; i++) { const s = i / n, w = Math.sin(s * Math.PI * 6) * 9 * (s < .85 ? 1 : 0); pts.push([x1 + dx * s * .88 - uy * w, y1 + dy * s * .88 + ux * w]); }
+  poly(ctx, pts, { color: o.color || C.purple, w: 4, alpha: o.alpha });
+  arrow(ctx, x1 + dx * .82, y1 + dy * .82, x2, y2, { color: o.color || C.purple, w: 4, head: 18, alpha: o.alpha });
+}
+function m35DnaBar(ctx, x, y, w, o = {}) {        // 简化的 DNA 条（两条线 + 横档）
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  line(ctx, x, y - 14, x + w, y - 14, { color: C.sub, w: 5 }); line(ctx, x, y + 14, x + w, y + 14, { color: C.blue, w: 5 });
+  for (let s = 12; s < w; s += 22) line(ctx, x + s, y - 12, x + s, y + 12, { color: C.gray, w: 3 });
+  ctx.restore();
+}
+function m35Chromo(ctx, x, y, genes, o = {}) {     // 染色体条 + 基因座（示意）
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  rect(ctx, x, y - 34, 420, 68, { r: 34, fill: C.grayL, color: C.gray, w: 4 });
+  genes.forEach(([s, col, hl], i) => {
+    const gx = x + 80 + i * 130;
+    rect(ctx, gx - 22, y - 34, 44, 68, { fill: bioLight(col), color: col, w: hl ? 6 : 3 });
+    fml(ctx, s, gx, y + 62, { size: 40, color: col, align: 'center' });
+  });
+  ctx.restore();
+}
+function m35Bug(ctx, x, y, res, o = {}) {           // 害虫（示意）：抗药个体为深色并写「抗」
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  ctx.beginPath(); ctx.ellipse(x, y, 34, 22, 0, 0, Math.PI * 2);
+  ctx.fillStyle = res ? C.brown : C.greenL; ctx.fill(); ctx.strokeStyle = res ? C.brown : C.green; ctx.lineWidth = 4; ctx.stroke();
+  for (const s of [-1, 1]) for (const k of [-1, 0, 1]) line(ctx, x + k * 14, y + s * 20, x + k * 18, y + s * 34, { color: C.ink, w: 3 });
+  ctx.restore();
+  if (res) txt(ctx, '抗', x, y + 1, { size: 24, bold: true, color: '#FFFFFF', alpha: o.alpha });
+}
+
+const EPISODE = {
+  id: 'SWG035', title: '基因突变', subtitle: '从镰状细胞贫血说起',
+  subject: '生物学', stage: '高中', grade: '高一·必修2', outline: 'SWG-11.1',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）·必修 2 遗传与进化 概念 3.3：概述碱基的替换、增添或缺失会引发基因中碱基序列的改变；阐明基因中碱基序列的改变有可能导致它所编码的蛋白质及相应的细胞功能发生变化（条目号与措辞待核）',
+  music: { seed: 35 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 21,
+      caps: [
+        [0.6, 4.4, '正常人的红细胞是{两面凹的圆饼状}'],
+        [4.6, 8.6, '有一种遗传病，红细胞却弯成了{镰刀状}'],
+        [8.8, 12.8, '这种病叫{镰状细胞贫血}'],
+        [13.0, 17.0, '镰刀状红细胞{容易破裂}，运输氧的能力降低'],
+        [17.2, 20.6, '红细胞为什么会{变形}？'],
+      ],
+      ev: [[0.8, 'pop'], [4.8, 'pop'], [9.0, 'ding'], [17.4, 'tick']],
+      draw(ctx, u, t) {
+        note(ctx, '（示意）');
+        const a1 = seg(t, .4, 1.2), a2 = seg(t, 4.6, 5.4);
+        microscopeView(ctx, 520, 470, 290, c => {
+          M35_FIELD.forEach(f => mutRbc(c, 520 + f.dx, 470 + f.dy, 52 * f.s, { k: 0, rot: f.rot }));
+        }, { alpha: a1 });
+        txt(ctx, '正常人的血液', 520, 820, { size: 34, bold: true, alpha: a1 });
+        if (a2 > 0) {
+          const km = seg(t, 5.0, 7.5);
+          microscopeView(ctx, 1400, 470, 290, c => {
+            M35_FIELD.forEach((f, i) => mutRbc(c, 1400 + f.dx, 470 + f.dy, 52 * f.s, { k: M35_SICKLE[i] * km, rot: f.rot }));
+          }, { alpha: a2 });
+          txt(ctx, '镰状细胞贫血患者的血液', 1400, 820, { size: 34, bold: true, color: C.red, alpha: a2 });
+        }
+        if (t > 13) {
+          const a = vis(t, 13, 17.2);
+          label(ctx, '容易破裂', 1400, 130, { size: 32, bold: true, color: C.red, alpha: a });
+        }
+        if (t > 17.2) {
+          const a = seg(t, 17.2, 18);
+          label(ctx, '？', 960, 470, { size: 96, bold: true, color: C.red, alpha: a });
+        }
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '追根溯源', dur: 46,
+      caps: [
+        [0.6, 4.6, '红细胞里运输氧的是{血红蛋白}'],
+        [4.8, 8.8, '比较血红蛋白的一条肽链（β 链）'],
+        [9.0, 13.4, '患者第 6 位的{谷氨酸}换成了{缬氨酸}'],
+        [13.6, 17.8, '往下看 mRNA：密码子 GAG 变成了 {GUG}'],
+        [18.0, 22.0, '再往下，看决定它的 {DNA}'],
+        [22.2, 26.8, '只有{一个碱基对}不同'],
+        [27.0, 31.4, '正常是 A–T，患者变成了 {T–A}'],
+        [31.6, 36.0, '这叫碱基的{替换}'],
+        [36.2, 40.6, 'DNA 一个碱基对变了，蛋白质就变了'],
+        [40.8, 45.4, '红细胞的形态和功能也跟着变了'],
+      ],
+      ev: [[0.8, 'pop'], [9.2, 'ding'], [13.8, 'click'], [18.2, 'whoosh', .4], [22.4, 'ding'], [36.4, 'swish'], [41, 'success']],
+      draw(ctx, u, t) {
+        note(ctx, '（示意）');
+        const LX = 500, RX = 1420, CX = 960;
+        const yR = 200, yA = 345, yM = 480, yD = 610, dy = 84;
+        const aTop = seg(t, .4, 1.2), aA = seg(t, 4.8, 5.6), aM = seg(t, 13.6, 14.4), aD = seg(t, 18, 18.8);
+        tag(ctx, '正常人', LX, 112, { color: C.blue, size: 30, alpha: aTop });
+        tag(ctx, '患者', RX, 112, { color: C.red, size: 30, alpha: aTop });
+        // 中间的层名
+        const names = [['红细胞', yR, aTop, C.red], ['β 链的氨基酸', yA, aA, C.green], ['mRNA', yM, aM, C.orange], ['DNA', yD + dy / 2, aD, C.blue]];
+        names.forEach(([s, y, a, col]) => txt(ctx, s, CX, y, { size: 32, bold: true, color: col, alpha: a }));
+        if (aD > 0) txt(ctx, '（上：编码链　下：模板链）', CX, yD + dy / 2 + 46, { size: 24, color: C.sub, alpha: aD });
+        // 红细胞
+        [-1, 0, 1].forEach(i => {
+          mutRbc(ctx, LX + i * 130, yR, 46, { k: 0, rot: i * .7, alpha: aTop });
+          mutRbc(ctx, RX + i * 130, yR, 46, { k: i === 0 ? .4 : 1, rot: -.3 + i * .8, alpha: aTop });
+        });
+        // 氨基酸（第 5、6、7 位）
+        if (aA > 0) {
+          [[LX, M35_HBA], [RX, M35_HBSA]].forEach(([x0, L], side) => {
+            L.forEach((it, i) => {
+              const x = x0 + (i - 1) * 150, chg = side === 1 && i === 1 && t > 9;
+              if (i > 0) line(ctx, x - 150 + 66, yA, x - 66, yA, { color: C.ink, w: 5, alpha: aA });
+              if (chg) {
+                const k = seg(t, 9.0, 9.8);
+                rect(ctx, x - 66, yA - 24, 132, 48, { r: 24, fill: C.redL, color: C.red, w: 5, alpha: aA * k });
+                aaBead(ctx, x, yA, it.name, { w: 132, h: 48, alpha: aA * (1 - k) });
+                txt(ctx, it.name, x, yA + 1, { size: 26, bold: true, color: C.red, alpha: aA * k });
+              } else aaBead(ctx, x, yA, it.name, { w: 132, h: 48, alpha: aA });
+              txt(ctx, `第 ${i + 5} 位`, x, yA - 50, { size: 24, color: C.sub, alpha: aA });
+            });
+          });
+        }
+        // mRNA
+        const rowM = (x0, s, hl) => mutSeqRow(ctx, x0 - 178, yM, s, { gap: 40, cgap: 18, size: 40, boxes: true, hl, colors: RNA_COL(), alpha: aM, ends: ['5′', '3′'] });
+        if (aM > 0) {
+          rowM(LX, M35_HBR, []);
+          rowM(RX, M35_HBSR, t > 14.4 ? [4] : []);
+        }
+        // DNA
+        if (aD > 0) {
+          mutPairRow(ctx, LX - 178, yD, M35_HB, { gap: 40, cgap: 18, dy, size: 40, alpha: aD, hl: t > 22.2 ? [4] : [] });
+          mutPairRow(ctx, RX - 178, yD, M35_HBS, { gap: 40, cgap: 18, dy, size: 40, alpha: aD, hl: t > 22.2 ? [4] : [] });
+        }
+        if (t > 27) {
+          const a = vis(t, 27, 36.2);
+          txt(ctx, 'A–T', LX + 8, yD + dy + 72, { size: 34, bold: true, font: 'math', color: C.blue, alpha: a });
+          txt(ctx, 'T–A', RX + 8, yD + dy + 72, { size: 34, bold: true, font: 'math', color: C.red, alpha: a });
+          arrow(ctx, LX + 90, yD + dy + 72, RX - 90, yD + dy + 72, { color: C.red, w: 5, alpha: a });
+          label(ctx, '碱基的替换', CX, yD + dy + 72, { size: 30, bold: true, color: C.red, alpha: seg(t, 31.6, 32.4) * a });
+        }
+        // 因果链：右侧向上的箭头
+        if (t > 36.2) {
+          const k = seg(t, 36.2, 39.6), a = seg(t, 36.2, 36.8);
+          const x = 1790, y0 = yD + dy / 2, y1 = yR;
+          line(ctx, x, y0, x, lerp(y0, y1 + 30, k), { color: C.red, w: 6, alpha: a });
+          if (k > .98) arrow(ctx, x, y1 + 60, x, y1 + 6, { color: C.red, w: 6, alpha: a });
+          const steps = [[yD + dy / 2, '碱基对替换'], [yM, '密码子改变'], [yA, '氨基酸改变'], [yR, '红细胞变形']];
+          steps.forEach(([y, s], i) => {
+            const ai = seg(t, 36.4 + i * 1.1 + (i === 3 ? 1.6 : 0), 37 + i * 1.1 + (i === 3 ? 1.6 : 0));
+            if (ai > 0) label(ctx, s, x, y, { size: 26, bold: true, color: C.red, alpha: ai });
+          });
+        }
+        if (t > 40.8) {
+          const a = seg(t, 40.8, 41.6);
+          txt(ctx, '血红蛋白结构改变 → 红细胞呈镰刀状，运输氧的能力降低', CX, 870, { size: 30, bold: true, color: C.red, alpha: a });
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '基因突变的概念', dur: 30,
+      caps: [
+        [0.6, 4.8, 'DNA 分子中发生碱基的{替换}、{增添}或{缺失}'],
+        [5.0, 9.0, '而引起的{基因碱基序列}的改变'],
+        [9.2, 12.8, '叫作{基因突变}'],
+        [13.0, 17.2, '{替换}：一个碱基对换成另一个'],
+        [17.4, 21.6, '{增添}：多出一个（或几个）碱基对'],
+        [21.8, 26.0, '{缺失}：少了一个（或几个）碱基对'],
+        [26.2, 29.6, '镰状细胞贫血属于碱基的{替换}'],
+      ],
+      ev: [[0.8, 'pop'], [9.4, 'ding'], [13.2, 'click'], [17.6, 'click'], [22.0, 'click'], [26.4, 'chime']],
+      draw(ctx, u, t) {
+        const aC = seg(t, .3, 1.1);
+        card(ctx, 160, 96, 1600, 170, { alpha: aC, fill: C.blueL, color: C.blue });
+        rich(ctx, 'DNA 分子中发生碱基的{替换}、{增添}或{缺失}，', 960, 148, { size: 38, bold: true, hl: C.blue, alpha: aC });
+        if (t > 5) rich(ctx, '而引起的基因碱基序列的改变，叫作{基因突变}。', 960, 212, { size: 38, bold: true, hl: C.red, alpha: seg(t, 5, 5.8) });
+        const t0s = [.6, 13.0, 17.4, 21.8];
+        M35_S3V.forEach((v, i) => {
+          const a = seg(t, t0s[i], t0s[i] + .8); if (a <= 0) return;
+          const y = 340 + i * 148;
+          tag(ctx, v.tag, 220, y + 32, { color: v.col, size: 32, alpha: a });
+          mutPairRow(ctx, 420, y, v.seq, { gap: 46, dy: 64, size: 36, hl: v.hl, del: v.del, alpha: a });
+          if (v.note) txt(ctx, v.note, 1110, y + 32, { size: 30, bold: true, color: v.col, align: 'left', alpha: a });
+        });
+        if (t > 26.2) {
+          const a = seg(t, 26.2, 27);
+          hlBox(ctx, 150, 340 + 148 - 40, 1700, 144, { color: C.red, w: 5, alpha: a });
+        }
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '对蛋白质的影响', dur: 42,
+      caps: [
+        [0.6, 4.6, '三种突变，对蛋白质的影响一样吗？'],
+        [4.8, 8.8, `原来的 mRNA 翻译出 ${M35_NAA} 个氨基酸`],
+        [9.0, 13.2, '{替换}：只改变了一个密码子'],
+        [13.4, 17.6, `这里只换了一个氨基酸：${M35_SUBTXT}`],
+        [17.8, 22.0, '{增添}一个碱基：后面的密码子{全部错位}'],
+        [22.2, 26.4, '插入点之后的氨基酸都变了'],
+        [26.6, 30.8, '{缺失}一个碱基：同样会错位'],
+        [31.0, 35.2, '这里提前出现了{终止密码子} UGA'],
+        [35.4, 41.4, '所以增添、缺失的影响往往比替换大'],
+      ],
+      ev: [[0.8, 'pop'], [5, 'tick'], [9.2, 'click'], [13.6, 'ding'], [18, 'click'], [22.4, 'ding'], [26.8, 'click'], [31.2, 'ding']],
+      draw(ctx, u, t) {
+        const t0s = [4.8, 9.0, 17.8, 26.6], tAA = [5.6, 13.4, 22.2, 31.0];
+        M35_MUT.forEach((v, i) => {
+          const a = seg(t, t0s[i] - (i === 0 ? 4.2 : 0), t0s[i] - (i === 0 ? 4.2 : 0) + .8); if (a <= 0) return;
+          const y = 150 + i * 190;
+          tag(ctx, v.tag, 200, y + 30, { color: v.col, size: 30, alpha: a });
+          const R = mutSeqRow(ctx, 400, y, v.mr, { gap: 32, cgap: 14, size: 34, boxes: true, hl: v.hl, ins: v.ins, del: v.del, colors: RNA_COL(), alpha: a });
+          const L = v.cmp.B.list, ka = (L.length + 1) * segL(t, tAA[i], tAA[i] + 2.2);
+          if (ka > 0) {
+            for (let c = 0; c < Math.min(L.length, Math.ceil(ka)); c++) arrow(ctx, R.cx(c), y + 26, R.cx(c), y + 50, { color: C.gray, w: 3, head: 10, alpha: a * clamp(ka - c) });
+            mutAAChain(ctx, R.cx, y + 78, L, { w: 104, h: 42, size: 24, k: ka, changed: i ? v.cmp.changed : [], alpha: a });
+          }
+          if (i > 0 && t > tAA[i] + 1.4) {
+            const s = i === 1 ? M35_SUBTXT : i === 2 ? '之后全部改变' : `只剩 ${v.cmp.B.list.length - 1} 个氨基酸`;
+            const s2 = i === 1 ? '只改 1 个氨基酸' : i === 2 ? '原终止密码子错位' : '提前终止';
+            const ar = seg(t, tAA[i] + 1.4, tAA[i] + 2.2);
+            txt(ctx, s2, 1440, y + 10, { size: 30, bold: true, color: v.col, align: 'left', alpha: ar });
+            txt(ctx, s, 1440, y + 60, { size: 28, color: C.ink, align: 'left', alpha: ar });
+          }
+        });
+        if (t > 17.8 && t < 26.6) {
+          const a = vis(t, 18.4, 26.6), y = 150 + 2 * 190;
+          // 错位：标出插入点之后的读取位置
+          label(ctx, '从这里起，每 3 个一组的分法全变了', 1000, y - 52, { size: 26, bold: true, color: C.green, alpha: a });
+        }
+        if (t > 35.4) {
+          const a = seg(t, 35.4, 36.2);
+          hlBox(ctx, 150, 150 + 2 * 190 - 46, 1700, 370, { color: C.red, w: 5, alpha: a });
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '基因突变的原因', dur: 26,
+      caps: [
+        [0.6, 4.4, '基因突变是怎样发生的？'],
+        [4.6, 8.8, '{物理因素}：紫外线、X 射线等'],
+        [9.0, 13.2, '{化学因素}：亚硝酸盐、碱基类似物等'],
+        [13.4, 17.4, '{生物因素}：某些病毒的遗传物质'],
+        [17.6, 21.8, '没有外因时，DNA 复制也会偶尔{出错}'],
+        [22.0, 25.6, '所以基因突变也会{自发}产生'],
+      ],
+      ev: [[4.8, 'pop'], [9.2, 'pop'], [13.6, 'pop'], [17.8, 'click'], [22.2, 'ding']],
+      draw(ctx, u, t) {
+        note(ctx, '（示意）');
+        const aT = seg(t, .4, 1.2);
+        txt(ctx, '外因：易诱发基因突变', 600, 130, { size: 36, bold: true, color: C.purple, alpha: aT });
+        txt(ctx, '内因：自发产生', 1500, 130, { size: 36, bold: true, color: C.teal, alpha: seg(t, 17.6, 18.4) });
+        const cards = [['物理因素', '紫外线、X 射线等', 4.6], ['化学因素', '亚硝酸盐、碱基类似物等', 9.0], ['生物因素', '某些病毒的遗传物质', 13.4]];
+        cards.forEach(([h, s, t0], i) => {
+          const a = seg(t, t0, t0 + .8); if (a <= 0) return;
+          const y = 190 + i * 235;
+          card(ctx, 110, y, 980, 210, { title: h, titleFill: C.purpleL, alpha: a });
+          txt(ctx, s, 140, y + 130, { size: 32, align: 'left', bold: true, alpha: a });
+          m35DnaBar(ctx, 820, y + 140, 230, { alpha: a });
+          if (i === 0) for (let k = 0; k < 3; k++) m35Waves(ctx, 700 + k * 40, y + 70, 860 + k * 60, y + 118, { alpha: a });
+          if (i === 1) flask(ctx, 720, y + 190, { w: 100, h: 110, level: .45, liquid: C.goldL, alpha: a });
+          if (i === 2) m35Virus(ctx, 740, y + 125, 30, { alpha: a });
+        });
+        const a4 = seg(t, 17.6, 18.4);
+        if (a4 > 0) {
+          card(ctx, 1170, 190, 660, 680, { title: 'DNA 复制偶尔出错', titleFill: C.tealL, alpha: a4 });
+          // 新链按模板配对，第 3 个配错（示意）
+          const tpl = 'TACGGA', bad = 2, newc = dnaComp(tpl).split('');
+          newc[bad] = 'A';  // 模板 C 应配 G，误配成 A
+          for (let i = 0; i < 6; i++) {
+            const x = 1290 + i * 84, a = Math.min(a4, seg(t, 18.4 + i * .35, 18.8 + i * .35));
+            txt(ctx, tpl[i], x, 620, { size: 44, bold: true, font: 'math', color: C.blue, alpha: a4 });
+            if (a > 0) {
+              txt(ctx, newc[i], x, 430, { size: 44, bold: true, font: 'math', color: i === bad ? C.red : C.orange, alpha: a });
+              line(ctx, x, 470, x, 580, { color: i === bad ? C.red : C.gray, w: 3, dash: i === bad ? [8, 6] : null, alpha: a });
+            }
+          }
+          txt(ctx, '模板链', 1500, 690, { size: 28, color: C.blue, bold: true, alpha: a4 });
+          txt(ctx, '新合成的子链', 1500, 365, { size: 28, color: C.orange, bold: true, alpha: a4 });
+          if (t > 20) {
+            const a = seg(t, 20, 20.8);
+            crossMark(ctx, 1290 + bad * 84, 525, 26, { alpha: a, w: 6 });
+            txt(ctx, 'C 应与 G 配对，这里配错了', 1500, 780, { size: 28, bold: true, color: C.red, alpha: a });
+          }
+        }
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '基因突变的特点', dur: 44,
+      caps: [
+        [0.6, 4.2, '基因突变有四个特点'],
+        [4.4, 8.6, '{普遍性}：在生物界中普遍存在'],
+        [8.8, 13.0, '细菌、植物、动物和人都会发生'],
+        [13.2, 17.6, '{随机性}：可发生在个体发育的任何时期'],
+        [17.8, 22.4, '可发生在不同 DNA 分子或同一 DNA 的不同部位'],
+        [22.6, 26.8, '{不定向性}：一个基因可以突变成'],
+        [27.0, 31.0, '一个以上的{等位基因}'],
+        [31.2, 35.4, '{低频性}：自然状态下，突变频率很低'],
+        [35.6, 39.6, '诱变因素可以{提高}突变频率'],
+        [39.8, 43.6, '四个特点：普遍、随机、不定向、低频'],
+      ],
+      ev: [[4.6, 'pop'], [13.4, 'pop'], [22.8, 'pop'], [31.4, 'pop'], [40, 'chime']],
+      draw(ctx, u, t) {
+        const P = [[110, 96, 4.4, '普遍性', C.blue], [980, 96, 13.2, '随机性', C.orange], [110, 506, 22.6, '不定向性', C.green], [980, 506, 31.2, '低频性', C.purple]];
+        P.forEach(([x, y, t0, h, col], i) => {
+          const a = seg(t, t0, t0 + .8); if (a <= 0) return;
+          const on = t >= 39.8 || (t >= t0 && (i === 3 || t < P[i + 1][2]));
+          card(ctx, x, y, 830, 380, { title: h, titleFill: bioLight(col), color: on ? col : '#AEB5BF', w: on ? 5 : 3, alpha: a });
+          const cx = x + 415, cy = y + 225;
+          if (i === 0) {
+            const ka = seg(t, 8.8, 10.4);
+            [['bacteria', '细菌'], ['grass', '植物'], ['rabbit', '动物']].forEach(([k, s], j) => {
+              organism(ctx, k, x + 120 + j * 190, cy - 10, 120, { alpha: a * Math.max(.25, ka) });
+              txt(ctx, s, x + 120 + j * 190, cy + 90, { size: 28, bold: true, alpha: a * Math.max(.25, ka) });
+            });
+            person(ctx, x + 690, cy + 60, { h: 150, alpha: a * Math.max(.25, ka) });
+            txt(ctx, '人', x + 690, cy + 90, { size: 28, bold: true, alpha: a * Math.max(.25, ka) });
+          }
+          if (i === 1) {
+            for (let r = 0; r < 3; r++) { m35DnaBar(ctx, x + 150, y + 130 + r * 85, 620, { alpha: a }); txt(ctx, `DNA ${r + 1}`, x + 80, y + 130 + r * 85, { size: 26, bold: true, alpha: a }); }
+            M35_RAND.forEach((m, j) => {
+              const am = seg(t, 14.4 + j * 1.1, 14.9 + j * 1.1) * a; if (am <= 0) return;
+              const mx = x + 150 + m.x * 620, my = y + 130 + m.row * 85;
+              circle(ctx, mx, my, 20, { color: C.red, w: 5, alpha: am });
+            });
+            txt(ctx, '红圈：突变位置（随机）', cx, y + 352, { size: 26, color: C.red, bold: true, alpha: a });
+          }
+          if (i === 2) {
+            const A0 = [x + 160, cy];
+            fml(ctx, 'A', A0[0], A0[1], { size: 56, color: C.green, align: 'center', alpha: a });
+            ['a_{1}', 'a_{2}', 'a_{3}'].forEach((s, j) => {
+              const aj = seg(t, 23.4 + j * .7, 24 + j * .7) * a; if (aj <= 0) return;
+              const ty = cy + (j - 1) * 100;
+              arrow(ctx, A0[0] + 50, A0[1] + (j - 1) * 20, x + 470, ty, { color: C.green, w: 5, alpha: aj });
+              fml(ctx, s, x + 530, ty, { size: 48, color: C.green, align: 'center', alpha: aj });
+            });
+            if (t > 27) txt(ctx, '等位基因', x + 690, cy, { size: 30, bold: true, color: C.green, alpha: seg(t, 27, 27.8) * a });
+          }
+          if (i === 3) {
+            for (let j = 0; j < 60; j++) {
+              const gx = x + 95 + (j % 15) * 46, gy = y + 110 + Math.floor(j / 15) * 52, bad = j === M35_LOW;
+              rect(ctx, gx - 15, gy - 15, 30, 30, { r: 6, fill: bad ? C.redL : C.grayL, color: bad ? C.red : C.gray, w: bad ? 5 : 2, alpha: a });
+            }
+            txt(ctx, '（示意：真实频率远低于此）', x + 40, y + 335, { size: 26, color: C.sub, align: 'left', alpha: a });
+            if (t > 35.6) {
+              const ab = seg(t, 35.6, 36.4) * a;
+              tag(ctx, '诱变因素 → 频率提高', x + 640, y + 335, { color: C.red, size: 26, alpha: ab });
+            }
+          }
+        });
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '能否遗传与意义', dur: 32,
+      caps: [
+        [0.6, 4.6, '突变若发生在{配子}中，可以遗传给后代'],
+        [4.8, 9.0, '若发生在{体细胞}中，一般不能遗传'],
+        [9.2, 13.4, '但有些植物可通过{无性生殖}传下去'],
+        [13.6, 17.8, '突变可能有害，可能有利，也可能既无害也无益'],
+        [18.0, 22.2, '意义：基因突变是产生{新基因}的途径'],
+        [22.4, 26.4, '是生物变异的{根本来源}'],
+        [26.6, 31.4, '为生物的进化提供了丰富的{原材料}'],
+      ],
+      ev: [[0.8, 'pop'], [5, 'pop'], [9.4, 'tick'], [18.2, 'ding'], [22.6, 'ding'], [26.8, 'success']],
+      draw(ctx, u, t) {
+        note(ctx, '（示意）');
+        const a1 = seg(t, .4, 1.2), a2 = seg(t, 4.8, 5.6);
+        // 上：配子
+        circle(ctx, 230, 260, 60, { fill: C.blueL, color: C.blue, w: 4, alpha: a1 });
+        circle(ctx, 230, 260, 14, { fill: C.red, color: null, alpha: a1 });
+        txt(ctx, '配子', 230, 360, { size: 30, bold: true, color: C.blue, alpha: a1 });
+        arrow(ctx, 310, 260, 520, 260, { color: C.ink, w: 5, alpha: a1 });
+        txt(ctx, '受精', 415, 222, { size: 26, color: C.sub, alpha: a1 });
+        person(ctx, 600, 330, { h: 150, alpha: a1 });
+        txt(ctx, '后代带有突变基因', 600, 375, { size: 28, bold: true, alpha: a1 });
+        checkMark(ctx, 790, 255, 40, { alpha: a1, w: 7 });
+        // 下：体细胞
+        if (a2 > 0) {
+          rect(ctx, 170, 470, 120, 90, { r: 18, fill: C.orangeL, color: C.orange, w: 4, alpha: a2 });
+          circle(ctx, 230, 515, 14, { fill: C.red, color: null, alpha: a2 });
+          txt(ctx, '体细胞', 230, 600, { size: 30, bold: true, color: C.orange, alpha: a2 });
+          arrow(ctx, 310, 515, 520, 515, { color: C.gray, w: 5, dash: [12, 8], alpha: a2 });
+          crossMark(ctx, 415, 515, 30, { alpha: a2, w: 6 });
+          txt(ctx, '一般不传给后代', 640, 515, { size: 28, bold: true, alpha: a2 });
+        }
+        if (t > 9.2) txt(ctx, '有些植物：扦插、嫁接等无性生殖可以传下去', 480, 680, { size: 28, color: C.green, bold: true, alpha: seg(t, 9.2, 10) });
+        if (t > 13.6) {
+          const a = seg(t, 13.6, 14.4);
+          [['有害', C.red], ['有利', C.green], ['既无害也无益', C.gray]].forEach(([s, col], i) => tag(ctx, s, [190, 340, 560][i], 790, { color: col, size: 30, alpha: a }));
+        }
+        // 右：意义
+        if (t > 18) {
+          const a = seg(t, 18, 18.8);
+          card(ctx, 1000, 150, 820, 700, { title: '基因突变的意义', titleFill: C.goldL, alpha: a });
+          const items = [['产生新基因的途径', 18.0, C.blue], ['生物变异的根本来源', 22.4, C.orange], ['为生物进化提供原材料', 26.6, C.green]];
+          items.forEach(([s, t0, col], i) => {
+            const ai = seg(t, t0, t0 + .8); if (ai <= 0) return;
+            const y = 300 + i * 170;
+            circle(ctx, 1080, y, 32, { fill: col, color: null, alpha: ai });
+            txt(ctx, String(i + 1), 1080, y + 1, { size: 32, bold: true, color: '#FFFFFF', alpha: ai });
+            txt(ctx, s, 1140, y, { size: 40, bold: true, align: 'left', color: col, alpha: ai });
+          });
+          if (t > 18.4) {
+            const ag = seg(t, 18.4, 19.2);
+            fml(ctx, 'A', 1250, 380, { size: 40, color: C.blue, alpha: ag });
+            arrow(ctx, 1290, 380, 1400, 380, { color: C.blue, w: 4, alpha: ag });
+            fml(ctx, 'a', 1430, 380, { size: 40, color: C.blue, alpha: ag });
+            txt(ctx, '（新的等位基因）', 1560, 380, { size: 26, color: C.sub, alpha: ag });
+          }
+        }
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 32,
+      caps: [
+        [0.6, 4.6, '错误一：基因突变一定导致性状改变'],
+        [4.8, 9.4, '正确：GGC 变成 GGU，仍决定{甘氨酸}'],
+        [9.6, 13.4, '蛋白质没变，性状也就不变'],
+        [13.6, 17.8, '错误二：农药诱导害虫产生了抗药突变'],
+        [18.0, 22.4, '正确：突变{不定向}，农药只起{选择}作用'],
+        [22.6, 26.8, '错误三：基因突变改变了基因的数目和位置'],
+        [27.0, 31.4, '正确：只改变基因的{碱基序列}，数目和位置不变'],
+      ],
+      ev: [[0.8, 'pop'], [5, 'ding'], [13.8, 'pop'], [18.2, 'ding'], [22.8, 'pop'], [27.2, 'ding']],
+      draw(ctx, u, t) {
+        const LX = 500, RX = 1400;
+        const panel = (t0, t1) => Math.min(seg(t, t0, t0 + .8), 1 - segL(t, t1 - .4, t1));
+        if (t < 13.6) {
+          const a = panel(.4, 13.6), a2 = seg(t, 4.8, 5.6) * a;
+          tag(ctx, '错误一', 160, 130, { color: C.red, size: 32, alpha: a });
+          txt(ctx, '基因突变', LX, 330, { size: 40, bold: true, alpha: a });
+          arrow(ctx, LX, 370, LX, 470, { color: C.ink, w: 5, alpha: a });
+          txt(ctx, '性状一定改变', LX, 520, { size: 40, bold: true, alpha: a });
+          crossMark(ctx, LX, 650, 60, { alpha: a, w: 8 });
+          if (a2 > 0) {
+            const R1 = mutSeqRow(ctx, RX - 230, 300, 'GGC', { gap: 44, cgap: 0, size: 48, colors: RNA_COL(), hl: [2], alpha: a2 });
+            const R2 = mutSeqRow(ctx, RX + 140, 300, 'GGU', { gap: 44, cgap: 0, size: 48, colors: RNA_COL(), hl: [2], alpha: a2 });
+            arrow(ctx, RX - 90, 300, RX + 100, 300, { color: C.red, w: 5, alpha: a2 });
+            txt(ctx, '突变', RX + 5, 260, { size: 26, color: C.red, bold: true, alpha: a2 });
+            const g = AA_NAME[codonAA('GGC')], g2 = AA_NAME[codonAA('GGU')];
+            aaBead(ctx, R1.cx(0), 400, g, { w: 130, alpha: a2 }); aaBead(ctx, R2.cx(0), 400, g2, { w: 130, alpha: a2 });
+            txt(ctx, '氨基酸相同', RX, 480, { size: 32, bold: true, color: C.green, alpha: a2 });
+            checkMark(ctx, RX, 650, 60, { alpha: a2, w: 8 });
+            if (t > 9.6) txt(ctx, '一种氨基酸可以对应几个密码子', RX, 770, { size: 28, color: C.sub, alpha: seg(t, 9.6, 10.4) * a });
+          }
+        } else if (t < 22.6) {
+          const a = panel(13.6, 22.6), a2 = seg(t, 18, 18.8) * a;
+          tag(ctx, '错误二', 160, 130, { color: C.red, size: 32, alpha: a });
+          for (let j = 0; j < 6; j++) m35Bug(ctx, LX - 250 + j * 100, 330, false, { alpha: a });
+          arrow(ctx, LX, 390, LX, 470, { color: C.ink, w: 5, alpha: a });
+          txt(ctx, '喷农药后，害虫「变成」抗药的', LX, 520, { size: 32, bold: true, alpha: a });
+          crossMark(ctx, LX, 650, 60, { alpha: a, w: 8 });
+          if (a2 > 0) {
+            const res = [0, 1, 0, 0, 0, 1];
+            res.forEach((r, j) => m35Bug(ctx, RX - 250 + j * 100, 300, r, { alpha: a2 }));
+            txt(ctx, '喷药前：已有少数抗药个体（突变）', RX, 370, { size: 28, bold: true, alpha: a2 });
+            arrow(ctx, RX, 400, RX, 450, { color: C.ink, w: 5, alpha: a2 });
+            txt(ctx, '农药', RX + 60, 425, { size: 26, color: C.sub, alpha: a2 });
+            [1, 5].forEach((j, k) => m35Bug(ctx, RX - 60 + k * 120, 500, true, { alpha: a2 }));
+            txt(ctx, '喷药后：抗药个体存活下来', RX, 560, { size: 28, bold: true, alpha: a2 });
+            checkMark(ctx, RX, 680, 60, { alpha: a2, w: 8 });
+          }
+          note(ctx, '（示意）');
+        } else {
+          const a = seg(t, 22.6, 23.4), a2 = seg(t, 27, 27.8);
+          tag(ctx, '错误三', 160, 130, { color: C.red, size: 32, alpha: a });
+          m35Chromo(ctx, LX - 210, 300, [['A', C.blue], ['B', C.orange], ['D', C.purple]], { alpha: a });
+          arrow(ctx, LX, 400, LX, 460, { color: C.ink, w: 5, alpha: a });
+          m35Chromo(ctx, LX - 210, 540, [['B', C.orange], ['A', C.blue]], { alpha: a });
+          txt(ctx, '基因数目、位置变了？', LX, 680, { size: 30, bold: true, color: C.red, alpha: a });
+          crossMark(ctx, LX, 790, 50, { alpha: a, w: 8 });
+          if (a2 > 0) {
+            m35Chromo(ctx, RX - 210, 300, [['A', C.blue], ['B', C.orange], ['D', C.purple]], { alpha: a2 });
+            arrow(ctx, RX, 400, RX, 460, { color: C.ink, w: 5, alpha: a2 });
+            m35Chromo(ctx, RX - 210, 540, [['a', C.red, true], ['B', C.orange], ['D', C.purple]], { alpha: a2 });
+            txt(ctx, 'A 变成等位基因 a，位置和数目不变', RX, 680, { size: 30, bold: true, color: C.green, alpha: a2 });
+            checkMark(ctx, RX, 790, 50, { alpha: a2, w: 8 });
+          }
+          note(ctx, '（示意）');
+        }
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 18,
+      caps: [
+        [0.6, 4.6, '基因突变：碱基的替换、增添或缺失'],
+        [4.8, 8.8, '使基因碱基序列改变，可能改变蛋白质'],
+        [9.0, 13.0, '特点：普遍性、随机性、不定向性、低频性'],
+        [13.2, 17.4, '意义：产生新基因，为进化提供原材料'],
+      ],
+      ev: [[0.8, 'chime']],
+      draw(ctx, u, t) {
+        title(ctx, '基因突变', 960, 140, { size: 64, color: C.blue, alpha: seg(t, .3, 1) });
+        const items = [
+          ['概念：DNA 中碱基的替换、增添或缺失 → 基因碱基序列改变', C.blue, .6],
+          ['结果：可能改变蛋白质（如镰状细胞贫血），也可能不变', C.red, 4.8],
+          ['特点：普遍性、随机性、不定向性、低频性', C.orange, 9.0],
+          ['意义：产生新基因的途径，生物变异的根本来源', C.green, 13.2],
+        ];
+        items.forEach(([s, col, t0], i) => {
+          const a = seg(t, t0, t0 + .8); if (a <= 0) return;
+          const y = 290 + i * 130;
+          circle(ctx, 180, y, 28, { fill: col, color: null, alpha: a });
+          txt(ctx, String(i + 1), 180, y + 1, { size: 30, bold: true, color: '#FFFFFF', alpha: a });
+          txt(ctx, s, 230, y, { size: 38, align: 'left', bold: true, alpha: a });
+        });
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: '基因突变实验台', hint: '选突变类型、拖动位置、选碱基，看 mRNA 和氨基酸序列怎么变（按标准遗传密码表真翻译）',
+    controls: [
+      { key: 'mode', label: '突变类型', type: 'select', options: [['sub', '替换'], ['ins', '增添'], ['del', '缺失']], value: 'sub' },
+      { key: 'gene', label: '基因', type: 'select', options: [['own', '自编基因'], ['hb', 'β 链开头（示意）']], value: 'own' },
+      { key: 'pos', label: '位置（编码链第几个碱基）', min: 4, max: 30, step: 1, value: 14, fmt: v => String(v) },
+      { key: 'base', label: '换成 / 插入的碱基', type: 'select', options: [['A', 'A'], ['T', 'T'], ['G', 'G'], ['C', 'C']], value: 'G', hidden: P => P.mode === 'del' },
+    ],
+    buttons: [
+      { label: '镰状细胞贫血', action(P, S) { P.mode = 'sub'; P.gene = 'hb'; P.pos = 20; P.base = 'T'; return S; } },
+      { label: '同义替换（氨基酸不变）', action(P, S) { P.mode = 'sub'; P.gene = 'own'; P.pos = 21; P.base = 'T'; return S; } },
+    ],
+    init(P) { return {}; },
+    update(P, S, dt) {},
+    draw(ctx, P, S) {
+      // β 珠蛋白基因开头 10 个密码子（甲硫氨酸 + β 链第 1–9 位），没有终止密码子（后面还很长）
+      const gene = P.gene === 'hb' ? 'ATGGTGCATCTGACTCCTGAGGAGAAGTCT' : M35_G;
+      const pos = clamp(Math.round(P.pos), 4, gene.length) - 1;   // 面板上从 1 数；第 1–3 个是起始密码子，不让改
+      const m = { type: P.mode, pos, base: P.base };
+      const dna = mutApply(gene, m), cmp = mutCompare(M35_R(gene), M35_R(dna));
+      const hl = P.mode === 'del' ? [] : [pos], isSame = P.mode === 'sub' && gene[pos] === P.base;
+      const gap = 33, cg = 14;
+      const block = (y, title, col, seq, mr, list, o) => {
+        tag(ctx, title, 150, y, { color: col, size: 30 });
+        txt(ctx, 'DNA 编码链', 120, y + 70, { size: 26, bold: true, align: 'left', color: C.ink });
+        txt(ctx, 'mRNA', 120, y + 150, { size: 26, bold: true, align: 'left', color: C.orange });
+        txt(ctx, '氨基酸', 120, y + 228, { size: 26, bold: true, align: 'left', color: C.green });
+        mutSeqRow(ctx, 330, y + 70, seq, { gap, cgap: cg, size: 34, hl: o.hl, ins: o.ins, del: o.del, ends: ['5′', '3′'] });
+        const R = mutSeqRow(ctx, 330, y + 150, mr, { gap, cgap: cg, size: 34, boxes: true, hl: o.hl, colors: RNA_COL() });
+        mutAAChain(ctx, R.cx, y + 228, list, { w: 3 * gap + cg - 8, h: 42, size: 24, changed: o.changed });
+      };
+      block(110, '原来', C.gray, gene, M35_R(gene), cmp.A.list, {});
+      block(450, '突变后', C.red, dna, M35_R(dna), cmp.B.list, { hl, ins: P.mode === 'ins' ? pos : null, del: P.mode === 'del' ? pos : null, changed: cmp.changed });
+      const what = P.mode === 'sub' ? (isSame ? `第 ${pos + 1} 个碱基本来就是 ${P.base}，没有发生突变` : `第 ${pos + 1} 个碱基 ${gene[pos]} 换成 ${P.base}`)
+        : P.mode === 'ins' ? `在第 ${pos + 1} 个碱基前插入 ${P.base}` : `删去第 ${pos + 1} 个碱基 ${gene[pos]}`;
+      txt(ctx, what, 960, 790, { size: 32, bold: true, color: C.ink });
+      if (!isSame) txt(ctx, '结果：' + cmp.desc, 960, 850, { size: 32, bold: true, color: cmp.kind === 'same' ? C.green : C.red });
+      if (P.gene === 'hb') note(ctx, '（示意：只画了开头 10 个密码子）');
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

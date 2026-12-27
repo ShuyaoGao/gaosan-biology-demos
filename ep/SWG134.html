@@ -1,0 +1,664 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>生态工程的原理与实例 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG134 生态工程的原理与实例（高中生物学 · 高二·选择性必修2）
+ * 结构：问题引入（低洼地变桑基鱼塘）→ 什么是生态工程 → 桑基鱼塘的物质循环（氮，示意数据真算）
+ *       → 能量多级利用（同一份 10000 kJ 桑叶能量的去向，真算利用率 12% → 15%）
+ *       → 四条基本原理：自生、循环 / 协调、整体 → 判断原理（例子检验）→ 更多实例（湿地、矿区）→ 常见错误 → 小结
+ * 能量流动的概念、传递效率、「秸秆—牲畜—沼气」的多级利用在 SWG012 已讲，本集只引用结论；
+ * 碳循环在 SWG028 已讲，本集用氮元素在桑基鱼塘内的流转说明「循环原理」。 */
+
+/* ================= 示意数据（真算） ================= */
+// 能量：蚕吃下的桑叶能量为基数（kJ，示意）
+const S134_EP = { leaf: 10000, aS: .4, rS: .7, fF: .5, aF: .3, rF: 2 / 3 };
+function s134Energy(p) {
+  const sA = p.leaf * p.aS, dung = p.leaf - sA, sR = sA * p.rS, sP = sA - sR;
+  const fI = dung * p.fF, fA = fI * p.aF, fR = fA * p.rF, fP = fA - fR, fDung = fI - fA, rest = dung - fI;
+  return { sA, dung, sR, sP, fI, fA, fR, fP, fDung, rest, useSilk: sP / p.leaf, usePond: (sP + fP) / p.leaf };
+}
+const S134_E = s134Energy(S134_EP);
+// 氮：kg / (hm²·年)，示意。桑叶带走 → 蚕留 20% → 蚕沙入塘 → 鱼体 10%、流失 15%、沉入塘泥 75% → 挖泥上基
+const S134_NP = { leaf: 200, keep: .2, fish: .1, loss: .15, mud: .75 };
+function s134Nitro(pIn, ret) {
+  const p = S134_NP, silk = p.leaf * p.keep, dung = p.leaf - silk, inP = dung * pIn, waste = dung - inP;
+  const fish = inP * p.fish, loss = inP * p.loss, mud = inP * p.mud, back = mud * ret;
+  return { leaf: p.leaf, silk, dung, inP, waste, fish, loss, mud, back, fert: p.leaf - back };
+}
+const S134_N = s134Nitro(1, 1);
+(function s134check() {
+  const e = S134_E, n = S134_N, near = (a, b) => Math.abs(a - b) < 1e-6;
+  if (!near(e.sA, 4000) || !near(e.dung, 6000) || !near(e.sR, 2800) || !near(e.sP, 1200)) throw new Error('蚕的能量算错');
+  if (!near(e.fI, 3000) || !near(e.fA, 900) || !near(e.fR, 600) || !near(e.fP, 300) || !near(e.fDung, 2100) || !near(e.rest, 3000)) throw new Error('鱼的能量算错');
+  if (!near(e.useSilk, .12) || !near(e.usePond, .15)) throw new Error('利用率算错');
+  if (!near(e.sR + e.sP + e.fR + e.fP + e.fDung + e.rest, 10000)) throw new Error('能量不守恒');
+  if (!near(n.silk, 40) || !near(n.dung, 160) || !near(n.fish, 16) || !near(n.loss, 24) || !near(n.mud, 120) || !near(n.fert, 80)) throw new Error('氮算错');
+  if (!near(n.silk + n.fish + n.loss + n.mud, 200)) throw new Error('氮不守恒');
+})();
+const s134Pct = v => (Math.round(v * 1000) / 10) + '%';
+const s134R = v => String(Math.round(v));
+
+// 能量竖条的分段
+function s134PartsSilk(e) {
+  return [
+    { v: e.sR, name: '蚕：呼吸作用散失', color: C.red },
+    { v: e.sP, name: '收获：茧和蛹', color: C.green, mark: true },
+    { v: e.dung, name: '蚕沙：丢弃', color: C.brown },
+  ];
+}
+function s134PartsPond(e) {
+  return [
+    { v: e.sR, name: '蚕：呼吸作用散失', color: C.red },
+    { v: e.sP, name: '收获：茧和蛹', color: C.green, mark: true },
+    { v: e.fR, name: '鱼：呼吸作用散失', color: C.orange },
+    { v: e.fP, name: '收获：鱼', color: C.blue, mark: true },
+    { v: e.fDung, name: '鱼的粪便 → 分解者', color: C.gray },
+    { v: e.rest, name: '未被鱼取食的蚕沙 → 分解者', color: C.brown },
+  ];
+}
+
+/* ================= 本集小部件 ================= */
+// 养蚕的竹匾（示意）：x 中心，y 匾面，w 宽
+function s134Tray(ctx, x, y, w, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  line(ctx, x - w * .38, y + 6, x - w * .42, y + 70, { color: C.brown, w: 5 });
+  line(ctx, x + w * .38, y + 6, x + w * .42, y + 70, { color: C.brown, w: 5 });
+  ctx.beginPath(); ctx.ellipse(x, y, w / 2, 16, 0, 0, Math.PI * 2); ctx.fillStyle = C.goldL; ctx.fill(); ctx.lineWidth = 4; ctx.strokeStyle = C.gold; ctx.stroke();
+  kxSilkLarva(ctx, x - w * .17, y - 14, w * .32, { dir: 1, t: o.t });
+  kxSilkLarva(ctx, x + w * .18, y - 12, w * .28, { dir: -1, t: o.t == null ? null : o.t + 1 });
+  ctx.restore();
+}
+// 一小块鱼塘（图标）：x,y 中心，w,h
+function s134PondIcon(ctx, x, y, w, h, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  rect(ctx, x - w / 2, y - h / 2, w, h, { fill: C.water, color: C.waterEdge, w: 4, r: 18 });
+  organism(ctx, 'fish', x - w * .18, y + h * .05, w * .3, { dir: 1 });
+  organism(ctx, 'fish', x + w * .2, y - h * .12, w * .24, { dir: -1 });
+  ctx.restore();
+}
+// 塘泥（图标）
+function s134MudIcon(ctx, x, y, w, h, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  rect(ctx, x - w / 2, y - h / 2, w, h, { fill: C.brownL, color: C.brown, w: 4, r: 18 });
+  for (let j = 1; j <= 2; j++) line(ctx, x - w / 2 + 16, y - h / 2 + h * j / 3, x + w / 2 - 16, y - h / 2 + h * j / 3, { color: C.brown, w: 3, dash: [14, 12] });
+  ctx.restore();
+}
+// 桑基鱼塘中氮的流转图。o: n（s134Nitro 结果）, k（{a,b,c,d,out}: 各箭头出现 0~1）, t, vals（写数值，默认 true）, alpha
+const S134_LP = { tree: [420, 330], silk: [900, 330], pond: [900, 720], mud: [420, 720] };
+function s134Loop(ctx, o = {}) {
+  const n = o.n || S134_N, k = Object.assign({ a: 1, b: 1, c: 1, d: 1, out: 1, fert: 1 }, o.k || {}), t = o.t || 0;
+  const L = S134_LP, vals = o.vals !== false;
+  const W = v => 3 + 12 * v / 200;
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  // 节点
+  swg134Mulberry(ctx, L.tree[0], L.tree[1] + 80, 190);
+  txt(ctx, '桑树（塘基）', L.tree[0], L.tree[1] + 112, { size: 30, bold: true, color: C.green });
+  s134Tray(ctx, L.silk[0], L.silk[1] + 10, 260, { t });
+  txt(ctx, '蚕', L.silk[0], L.silk[1] + 112, { size: 30, bold: true, color: C.gray });
+  s134PondIcon(ctx, L.pond[0], L.pond[1], 240, 130);
+  txt(ctx, '鱼塘（鱼、分解者）', L.pond[0], L.pond[1] + 100, { size: 30, bold: true, color: C.blue });
+  s134MudIcon(ctx, L.mud[0], L.mud[1], 220, 110);
+  txt(ctx, '塘泥', L.mud[0], L.mud[1] + 100, { size: 30, bold: true, color: C.brown });
+  // 主循环箭头
+  const lab = (s, x, y, c, a) => { if (vals && a > .5) label(ctx, s, x, y, { size: 28, bold: true, color: c, alpha: (a - .5) * 2 }); };
+  if (k.a > 0) { arrow(ctx, 560, 250, lerp(560, 770, k.a), 250, { color: C.green, w: W(n.leaf), head: 26 }); lab(`桑叶 ${s134R(n.leaf)}`, 665, 205, C.green, k.a); }
+  if (k.b > 0 && n.inP > 0) { arrow(ctx, 1000, 440, 1000, lerp(440, 650, k.b), { color: C.brown, w: W(n.inP), head: 26 }); lab(`蚕沙 ${s134R(n.inP)}`, 1100, 540, C.brown, k.b); }
+  if (k.c > 0 && n.mud > 0) { arrow(ctx, 770, 720, lerp(770, 540, k.c), 720, { color: C.brown, w: W(n.mud), head: 26 }); lab(`沉积 ${s134R(n.mud)}`, 655, 680, C.brown, k.c); }
+  if (k.d > 0 && n.back > 0) { arrow(ctx, 250, 650, 250, lerp(650, 430, k.d), { color: C.green, w: W(n.back), head: 26, dash: [18, 10] }); lab(`挖泥上基 ${s134R(n.back)}`, 140, 545, C.green, k.d); }
+  // 输出与输入
+  if (k.out > 0) {
+    const a = k.out;
+    arrow(ctx, 1040, 300, 1170, 300, { color: C.gray, w: W(n.silk), alpha: a }); if (vals) txt(ctx, `茧、蛹 ${s134R(n.silk)}`, 1185, 300, { size: 28, align: 'left', bold: true, color: C.gray, alpha: a });
+    if (n.waste > 0) { arrow(ctx, 1040, 370, 1170, 400, { color: C.gray, w: W(n.waste), alpha: a, dash: [10, 8] }); if (vals) txt(ctx, `蚕沙丢弃 ${s134R(n.waste)}`, 1185, 410, { size: 28, align: 'left', bold: true, color: C.gray, alpha: a }); }
+    if (n.inP > 0) {
+      arrow(ctx, 1030, 700, 1170, 700, { color: C.gray, w: W(n.fish), alpha: a }); if (vals) txt(ctx, `收获鱼 ${s134R(n.fish)}`, 1185, 700, { size: 28, align: 'left', bold: true, color: C.gray, alpha: a });
+      arrow(ctx, 1030, 760, 1170, 800, { color: C.gray, w: W(n.loss), alpha: a, dash: [10, 8] }); if (vals) txt(ctx, `随水流失等 ${s134R(n.loss)}`, 1185, 805, { size: 28, align: 'left', bold: true, color: C.gray, alpha: a });
+    }
+  }
+  if (k.fert > 0 && n.fert > 0) { arrow(ctx, 110, 330, 300, 330, { color: C.purple, w: W(n.fert), alpha: k.fert }); if (vals) txt(ctx, `化肥 ${s134R(n.fert)}`, 200, 285, { size: 28, bold: true, color: C.purple, alpha: k.fert }); }
+  ctx.restore();
+}
+// 四条原理的小徽标
+const S134_PR = [['自生', C.green], ['循环', C.brown], ['协调', C.blue], ['整体', C.purple]];
+// 湿地剖面（多种水生植物搭配，示意）
+function s134Wetland(ctx, x0, surf, w, o = {}) {
+  const t = o.t || 0, a = o.alpha == null ? 1 : o.alpha, mixK = o.mix == null ? 1 : o.mix;
+  ctx.save(); ctx.globalAlpha *= a;
+  const P = k50Pond(ctx, x0, surf, w, 210, { mud: 50, t });
+  const mudY = surf + 210;
+  ctx.save(); ctx.globalAlpha *= mixK;
+  k50Lotus(ctx, x0 + w * .2, surf, mudY, { h: 100, leafR: 55, t, floating: false });
+  k50Duckweed(ctx, x0 + w * .5, surf, 34, { n: 4, t });
+  k50Duckweed(ctx, x0 + w * .6, surf, 30, { n: 3, t, seed: 4 });
+  ctx.restore();
+  swc94SubWeed(ctx, x0 + w * .8, mudY, 150, { t });
+  swc94SubWeed(ctx, x0 + w * .88, mudY, 120, { t, ph: 1 });
+  ctx.restore();
+  return P;
+}
+
+const EPISODE = {
+  id: 'SWG134', title: '生态工程的原理与实例', subtitle: '以桑基鱼塘为例',
+  subject: '生物学', stage: '高中', grade: '高二·选择性必修2', outline: 'SWG-21.3',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）选择性必修 2 概念 2.4「人类活动对生态系统的动态平衡有着深远的影响，依据生态学原理保护环境是人类生存和可持续发展的必要条件」：举例说明根据生态学基本原理、采用系统工程的方法和技术，达到资源多层次和循环利用的目的，使特定区域中的人和自然环境均受益（要点概括，逐字原文与条目编号待核）',
+  music: { seed: 134 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 20,
+      caps: [
+        [0.6, 4.6, '一片低洼地，雨季常常被水淹'],
+        [4.8, 9.0, '挖深成塘养鱼，挖出的土堆成塘基'],
+        [9.2, 13.2, '塘基上种桑树，桑叶用来养蚕'],
+        [13.4, 17.0, '蚕沙（蚕粪）和塘泥，又派什么用场？'],
+        [17.2, 19.6, '这就是{桑基鱼塘}'],
+      ],
+      ev: [[0.8, 'pop', .4], [5.0, 'whoosh', .5], [9.4, 'pop', .4], [13.6, 'tick', .5], [17.4, 'chime', .5]],
+      draw(ctx, u, t) {
+        note(ctx, '（示意）');
+        const kA = 1 - seg(t, 4.8, 6.2);
+        if (kA > 0) {
+          ctx.save(); ctx.globalAlpha *= kA * seg(t, .3, 1.1);
+          rect(ctx, 140, 560, 1640, 280, { fill: C.brownL, color: null });
+          line(ctx, 140, 560, 1780, 560, { color: C.brown, w: 4 });
+          rect(ctx, 520, 540, 860, 22, { fill: C.water, color: C.waterEdge, w: 3, r: 10 });
+          txt(ctx, '低洼地', 960, 640, { size: 36, bold: true, color: C.brown });
+          rainFall(ctx, 500, 150, 900, 360, t, { n: 26, seed: 3 });
+          ctx.restore();
+        }
+        if (t > 4.8) {
+          const a = seg(t, 4.8, 6.2);
+          const G = swg134DikePond(ctx, { x0: 140, x1: 1780, y: 560, pondW: 760, depth: 240, trees: 0, fish: t > 6.6 ? 3 : 0, t, alpha: a, mudHl: t > 13.4 ? seg(t, 13.4, 14.2) : 0 });
+          if (t > 5.4 && t < 9.4) {
+            const b = vis(t, 5.4, 9.4);
+            arrow(ctx, 960, 640, 960, 760, { color: C.blue, w: 5, alpha: b }); label(ctx, '挖塘', 1040, 700, { size: 30, bold: true, color: C.blue, alpha: b });
+            ctx.save(); ctx.globalAlpha *= b; curveArrow(ctx, [800, 650], [640, 470], [420, 520], { color: C.brown, w: 5 }); ctx.restore();
+            label(ctx, '堆基', 600, 440, { size: 30, bold: true, color: C.brown, alpha: b });
+          }
+          txt(ctx, '塘基', 300, 610, { size: 30, bold: true, color: C.brown, alpha: a });
+          txt(ctx, '塘基', 1620, 610, { size: 30, bold: true, color: C.brown, alpha: a });
+          if (t > 9.2) {
+            [230, 1470, 1680].forEach((x, i) => swg134Mulberry(ctx, x, 560, 170, { alpha: stagger(t, 9.2, i, .4, .6) }));
+            txt(ctx, '桑树', 1575, 360, { size: 30, bold: true, color: C.green, alpha: seg(t, 9.6, 10.2) });
+            const b = seg(t, 10.6, 11.4);
+            s134Tray(ctx, 430, 470, 200, { t, alpha: b });
+            txt(ctx, '养蚕', 430, 380, { size: 30, bold: true, color: C.gray, alpha: b });
+            if (t > 11.6) { const c = seg(t, 11.6, 12.4); ctx.save(); ctx.globalAlpha *= c; curveArrow(ctx, [270, 400], [320, 330], [360, 420], { color: C.green, w: 4 }); ctx.restore(); label(ctx, '桑叶', 250, 330, { size: 28, bold: true, color: C.green, alpha: c }); }
+          }
+          if (t > 13.4) {
+            const c = seg(t, 13.4, 14.2);
+            ctx.save(); ctx.globalAlpha *= c; curveArrow(ctx, [520, 500], [640, 470], [700, 600], { color: C.brown, w: 4 }); ctx.restore();
+            label(ctx, '蚕沙 ？', 700, 470, { size: 30, bold: true, color: C.brown, alpha: c });
+            label(ctx, '塘泥 ？', 960, 860, { size: 30, bold: true, color: C.orange, alpha: c });
+          }
+          if (t > 17.2) title(ctx, '{桑基鱼塘}', 960, 180, { size: 64, hl: C.green, alpha: seg(t, 17.2, 18) });
+        }
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '什么是生态工程', dur: 24,
+      caps: [
+        [0.6, 4.8, '像这样分析、设计和调控人工生态系统'],
+        [5.0, 9.2, '或者修复、重建被破坏的生态环境'],
+        [9.4, 13.4, '都属于{生态工程}'],
+        [13.6, 18.0, '它运用生态学和系统学等学科的原理和方法'],
+        [18.2, 23.4, '特点：{少消耗、多效益、可持续}'],
+      ],
+      ev: [[0.8, 'pop', .4], [5.2, 'pop', .4], [9.6, 'ding', .5], [18.4, 'chime', .5]],
+      draw(ctx, u, t) {
+        const a1 = seg(t, .6, 1.4), a2 = seg(t, 5, 5.8);
+        if (a1 > 0) {
+          card(ctx, 160, 150, 740, 420, { title: '人工生态系统', titleFill: C.greenL, alpha: a1 });
+          ctx.save(); ctx.globalAlpha *= a1;
+          swg134Mulberry(ctx, 300, 440, 150); s134PondIcon(ctx, 530, 400, 200, 110); s134Tray(ctx, 760, 390, 150, { t });
+          ctx.restore();
+          txt(ctx, '分析 · 设计 · 调控', 530, 520, { size: 34, bold: true, color: C.green, alpha: a1 });
+        }
+        if (a2 > 0) {
+          card(ctx, 1020, 150, 740, 420, { title: '被破坏的生态环境', titleFill: C.orangeL, alpha: a2 });
+          ctx.save(); ctx.globalAlpha *= a2;
+          poly(ctx, [[1080, 450], [1160, 380], [1260, 450]], { close: true, fill: C.goldL, color: C.gold, w: 4 });
+          line(ctx, 1170, 450, 1170, 330, { color: C.brown, w: 5 }); line(ctx, 1170, 380, 1135, 345, { color: C.brown, w: 4 });
+          arrow(ctx, 1300, 400, 1440, 400, { color: C.orange, w: 5 });
+          rect(ctx, 1480, 440, 240, 14, { fill: C.brownL, color: C.brown, w: 3 });
+          organism(ctx, 'tree', 1540, 380, 110); organism(ctx, 'grass', 1660, 420, 70);
+          ctx.restore();
+          txt(ctx, '修复 · 重建', 1390, 520, { size: 34, bold: true, color: C.orange, alpha: a2 });
+        }
+        if (t > 9.4) {
+          const a = seg(t, 9.4, 10.2);
+          tag(ctx, '生态工程', 960, 640, { color: C.blue, size: 44, alpha: a });
+          arrow(ctx, 530, 580, 820, 625, { color: C.gray, w: 4, alpha: a }); arrow(ctx, 1390, 580, 1100, 625, { color: C.gray, w: 4, alpha: a });
+        }
+        if (t > 13.6) txt(ctx, '运用生态学、系统学等学科的基本原理和方法', 960, 730, { size: 32, bold: true, alpha: seg(t, 13.6, 14.4) });
+        if (t > 15.4) txt(ctx, '目的：提高生态系统的生产力，或改善生态环境，促进人与自然和谐发展', 960, 785, { size: 28, color: C.sub, alpha: seg(t, 15.4, 16.2) });
+        if (t > 18.2) ['少消耗', '多效益', '可持续'].forEach((s, i) => tag(ctx, s, 620 + i * 340, 860, { color: [C.teal, C.green, C.blue][i], size: 36, alpha: stagger(t, 18.4, i, .5, .5) }));
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '物质循环利用', dur: 34,
+      caps: [
+        [0.6, 4.4, '先跟着{氮元素}在桑基鱼塘里走一圈'],
+        [4.6, 8.8, '桑叶一年带走 200 kg 氮，喂给了蚕'],
+        [9.0, 13.0, '40 kg 留在茧和蛹里，其余随蚕沙排出'],
+        [13.2, 17.4, '160 kg 氮随蚕沙进入鱼塘'],
+        [17.6, 22.0, '鱼取食，分解者分解，大部分沉进塘泥'],
+        [22.2, 26.6, '挖塘泥上基肥桑，送回 120 kg 氮'],
+        [26.8, 30.6, '化肥只需补 80 kg，少用了六成'],
+        [30.8, 33.6, '前一环节的废物，成了后一环节的原料'],
+      ],
+      ev: [[4.8, 'whoosh', .4], [13.4, 'whoosh', .4], [18, 'bubble', .4], [22.4, 'whoosh', .4], [27, 'ding', .5]],
+      draw(ctx, u, t) {
+        note(ctx, '（示意数据，单位 kg/hm²·年）');
+        const n = S134_N;
+        s134Loop(ctx, { n, t, alpha: seg(t, .3, 1.1), k: { a: seg(t, 4.6, 6), out: seg(t, 9, 9.8), b: seg(t, 13.2, 14.6), c: seg(t, 17.6, 19), d: seg(t, 22.2, 23.6), fert: seg(t, 26.8, 27.6) } });
+        if (t > 9 && t < 26.8) {
+          // 右侧小账
+          card(ctx, 1450, 470, 420, t > 17.6 ? 380 : 150, { title: '鱼塘里的 160 kg 氮', titleFill: C.blueL, alpha: t > 13.2 ? seg(t, 13.2, 14) : 0 });
+          if (t > 17.6) {
+            [['被鱼同化后收获', n.fish, C.blue], ['随水流失等', n.loss, C.gray], ['沉积在塘泥中', n.mud, C.brown]].forEach((r, i) => {
+              const b = stagger(t, 18, i, .6, .6);
+              txt(ctx, r[0], 1480, 570 + i * 80, { size: 28, align: 'left', alpha: b });
+              txt(ctx, s134R(r[1]), 1840, 570 + i * 80, { size: 32, bold: true, align: 'right', color: r[2], alpha: b });
+            });
+          }
+        }
+        if (t > 26.8) {
+          const a = seg(t, 26.8, 27.6);
+          card(ctx, 1450, 470, 420, 330, { title: '桑树每年需要的氮', titleFill: C.greenL, alpha: a });
+          [['塘泥送回', n.back, C.green], ['另施化肥', n.fert, C.purple]].forEach((r, i) => {
+            txt(ctx, r[0], 1480, 580 + i * 80, { size: 30, align: 'left', alpha: a });
+            txt(ctx, s134R(r[1]) + ' kg', 1840, 580 + i * 80, { size: 32, bold: true, align: 'right', color: r[2], alpha: a });
+          });
+          txt(ctx, `少用化肥 ${s134Pct(n.back / n.leaf)}`, 1660, 750, { size: 32, bold: true, color: C.green, alpha: seg(t, 28.4, 29.2) });
+        }
+        if (t > 30.8) rich(ctx, '废物 → {原料}：物质被循环利用', 960, 870, { size: 38, bold: true, hl: C.brown, alpha: seg(t, 30.8, 31.6) });
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '能量多级利用', dur: 34,
+      caps: [
+        [0.6, 4.6, '再看能量：蚕吃下 10000 kJ 桑叶'],
+        [4.8, 9.0, '蚕只同化了 40%，6000 kJ 留在蚕沙里'],
+        [9.2, 13.4, '同化的能量，大部分被呼吸作用散失'],
+        [13.6, 17.8, '收获的茧和蛹约 1200 kJ，只占 12%'],
+        [18.0, 22.4, '把蚕沙喂鱼，又多收获 300 kJ 的鱼'],
+        [22.6, 26.8, '能量利用率从 12% 提高到 {15%}'],
+        [27.0, 30.8, '这就是能量的{多级利用}'],
+        [31.0, 33.6, '能量没有循环，是被多用了几次'],
+      ],
+      ev: [[0.8, 'pop', .4], [5, 'tick', .4], [13.8, 'tick', .4], [18.2, 'whoosh', .5], [22.8, 'ding', .6]],
+      draw(ctx, u, t) {
+        note(ctx, '（示意数据）');
+        const e = S134_E, H = 560, Y = 190;
+        const a0 = seg(t, .4, 1.2);
+        txt(ctx, '只养蚕', 345, 130, { size: 34, bold: true, alpha: a0 });
+        // 左：只养蚕。先整条显示「蚕吃下的桑叶」，再拆开
+        if (t < 4.8) {
+          ctx.save(); ctx.globalAlpha *= a0;
+          rect(ctx, 280, Y, 130, H, { fill: C.greenL, color: C.green, w: 3 });
+          txt(ctx, '蚕吃下的桑叶  10000 kJ', 450, Y + H / 2, { size: 30, bold: true, align: 'left', color: C.green });
+          ctx.restore();
+        } else {
+          const parts = s134PartsSilk(e);
+          // 4.8 起先显示「同化 4000 | 蚕沙 6000」，9.2 起把同化拆成呼吸与茧蛹
+          if (t < 9.2) {
+            swg134SegBar(ctx, 280, Y, 130, H, [{ v: e.sA, name: '蚕的同化量', color: C.purple }, { v: e.dung, name: '蚕沙（粪便）', color: C.brown }], { unit: ' kJ', k: 2 * seg(t, 4.8, 6), size: 28 });
+          } else {
+            swg134SegBar(ctx, 280, Y, 130, H, parts, { unit: ' kJ', k: 3, size: 28 });
+            if (t > 13.6) { hlBox(ctx, 270, Y + H * e.sR / 1e4 - 6, 150, H * e.sP / 1e4 + 12, { color: C.green, w: 5 }); }
+          }
+        }
+        if (t > 13.6) rich(ctx, `利用率 {${s134Pct(e.useSilk)}}`, 345, 830, { size: 36, bold: true, hl: C.green, alpha: seg(t, 13.6, 14.4) });
+        // 右：桑基鱼塘
+        if (t > 18) {
+          const a = seg(t, 18, 18.8);
+          txt(ctx, '桑基鱼塘：蚕沙喂鱼', 1135, 130, { size: 34, bold: true, alpha: a });
+          swg134SegBar(ctx, 1070, Y, 130, H, s134PartsPond(e), { unit: ' kJ', k: lerp(2, 6, seg(t, 18.4, 21.4)), size: 28, alpha: a });
+          if (t > 22.6) {
+            const b = seg(t, 22.6, 23.4);
+            hlBox(ctx, 1060, Y + H * e.sR / 1e4 - 6, 150, H * e.sP / 1e4 + 12, { color: C.green, w: 5 });
+            hlBox(ctx, 1060, Y + H * (e.sR + e.sP + e.fR) / 1e4 - 6, 150, H * e.fP / 1e4 + 12, { color: C.blue, w: 5 });
+            rich(ctx, `利用率 {${s134Pct(e.usePond)}}`, 1135, 830, { size: 36, bold: true, hl: C.blue, alpha: b });
+            txt(ctx, '（1200 + 300）÷ 10000', 1135, 878, { size: 28, color: C.sub, alpha: b });
+          }
+        }
+        if (t > 27) {
+          const a = seg(t, 27, 27.8);
+          tag(ctx, '能量多级利用', 760, 520, { color: C.green, size: 38, alpha: a });
+          if (t > 31) txt(ctx, '能量仍单向流动', 760, 590, { size: 30, bold: true, color: C.red, alpha: seg(t, 31, 31.8) });
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '原理：自生与循环', dur: 30,
+      caps: [
+        [0.6, 4.6, '桑基鱼塘背后，有四条{基本原理}'],
+        [4.8, 9.4, '{自生}：生物组分自组织、自我调节、自我更新'],
+        [9.6, 14.0, '如修复湿地，选多种净化能力强的水生植物'],
+        [14.2, 18.6, '考虑生态位和种间关系，合理搭配'],
+        [18.8, 23.4, '{循环}：前一环节的废物，被后一环节利用'],
+        [23.6, 29.4, '物质迁移顺畅、转化率高，少产生废物'],
+      ],
+      ev: [[0.8, 'pop', .4], [5, 'ding', .4], [19, 'ding', .4]],
+      draw(ctx, u, t) {
+        S134_PR.forEach((p, i) => tag(ctx, p[0], 600 + i * 240, 130, { color: p[1], size: 38, alpha: stagger(t, .8, i, .4, .5) * (t > 4.8 && i > 1 ? .35 : 1) }));
+        if (t > 4.8) {
+          const a = seg(t, 4.8, 5.6);
+          card(ctx, 90, 200, 860, 660, { title: '自生', titleFill: C.greenL, alpha: a });
+          txt(ctx, '由生物组分产生的自组织、自我调节、自我更新和维持', 520, 300, { size: 28, bold: true, alpha: a, maxW: 820 });
+          if (t > 9.6) {
+            const b = seg(t, 9.6, 10.4);
+            s134Wetland(ctx, 150, 540, 740, { t, alpha: b });
+            const c = seg(t, 14.2, 15);
+            if (c > 0) {
+              leaderLabel(ctx, '挺水植物', 300, 470, 400, 380, { size: 28, color: C.green, alpha: c });
+              leaderLabel(ctx, '浮水植物', 520, 540, 600, 420, { size: 28, color: C.green, alpha: c });
+              leaderLabel(ctx, '沉水植物', 750, 660, 800, 470, { size: 28, color: C.green, alpha: c });
+              txt(ctx, '各占不同生态位，共同净化水质', 520, 834, { size: 28, bold: true, color: C.green, alpha: c });
+            }
+          }
+        }
+        if (t > 18.8) {
+          const a = seg(t, 18.8, 19.6);
+          card(ctx, 1000, 200, 830, 660, { title: '循环', titleFill: C.brownL, alpha: a });
+          ctx.save(); ctx.globalAlpha *= a;
+          const cx = 1415, cy = 510, R = 170;
+          const nodes = [['桑', C.green, -90], ['蚕', C.gray, 0], ['鱼塘', C.blue, 90], ['塘泥', C.brown, 180]];
+          nodes.forEach(([s, c, ang], i) => {
+            const th = ang * Math.PI / 180, x = cx + R * Math.cos(th), y = cy + R * Math.sin(th);
+            circle(ctx, x, y, 58, { fill: bioLight(c), color: c, w: 4 });
+            txt(ctx, s, x, y, { size: 32, bold: true, color: c });
+          });
+          ctx.restore();
+          const k = seg(t, 19.6, 22.6);
+          for (let i = 0; i < 4; i++) {
+            const kk = clamp(k * 4 - i); if (kk <= 0) continue;
+            const a0 = (-90 + i * 90 + 22) * Math.PI / 180, a1 = (-90 + i * 90 + 68) * Math.PI / 180;
+            arcArrow(ctx, cx, cy, R, a0, lerp(a0, a1, kk), { color: C.brown, w: 5, alpha: a, head: kk > .9 ? 18 : 0.001 });
+          }
+          if (t > 23.6) {
+            const b = seg(t, 23.6, 24.4);
+            txt(ctx, '物质迁移顺畅', 1415, 790, { size: 30, bold: true, color: C.brown, alpha: b });
+            txt(ctx, '转化率高、废物少', 1415, 835, { size: 30, bold: true, color: C.brown, alpha: seg(t, 24.6, 25.4) });
+          }
+        }
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '原理：协调与整体', dur: 32,
+      caps: [
+        [0.6, 5.0, '{协调}：处理好生物与环境、生物与生物的关系'],
+        [5.2, 9.6, '要考虑{环境容纳量}，不能超出环境承载力'],
+        [9.8, 14.4, '干旱地区种高耗水的树，水不够，长不好'],
+        [14.6, 18.6, '选耐旱的灌木和草，才能扎下根'],
+        [18.8, 23.4, '{整体}：各组分比例适当，结构有序'],
+        [23.6, 28.2, '还要兼顾自然、经济和社会'],
+        [28.4, 31.6, '比如造林时，也要顾及农民的生计'],
+      ],
+      ev: [[0.8, 'ding', .4], [10, 'tick', .4], [14.8, 'pop', .4], [19, 'ding', .4], [23.8, 'pop', .4]],
+      draw(ctx, u, t) {
+        S134_PR.forEach((p, i) => tag(ctx, p[0], 600 + i * 240, 130, { color: p[1], size: 38, alpha: i < 2 ? .35 : 1 }));
+        const a = seg(t, .6, 1.4);
+        card(ctx, 90, 200, 860, 660, { title: '协调', titleFill: C.blueL, alpha: a });
+        txt(ctx, '生物与环境、生物与生物协调与适应', 520, 300, { size: 28, bold: true, alpha: a });
+        if (t > 5.2) txt(ctx, '考虑环境容纳量', 520, 350, { size: 28, bold: true, color: C.blue, alpha: seg(t, 5.2, 6) });
+        if (t > 9.8) {
+          // 示意：当地年降水量 vs 两类植物的需水量
+          const b = seg(t, 9.8, 10.6), X0 = 220, Yb = 780, S = .55; // 每 mm 0.55 px
+          ctx.save(); ctx.globalAlpha *= b;
+          line(ctx, X0 - 20, Yb, 860, Yb, { color: C.ink, w: 3 });
+          const rainY = Yb - 300 * S;
+          line(ctx, X0 - 20, rainY, 860, rainY, { color: C.blue, w: 4, dash: [16, 10] });
+          txt(ctx, '年降水量', 200, rainY - 24, { size: 26, color: C.blue, bold: true, align: 'left' });
+          txt(ctx, '柱高：需水量（示意）', 720, 440, { size: 26, color: C.sub });
+          rect(ctx, 330, Yb - 600 * S, 140, 600 * S, { fill: C.orangeL, color: C.orange, w: 4 });
+          txt(ctx, '甲：高耗水乔木', 400, Yb + 34, { size: 26, bold: true, color: C.orange });
+          ctx.restore();
+          if (t > 14.6) {
+            const c = seg(t, 14.6, 15.4);
+            rect(ctx, 610, Yb - 250 * S, 140, 250 * S, { fill: C.greenL, color: C.green, w: 4, alpha: c });
+            txt(ctx, '乙：耐旱灌木和草', 680, Yb + 34, { size: 26, bold: true, color: C.green, alpha: c });
+            checkMark(ctx, 680, Yb - 250 * S - 50, 44, { alpha: c });
+          }
+          if (t > 12) crossMark(ctx, 400, Yb - 600 * S - 40, 44, { alpha: seg(t, 12, 12.6) });
+        }
+        if (t > 18.8) {
+          const b = seg(t, 18.8, 19.6);
+          card(ctx, 1000, 200, 830, 660, { title: '整体', titleFill: C.purpleL, alpha: b });
+          txt(ctx, '各组分之间比例适当，构成有序的结构', 1415, 300, { size: 28, bold: true, alpha: b });
+          const cx = 1415, cy = 590, r = 145;
+          const cs = [['自然', C.green, -90], ['经济', C.orange, 30], ['社会', C.blue, 150]];
+          cs.forEach(([s, c, ang], i) => {
+            const k = stagger(t, 23.6, i, .5, .6); if (k <= 0) return;
+            const th = ang * Math.PI / 180, x = cx + 95 * Math.cos(th), y = cy + 95 * Math.sin(th);
+            circle(ctx, x, y, r, { color: c, w: 5, alpha: k, dash: DASHES[i] });
+            txt(ctx, s, cx + 175 * Math.cos(th), cy + 175 * Math.sin(th), { size: 34, bold: true, color: c, alpha: k });
+          });
+          if (t > 25.2) txt(ctx, '整体', cx, cy, { size: 36, bold: true, color: C.purple, alpha: seg(t, 25.2, 26) });
+          if (t > 28.4) txt(ctx, '种树，也顾及农民收入', 1415, 820, { size: 30, bold: true, color: C.purple, alpha: seg(t, 28.4, 29.2) });
+        }
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '考考你', dur: 28,
+      caps: [
+        [0.6, 4.4, '下面的做法，主要体现了哪条原理？'],
+        [4.6, 8.6, '① 鸡粪和秸秆堆肥还田，减少废弃物'],
+        [8.8, 12.8, '② 草原按产草量，确定放养的牛羊数'],
+        [13.0, 17.0, '③ 湿地里种多种水生植物，合理搭配'],
+        [17.2, 21.2, '④ 退耕还林的同时发展林下种养，农民增收'],
+        [21.4, 25.6, '答案依次是：循环、协调、自生、整体'],
+        [25.8, 27.6, '一项工程往往同时用到几条'],
+      ],
+      ev: [[4.8, 'click', .4], [9, 'click', .4], [13.2, 'click', .4], [17.4, 'click', .4], [21.6, 'success', .5]],
+      draw(ctx, u, t) {
+        const Q = [['① 鸡粪、秸秆堆肥还田', '减少废弃物', 1], ['② 按产草量确定载畜量', '牛羊数不超过草场承载力', 2], ['③ 湿地种多种水生植物', '按生态位合理搭配', 0], ['④ 退耕还林 + 林下种养', '生态改善，农民也增收', 3]];
+        Q.forEach((q, i) => {
+          const a = seg(t, 4.6 + i * 4.2, 5.4 + i * 4.2); if (a <= 0) return;
+          const x = 120 + (i % 2) * 860, y = 170 + Math.floor(i / 2) * 330;
+          card(ctx, x, y, 820, 290, { alpha: a });
+          txt(ctx, q[0], x + 40, y + 70, { size: 36, bold: true, align: 'left', alpha: a });
+          txt(ctx, q[1], x + 40, y + 130, { size: 30, color: C.sub, align: 'left', alpha: a });
+          const p = S134_PR[q[2]];
+          if (t > 21.4) tag(ctx, p[0] + '原理', x + 410, y + 215, { color: p[1], size: 38, alpha: stagger(t, 21.6, i, .6, .5) });
+          else txt(ctx, '？', x + 410, y + 215, { size: 48, bold: true, color: C.gray, alpha: a });
+        });
+        if (t > 25.8) txt(ctx, '一项工程往往同时体现几条原理，这里问的是「主要」体现', 960, 860, { size: 30, bold: true, color: C.blue, alpha: seg(t, 25.8, 26.6) });
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '更多实例', dur: 20,
+      caps: [
+        [0.6, 4.6, '生态工程的实例还有很多'],
+        [4.8, 9.4, '湿地生态恢复：周围建缓冲带，减少人类干扰'],
+        [9.6, 14.0, '让湿地依靠自然演替等机制恢复功能'],
+        [14.2, 19.4, '矿区废弃地：关键是恢复植被和土壤微生物群落'],
+      ],
+      ev: [[5, 'pop', .4], [14.4, 'pop', .4]],
+      draw(ctx, u, t) {
+        note(ctx, '（示意）');
+        const a = seg(t, 4.8, 5.6);
+        if (a > 0) {
+          card(ctx, 90, 140, 860, 720, { title: '湿地生态恢复工程', titleFill: C.blueL, alpha: a });
+          ctx.save(); ctx.globalAlpha *= a;
+          // 俯视：中央湿地 + 外圈缓冲带 + 更外围的农田/房屋
+          ctx.beginPath(); ctx.ellipse(520, 470, 330, 220, 0, 0, Math.PI * 2); ctx.fillStyle = C.greenL; ctx.fill(); ctx.lineWidth = 4; ctx.setLineDash([16, 10]); ctx.strokeStyle = C.green; ctx.stroke(); ctx.setLineDash([]);
+          ctx.beginPath(); ctx.ellipse(520, 470, 210, 130, 0, 0, Math.PI * 2); ctx.fillStyle = C.water; ctx.fill(); ctx.lineWidth = 4; ctx.strokeStyle = C.waterEdge; ctx.stroke();
+          for (let i = 0; i < 12; i++) { const th = i / 12 * Math.PI * 2; organism(ctx, 'grass', 520 + 270 * Math.cos(th), 470 + 178 * Math.sin(th), 40); }
+          ctx.restore();
+          txt(ctx, '湿地', 520, 470, { size: 34, bold: true, color: C.blue, alpha: a });
+          label(ctx, '缓冲带', 520, 285, { size: 28, bold: true, color: C.green, alpha: a });
+          if (t > 6.6) {
+            const b = seg(t, 6.6, 7.4);
+            person(ctx, 130, 770, { h: 90, color: C.gray, alpha: b });
+            crossMark(ctx, 220, 720, 36, { alpha: b });
+            txt(ctx, '减少人类干扰', 420, 740, { size: 28, bold: true, color: C.red, alpha: b, align: 'left' });
+          }
+          if (t > 9.6) txt(ctx, '依靠自然演替等机制恢复', 520, 810, { size: 30, bold: true, color: C.green, alpha: seg(t, 9.6, 10.4) });
+        }
+        if (t > 14.2) {
+          const b = seg(t, 14.2, 15);
+          card(ctx, 990, 140, 840, 720, { title: '矿区废弃地的生态恢复工程', titleFill: C.goldL, alpha: b });
+          ctx.save(); ctx.globalAlpha *= b;
+          // 剖面：左裸地 → 右恢复
+          rect(ctx, 1050, 560, 720, 170, { fill: C.brownL, color: C.brown, w: 3 });
+          poly(ctx, [[1050, 560], [1130, 520], [1220, 560], [1290, 530], [1360, 560]], { close: true, fill: C.grayL, color: C.gray, w: 3 });
+          arrow(ctx, 1370, 480, 1470, 480, { color: C.orange, w: 5 });
+          organism(ctx, 'tree', 1560, 470, 120); organism(ctx, 'grass', 1660, 535, 60); organism(ctx, 'grass', 1720, 535, 50);
+          const r = rng(134);
+          for (let i = 0; i < 9; i++) organism(ctx, 'bacteria', 1500 + r() * 250, 590 + r() * 110, 34);
+          ctx.restore();
+          txt(ctx, '裸露废弃地', 1200, 620, { size: 28, bold: true, color: C.gray, alpha: b });
+          if (t > 15.4) {
+            const c = seg(t, 15.4, 16.2);
+            tag(ctx, '植被恢复', 1600, 300, { color: C.green, size: 32, alpha: c });
+            tag(ctx, '土壤微生物群落重建', 1450, 800, { color: C.brown, size: 32, alpha: seg(t, 16.6, 17.4) });
+          }
+        }
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 28,
+      caps: [
+        [0.6, 4.6, '错误一：塘泥肥桑，能量也被循环利用了'],
+        [4.8, 9.0, '不对：循环的是氮、磷等{物质}，能量不循环'],
+        [9.2, 13.2, '错误二：蚕沙中的能量属于蚕的同化量'],
+        [13.4, 18.0, '不对：粪便中的能量属于上一营养级{桑树}'],
+        [18.2, 22.2, '错误三：桑基鱼塘提高了能量传递效率'],
+        [22.4, 27.4, '不对：提高的是能量{利用率}，传递效率没变'],
+      ],
+      ev: [[0.8, 'thud', .4], [5, 'ding', .4], [9.4, 'thud', .4], [13.6, 'ding', .4], [18.4, 'thud', .4], [22.6, 'ding', .4]],
+      draw(ctx, u, t) {
+        const R = [
+          ['塘泥肥桑，能量也循环利用了', '循环的是物质（氮、磷等元素）；植物只利用光能，能量单向流动'],
+          ['蚕沙中的能量属于蚕的同化量', '摄入量 = 同化量 + 粪便量：蚕沙的能量属于桑树（第一营养级）'],
+          ['桑基鱼塘提高了能量传递效率', '提高的是能量利用率；相邻营养级之间的传递效率不变'],
+        ];
+        R.forEach((r, i) => {
+          const t0 = [0.6, 9.2, 18.2][i], t1 = [4.8, 13.4, 22.4][i];
+          const a = seg(t, t0, t0 + .8); if (a <= 0) return;
+          const y = 200 + i * 240;
+          card(ctx, 120, y - 60, 1680, 200, { alpha: a });
+          crossMark(ctx, 190, y, 40, { alpha: a });
+          txt(ctx, '错误' + '一二三'[i] + '：' + r[0], 250, y, { size: 36, bold: true, align: 'left', color: C.red, alpha: a });
+          if (t > t1) {
+            const b = seg(t, t1, t1 + .8);
+            checkMark(ctx, 190, y + 80, 40, { alpha: b });
+            txt(ctx, r[1], 250, y + 80, { size: 32, bold: true, align: 'left', color: C.green, alpha: b });
+          }
+        });
+      },
+    },
+    /* 10 ----------------------------------------------------------- */
+    {
+      name: '小结', dur: 18,
+      caps: [
+        [0.6, 4.6, '生态工程：少消耗、多效益、可持续'],
+        [4.8, 9.4, '四条基本原理：自生、循环、协调、整体'],
+        [9.6, 13.8, '桑基鱼塘：物质循环利用，能量多级利用'],
+        [14.0, 17.4, '依据生态学原理，让人与自然都受益'],
+      ],
+      ev: [[0.8, 'chime', .5]],
+      draw(ctx, u, t) {
+        title(ctx, '生态工程的原理与实例', 960, 170, { size: 64, alpha: seg(t, .3, 1) });
+        const items = [['生态工程：少消耗、多效益、可持续', C.teal], ['基本原理：自生、循环、协调、整体', C.purple], ['桑基鱼塘：物质循环利用，能量多级利用', C.green], ['依据生态学原理，人与自然均受益', C.blue]];
+        items.forEach((it, i) => {
+          const a = seg(t, [0.6, 4.8, 9.6, 14][i], [1.4, 5.6, 10.4, 14.8][i]);
+          if (a <= 0) return;
+          const y = 330 + i * 130;
+          circle(ctx, 380, y, 28, { fill: it[1], color: null, alpha: a });
+          txt(ctx, String(i + 1), 380, y + 1, { size: 32, bold: true, color: '#FFFFFF', alpha: a });
+          txt(ctx, it[0], 440, y, { size: 44, align: 'left', bold: true, alpha: a });
+        });
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: '桑基鱼塘计算器', hint: '「能量」模式：调蚕和鱼的同化率、鱼取食蚕沙的比例，看能量利用率；「氮」模式：调蚕沙入塘、塘泥回收的比例，看要补多少化肥（示意数据）',
+    controls: [
+      { key: 'mode', label: '模式', type: 'select', options: [['e', '能量'], ['n', '氮']], value: 'e' },
+      { key: 'aS', label: '蚕的同化率', min: 20, max: 60, step: 1, value: 40, unit: '%', hidden: P => P.mode !== 'e' },
+      { key: 'fF', label: '蚕沙被鱼取食的比例', min: 0, max: 100, step: 5, value: 50, unit: '%', hidden: P => P.mode !== 'e' },
+      { key: 'aF', label: '鱼的同化率', min: 10, max: 50, step: 1, value: 30, unit: '%', hidden: P => P.mode !== 'e' },
+      { key: 'pIn', label: '蚕沙放入鱼塘的比例', min: 0, max: 100, step: 5, value: 100, unit: '%', hidden: P => P.mode !== 'n' },
+      { key: 'ret', label: '塘泥挖回塘基的比例', min: 0, max: 100, step: 5, value: 100, unit: '%', hidden: P => P.mode !== 'n' },
+    ],
+    buttons: [
+      { label: '不养鱼（蚕沙丢弃）', action(P, S) { P.fF = 0; return S; }, hidden: P => P.mode !== 'e' },
+      { label: '恢复默认', action(P, S) { P.aS = 40; P.fF = 50; P.aF = 30; return S; }, hidden: P => P.mode !== 'e' },
+      { label: '不挖塘泥', action(P, S) { P.ret = 0; return S; }, hidden: P => P.mode !== 'n' },
+      { label: '全部循环', action(P, S) { P.pIn = 100; P.ret = 100; return S; }, hidden: P => P.mode !== 'n' },
+    ],
+    draw(ctx, P) {
+      note(ctx, '（示意数据）');
+      if (P.mode === 'n') {
+        const n = s134Nitro(P.pIn / 100, P.ret / 100);
+        txt(ctx, '桑基鱼塘中氮的流转（kg/hm²·年）', 700, 130, { size: 32, bold: true });
+        s134Loop(ctx, { n });
+        card(ctx, 1450, 470, 420, 330, { title: '桑树每年需要 200 kg 氮', titleFill: C.greenL });
+        txt(ctx, '塘泥送回', 1480, 580, { size: 30, align: 'left' }); txt(ctx, s134R(n.back) + ' kg', 1840, 580, { size: 32, bold: true, align: 'right', color: C.green });
+        txt(ctx, '另施化肥', 1480, 660, { size: 30, align: 'left' }); txt(ctx, s134R(n.fert) + ' kg', 1840, 660, { size: 32, bold: true, align: 'right', color: C.purple });
+        txt(ctx, `少用化肥 ${s134Pct(n.back / n.leaf)}`, 1660, 750, { size: 32, bold: true, color: C.green });
+        return;
+      }
+      const e = s134Energy({ leaf: 10000, aS: P.aS / 100, rS: .7, fF: P.fF / 100, aF: P.aF / 100, rF: 2 / 3 });
+      txt(ctx, '蚕吃下的 10000 kJ 桑叶能量的去向', 960, 120, { size: 34, bold: true });
+      swg134SegBar(ctx, 300, 180, 150, 640, s134PartsPond(e).filter(p => p.v > 1e-6), { unit: ' kJ', size: 28, gap: 50 });
+      const X = 1180;
+      card(ctx, X, 220, 640, 520, { title: '能量利用率', titleFill: C.greenL });
+      txt(ctx, '只收获茧和蛹', X + 40, 330, { size: 30, align: 'left' }); txt(ctx, s134Pct(e.useSilk), X + 600, 330, { size: 36, bold: true, align: 'right', color: C.green });
+      txt(ctx, '茧、蛹 + 鱼', X + 40, 410, { size: 30, align: 'left' }); txt(ctx, s134Pct(e.usePond), X + 600, 410, { size: 36, bold: true, align: 'right', color: C.blue });
+      txt(ctx, `鱼带来的增量：${s134R(e.fP)} kJ`, X + 40, 500, { size: 30, align: 'left', color: C.sub });
+      txt(ctx, '蚕的呼吸散失按同化量的 70%、', X + 40, 590, { size: 26, align: 'left', color: C.sub });
+      txt(ctx, '鱼的呼吸散失按同化量的 2/3 计（示意）', X + 40, 630, { size: 26, align: 'left', color: C.sub });
+      txt(ctx, '能量单向流动：只是被多用了几次', X + 40, 690, { size: 28, bold: true, align: 'left', color: C.red });
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

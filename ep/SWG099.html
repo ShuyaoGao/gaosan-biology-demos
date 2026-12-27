@@ -1,0 +1,678 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>人类活动对生态环境的影响 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG099 人类活动对生态环境的影响（高中生物学 · 高二·选择性必修2）
+ * 结构：问题引入（一碗饭背后的土地）→ 人口增长（联合国人口里程碑）→ 生态足迹的概念与组成
+ *       → 计算思路（所需面积 = 年消费量 ÷ 单位面积年产量，分类相加；原创示意数字真算）
+ *       → 生活方式与生态赤字（总足迹 = 人口 × 人均足迹；全球约 1.7 个地球）
+ *       → 全球性生态环境问题（六类）→ 臭氧层破坏（高中新增，单独展开）→ 常见错误 → 小结
+ * 初中 SWC064 已讲酸雨、温室效应、富营养化的机制，本集只一句带过，转向「生态足迹」与「全球性问题」。
+ * 生物多样性及其保护（SWG-21.2）、生态工程（SWG-21.3）不展开。 */
+
+/* ================= 生态足迹：示意数字（真算） ================= */
+// use 年消费量（kg 或 t）、yld 单位面积年产量（同单位 / hm²），area = use ÷ yld
+const SG99_ITEMS = [
+  { k: 'grain', name: '粮食', land: '耕地', use: 160, yld: 6400, u: 'kg', col: C.gold },
+  { k: 'meat', name: '牛羊肉', land: '草地', use: 8, yld: 40, u: 'kg', col: C.orange },
+  { k: 'co2', name: 'CO₂ 排放', land: '林地', use: 2, yld: 4, u: 't', col: C.teal },
+  { k: 'veg', name: '蔬菜水果', land: '耕地', use: 200, yld: 40000, u: 'kg', col: C.green },
+];
+SG99_ITEMS.forEach(it => { it.area = it.use / it.yld; });
+const SG99_TOTAL = SG99_ITEMS.reduce((s, it) => s + it.area, 0);
+// 生活方式乙：牛羊肉 2 kg、CO₂ 1 t（其余同甲）
+const SG99_B = { grain: 160 / 6400, veg: 200 / 40000, meat: 2 / 40, co2: 1 / 4 };
+const SG99_BTOT = SG99_B.grain + SG99_B.veg + SG99_B.meat + SG99_B.co2;
+const SG99_A = { grain: SG99_ITEMS[0].area, veg: SG99_ITEMS[3].area, meat: SG99_ITEMS[1].area, co2: SG99_ITEMS[2].area };
+// 世界人口里程碑（联合国公布，单位：亿，约数）
+const SG99_POP = [[1804, 10], [1927, 20], [1960, 30], [1974, 40], [1987, 50], [1999, 60], [2011, 70], [2022, 80]];
+// 沙盒：碳排放（示意）
+const SG99_TRIP = { walk: 300, bus: 600, car: 1400 };   // kg CO₂/年
+const SG99_EF = 0.6;                                    // kg CO₂/kWh（示意）
+const SG99_CAP = 35;                                    // 地球可提供（示意，亿 hm²）：使默认情形约为 1.7 个地球
+(function sg99check() {
+  const a = SG99_ITEMS.map(it => it.area);
+  if (Math.abs(a[0] - 0.025) > 1e-9 || Math.abs(a[1] - 0.2) > 1e-9 || Math.abs(a[2] - 0.5) > 1e-9 || Math.abs(a[3] - 0.005) > 1e-9) throw new Error('面积算错');
+  if (Math.abs(SG99_TOTAL - 0.73) > 1e-9 || Math.abs(SG99_BTOT - 0.33) > 1e-9) throw new Error('合计算错');
+  if (Math.abs(a[1] / a[0] - 8) > 1e-9) throw new Error('倍数算错');
+  const f = 160 / 6400 + 200 / 40000 + 8 / 40 + (1400 + 1000 * SG99_EF) / 4000;
+  if (Math.abs(f - 0.73) > 1e-9 || Math.abs(f * 80 / SG99_CAP - 1.668) > 0.001) throw new Error('沙盒默认值不一致');
+})();
+function sg99Fmt(v) { return v >= 0.1 ? String(+v.toFixed(2)) : String(+v.toFixed(3)); }
+
+/* ================= 本集小部件 ================= */
+// 一块土地（示意）：x,y 左上，s 边长；kind: crop 耕地 / grass 草地 / forest 林地 / water 水域 / build 建设用地 / carbon 吸收 CO₂ 的林地
+function sg99Tile(ctx, kind, x, y, s, o = {}) {
+  const a = o.alpha == null ? 1 : o.alpha, t = o.t || 0;
+  ctx.save(); ctx.globalAlpha *= a;
+  const F = { crop: [C.brownL, C.brown], grass: [C.greenL, C.green], forest: [C.greenL, C.green], water: [C.water, C.waterEdge], build: [C.grayL, C.gray], carbon: [C.tealL, C.teal] }[kind];
+  rect(ctx, x, y, s, s, { fill: F[0], color: F[1], w: 4, r: 12 });
+  const cx = x + s / 2, cy = y + s / 2;
+  if (kind === 'crop') {
+    for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) {
+      const px = x + s * (.18 + c * .21), py = y + s * (.32 + r * .24);
+      line(ctx, px, py + s * .08, px, py - s * .06, { color: C.green, w: 4 });
+      line(ctx, px, py, px - s * .05, py - s * .05, { color: C.green, w: 3 });
+      line(ctx, px, py, px + s * .05, py - s * .05, { color: C.green, w: 3 });
+    }
+  } else if (kind === 'grass') {
+    organism(ctx, 'sheep', cx, cy - s * .02, s * .55);
+    for (let i = 0; i < 5; i++) { const px = x + s * (.12 + i * .19); poly(ctx, [[px - 8, y + s * .88], [px, y + s * .76], [px + 8, y + s * .88]], { color: C.green, w: 3 }); }
+  } else if (kind === 'forest') {
+    organism(ctx, 'tree', cx - s * .2, cy + s * .02, s * .42); organism(ctx, 'tree', cx + s * .2, cy - s * .04, s * .46);
+  } else if (kind === 'water') {
+    for (let i = 0; i < 2; i++) { const yy = y + s * (.25 + i * .14), pts = []; for (let j = 0; j <= 20; j++) pts.push([x + s * (.1 + .8 * j / 20), yy + 6 * Math.sin(j * .9 + t * 2)]); poly(ctx, pts, { color: C.waterEdge, w: 3 }); }
+    organism(ctx, 'fish', cx, cy + s * .2, s * .42);
+  } else if (kind === 'build') {
+    [[-.2, .3, .3], [.17, .36, .42]].forEach(([dx, w, h]) => {
+      const bx = cx + dx * s - w * s / 2, by = y + s * .85 - h * s;
+      rect(ctx, bx, by, w * s, h * s, { fill: '#FFFFFF', color: C.gray, w: 4 });
+      for (let r = 0; r < 2; r++) rect(ctx, bx + w * s * .25, by + h * s * (.18 + r * .38), w * s * .5, h * s * .18, { fill: C.blueL, color: C.gray, w: 2 });
+    });
+  } else if (kind === 'carbon') {
+    organism(ctx, 'tree', cx + s * .14, cy + s * .08, s * .5);
+    txt(ctx, 'CO₂', x + s * .26, y + s * .24, { size: 28, bold: true, color: C.teal });
+    arrow(ctx, x + s * .26, y + s * .36, x + s * .4, y + s * .52, { color: C.teal, w: 4, head: 14 });
+  }
+  ctx.restore();
+}
+// 一碗饭
+function sg99Bowl(ctx, x, y, s, a = 1) {
+  ctx.save(); ctx.globalAlpha *= a;
+  ctx.beginPath(); ctx.arc(x, y - s * .05, s * .32, Math.PI, 0); ctx.closePath(); ctx.fillStyle = '#FFFFFF'; ctx.fill(); ctx.lineWidth = 4; ctx.strokeStyle = C.gray; ctx.stroke();
+  ctx.beginPath(); ctx.arc(x, y + s * .02, s * .5, 0, Math.PI); ctx.closePath(); ctx.fillStyle = C.blueL; ctx.fill(); ctx.lineWidth = 5; ctx.strokeStyle = C.blue; ctx.stroke();
+  ctx.restore();
+}
+// 一杯奶
+function sg99Cup(ctx, x, y, s, a = 1) {
+  ctx.save(); ctx.globalAlpha *= a;
+  poly(ctx, [[x - s * .3, y - s * .45], [x + s * .3, y - s * .45], [x + s * .24, y + s * .45], [x - s * .24, y + s * .45]], { close: true, fill: '#FFFFFF', color: C.orange, w: 5 });
+  line(ctx, x - s * .28, y - s * .25, x + s * .28, y - s * .25, { color: C.orange, w: 3 });
+  ctx.restore();
+}
+// 一间房
+function sg99House(ctx, x, y, s, a = 1) {
+  ctx.save(); ctx.globalAlpha *= a;
+  rect(ctx, x - s * .38, y - s * .1, s * .76, s * .55, { fill: '#FFFFFF', color: C.gray, w: 5 });
+  poly(ctx, [[x - s * .5, y - s * .08], [x, y - s * .5], [x + s * .5, y - s * .08]], { close: true, fill: C.redL, color: C.red, w: 5 });
+  rect(ctx, x - s * .1, y + s * .15, s * .2, s * .3, { fill: C.brownL, color: C.brown, w: 3 });
+  ctx.restore();
+}
+// 一辆车（侧视简笔）
+function sg99Car(ctx, x, y, s, a = 1) {
+  ctx.save(); ctx.globalAlpha *= a;
+  poly(ctx, [[x - s * .5, y + s * .15], [x - s * .5, y - s * .1], [x - s * .25, y - s * .1], [x - s * .14, y - s * .32], [x + s * .22, y - s * .32], [x + s * .34, y - s * .1], [x + s * .5, y - s * .08], [x + s * .5, y + s * .15]], { close: true, fill: C.blueL, color: C.blue, w: 4 });
+  circle(ctx, x - s * .27, y + s * .17, s * .1, { fill: '#FFFFFF', color: C.ink, w: 4 });
+  circle(ctx, x + s * .27, y + s * .17, s * .1, { fill: '#FFFFFF', color: C.ink, w: 4 });
+  ctx.restore();
+}
+// n 个地球（可带小数：最后一个只画出一部分扇形，其余虚线圈）
+function sg99Earths(ctx, x, y, r, n, o = {}) {
+  const gap = o.gap || 2.3 * r, a = o.alpha == null ? 1 : o.alpha;
+  const full = Math.floor(n + 1e-9), frac = n - full;
+  for (let i = 0; i < Math.ceil(n - 1e-9); i++) {
+    const cx = x + i * gap;
+    if (i < full) { earth(ctx, cx, y, r, { axis: false, pole: false, alpha: a }); continue; }
+    ctx.save();
+    ctx.beginPath(); ctx.moveTo(cx, y); ctx.arc(cx, y, r + 2, -Math.PI / 2, -Math.PI / 2 + frac * Math.PI * 2); ctx.closePath(); ctx.clip();
+    earth(ctx, cx, y, r, { axis: false, pole: false, alpha: a });
+    ctx.restore();
+    circle(ctx, cx, y, r, { color: C.gray, w: 3, dash: [10, 8], alpha: a });
+  }
+}
+// 温度计
+function sg99Thermo(ctx, x, y, h, lv, a = 1) {
+  ctx.save(); ctx.globalAlpha *= a;
+  rect(ctx, x - 14, y - h, 28, h, { fill: '#FFFFFF', color: C.ink, w: 4, r: 14 });
+  circle(ctx, x, y + 14, 24, { fill: C.red, color: C.ink, w: 4 });
+  rect(ctx, x - 7, y - h * lv, 14, h * lv + 8, { fill: C.red, color: null });
+  ctx.restore();
+}
+// 水滴（可带裂纹）
+function sg99Drop(ctx, x, y, s, a = 1) {
+  ctx.save(); ctx.globalAlpha *= a;
+  ctx.beginPath(); ctx.moveTo(x, y - s * .55); ctx.bezierCurveTo(x + s * .45, y - s * .05, x + s * .42, y + s * .45, x, y + s * .45); ctx.bezierCurveTo(x - s * .42, y + s * .45, x - s * .45, y - s * .05, x, y - s * .55); ctx.closePath();
+  ctx.fillStyle = C.water; ctx.fill(); ctx.lineWidth = 5; ctx.strokeStyle = C.blue; ctx.stroke();
+  poly(ctx, [[x - s * .05, y - s * .2], [x + s * .08, y], [x - s * .06, y + s * .14], [x + s * .06, y + s * .3]], { color: C.red, w: 4 });
+  ctx.restore();
+}
+// 沙丘与枯树
+function sg99Dunes(ctx, x, y, s, a = 1) {
+  ctx.save(); ctx.globalAlpha *= a;
+  ctx.beginPath(); ctx.moveTo(x - s * .55, y + s * .4); ctx.quadraticCurveTo(x - s * .3, y - s * .05, x, y + s * .25); ctx.quadraticCurveTo(x + s * .25, y - s * .15, x + s * .55, y + s * .4); ctx.closePath();
+  ctx.fillStyle = C.goldL; ctx.fill(); ctx.lineWidth = 4; ctx.strokeStyle = C.gold; ctx.stroke();
+  line(ctx, x - s * .05, y + s * .2, x - s * .05, y - s * .38, { color: C.brown, w: 5 });
+  line(ctx, x - s * .05, y - s * .15, x - s * .22, y - s * .3, { color: C.brown, w: 4 });
+  line(ctx, x - s * .05, y - s * .22, x + s * .12, y - s * .36, { color: C.brown, w: 4 });
+  ctx.restore();
+}
+// 三个氧原子（臭氧分子，示意）
+function sg99O3(ctx, x, y, r, a = 1) {
+  [[-r * .9, r * .35], [0, -r * .3], [r * .9, r * .35]].forEach(([dx, dy]) => circle(ctx, x + dx, y + dy, r * .55, { fill: C.blueL, color: C.blue, w: 2.5, alpha: a }));
+}
+
+const EPISODE = {
+  id: 'SWG099', title: '人类活动对生态环境的影响', subtitle: '生态足迹与全球性生态环境问题',
+  subject: '生物学', stage: '高中', grade: '高二·选择性必修2', outline: 'SWG-21.1',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）选择性必修 2 概念 2.4：人类活动对生态系统的动态平衡有着深远的影响，依据生态学原理保护环境是人类生存和可持续发展的必要条件；探讨人口增长会对环境造成压力；关注全球气候变化、水资源短缺、臭氧层破坏、土地荒漠化、生物多样性丧失和环境污染等全球性环境问题对生物圈的稳态造成威胁，同时也对人类的生存和可持续发展造成影响（要点概括，逐字原文与条目编号待核）',
+  music: { seed: 99 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 18,
+      caps: [
+        [0.6, 4.4, '一碗饭、一杯奶、一间房、一趟车'],
+        [4.6, 8.8, '背后都要占用一片土地或水域'],
+        [9.0, 13.0, '养活一个人，需要多大一块地球？'],
+        [13.2, 17.4, '地球上有 80 多亿人，它够用吗？'],
+      ],
+      ev: [[0.8, 'pop', .4], [4.8, 'pop', .4], [9.2, 'ding', .5], [13.4, 'chime', .5]],
+      draw(ctx, u, t) {
+        note(ctx, '（示意）');
+        const X = [330, 750, 1170, 1590];
+        const L = [['crop', '耕地'], ['grass', '草地'], ['build', '建设用地'], ['carbon', '吸收 CO₂ 的林地']];
+        X.forEach((x, i) => {
+          const a = stagger(t, .6, i, .7, .6);
+          if (a <= 0) return;
+          [sg99Bowl, sg99Cup, sg99House, sg99Car][i](ctx, x, 260, 150, a);
+          txt(ctx, ['一碗饭', '一杯奶', '一间房', '一趟车'][i], x, 380, { size: 32, bold: true, alpha: a });
+          const b = stagger(t, 4.8, i, .6, .6);
+          if (b > 0) {
+            arrow(ctx, x, 420, x, 420 + 60 * b, { color: C.gray, w: 4, alpha: b });
+            sg99Tile(ctx, L[i][0], x - 95, 500, 190, { t, alpha: b });
+            txt(ctx, L[i][1], x, 730, { size: 30, bold: true, color: [C.brown, C.green, C.gray, C.teal][i], alpha: b });
+          }
+        });
+        if (t > 9) {
+          const a = seg(t, 9, 9.8);
+          title(ctx, t < 13.2 ? '养活一个人，需要多大一块{地球}？' : '80 多亿人，{地球}够用吗？', 1010, 840, { size: 52, hl: C.blue, alpha: t < 13.2 ? a : 1 });
+          earth(ctx, t < 13.2 ? 530 : 650, 840, 44, { axis: false, pole: false, alpha: a });
+        }
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '人口增长', dur: 24,
+      caps: [
+        [0.5, 4.5, '世界人口：1804 年约 10 亿'],
+        [4.7, 9.1, '1927 年 20 亿，2022 年达到 80 亿'],
+        [9.3, 13.7, '增长越来越快，每多 10 亿用时越来越短'],
+        [13.9, 18.3, '人越多，需要的粮食、水和能源越多'],
+        [18.5, 23.4, '排出的废物越多，环境的{压力}越大'],
+      ],
+      ev: [[0.7, 'pop', .4], [4.9, 'pop', .4], [9.5, 'tick', .4], [14.1, 'click', .4], [18.7, 'ding', .5]],
+      draw(ctx, u, t) {
+        const x0 = 200, x1 = 1060, y0 = 800, y1 = 220;
+        const X = yr => x0 + (yr - 1800) / 230 * (x1 - x0), Y = v => y0 - v / 90 * (y0 - y1);
+        const a0 = seg(t, .3, 1);
+        txt(ctx, '世界人口（亿）', x0, 160, { size: 30, bold: true, align: 'left', alpha: a0 });
+        line(ctx, x0, y0, x1 + 20, y0, { color: C.axis, w: 3, alpha: a0 });
+        line(ctx, x0, y0, x0, y1 - 30, { color: C.axis, w: 3, alpha: a0 });
+        for (let v = 20; v <= 80; v += 20) { line(ctx, x0, Y(v), x1, Y(v), { color: C.grid, w: 2, alpha: a0 }); txt(ctx, String(v), x0 - 14, Y(v), { size: 28, align: 'right', font: 'math', alpha: a0 }); }
+        txt(ctx, '0', x0 - 14, y0, { size: 28, align: 'right', font: 'math', alpha: a0 });
+        for (let yr = 1800; yr <= 2000; yr += 50) txt(ctx, String(yr), X(yr), y0 + 36, { size: 28, font: 'math', alpha: a0 });
+        txt(ctx, '年份', x1 + 10, y0 + 36, { size: 28, align: 'right', alpha: a0 });
+        const k = seg(t, .8, 3.4) * .35 + seg(t, 4.8, 8.8) * .65;
+        const pts = SG99_POP.map(([yr, v]) => [X(yr), Y(v)]);
+        sxxLineSeries(ctx, pts, { color: C.blue, k, r: 9, alpha: a0 });
+        if (t > 1.5) label(ctx, '1804 年 10 亿', X(1804) + 20, Y(10) - 44, { size: 28, color: C.blue, align: 'left', alpha: seg(t, 1.5, 2.2) });
+        if (t > 5.4) label(ctx, '1927 年 20 亿', X(1927) - 150, Y(20) - 50, { size: 28, color: C.blue, align: 'left', alpha: seg(t, 5.4, 6.1) });
+        if (t > 8.2) label(ctx, '2022 年 80 亿', X(2022) - 200, Y(80) - 44, { size: 28, color: C.red, align: 'left', alpha: seg(t, 8.2, 8.9) });
+        txt(ctx, '数据：联合国公布的世界人口里程碑（约数）', x0, 880, { size: 26, color: C.sub, align: 'left', alpha: a0 });
+        // 每增加 10 亿用的年数
+        if (t > 9.3) {
+          const b = seg(t, 9.3, 10);
+          const gaps = SG99_POP.slice(1).map((p, i) => p[0] - SG99_POP[i][0]);
+          txt(ctx, '每增加 10 亿用了多少年', 1480, 190, { size: 30, bold: true, alpha: b });
+          gaps.forEach((g, i) => {
+            const c = stagger(t, 9.6, i, .35, .4) * b;
+            const yy = 250 + i * 46, w = g * 2.4;
+            rect(ctx, 1260, yy - 15, w, 30, { fill: C.blueL, color: C.blue, w: 2, alpha: c });
+            txt(ctx, `${g} 年`, 1270 + w + 6, yy, { size: 28, align: 'left', font: 'math', alpha: c });
+            txt(ctx, `${(i + 2) * 10} 亿`, 1244, yy, { size: 26, align: 'right', color: C.sub, alpha: c });
+          });
+        }
+        if (t > 13.9) {
+          const b = seg(t, 13.9, 14.6);
+          tag(ctx, '粮食、水、能源需求增多', 1480, 640, { color: C.green, size: 30, alpha: b });
+        }
+        if (t > 18.5) {
+          const b = seg(t, 18.5, 19.2);
+          tag(ctx, '废物、CO₂ 排放增多', 1480, 720, { color: C.gray, size: 30, alpha: b });
+          arrow(ctx, 1480, 750, 1480, 790, { color: C.red, w: 5, alpha: seg(t, 19.2, 19.8) });
+          tag(ctx, '对环境的压力增大', 1480, 830, { color: C.red, size: 32, alpha: seg(t, 19.6, 20.3) });
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '生态足迹', dur: 30,
+      caps: [
+        [0.5, 4.3, '衡量这种压力，可以用{生态足迹}'],
+        [4.5, 8.9, '在现有技术条件下，维持某一人口单位生存'],
+        [9.1, 13.5, '所需的{生产资源}和{吸纳废物}的土地及水域面积'],
+        [13.7, 17.7, '人口单位：一个人、一座城市、一个国家或全人类'],
+        [17.9, 22.1, '包括耕地、草地、林地、水域、建设用地'],
+        [22.3, 26.1, '吸收 CO₂ 所需的森林，叫{碳足迹}'],
+        [26.3, 29.6, '生态足迹越大，对生态环境的影响越大'],
+      ],
+      ev: [[0.7, 'chime', .4], [9.3, 'click', .4], [18.1, 'pop', .4], [22.5, 'pop', .4], [26.5, 'ding', .5]],
+      draw(ctx, u, t) {
+        const a0 = seg(t, .3, 1);
+        card(ctx, 160, 108, 1600, 300, { color: C.blue, w: 4, alpha: a0 });
+        rich(ctx, '{生态足迹}（又叫生态占用）', 960, 160, { size: 42, bold: true, hl: C.blue, alpha: a0 });
+        if (t > 4.5) txt(ctx, '在现有技术条件下，维持某一人口单位生存所需的', 960, 236, { size: 34, alpha: seg(t, 4.5, 5.2) });
+        if (t > 9.1) rich(ctx, '{生产资源}和{吸纳废物}的土地及水域的面积', 960, 296, { size: 34, bold: true, hl: C.orange, alpha: seg(t, 9.1, 9.8) });
+        if (t > 13.7) txt(ctx, '人口单位：一个人、一座城市、一个国家或全人类', 960, 360, { size: 30, color: C.sub, alpha: seg(t, 13.7, 14.4) });
+        const T = [['crop', '耕地', C.brown], ['grass', '草地', C.green], ['forest', '林地', C.green], ['water', '水域', C.blue], ['build', '建设用地', C.gray], ['carbon', '碳足迹', C.teal]];
+        T.forEach(([k, s, c], i) => {
+          const a = i < 5 ? stagger(t, 18, i, .5, .5) : seg(t, 22.4, 23.1);
+          if (a <= 0) return;
+          const x = 175 + i * 270;
+          sg99Tile(ctx, k, x, 450, 180, { t, alpha: a });
+          txt(ctx, s, x + 90, 672, { size: 32, bold: true, color: c, alpha: a });
+        });
+        if (t > 17.9) txt(ctx, '粮食、肉奶、木材、鱼虾、住房道路……', 960 - 135, 726, { size: 28, color: C.sub, alpha: seg(t, 17.9, 18.6) });
+        if (t > 22.3) {
+          const a = seg(t, 22.3, 23);
+          hlBox(ctx, 1500, 436, 210, 270, { color: C.teal, alpha: a });
+        }
+        if (t > 26.3) {
+          const a = seg(t, 26.3, 27);
+          rect(ctx, 360, 762, 1200, 76, { fill: C.orangeL, color: C.orange, w: 4, r: 14, alpha: a });
+          txt(ctx, '生态足迹越大 → 所需资源越多 → 对生态和环境的影响越大', 960, 800, { size: 32, bold: true, color: C.orange, alpha: a });
+        }
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '生态足迹的计算思路', dur: 40,
+      caps: [
+        [0.5, 4.5, '怎么算？分类求出面积，再加起来'],
+        [4.7, 9.1, '所需面积 = 年消费量 ÷ 单位面积年产量'],
+        [9.3, 13.5, '例：某同学一年吃粮食 160 kg'],
+        [13.7, 17.9, '耕地每公顷年产 6400 kg，需 0.025 hm²'],
+        [18.1, 22.3, '牛羊肉 8 kg，草地每公顷年产仅 40 kg'],
+        [22.5, 26.7, '需草地 0.2 hm²，是粮食的 8 倍'],
+        [26.9, 31.1, '排放 CO₂ 2 t，林地每公顷每年吸收 4 t'],
+        [31.3, 35.3, '需要吸收 CO₂ 的林地 0.5 hm²'],
+        [35.5, 39.6, '加上蔬菜水果，合计 0.73 hm²'],
+      ],
+      ev: [[0.7, 'pop', .4], [4.9, 'click', .4], [13.9, 'tick', .4], [22.7, 'tick', .4], [31.5, 'tick', .4], [35.7, 'success', .5]],
+      draw(ctx, u, t) {
+        note(ctx, '（单产、吸收量为示意取值）');
+        if (t < 4.7) {
+          const a = vis(t, .4, 4.7);
+          const T = [['crop', '耕地'], ['grass', '草地'], ['carbon', '林地']];
+          T.forEach(([k, s], i) => { sg99Tile(ctx, k, 470 + i * 380, 360, 200, { alpha: a }); txt(ctx, s, 570 + i * 380, 600, { size: 32, bold: true, alpha: a }); if (i < 2) txt(ctx, '+', 760 + i * 380, 460, { size: 64, bold: true, color: C.sub, alpha: a }); });
+          txt(ctx, '各类面积相加 = 生态足迹', 960, 700, { size: 36, bold: true, color: C.blue, alpha: a });
+          return;
+        }
+        const src = '\\text{所需面积}=\\text{年消费量}\\div\\text{单位面积年产量}';
+        fml(ctx, src, 960, 160, { size: 44, align: 'center', show: Math.min(fmlCount(src), 1 + 4 * segL(t, 4.9, 8.4)), color: C.ink });
+        // 表格
+        const cx = [330, 690, 1110, 1560], cw = [300, 380, 420, 440], top = 230, rh = 80, xL = 150, xR = 1790;
+        if (t > 9.3) {
+          const b = seg(t, 9.3, 10);
+          rect(ctx, xL, top, xR - xL, rh, { fill: C.grayL, color: null, alpha: b });
+          ['项目', '年消费量', '单位面积年产量', '所需面积'].forEach((s, j) => txt(ctx, s, cx[j], top + rh / 2, { size: 32, bold: true, alpha: b }));
+          const R = [[9.3, 13.9], [18.1, 22.5], [26.9, 31.3], [35.5, 35.5]];
+          SG99_ITEMS.forEach((it, i) => {
+            const [ta, tb] = R[i];
+            if (t < ta) return;
+            const y = top + rh * (i + 1.5), c = seg(t, ta, ta + .6), d = seg(t, tb, tb + .6);
+            line(ctx, xL, top + rh * (i + 1), xR, top + rh * (i + 1), { color: C.grid, w: 2, alpha: c });
+            txt(ctx, it.name, cx[0], y, { size: 32, bold: true, color: it.col, alpha: c });
+            txt(ctx, `${it.k === 'co2' ? '排放 ' : ''}${it.use} ${it.u}`, cx[1], y, { size: 32, alpha: c });
+            if (t > ta + (tb - ta) * .5 || i === 3) txt(ctx, `${it.k === 'co2' ? '吸收 ' : ''}${it.yld} ${it.u}/hm²`, cx[2], y, { size: 32, alpha: i === 3 ? c : seg(t, ta + (tb - ta) * .5, ta + (tb - ta) * .5 + .6) });
+            if (t > tb) txt(ctx, `${it.land} ${sg99Fmt(it.area)} hm²`, cx[3], y, { size: 32, bold: true, color: it.col, alpha: d });
+          });
+          line(ctx, xL, top + rh * 5, xR, top + rh * 5, { color: C.grid, w: 2, alpha: seg(t, 35.5, 36.1) });
+        }
+        // 当前一行的算式
+        const CALC = [[13.7, 18.1, 0], [22.5, 26.9, 1], [31.3, 35.5, 2]];
+        CALC.forEach(([ta, tb, i]) => {
+          if (t < ta || t > tb) return;
+          const it = SG99_ITEMS[i], a = vis(t, ta, tb);
+          fml(ctx, `${it.use}\\div${it.yld}=${sg99Fmt(it.area)}\\,(\\rm{hm}^{2})`, 960, 740, { size: 48, align: 'center', color: it.col, alpha: a });
+        });
+        if (t > 22.5 && t < 26.9) txt(ctx, '0.2 ÷ 0.025 = 8：吃牛羊肉占地大得多', 960, 830, { size: 30, color: C.sub, alpha: vis(t, 23, 26.9) });
+        if (t > 35.5) {
+          const a = seg(t, 35.5, 36.2);
+          const tsrc = '\\text{生态足迹}=0.025+0.2+0.5+0.005=0.73\\,(\\rm{hm}^{2})';
+          fml(ctx, tsrc, 960, 740, { size: 46, align: 'center', show: 1 + (fmlCount(tsrc) - 1) * segL(t, 35.6, 38), color: C.ink, alpha: a });
+          txt(ctx, '精确计算还要把不同类型土地按生产力折算（拓展）', 960, 830, { size: 28, color: C.sub, alpha: seg(t, 37.5, 38.2) });
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '生活方式与生态赤字', dur: 30,
+      caps: [
+        [0.5, 4.5, '生活方式不同，生态足迹差别很大'],
+        [4.7, 8.9, '少吃牛羊肉、多乘公交，降到 0.33 hm²'],
+        [9.1, 13.5, '总足迹 = 人口 × 人均生态足迹'],
+        [13.7, 17.9, '地球能提供资源、吸纳废物的能力有限'],
+        [18.1, 22.5, '总足迹超过它，就出现{生态赤字}'],
+        [22.7, 27.1, '估算：人类现在约需 1.7 个地球才够用'],
+        [27.3, 29.6, '这是不可持续的'],
+      ],
+      ev: [[0.7, 'pop', .4], [4.9, 'pop', .4], [9.3, 'click', .4], [18.3, 'thud', .4], [22.9, 'ding', .5]],
+      draw(ctx, u, t) {
+        if (t < 13.7) {
+          const a = vis(t, .3, 13.7), x0 = 520, S = 1250;
+          note(ctx, '（示意数字）');
+          txt(ctx, '人均生态足迹（hm²）', 960, 140, { size: 32, bold: true, alpha: a });
+          const rows = [['甲：常吃牛羊肉、常开车', SG99_A, 280, .5], ['乙：少吃牛羊肉、乘公交', SG99_B, 470, 4.7]];
+          const parts = [['grain', '耕地', C.gold], ['veg', '', C.gold], ['meat', '草地', C.orange], ['co2', '林地（吸收 CO₂）', C.teal]];
+          rows.forEach(([name, D, y, t0]) => {
+            if (t < t0) return;
+            const b = seg(t, t0, t0 + .7) * a;
+            txt(ctx, name, x0 - 20, y, { size: 30, bold: true, align: 'right', alpha: b });
+            let x = x0;
+            parts.forEach(([k, , c]) => { const w = D[k] * S * seg(t, t0 + .2, t0 + 1.6); rect(ctx, x, y - 40, w, 80, { fill: c, color: '#FFFFFF', w: 2, alpha: b }); x += w; });
+            const tot = D.grain + D.veg + D.meat + D.co2;
+            txt(ctx, `${sg99Fmt(tot)}`, x + 16, y, { size: 36, bold: true, align: 'left', font: 'math', alpha: b * seg(t, t0 + 1.2, t0 + 1.8) });
+          });
+          [['耕地', C.gold], ['草地', C.orange], ['林地（吸收 CO₂）', C.teal]].forEach(([s, c], i) => {
+            const lx = 560 + i * 300;
+            rect(ctx, lx, 580, 36, 36, { fill: c, color: null, alpha: a });
+            txt(ctx, s, lx + 48, 598, { size: 28, align: 'left', alpha: a });
+          });
+          if (t > 9.1) {
+            const b = seg(t, 9.1, 9.8);
+            const src = '\\text{总足迹}=\\text{人口}\\times\\text{人均生态足迹}';
+            fmlCard(ctx, src, 960, 740, { size: 46, color: C.blue, alpha: b });
+          }
+          return;
+        }
+        const a = seg(t, 13.7, 14.5);
+        earth(ctx, 430, 470, 150, { axis: false, pole: false, alpha: a });
+        txt(ctx, '地球能提供的', 430, 680, { size: 32, bold: true, color: C.green, alpha: a });
+        txt(ctx, '（生态承载力）', 430, 724, { size: 28, color: C.sub, alpha: a });
+        if (t > 18.1) {
+          const b = seg(t, 18.1, 18.8);
+          sg99Earths(ctx, 1080, 470, 150, 1 + .7 * seg(t, 18.4, 20.4), { gap: 360, alpha: b });
+          txt(ctx, '人类的生态足迹', 1260, 680, { size: 32, bold: true, color: C.red, alpha: b });
+          txt(ctx, '>', 760, 470, { size: 80, bold: true, color: C.red, font: 'math', alpha: b });
+          tag(ctx, '生态赤字（拓展）', 760, 240, { color: C.red, size: 32, alpha: seg(t, 19, 19.7) });
+        }
+        if (t > 22.7) {
+          const b = seg(t, 22.7, 23.4);
+          txt(ctx, '约 1.7 个地球', 1260, 735, { size: 36, bold: true, color: C.red, alpha: b });
+          txt(ctx, '全球足迹网络近年的估算（约数）', 1260, 790, { size: 26, color: C.sub, alpha: b });
+        }
+        if (t > 27.3) tag(ctx, '不可持续', 430, 820, { color: C.red, size: 34, alpha: seg(t, 27.3, 27.9) });
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '全球性生态环境问题', dur: 44,
+      caps: [
+        [0.5, 4.5, '人类活动的影响，已扩大到全球'],
+        [4.7, 8.9, '全球气候变化：CO₂ 等增多，全球变暖'],
+        [9.1, 13.3, '水资源短缺：用水增多，水体又被污染'],
+        [13.5, 17.7, '臭氧层破坏：到达地面的紫外线增多'],
+        [17.9, 22.3, '土地荒漠化：过度放牧、乱砍滥伐、过度开垦'],
+        [22.5, 26.9, '生物多样性丧失：栖息地被破坏、过度利用'],
+        [27.1, 31.3, '环境污染：大气、水体和土壤污染'],
+        [31.5, 35.5, '酸雨、富营养化，初中已经学过'],
+        [35.7, 39.7, '这些问题相互关联，威胁{生物圈的稳态}'],
+        [39.9, 43.6, '也威胁人类的生存和可持续发展'],
+      ],
+      ev: [[4.9, 'pop', .4], [9.3, 'pop', .4], [13.7, 'pop', .4], [18.1, 'pop', .4], [22.7, 'pop', .4], [27.3, 'pop', .4], [35.9, 'chime', .5]],
+      draw(ctx, u, t) {
+        note(ctx, '（示意）');
+        title(ctx, '全球性生态环境问题', 960, 120, { size: 52, color: C.blue, alpha: seg(t, .3, 1) });
+        const K = [
+          ['全球气候变化', ['CO₂ 等温室气体增多', '全球变暖、海平面上升'], C.red, 4.7],
+          ['水资源短缺', ['人口增长，用水增多', '水污染加剧短缺'], C.blue, 9.1],
+          ['臭氧层破坏', ['氟氯烃等使臭氧减少', '地面紫外线增多'], C.purple, 13.5],
+          ['土地荒漠化', ['过度放牧、乱砍滥伐', '不合理开垦，植被破坏'], C.gold, 17.9],
+          ['生物多样性丧失', ['栖息地丧失、过度利用', '（下一节详讲）'], C.green, 22.5],
+          ['环境污染', ['大气、水体、土壤污染', '如酸雨、富营养化'], C.gray, 27.1],
+        ];
+        K.forEach(([h, ls, c, t0], i) => {
+          if (t < t0) return;
+          const a = seg(t, t0, t0 + .7), x = 90 + (i % 3) * 600, y = i < 3 ? 180 : 530, cw = 540, ch = 320;
+          const hl = (t > t0 && t < t0 + 4.4) ? 1 : 0;
+          card(ctx, x, y, cw, ch, { color: hl ? c : '#AEB5BF', w: hl ? 5 : 3, alpha: a });
+          const ix = x + 110, iy = y + 170;
+          if (i === 0) { earth(ctx, ix - 10, iy + 20, 66, { axis: false, pole: false, alpha: a }); sg99Thermo(ctx, ix + 66, iy + 30, 120, .45 + .4 * seg(t, t0 + .5, t0 + 2.5), a); }
+          else if (i === 1) sg99Drop(ctx, ix, iy, 170, a);
+          else if (i === 2) {
+            earth(ctx, ix, iy + 20, 66, { axis: false, pole: false, alpha: a });
+            circle(ctx, ix, iy + 20, 90, { color: C.purple, w: 4, dash: [12, 10], alpha: a });
+            for (let j = 0; j < 3; j++) arrow(ctx, ix - 70 + j * 50, iy - 120, ix - 52 + j * 40, iy - 52, { color: C.purple, w: 4, head: 14, alpha: a });
+          } else if (i === 3) sg99Dunes(ctx, ix, iy + 10, 190, a);
+          else if (i === 4) {
+            organism(ctx, 'frog', ix - 40, iy - 40, 80, { alpha: a }); organism(ctx, 'bird', ix + 40, iy - 40, 80, { alpha: a });
+            organism(ctx, 'insect', ix - 40, iy + 50, 70, { alpha: a * .35 }); organism(ctx, 'fish', ix + 40, iy + 50, 80, { alpha: a * .35 });
+            crossMark(ctx, ix + 40, iy + 50, 40, { alpha: a }); crossMark(ctx, ix - 40, iy + 50, 40, { alpha: a });
+          } else hc32Factory(ctx, ix, iy + 80, { s: 170, smoke: true, t, alpha: a });
+          txt(ctx, h, x + 220, y + 70, { size: 36, bold: true, color: c, align: 'left', alpha: a });
+          lines(ctx, ls, x + 220, y + 150, { size: 28, align: 'left', lh: 54, alpha: a });
+        });
+        if (t > 35.7) {
+          const b = seg(t, 35.7, 36.4);
+          dim(ctx, .85 * b);
+          rect(ctx, 360, 380, 1200, 220, { fill: C.blueL, color: C.blue, w: 4, r: 16, alpha: b });
+          txt(ctx, '六类问题相互关联，威胁生物圈的稳态', 960, 445, { size: 44, bold: true, color: C.blue, alpha: b });
+          txt(ctx, '也威胁人类的生存和可持续发展', 960, 530, { size: 38, bold: true, alpha: seg(t, 39.9, 40.6) });
+        }
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '臭氧层破坏', dur: 26,
+      caps: [
+        [0.5, 4.5, '臭氧层在高空，能吸收太阳光中的{紫外线}'],
+        [4.7, 8.7, '氟氯烃（如氟利昂）等物质升到高空'],
+        [8.9, 12.7, '使臭氧分解，臭氧层变薄'],
+        [12.9, 16.9, '到达地面的紫外线增多'],
+        [17.1, 21.3, '人患皮肤癌、白内障的风险增加，农作物也受害'],
+        [21.5, 25.6, '各国已限制氟氯烃的生产和使用'],
+      ],
+      ev: [[0.7, 'whoosh', .4], [4.9, 'bubble', .4], [9.1, 'pop', .4], [13.1, 'zap', .3], [21.7, 'success', .5]],
+      draw(ctx, u, t) {
+        note(ctx, '（示意：高度、分子大小不按比例）');
+        const L = { x: 80, y: 110, w: 1060, h: 760 }, gy = 800;
+        rect(ctx, L.x, L.y, L.w, L.h, { color: C.gray, w: 3 });
+        const thin = seg(t, 9, 12.5), band = { y: 300, h: lerp(90, 34, thin) };
+        rect(ctx, L.x + 3, band.y, L.w - 6, band.h, { fill: C.purpleL, color: null });
+        line(ctx, L.x, band.y, L.x + L.w, band.y, { color: C.purple, w: 3, dash: [12, 8] });
+        line(ctx, L.x, band.y + band.h, L.x + L.w, band.y + band.h, { color: C.purple, w: 3, dash: [12, 8] });
+        // 臭氧分子（变少）
+        const nO = Math.round(lerp(9, 3, thin));
+        for (let i = 0; i < 9; i++) { const k = i < nO ? 1 : 0; if (k) sg99O3(ctx, L.x + 380 + i * 82, band.y + band.h / 2, 14); }
+        label(ctx, '臭氧层', L.x + 30, band.y + band.h / 2, { size: 30, bold: true, color: C.purple, align: 'left' });
+        // 地面
+        rect(ctx, L.x + 3, gy, L.w - 6, L.y + L.h - gy - 3, { fill: C.brownL, color: null });
+        line(ctx, L.x, gy, L.x + L.w, gy, { color: C.brown, w: 5 });
+        person(ctx, 640, gy, { h: 150, color: C.blue });
+        organism(ctx, 'grass', 820, gy - 40, 90); organism(ctx, 'grass', 900, gy - 40, 90);
+        // 太阳与紫外线
+        sun(ctx, L.x + 120, L.y + 90, 50);
+        const nPass = Math.round(lerp(1, 4, seg(t, 12.9, 14.5)));
+        for (let i = 0; i < 5; i++) {
+          const x = L.x + 520 + i * 110, pass = i < nPass;
+          const yEnd = pass ? gy - 20 : band.y + band.h * .5;
+          if (t > .5) arrow(ctx, x - 60, L.y + 30, x + (pass ? 40 : -60 + 60 * (yEnd - L.y - 30) / (gy - 20 - L.y - 30) + 0), yEnd, { color: C.purple, w: 4, head: 16, dash: [14, 8], alpha: seg(t, .5, 1.3) });
+        }
+        txt(ctx, '紫外线', L.x + 420, L.y + 40, { size: 28, bold: true, color: C.purple, alpha: seg(t, .5, 1.3) });
+        // 氟氯烃上升
+        if (t > 4.7) {
+          const a = seg(t, 4.7, 5.4);
+          rect(ctx, 260, gy - 120, 120, 120, { fill: '#FFFFFF', color: C.gray, w: 4, r: 8, alpha: a });
+          line(ctx, 260, gy - 70, 380, gy - 70, { color: C.gray, w: 3, alpha: a });
+          txt(ctx, '制冷剂、喷雾剂等', 320, gy + 40, { size: 28, bold: true, color: C.gray, alpha: a });
+          for (let j = 0; j < 6; j++) {
+            const k = clamp((t - 5.2 - j * .45) / 3.2);
+            if (k <= 0) continue;
+            const yy = lerp(gy - 140, band.y + band.h / 2, k), xx = 320 + 60 * Math.sin(j * 1.7) + k * (j * 60);
+            circle(ctx, xx, yy, 12, { fill: C.grayL, color: C.gray, w: 3, alpha: a * (t > 12.5 ? 1 - seg(t, 12.5, 13.2) : 1) });
+          }
+          if (t < 13) label(ctx, '氟氯烃', 470, 560, { size: 28, bold: true, color: C.gray, align: 'left', alpha: a * vis(t, 5.6, 13) });
+        }
+        if (t > 12.9) {
+          const b = seg(t, 12.9, 13.6);
+          hlBox(ctx, 560, gy - 190, 420, 200, { color: C.red, alpha: b });
+        }
+        // 右侧要点
+        const R = [['吸收紫外线，保护地面生物', C.purple, .5], ['氟氯烃等 → 臭氧分解', C.gray, 4.7], ['臭氧层变薄', C.purple, 8.9], ['到达地面的紫外线增多', C.red, 12.9], ['皮肤癌、白内障风险增加', C.red, 17.1], ['农作物等生物受伤害', C.green, 18.6], ['限制氟氯烃的生产和使用', C.blue, 21.5]];
+        R.forEach(([s, c, t0], i) => { if (t > t0) tag(ctx, s, 1530, 180 + i * 96, { color: c, size: 30, alpha: seg(t, t0, t0 + .7) }); });
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 26,
+      caps: [
+        [0.5, 4.5, '误区一：生态足迹就是脚踩着的地面'],
+        [4.7, 8.9, '它是生产资源和吸纳废物所需的面积'],
+        [9.1, 13.3, '误区二：臭氧层变薄是全球变暖的主因'],
+        [13.5, 17.5, '臭氧层变薄主要使紫外线增多；变暖主要因 CO₂ 等'],
+        [17.7, 21.5, '误区三：人口一样多，生态足迹就一样大'],
+        [21.7, 25.6, '还和生活方式、技术水平有关'],
+      ],
+      ev: [[0.7, 'thud', .4], [4.9, 'ding', .4], [9.3, 'thud', .4], [13.7, 'ding', .4], [17.9, 'thud', .4], [21.9, 'ding', .4]],
+      draw(ctx, u, t) {
+        const R = [
+          ['生态足迹就是脚踩着的地面面积', '是生产资源和吸纳废物所需的土地及水域面积', .5, 4.7],
+          ['臭氧层变薄是全球变暖的主要原因', '臭氧层变薄 → 紫外线增多；变暖主要因 CO₂ 等增多', 9.1, 13.5],
+          ['人口一样多，生态足迹就一样大', '还和生活方式、技术水平有关（人均足迹不同）', 17.7, 21.7],
+        ];
+        R.forEach(([w, r, t0, t1], i) => {
+          if (t < t0) return;
+          const y = 180 + i * 250, a = seg(t, t0, t0 + .6);
+          card(ctx, 160, y - 50, 1600, 210, { alpha: a });
+          crossMark(ctx, 230, y + 10, 40, { alpha: a });
+          txt(ctx, '误区：' + w, 280, y + 10, { size: 36, bold: true, color: C.red, align: 'left', alpha: a });
+          if (t > t1) {
+            checkMark(ctx, 230, y + 95, 40, { k: seg(t, t1, t1 + .5) });
+            txt(ctx, r, 280, y + 95, { size: 34, bold: true, color: C.green, align: 'left', alpha: seg(t, t1, t1 + .6) });
+          }
+        });
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 18,
+      caps: [
+        [0.5, 4.5, '人口增长，对环境的压力增大'],
+        [4.7, 8.9, '生态足迹：分类求面积，再相加'],
+        [9.1, 13.3, '六类全球性问题，威胁生物圈的稳态'],
+        [13.5, 17.4, '减小生态足迹，走可持续发展之路'],
+      ],
+      ev: [[0.7, 'pop', .4], [4.9, 'pop', .4], [9.3, 'pop', .4], [13.7, 'success', .5]],
+      draw(ctx, u, t) {
+        title(ctx, '小结', 960, 140, { size: 60, color: C.blue, alpha: seg(t, .3, 1) });
+        const L = [
+          ['人口增长', '需要更多资源、排出更多废物 → 环境压力增大', C.orange, .5],
+          ['生态足迹', '面积 = 年消费量 ÷ 单位面积年产量，各类相加', C.blue, 4.7],
+          ['全球性问题', '气候变化、缺水、臭氧层破坏、荒漠化、多样性丧失、污染', C.red, 9.1],
+          ['出路', '节约资源、绿色出行、合理膳食 → 可持续发展', C.green, 13.5],
+        ];
+        L.forEach(([h, s, c, t0], i) => {
+          if (t < t0) return;
+          const a = seg(t, t0, t0 + .6), y = 290 + i * 150;
+          tag(ctx, h, 300, y, { color: c, size: 34, alpha: a });
+          txt(ctx, s, 460, y, { size: 34, align: 'left', alpha: a });
+        });
+      },
+    },
+  ],
+  sandbox: {
+    title: '生态足迹计算器（示意）', hint: '调整一年的消费和出行，看人均生态足迹怎样变；再拨人口，看全人类需要几个地球',
+    controls: [
+      { key: 'grain', label: '粮食（kg/年）', min: 100, max: 250, step: 10, value: 160 },
+      { key: 'meat', label: '牛羊肉（kg/年）', min: 0, max: 30, step: 1, value: 8 },
+      { key: 'trip', label: '主要出行方式', type: 'select', options: [['walk', '步行、骑车'], ['bus', '公交、地铁'], ['car', '私家车']], value: 'car' },
+      { key: 'elec', label: '用电（kWh/年）', min: 300, max: 3000, step: 100, value: 1000 },
+      { key: 'pop', label: '人口（亿）', min: 10, max: 100, step: 5, value: 80 },
+    ],
+    init(P) { return {}; },
+    draw(ctx, P, S) {
+      note(ctx, '（单产、排放系数、地球可提供量均为示意值）');
+      const co2 = (SG99_TRIP[P.trip] + P.elec * SG99_EF) / 1000;      // t
+      const R = [
+        ['粮食', `${P.grain} kg`, '6400 kg/hm²', P.grain / 6400, '耕地', C.gold],
+        ['蔬菜水果', '200 kg', '40000 kg/hm²', 200 / 40000, '耕地', C.green],
+        ['牛羊肉', `${P.meat} kg`, '40 kg/hm²', P.meat / 40, '草地', C.orange],
+        ['CO₂ 排放', `${+co2.toFixed(2)} t`, '吸收 4 t/hm²', co2 / 4, '林地', C.teal],
+      ];
+      const tot = R.reduce((s, r) => s + r[3], 0);
+      // 表
+      const cx = [210, 420, 660, 920], top = 120, rh = 74;
+      rect(ctx, 80, top, 1000, rh, { fill: C.grayL, color: null });
+      ['项目', '年消费量', '单位面积年产量', '所需面积'].forEach((s, j) => txt(ctx, s, cx[j], top + rh / 2, { size: 28, bold: true }));
+      R.forEach((r, i) => {
+        const y = top + rh * (i + 1.5);
+        line(ctx, 80, top + rh * (i + 1), 1080, top + rh * (i + 1), { color: C.grid, w: 2 });
+        txt(ctx, r[0], cx[0], y, { size: 28, bold: true, color: r[5] });
+        txt(ctx, r[1], cx[1], y, { size: 28 });
+        txt(ctx, r[2], cx[2], y, { size: 28 });
+        txt(ctx, `${r[4]} ${r[3].toFixed(3)} hm²`, cx[3], y, { size: 28, bold: true, color: r[5] });
+      });
+      line(ctx, 80, top + rh * 5, 1080, top + rh * 5, { color: C.grid, w: 2 });
+      txt(ctx, `CO₂ = 出行 ${SG99_TRIP[P.trip]} kg + 用电 ${P.elec} kWh × ${SG99_EF} kg/kWh`, 580, top + rh * 5 + 40, { size: 26, color: C.sub });
+      // 右：堆叠条
+      const bx = 1200, by = 160, bh = 560, maxV = 1.8, Y = v => by + bh - v / maxV * bh;
+      txt(ctx, '人均生态足迹', 1400, 120, { size: 30, bold: true });
+      line(ctx, bx, by + bh, bx + 400, by + bh, { color: C.axis, w: 3 });
+      line(ctx, bx, by, bx, by + bh, { color: C.axis, w: 3 });
+      [0, .5, 1, 1.5].forEach(v => txt(ctx, String(v), bx - 12, Y(v), { size: 26, align: 'right', font: 'math' }));
+      txt(ctx, 'hm²', bx - 12, by - 26, { size: 26, align: 'right' });
+      let acc = 0;
+      R.forEach(r => { const h = r[3] / maxV * bh; if (h > 0) rect(ctx, bx + 80, Y(acc + r[3]), 160, h, { fill: r[5], color: '#FFFFFF', w: 2 }); acc += r[3]; });
+      txt(ctx, `${tot.toFixed(3)} hm²`, bx + 160, Y(tot) - 28, { size: 32, bold: true, font: 'math' });
+      [['耕地', C.gold], ['蔬菜', C.green], ['草地', C.orange], ['林地', C.teal]].forEach(([s, c], i) => {
+        rect(ctx, bx + 280, by + 300 + i * 56, 30, 30, { fill: c, color: null });
+        txt(ctx, s, bx + 320, by + 315 + i * 56, { size: 26, align: 'left' });
+      });
+      // 下：需要几个地球
+      const total = tot * P.pop, n = total / SG99_CAP;
+      txt(ctx, `总足迹 = ${P.pop} 亿人 × ${tot.toFixed(3)} hm² ≈ ${total.toFixed(1)} 亿 hm²`, 100, 600, { size: 30, bold: true, align: 'left' });
+      txt(ctx, `地球可提供约 ${SG99_CAP} 亿 hm²（示意）→ 约需 ${n.toFixed(2)} 个地球`, 100, 650, { size: 30, bold: true, align: 'left', color: n > 1 ? C.red : C.green });
+      const r = 52, shown = Math.min(n, 5);
+      if (shown > 0.005) sg99Earths(ctx, 160, 780, r, shown, { gap: 128 });
+      txt(ctx, n > 1 ? '生态赤字：超出地球的承载能力' : '没有超出地球的承载能力', 1400, 830, { size: 30, bold: true, color: n > 1 ? C.red : C.green });
+      if (n > 5) txt(ctx, '（只画出 5 个）', 840, 780, { size: 26, color: C.sub, align: 'left' });
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

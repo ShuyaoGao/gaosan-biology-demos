@@ -1,0 +1,569 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>中心法则及其发展 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG118 中心法则及其发展（高中生物学 · 必修 2《遗传与进化》）
+ * 衔接 SWG009（转录和翻译已讲完，本集不再展开其细节）。
+ * 结构：问题引入 → 克里克的中心法则（三个过程比较） → 逆转录的发现（真配对） → RNA 复制（真配对）
+ *       → 发展后的中心法则 → 不同生物的信息流动途径比较 → 练一练（逆转录碱基计算） → 常见错误 → 小结
+ * 数字：逆转录片段 dnaRandSeq(3,12)、RNA 复制片段 dnaRandSeq(4,8)、练一练 dnaRandSeq(11,20)（T 换成 U，均为第一次用的种子，没有挑选）；
+ *       配对用 cdgRevTx / rnaComp / dnaComp / rnaFromTemplate 真算并自检。 */
+
+/* ---------- 预计算 ---------- */
+const S118_RT = dnaRandSeq(3, 12).replace(/T/g, 'U');          // 病毒 RNA 片段（逆转录）
+const S118_CD = cdgRevTx(S118_RT);                             // 逆转录得到的 DNA 链
+const S118_RR = dnaRandSeq(4, 8).replace(/T/g, 'U');           // 病毒 RNA 片段（RNA 复制）
+const S118_RRc = rnaComp(S118_RR);                             // 互补 RNA
+const S118_RRn = rnaComp(S118_RRc);                            // 新合成的病毒 RNA
+const S118_EX = dnaRandSeq(11, 20).replace(/T/g, 'U');         // 练一练
+const S118_EXd = cdgRevTx(S118_EX), S118_EXd2 = dnaComp(S118_EXd);
+const S118_cnt = s => { const c = { A: 0, U: 0, T: 0, G: 0, C: 0 }; for (const b of s) c[b]++; return c; };
+const S118_N = S118_cnt(S118_EX), S118_ND = S118_cnt(S118_EXd), S118_ND2 = S118_cnt(S118_EXd2);
+const S118_A2 = S118_ND.A + S118_ND2.A, S118_PCT = S118_A2 / 40 * 100;
+(function s118Check() {
+  if (rnaFromTemplate(S118_CD) !== S118_RT) throw new Error('逆转录自检失败');
+  if (S118_RRn !== S118_RR) throw new Error('RNA 复制自检失败');
+  if (S118_ND.T !== S118_N.A || S118_ND.A !== S118_N.U) throw new Error('练一练单链计数失败');
+  if (S118_A2 !== S118_N.A + S118_N.U || S118_A2 !== S118_ND.T + S118_ND2.T) throw new Error('练一练双链计数失败');
+})();
+
+/* ---------- 本集小部件 ---------- */
+// 一对碱基小图：上 RNA（橙虚线骨架），下 DNA（蓝实线骨架）或 RNA
+function s118Pair(ctx, x, y, bt, bb, o = {}) {
+  const al = o.alpha == null ? 1 : o.alpha, h = o.half || 40;
+  ctx.save(); ctx.globalAlpha *= al;
+  line(ctx, x - 26, y, x + 26, y, { color: C.orange, w: 7, dash: [10, 6], cap: 'butt' });
+  if (o.botRna) line(ctx, x - 26, y + 2 * h, x + 26, y + 2 * h, { color: C.orange, w: 7, dash: [10, 6], cap: 'butt' });
+  else line(ctx, x - 26, y + 2 * h, x + 26, y + 2 * h, { color: C.blue, w: 7 });
+  ctx.restore();
+  rnaBasePiece(ctx, x, y, bt, 1, { half: h, th: 36, size: 24, alpha: al });
+  rnaBasePiece(ctx, x, y + 2 * h, bb, -1, { half: h, th: 36, size: 24, alpha: al });
+}
+// 端点标记
+function s118Ends(ctx, x0, x1, y, l, r, col, a) {
+  txt(ctx, l, x0, y, { size: 28, bold: true, color: col, alpha: a });
+  txt(ctx, r, x1, y, { size: 28, bold: true, color: col, alpha: a });
+}
+// 不同生物的信息流动途径
+const S118_ORG = [
+  { key: 'cell', name: '能分裂的细胞', ex: '（如根尖分生区细胞）', on: ['rep', 'tx', 'tl'], path: '复制、转录、翻译' },
+  { key: 'diff', name: '高度分化的细胞', ex: '（如神经细胞）', on: ['tx', 'tl'], path: '转录、翻译（不复制）' },
+  { key: 'dnaV', name: 'DNA 病毒', ex: '（如 T2 噬菌体）', on: ['rep', 'tx', 'tl'], path: '复制、转录、翻译', host: true },
+  { key: 'rnaV', name: 'RNA 病毒', ex: '（如烟草花叶病毒）', on: ['rrep', 'tl'], path: 'RNA 复制、翻译', host: true },
+  { key: 'retro', name: '逆转录病毒', ex: '（如 HIV）', on: ['rt', 'rep', 'tx', 'tl'], path: '逆转录、复制、转录、翻译', host: true },
+];
+const s118Sp = s => s.replace(/(.{3})/g, '$1 ').trim();
+
+// 沙盒：各类生物的信息流动步骤（序列真算）
+function s118Steps(type, g) {
+  const m = g.mrna, tpl = g.template, cod = g.coding, pep = g.names.join('—');
+  const D = (a, b) => `${a}  →  ${b}`;
+  const st = {
+    rep: { id: 'rep', s: D(`DNA 双链（模板链 3′-${s118Sp(tpl)}-5′）`, '两个相同的 DNA') },
+    tx: { id: 'tx', s: D(`模板链 3′-${s118Sp(tpl)}-5′`, `mRNA 5′-${s118Sp(m)}-3′`) },
+    tl: { id: 'tl', s: D(`mRNA 5′-${s118Sp(m)}-3′`, pep) },
+    rrep: { id: 'rrep', s: D(`病毒 RNA 5′-${s118Sp(m)}-3′`, `互补 RNA 3′-${s118Sp(rnaComp(m))}-5′  →  新的病毒 RNA`) },
+    rt: { id: 'rt', s: D(`病毒 RNA 5′-${s118Sp(m)}-3′`, `DNA 3′-${s118Sp(cdgRevTx(m))}-5′`) },
+    rep2: { id: 'rep', s: D(`DNA 单链 3′-${s118Sp(tpl)}-5′`, `双链 DNA（另一条 5′-${s118Sp(cod)}-3′）`) },
+  };
+  return {
+    cell: [st.rep, st.tx, st.tl], diff: [st.tx, st.tl], dnaV: [st.rep, st.tx, st.tl],
+    rnaV: [st.rrep, st.tl], retro: [st.rt, st.rep2, st.tx, st.tl],
+    all: [st.rep, st.tx, st.tl, st.rrep, st.rt],
+  }[type];
+}
+
+const EPISODE = {
+  id: 'SWG118', title: '中心法则及其发展', subtitle: '遗传信息流动的途径',
+  subject: '生物学', stage: '高中', grade: '高一·必修2', outline: 'SWG-10.3',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）·必修 2 遗传与进化 3.1.4：概述 DNA 分子上的遗传信息通过 RNA 指导蛋白质的合成……（本集讲中心法则及其发展；条目号待核）',
+  music: { seed: 118 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 21,
+      caps: [
+        [0.6, 4.6, '上一课：DNA → RNA → {蛋白质}'],
+        [4.8, 9.0, '可有些病毒{只有 RNA}，没有 DNA'],
+        [9.2, 13.4, '比如{烟草花叶病毒}和 {HIV}'],
+        [13.6, 17.4, '它们的遗传信息怎样传递？'],
+        [17.6, 20.6, '今天学习：{中心法则及其发展}'],
+      ],
+      ev: [[0.8, 'pop'], [5.0, 'whoosh', .4], [9.4, 'pop'], [13.8, 'tick'], [17.8, 'chime']],
+      draw(ctx, u, t) {
+        const a0 = seg(t, .3, 1.1);
+        cdgDogma(ctx, 960, 260, { show: ['tx', 'tl'], k: { tx: seg(t, .8, 1.8), tl: seg(t, 1.8, 2.8) }, alpha: a0 });
+        if (t > 4.8) {
+          const a = seg(t, 4.8, 5.8);
+          cdgTmv(ctx, 600, 600, 300, { alpha: a, label: '' });
+          imdHIV(ctx, 1320, 600, 80, { alpha: a });
+          note(ctx, '（示意）');
+          const a2 = seg(t, 9.2, 10);
+          txt(ctx, '烟草花叶病毒', 600, 690, { size: 32, bold: true, color: C.green, alpha: a2 });
+          txt(ctx, 'HIV', 1320, 720, { size: 32, bold: true, color: C.red, alpha: a2 });
+          tag(ctx, '遗传物质：RNA', 600, 790, { color: C.orange, size: 28, alpha: a2 });
+          tag(ctx, '遗传物质：RNA', 1320, 790, { color: C.orange, size: 28, alpha: a2 });
+        }
+        if (t > 13.6) {
+          const a = seg(t, 13.6, 14.4);
+          label(ctx, '？', 960, 600, { size: 80, bold: true, color: C.red, alpha: a });
+        }
+        if (t > 17.6) {
+          const a = seg(t, 17.6, 18.4);
+          title(ctx, '中心法则及其发展', 960, 450, { size: 60, color: C.purple, alpha: a });
+        }
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '克里克的中心法则', dur: 31,
+      caps: [
+        [0.6, 4.8, '1957 年，{克里克}提出{中心法则}'],
+        [5.0, 9.0, '遗传信息可以从 DNA 流向 DNA'],
+        [9.2, 12.8, '这就是 {DNA 的复制}'],
+        [13.0, 17.4, '也可以从 DNA 流向 RNA：{转录}'],
+        [17.6, 21.6, '再从 RNA 流向蛋白质：{翻译}'],
+        [21.8, 26.0, '三个过程都遵循{碱基互补配对}原则'],
+        [26.2, 30.4, '翻译中是{密码子}与{反密码子}配对'],
+      ],
+      ev: [[0.8, 'pop'], [5.2, 'swish'], [13.2, 'swish'], [17.8, 'swish'], [22, 'ding']],
+      draw(ctx, u, t) {
+        const a0 = seg(t, .3, 1.1);
+        cdgDogma(ctx, 900, 270, { show: ['rep', 'tx', 'tl'], boxK: { DNA: a0, RNA: seg(t, 13, 13.8), P: seg(t, 17.6, 18.4) },
+          k: { rep: seg(t, 5.0, 6.4), tx: seg(t, 13.0, 14.2), tl: seg(t, 17.6, 18.8) },
+          hl: t > 5 && t < 13 ? 'rep' : t > 13 && t < 17.6 ? 'tx' : t > 17.6 && t < 21.8 ? 'tl' : null });
+        tag(ctx, '1957 年 · 克里克', 1650, 150, { color: C.purple, size: 30, alpha: a0 });
+        const rows = [['过程', '模板', '原料', '酶', '产物'],
+          ['DNA 复制', 'DNA 的两条链', '4 种脱氧核苷酸', '解旋酶、DNA 聚合酶', 'DNA'],
+          ['转录', 'DNA 的一条链', '4 种核糖核苷酸', 'RNA 聚合酶', 'RNA'],
+          ['翻译', 'mRNA', '氨基酸（tRNA 运载）', '—', '多肽链']];
+        const shown = t < 9.2 ? 0 : t < 13 ? 2 : t < 17.6 ? 3 : 4;
+        const hr = t > 9.2 && t < 13 ? 1 : t > 13 && t < 17.6 ? 2 : t > 17.6 && t < 21.8 ? 3 : null;
+        if (shown > 0) {
+          ctx.save(); ctx.globalAlpha *= seg(t, 9.2, 10);
+          table(ctx, 230, 470, rows, { colW: [200, 300, 380, 360, 220], rowH: 84, size: 30, head: true, k: shown / rows.length, hlRow: hr });
+          ctx.restore();
+        }
+        if (t > 21.8) {
+          const a = seg(t, 21.8, 22.6);
+          card(ctx, 1440, 230, 430, 200, { title: '碱基互补配对', titleFill: C.greenL, alpha: a });
+          txt(ctx, '复制：A–T、G–C', 1470, 320, { size: 28, align: 'left', alpha: a });
+          txt(ctx, '转录：A–U、T–A、G–C', 1470, 370, { size: 28, align: 'left', alpha: a });
+          const a2 = seg(t, 26.2, 27);
+          if (a2 > 0) txt(ctx, '翻译：密码子–反密码子', 1470, 410, { size: 28, align: 'left', color: C.green, bold: true, alpha: a2 });
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '逆转录的发现', dur: 36,
+      caps: [
+        [0.6, 4.8, '1970 年，科学家在某些 {RNA 病毒}中'],
+        [5.0, 9.0, '发现了{逆转录酶}'],
+        [9.2, 13.4, '它能以 {RNA} 为模板合成 {DNA}'],
+        [13.6, 17.8, 'RNA 上是 A 就配 {T}，U 配 {A}'],
+        [18.0, 21.8, 'G 配 C，C 配 G'],
+        [22.0, 26.4, '遗传信息从 RNA 流向了 {DNA}'],
+        [26.6, 30.8, '这个过程叫作{逆转录}'],
+        [31.0, 35.4, '{HIV} 在宿主细胞内就进行逆转录'],
+      ],
+      ev: [[0.8, 'pop'], [5.2, 'pop'], [13.8, 'click'], [22.2, 'ding'], [26.8, 'chime'], [31.2, 'pop']],
+      draw(ctx, u, t) {
+        note(ctx, '（示意）');
+        const gap = 64, n = S118_RT.length, x0 = 960 - (n - 1) / 2 * gap, yR = 300, yD = yR + 140;
+        const a0 = seg(t, .3, 1.1);
+        tag(ctx, '1970 年', 200, 130, { color: C.red, size: 30, alpha: a0 });
+        rnaStrandH(ctx, x0, yR, { seq: S118_RT, gap, dir: 1, half: 70, alpha: a0 });
+        s118Ends(ctx, x0 - 62, x0 + (n - 1) * gap + 62, yR, '5′', '3′', C.orange, a0);
+        txt(ctx, '病毒 RNA', x0 - 110, yR - 50, { size: 30, bold: true, color: C.orange, align: 'right', alpha: a0 });
+        const sk = n * segL(t, 13.6, 25.6);
+        if (sk > 0) {
+          rnaStrandH(ctx, x0, yD, { seq: S118_CD, gap, dir: -1, half: 70, synth: sk, color: C.blue, dash: [] });
+          const aE = seg(t, 25.6, 26.4);
+          s118Ends(ctx, x0 - 62, x0 + (n - 1) * gap + 62, yD, '3′', '5′', C.blue, aE);
+          txt(ctx, 'DNA', x0 - 110, yD + 50, { size: 30, bold: true, color: C.blue, align: 'right', alpha: seg(t, 14, 14.8) });
+          if (t < 25.6) {
+            const i = Math.min(n - 1, Math.floor(sk)), x = x0 + i * gap;
+            hlBox(ctx, x - gap / 2 + 2, yR - 8, gap - 4, yD - yR + 16, { color: C.red, w: 5 });
+          }
+        }
+        // 逆转录酶
+        const aP = Math.min(seg(t, 5.0, 5.8), 1 - segL(t, 25.6, 26.4));
+        if (aP > 0) {
+          const fx = x0 + Math.min(sk, n) * gap + 54;
+          rnaPolyBlob(ctx, fx - 40, yD + 80, { rx: 84, ry: 46, label: '逆转录酶', size: 24, alpha: aP });
+        }
+        // 配对卡片
+        const A2 = seg(t, 13.6, 14.4);
+        if (A2 > 0) {
+          card(ctx, 330, 600, 1260, 270, { title: '配对：RNA（上）→ DNA（下）', titleFill: C.redL, alpha: A2 });
+          [['A', 'T', 13.6], ['U', 'A', 15.4], ['G', 'C', 18.0], ['C', 'G', 19.6]].forEach(([b1, b2, t0], i) => {
+            const a = Math.min(A2, seg(t, t0, t0 + .8));
+            s118Pair(ctx, 470 + i * 300, 690, b1, b2, { half: 40, alpha: a });
+            txt(ctx, `${b1}–${b2}`, 540 + i * 300, 730, { size: 32, bold: true, align: 'left', font: 'math', alpha: a });
+          });
+          if (t > 13.6 && t < 22) txt(ctx, 'RNA 中的 U 与 DNA 中的 A 配对', 960, 840, { size: 28, color: C.sub, alpha: vis(t, 15.4, 22) });
+        }
+        if (t > 22) {
+          const a = seg(t, 22.2, 23);
+          rect(ctx, 1500, 110, 120, 60, { r: 10, fill: C.orangeL, color: C.orange, w: 4, alpha: a });
+          txt(ctx, 'RNA', 1560, 141, { size: 30, bold: true, color: C.orange, alpha: a });
+          arrow(ctx, 1630, 140, 1720, 140, { color: C.red, w: 6, dash: [16, 9], alpha: a });
+          rect(ctx, 1730, 110, 120, 60, { r: 10, fill: C.blueL, color: C.blue, w: 4, alpha: a });
+          txt(ctx, 'DNA', 1790, 141, { size: 30, bold: true, color: C.blue, alpha: a });
+          if (t > 26.6) txt(ctx, '逆转录', 1675, 200, { size: 30, bold: true, color: C.red, alpha: seg(t, 26.6, 27.4) });
+        }
+        if (t > 31) {
+          const a = seg(t, 31, 31.8);
+          ctx.save(); ctx.globalAlpha *= a; rect(ctx, 330, 600, 1260, 270, { fill: '#FFFFFF', color: null, r: 16 }); ctx.restore();
+          card(ctx, 330, 600, 1260, 270, { alpha: a });
+          imdHIV(ctx, 480, 735, 70, { alpha: a });
+          txt(ctx, 'HIV（逆转录病毒）', 600, 690, { size: 32, bold: true, color: C.red, align: 'left', alpha: a });
+          txt(ctx, '侵入宿主细胞后，在逆转录酶作用下，以 RNA 为模板合成 DNA', 600, 750, { size: 28, align: 'left', alpha: a });
+          txt(ctx, '（逆转录酶由病毒的 RNA 指导合成，随病毒颗粒进入细胞）', 600, 805, { size: 26, color: C.sub, align: 'left', alpha: a });
+        }
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: 'RNA 复制', dur: 26,
+      caps: [
+        [0.6, 4.6, '还有一些 RNA 病毒，如{烟草花叶病毒}'],
+        [4.8, 9.0, '能以 RNA 为模板合成 {RNA}'],
+        [9.2, 13.2, '先合成一条{互补}的 RNA 链'],
+        [13.4, 17.6, '再以它为模板，合成新的病毒 RNA'],
+        [17.8, 21.8, '这个过程叫作 {RNA 复制}'],
+        [22.0, 25.6, '需要 {RNA 复制酶}催化'],
+      ],
+      ev: [[0.8, 'pop'], [9.4, 'click'], [13.6, 'click'], [18, 'chime'], [22.2, 'pop']],
+      draw(ctx, u, t) {
+        note(ctx, '（示意）');
+        const gap = 64, n = S118_RR.length, x0 = 1010 - (n - 1) / 2 * gap, x1 = x0 + (n - 1) * gap;
+        const a0 = seg(t, .3, 1.1);
+        cdgTmv(ctx, 250, 200, 240, { alpha: a0 });
+        txt(ctx, '烟草花叶病毒', 250, 270, { size: 28, bold: true, color: C.green, alpha: a0 });
+        const yA = 210, yB = yA + 140, yC = 560, yE = yC + 140;
+        const a1 = seg(t, 4.8, 5.6);
+        rnaStrandH(ctx, x0, yA, { seq: S118_RR, gap, dir: 1, half: 70, alpha: a1 });
+        s118Ends(ctx, x0 - 62, x1 + 62, yA, '5′', '3′', C.orange, a1);
+        txt(ctx, '病毒 RNA', x0 - 110, yA, { size: 28, bold: true, color: C.orange, align: 'right', alpha: a1 });
+        const s1 = n * segL(t, 9.2, 13.0);
+        if (s1 > 0) {
+          rnaStrandH(ctx, x0, yB, { seq: S118_RRc, gap, dir: -1, half: 70, synth: s1, color: C.teal });
+          s118Ends(ctx, x0 - 62, x1 + 62, yB, '3′', '5′', C.teal, seg(t, 12.6, 13.2));
+          txt(ctx, '互补 RNA', x0 - 110, yB, { size: 28, bold: true, color: C.teal, align: 'right', alpha: seg(t, 9.4, 10.2) });
+        }
+        if (t > 13.4) {
+          const a = seg(t, 13.4, 14.2);
+          curveArrow(ctx, [x1 + 120, yB], [x1 + 230, (yB + yC) / 2], [x1 + 120, yC], { color: C.ink, w: 5, alpha: a });
+          txt(ctx, '作模板', x1 + 210, (yB + yC) / 2 - 10, { size: 28, bold: true, align: 'left', alpha: a });
+          rnaStrandH(ctx, x0, yC, { seq: S118_RRc, gap, dir: 1, half: 70, color: C.teal, alpha: a });
+          s118Ends(ctx, x0 - 62, x1 + 62, yC, '3′', '5′', C.teal, a);
+          txt(ctx, '互补 RNA', x0 - 110, yC, { size: 28, bold: true, color: C.teal, align: 'right', alpha: a });
+          const s2 = n * segL(t, 14.2, 17.4);
+          if (s2 > 0) {
+            rnaStrandH(ctx, x0, yE, { seq: S118_RRn, gap, dir: -1, half: 70, synth: s2 });
+            s118Ends(ctx, x0 - 62, x1 + 62, yE, '5′', '3′', C.orange, seg(t, 17, 17.6));
+            txt(ctx, '新的病毒 RNA', x0 - 110, yE, { size: 28, bold: true, color: C.orange, align: 'right', alpha: seg(t, 14.4, 15.2) });
+          }
+        }
+        if (t > 17.8) {
+          const a = seg(t, 17.8, 18.6);
+          tag(ctx, '与原来的病毒 RNA 序列相同', 1010, 830, { color: C.orange, size: 28, alpha: a });
+        }
+        if (t > 22) {
+          const a = seg(t, 22, 22.8);
+          tag(ctx, '酶：RNA 复制酶', 250, 400, { color: C.orange, size: 28, alpha: a });
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '中心法则的发展', dur: 36,
+      caps: [
+        [0.6, 4.6, '把这两项新发现补充进来'],
+        [4.8, 9.0, 'RNA 流向 RNA：{RNA 复制}'],
+        [9.2, 13.2, 'RNA 流向 DNA：{逆转录}'],
+        [13.4, 17.8, '这就是{发展后的中心法则}'],
+        [18.0, 22.6, '后两条只发生在被某些病毒侵染的细胞中'],
+        [22.8, 27.0, 'DNA、RNA 是遗传信息的{载体}'],
+        [27.2, 31.4, '蛋白质是信息的{表达产物}'],
+        [31.6, 35.6, '生命是物质、能量和{信息}的统一体'],
+      ],
+      ev: [[0.8, 'pop'], [5.0, 'swish'], [9.4, 'swish'], [13.6, 'success'], [18.2, 'tick'], [31.8, 'chime']],
+      draw(ctx, u, t) {
+        const hl = t > 4.8 && t < 9.2 ? 'rrep' : t > 9.2 && t < 13.4 ? 'rt' : null;
+        cdgDogma(ctx, 960, 380, { s: 1.2, k: { rrep: seg(t, 4.8, 6.2), rt: seg(t, 9.2, 10.6) }, hl, alpha: seg(t, .3, 1.1) });
+        if (t > 13.4) {
+          const a = seg(t, 13.4, 14.2);
+          line(ctx, 560, 540, 660, 540, { color: C.ink, w: 6, alpha: a });
+          txt(ctx, '克里克最初提出', 680, 540, { size: 28, align: 'left', alpha: a });
+          line(ctx, 1040, 540, 1140, 540, { color: C.ink, w: 6, dash: [22, 14], alpha: a });
+          txt(ctx, '后来补充', 1160, 540, { size: 28, align: 'left', alpha: a });
+        }
+        if (t > 18) {
+          const a = seg(t, 18, 18.8);
+          tag(ctx, '某些病毒侵染的宿主细胞中', 1660, 330, { color: C.red, size: 26, alpha: a });
+        }
+        if (t > 22.8) {
+          const a = seg(t, 22.8, 23.6);
+          card(ctx, 360, 610, 1200, 270, { alpha: a });
+          const L = [['DNA、RNA：遗传信息的载体', C.blue, 22.8], ['蛋白质：遗传信息的表达产物', C.green, 27.2], ['ATP：为信息流动提供能量', C.gold, 29.4], ['生命是物质、能量和信息的统一体', C.purple, 31.6]];
+          L.forEach(([s, col, t0], i) => {
+            const b = seg(t, t0, t0 + .8); if (b <= 0) return;
+            circle(ctx, 420, 665 + i * 60, 10, { fill: col, color: null, alpha: b });
+            txt(ctx, s, 450, 665 + i * 60, { size: 30, align: 'left', bold: i === 3, color: i === 3 ? C.purple : C.ink, alpha: b });
+          });
+        }
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '不同生物比较', dur: 47,
+      caps: [
+        [0.6, 4.6, '不同生物，信息流动的途径不完全相同'],
+        [4.8, 9.4, '{能分裂的细胞}：复制、转录、翻译都有'],
+        [9.6, 14.0, '{高度分化的细胞}一般不再分裂'],
+        [14.2, 18.4, '不进行 DNA 复制，但仍能转录和翻译'],
+        [18.6, 23.2, '{DNA 病毒}，如 T2 噬菌体：与细胞相同'],
+        [23.4, 28.0, '{烟草花叶病毒}：RNA 复制、翻译'],
+        [28.2, 32.8, '{HIV}：逆转录，再复制、转录、翻译'],
+        [33.0, 37.4, '病毒的这些过程都在{宿主细胞}内进行'],
+        [37.6, 42.0, '原料、能量和核糖体都来自宿主细胞'],
+        [42.2, 46.6, '逆转录酶等则由病毒的遗传物质指导合成'],
+      ],
+      ev: [[5.0, 'pop'], [9.8, 'pop'], [18.8, 'pop'], [23.6, 'pop'], [28.4, 'pop'], [33.2, 'ding']],
+      draw(ctx, u, t) {
+        const T0 = [4.8, 9.6, 18.6, 23.4, 28.2], rowY = i => 170 + i * 138;
+        const cur = t < 9.6 ? 0 : t < 18.6 ? 1 : t < 23.4 ? 2 : t < 28.2 ? 3 : t < 33 ? 4 : -1;
+        txt(ctx, '生物（细胞）', 330, 88, { size: 26, color: C.sub, alpha: seg(t, .4, 1.2) });
+        txt(ctx, '遗传信息流动的途径', 1580, 88, { size: 26, color: C.sub, alpha: seg(t, .4, 1.2) });
+        S118_ORG.forEach((o, i) => {
+          let a = seg(t, T0[i], T0[i] + .8); if (a <= 0) return;
+          if (t > 33 && !o.host) a *= 1 - .6 * seg(t, 33, 33.8);
+          const y = rowY(i);
+          if (i > 0) line(ctx, 90, y - 69, 1830, y - 69, { color: '#AEB5BF', w: 2, alpha: a });
+          txt(ctx, o.name, 330, y - 20, { size: 32, bold: true, alpha: a });
+          txt(ctx, o.ex, 330, y + 24, { size: 26, color: C.sub, alpha: a });
+          cdgDogma(ctx, 1000, y + 10, { s: .62, on: o.on, labels: false, alpha: a });
+          txt(ctx, o.path, 1580, y + 10, { size: 28, bold: true, color: C.ink, alpha: a });
+          if (i === cur) hlBox(ctx, 80, y - 66, 1760, 132, { color: C.orange, w: 5 });
+        });
+        if (t > 33) {
+          const a = seg(t, 33, 33.8);
+          hlBox(ctx, 80, rowY(2) - 66, 1760, rowY(4) - rowY(2) + 132, { color: C.red, w: 5, alpha: a });
+          tag(ctx, '在宿主细胞内', 1700, rowY(2) - 66, { color: C.red, size: 26, alpha: a });
+        }
+        if (t > 37.6) {
+          const a = seg(t, 37.6, 38.4);
+          txt(ctx, '原料、能量、核糖体：来自宿主细胞', 560, 868, { size: 28, bold: true, color: C.ink, alpha: a });
+          if (t > 42.2) txt(ctx, '逆转录酶、RNA 复制酶：病毒遗传物质指导合成', 1380, 868, { size: 28, bold: true, color: C.red, alpha: seg(t, 42.2, 43) });
+        }
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '练一练', dur: 32,
+      caps: [
+        [0.6, 4.8, '练一练：某病毒 RNA 片段有 20 个碱基'],
+        [5.0, 9.2, `其中 A 有 ${S118_N.A} 个，U 有 ${S118_N.U} 个`],
+        [9.4, 13.8, '逆转录得到 DNA 单链，再合成双链'],
+        [14.0, 18.4, '双链 DNA 中 {A} 有多少个？'],
+        [18.6, 23.0, `DNA 单链：T 有 ${S118_ND.T} 个，A 有 ${S118_ND.A} 个`],
+        [23.2, 27.6, `另一条链的 A 有 ${S118_ND2.A} 个，共 ${S118_A2} 个`],
+        [27.8, 31.6, `占双链 40 个碱基的 ${S118_PCT}%`],
+      ],
+      ev: [[0.8, 'pop'], [5.2, 'tick'], [9.6, 'click'], [18.8, 'tick'], [23.4, 'tick'], [28, 'ding']],
+      draw(ctx, u, t) {
+        const n = 20, X = i => 370 + i * 68 + Math.floor(i / 5) * 20, Y = [210, 340, 470];
+        const nm = [['病毒 RNA', C.orange], ['DNA 单链', C.blue], ['另一条链', C.purple]];
+        const ak = [seg(t, .6, 1.4), seg(t, 9.4, 10.2), seg(t, 11.4, 12.2)];
+        const seqs = [S118_EX, S118_EXd, S118_EXd2];
+        const ends = [['5′', '3′'], ['3′', '5′'], ['5′', '3′']];
+        seqs.forEach((s, r) => {
+          if (ak[r] <= 0) return;
+          txt(ctx, nm[r][0], 280, Y[r], { size: 30, bold: true, color: nm[r][1], align: 'right', alpha: ak[r] });
+          txt(ctx, ends[r][0], X(0) - 44, Y[r], { size: 26, bold: true, color: C.sub, alpha: ak[r] });
+          txt(ctx, ends[r][1], X(n - 1) + 44, Y[r], { size: 26, bold: true, color: C.sub, alpha: ak[r] });
+          for (let i = 0; i < n; i++) {
+            const a = r === 0 ? ak[0] : seg(t, (r === 1 ? 9.4 : 11.4) + i * .06, (r === 1 ? 9.8 : 11.8) + i * .06);
+            txt(ctx, s[i], X(i), Y[r], { size: 40, bold: true, font: 'math', color: nm[r][1], alpha: a });
+          }
+        });
+        // 标出 RNA 中的 A（红框）与 U（粉框，虚线）
+        const box = (r, i, col, dash, a) => rect(ctx, X(i) - 24, Y[r] - 30, 48, 60, { r: 8, color: col, w: 4, dash, alpha: a });
+        if (t > 5) for (let i = 0; i < n; i++) {
+          const a = vis(t, 5, 23.2) * 1;
+          if (S118_EX[i] === 'A') box(0, i, C.red, null, a);
+          if (S118_EX[i] === 'U') box(0, i, C.pink, [8, 5], a);
+        }
+        if (t > 18.6) for (let i = 0; i < n; i++) {
+          const a = vis(t, 18.6, 23.2);
+          if (S118_EXd[i] === 'T') box(1, i, C.red, null, a);
+          if (S118_EXd[i] === 'A') box(1, i, C.pink, [8, 5], a);
+        }
+        if (t > 23.2) for (let i = 0; i < n; i++) {
+          const a = seg(t, 23.2, 24);
+          if (S118_EXd[i] === 'A') box(1, i, C.green, null, a);
+          if (S118_EXd2[i] === 'A') box(2, i, C.green, null, a);
+        }
+        if (t > 5) {
+          const a = seg(t, 5, 5.8);
+          fml(ctx, `A=${S118_N.A}\\quad U=${S118_N.U}\\quad G=${S118_N.G}\\quad C=${S118_N.C}`, 960, 590, { size: 40, align: 'center', alpha: a });
+        }
+        if (t > 14) {
+          const a = seg(t, 14, 14.8);
+          if (t < 18.6) txt(ctx, '先想：RNA 的 U 配 DNA 的 A，RNA 的 A 配 DNA 的 T', 960, 700, { size: 30, color: C.sub, alpha: a });
+        }
+        if (t > 18.6) {
+          const a = seg(t, 18.6, 19.4);
+          fml(ctx, `T_{单链}=A_{RNA}=${S118_N.A}\\qquad A_{单链}=U_{RNA}=${S118_N.U}`, 960, 690, { size: 40, align: 'center', alpha: a });
+        }
+        if (t > 23.2) {
+          const k = 1 + 6 * segL(t, 23.4, 26.4);
+          fml(ctx, `A_{双链}=${S118_ND.A}+${S118_ND2.A}=${S118_A2}`, 960, 790, { size: 44, align: 'center', show: k, color: C.green });
+        }
+        if (t > 27.8) {
+          const a = seg(t, 27.8, 28.6);
+          fml(ctx, `\\frac{${S118_A2}}{40}\\times 100\\%=${S118_PCT}\\%`, 1560, 790, { size: 44, align: 'center', alpha: a });
+          note(ctx, '（数字原创）');
+        }
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 30,
+      caps: [
+        [0.6, 4.8, '错误一：人体正常细胞能进行逆转录'],
+        [5.0, 9.4, '正确：逆转录只在某些病毒侵染的细胞中进行'],
+        [9.6, 13.8, '错误二：所有活细胞都进行 DNA 复制'],
+        [14.0, 18.6, '正确：高度分化的细胞一般不再复制'],
+        [18.8, 23.0, '错误三：烟草花叶病毒会进行逆转录'],
+        [23.2, 29.4, '正确：它进行 {RNA 复制}，不进行逆转录'],
+      ],
+      ev: [[0.8, 'pop'], [5.2, 'ding'], [9.8, 'pop'], [14.2, 'ding'], [19, 'pop'], [23.4, 'ding']],
+      draw(ctx, u, t) {
+        const LX = 520, RX = 1400, Y = 420;
+        const panel = (t0, t1) => Math.min(seg(t, t0, t0 + .8), 1 - segL(t, t1 - .4, t1));
+        const P = [
+          { t0: .4, t1: 9.6, tc: 5.0, n: '错误一', l: '人体正常细胞', lon: ['rep', 'tx', 'tl', 'rt'], lhl: 'rt', r: '人体正常细胞', ron: ['rep', 'tx', 'tl'], rn: '逆转录：只在被 HIV 等侵染的细胞中' },
+          { t0: 9.6, t1: 18.8, tc: 14.0, n: '错误二', l: '神经细胞', lon: ['rep', 'tx', 'tl'], lhl: 'rep', r: '神经细胞（高度分化）', ron: ['tx', 'tl'], rn: '不再分裂，但仍合成蛋白质' },
+          { t0: 18.8, t1: 30.2, tc: 23.2, n: '错误三', l: '烟草花叶病毒', lon: ['rt', 'rep', 'tx', 'tl'], lhl: 'rt', r: '烟草花叶病毒', ron: ['rrep', 'tl'], rn: 'RNA 复制酶催化 RNA 复制' },
+        ];
+        P.forEach(p => {
+          if (t < p.t0 || t > p.t1) return;
+          const a = panel(p.t0, p.t1), a2 = seg(t, p.tc, p.tc + .8) * a;
+          tag(ctx, p.n, 160, 130, { color: C.red, size: 32, alpha: a });
+          txt(ctx, p.l, LX, 210, { size: 32, bold: true, alpha: a });
+          cdgDogma(ctx, LX, Y, { s: .8, on: p.lon, hl: p.lhl, alpha: a });
+          crossMark(ctx, LX, 640, 70, { alpha: a, w: 9 });
+          if (a2 > 0) {
+            txt(ctx, p.r, RX, 210, { size: 32, bold: true, alpha: a2 });
+            cdgDogma(ctx, RX, Y, { s: .8, on: p.ron, alpha: a2 });
+            checkMark(ctx, RX, 640, 70, { alpha: a2, w: 9 });
+            txt(ctx, p.rn, RX, 760, { size: 30, bold: true, color: C.green, alpha: a2 });
+          }
+          line(ctx, 960, 180, 960, 820, { color: '#AEB5BF', w: 2, alpha: a });
+        });
+        note(ctx, '灰色点线：不进行');
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 18,
+      caps: [
+        [0.6, 4.6, '中心法则：DNA 复制、转录、翻译'],
+        [4.8, 8.8, '发展：补充了{逆转录}和 {RNA 复制}'],
+        [9.0, 13.2, '后两者只在某些病毒侵染的细胞中进行'],
+        [13.4, 17.4, '不同生物，遗传信息流动的途径不同'],
+      ],
+      ev: [[0.8, 'chime']],
+      draw(ctx, u, t) {
+        title(ctx, '中心法则及其发展', 960, 130, { size: 60, color: C.purple, alpha: seg(t, .3, 1) });
+        cdgDogma(ctx, 960, 340, { s: 1, k: { rrep: seg(t, 4.8, 5.8), rt: seg(t, 4.8, 5.8) }, alpha: seg(t, .6, 1.4) });
+        const items = [
+          ['克里克提出：DNA 复制、转录、翻译', C.blue, .6],
+          ['后来补充：逆转录、RNA 复制（虚线）', C.red, 4.8],
+          ['后两者只在被某些病毒侵染的细胞中进行', C.orange, 9.0],
+          ['不同生物（细胞）的信息流动途径不同', C.green, 13.4],
+        ];
+        items.forEach(([s, col, t0], i) => {
+          const a = seg(t, t0, t0 + .8); if (a <= 0) return;
+          const y = 540 + i * 90;
+          circle(ctx, 420, y, 26, { fill: col, color: null, alpha: a });
+          txt(ctx, String(i + 1), 420, y + 1, { size: 28, bold: true, color: '#FFFFFF', alpha: a });
+          txt(ctx, s, 470, y, { size: 36, align: 'left', bold: true, alpha: a });
+        });
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: '遗传信息流动沙盒', hint: '选一种生物，拖「步骤」看遗传信息一步步怎样流动；序列由固定种子生成，配对与密码子都真算',
+    controls: [
+      { key: 'type', label: '生物', type: 'select', options: [['cell', '能分裂的细胞'], ['diff', '高度分化的细胞'], ['dnaV', 'DNA 病毒（T2 噬菌体）'], ['rnaV', 'RNA 病毒（烟草花叶病毒）'], ['retro', '逆转录病毒（HIV）'], ['all', '全部途径（中心法则）']], value: 'retro' },
+      { key: 'step', label: '步骤', min: 0, max: 5, step: 1, value: 1, fmt: v => String(v) },
+      { key: 'seed', label: '序列种子', min: 1, max: 99, step: 1, value: 1, fmt: v => String(v) },
+    ],
+    buttons: [
+      { label: '下一步', action(P, S) { P.step = Math.min(5, P.step + 1); return S; } },
+      { label: '从头开始', action(P, S) { P.step = 0; return S; } },
+    ],
+    init(P) { return {}; },
+    draw(ctx, P, S) {
+      const g = geneRandCodons(P.seed, 4), steps = s118Steps(P.type, g), ns = steps.length;
+      const k = Math.min(P.step, ns);
+      const org = S118_ORG.find(o => o.key === P.type);
+      const onAll = steps.map(s => s.id);
+      const done = steps.slice(0, k).map(s => s.id);
+      tag(ctx, org ? org.name + org.ex : '中心法则：全部途径', 70, 112, { color: C.purple, size: 28, align: 'left' });
+      if (org && org.host) txt(ctx, '（都在宿主细胞内进行）', 1860, 112, { size: 26, color: C.red, align: 'right' });
+      cdgDogma(ctx, 960, 300, { s: 1.1, on: onAll, hl: k > 0 ? steps[k - 1].id : null, faint: onAll.filter(id => !done.includes(id)) });
+      txt(ctx, `已进行 ${k} / ${ns} 步（淡色：还没进行；灰色点线：这种生物不进行）`, 960, 452, { size: 26, color: C.sub });
+      steps.forEach((s, i) => {
+        const y = 520 + i * 72, act = i < k;
+        const col = act ? cdgColor(s.id) : C.gray;
+        tag(ctx, `${i + 1}. ${CDG_NAME[s.id]}`, 70, y, { color: col, size: 26, align: 'left' });
+        txt(ctx, act ? s.s : '……', 290, y, { size: 26, align: 'left', color: act ? C.ink : C.sub, font: 'sans' });
+      });
+      if (k === ns && P.type !== 'all') txt(ctx, `肽链：${g.names.join('—')}`, 960, 870, { size: 28, bold: true, color: C.green });
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

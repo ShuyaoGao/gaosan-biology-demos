@@ -1,0 +1,593 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>基因通常是有遗传效应的 DNA 片段 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG130 基因通常是有遗传效应的 DNA 片段（高中生物学 · 必修 2《遗传与进化》第 3 章第 4 节）
+ * 结构：问题引入 → DNA 上有许多基因（假设数据真算）→ 基因有遗传效应（转基因实例）
+ *       → 染色体—DNA—基因—脱氧核苷酸 → 碱基排列的多样性（4ⁿ 真算）→ 特异性与规范表述
+ *       → 算一算 → 常见错误 → 小结
+ * 衔接：DNA 结构见 SWG117、复制见 SWG002，本集不重讲；碱基配色 A 红 T 蓝 G 绿 C 金同 90-HXG092。
+ * 新部件：90-SWG130.js 的 swg130GeneStrip（横放 DNA 长条 + 基因片段）、swg130PairRow（横排碱基对）。 */
+
+/* ---------- 预计算 ---------- */
+// 第 2 段：假设的一种细菌
+const S130_BAC = (() => { const bp = 5000000, n = 4500, avg = 1000, sum = n * avg, pct = Math.round(sum / bp * 100); return { bp, n, avg, sum, pct }; })();
+// 长条上的示意基因块：14 个基因块、15 段空隙，基因块合计占 90%（与上面比例一致）
+const S130_STRIP = (() => {
+  const r = rng(130), nG = 14, gw = [], gp = [];
+  for (let i = 0; i < nG; i++) gw.push(0.6 + r());
+  for (let i = 0; i <= nG; i++) gp.push(0.5 + r());
+  const sg = gw.reduce((a, b) => a + b, 0), sp = gp.reduce((a, b) => a + b, 0);
+  const genes = []; let f = 0;
+  for (let i = 0; i < nG; i++) { f += gp[i] / sp * (1 - S130_BAC.pct / 100); const w = gw[i] / sg * S130_BAC.pct / 100; genes.push({ a: f, b: f + w, color: i % 2 ? C.orange : C.red }); f += w; }
+  return genes;
+})();
+// 第 5 段：n 个碱基对的排列方式 4ⁿ（大数用常用对数）
+function s130Pow4(n) {
+  if (n <= 20) return { exact: true, s: String(4 ** n) };
+  const L = n * Math.log10(4), e = Math.floor(L), m = Math.pow(10, L - e);
+  return { exact: false, m: m.toFixed(1), e, s: `${m.toFixed(1)}×10^${e}` };
+}
+const S130_SUP = { 0: '⁰', 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵', 6: '⁶', 7: '⁷', 8: '⁸', 9: '⁹' };
+const s130Sup = e => String(e).split('').map(d => S130_SUP[d]).join('');
+const S130_P100 = s130Pow4(100), S130_P1000 = s130Pow4(1000);
+const S130_TAB = [1, 2, 3, 10, 100, 1000].map(n => { const p = s130Pow4(n); return [String(n), p.exact ? p.s : { f: `\\approx ${p.m}\\times 10^{${p.e}}` }]; });
+const S130_ALL2 = []; for (const a of 'ATGC') for (const b of 'ATGC') S130_ALL2.push(a + b);
+// 第 7 段例题
+const S130_E1 = { n: 6, v: 4 ** 6 };
+const S130_E2 = (() => {
+  const total = 8000, genes = [1500, 2400, 1100], gaps = [600, 900, 800, 700];
+  const sum = genes.reduce((a, b) => a + b, 0), non = total - sum, pct = non / total * 100;
+  const segs = []; let p = 0;
+  genes.forEach((g, i) => { p += gaps[i]; segs.push({ a: p / total, b: (p + g) / total, color: [C.red, C.orange, C.purple][i], label: ['基因 1', '基因 2', '基因 3'][i] }); p += g; });
+  p += gaps[3];
+  return { total, genes, sum, non, pct, segs, ok: p === total };
+})();
+// 第 8 段：12 个碱基的双链 DNA
+const S130_ERR2 = { bases: 12, bp: 6, right: 4 ** 6, wrong: 4 ** 12 };
+// 第 6 段：三个不同 DNA 分子同一位置的一段（原创）
+const S130_SPEC = ['GATTCAGC', 'GATCCAGT', 'CATTGAGC'];
+if (S130_BAC.sum !== 4500000 || S130_BAC.pct !== 90 || S130_E1.v !== 4096 || S130_E2.sum !== 5000 || S130_E2.non !== 3000 || S130_E2.pct !== 37.5 || !S130_E2.ok
+  || S130_ERR2.right !== 4096 || S130_ERR2.wrong !== 16777216 || S130_P1000.e !== 602 || S130_P1000.m !== '1.1' || S130_P100.e !== 60 || S130_P100.m !== '1.6')
+  throw new Error('SWG130 数字自检失败');
+const S130_CAP1000 = `n＝1000 时，约 ${S130_P1000.m}×10${s130Sup(S130_P1000.e)} 种`;
+
+/* ---------- 本集小部件 ---------- */
+// 彩色字母写一段碱基序列（居中）
+function s130Seq(ctx, s, x, y, o = {}) {
+  const size = o.size || 32, sp = o.sp || size * 0.78, col = NUC_COL();
+  const x0 = x - (s.length - 1) * sp / 2;
+  s.split('').forEach((b, i) => txt(ctx, b, x0 + i * sp, y, { size, bold: true, font: 'math', color: col[b], alpha: o.alpha }));
+}
+// 简画 RNA 病毒：多边形衣壳 + 里面一条单链（示意）
+function s130Virus(ctx, x, y, r, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  const pts = []; for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3 + Math.PI / 6; pts.push([x + r * Math.cos(a), y + r * Math.sin(a)]); }
+  poly(ctx, pts, { close: true, fill: C.tealL, color: C.teal, w: 5 });
+  const w = []; for (let i = 0; i <= 40; i++) { const u = i / 40; w.push([x - r * 0.6 + u * r * 1.2, y + Math.sin(u * Math.PI * 4) * r * 0.22]); }
+  poly(ctx, w, { color: C.pink, w: 6 });
+  ctx.restore();
+}
+// 圆点编号条目
+function s130Item(ctx, i, s, x, y, col, a) {
+  circle(ctx, x, y, 28, { fill: col, color: null, alpha: a });
+  txt(ctx, String(i), x, y + 1, { size: 30, bold: true, color: '#FFFFFF', alpha: a });
+  rich(ctx, s, x + 50, y, { size: 36, align: 'left', bold: true, alpha: a });
+}
+
+const EPISODE = {
+  id: 'SWG130', title: '基因通常是有遗传效应的 DNA 片段', subtitle: '基因与 DNA 的关系',
+  subject: '生物学', stage: '高中', grade: '高一·必修2', outline: 'SWG-9.5',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）·必修 2 遗传与进化 3.1.1：概述多数生物的基因是 DNA 分子的功能片段，有些病毒的基因在 RNA 分子上（原文待核）',
+  music: { seed: 130 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 20,
+      caps: [
+        [0.6, 4.8, '前面学了 DNA：双螺旋、碱基互补配对'],
+        [5.0, 9.4, '初中还说过：基因在 DNA 上'],
+        [9.6, 14.0, '基因和 DNA 究竟是什么关系？'],
+        [14.2, 19.4, '今天学习：{基因通常是有遗传效应的 DNA 片段}'],
+      ],
+      ev: [[1.0, 'whoosh', .5], [9.8, 'pop'], [14.4, 'chime']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        dnaHelix(ctx, 330, 140, { len: 700, amp: 110, turns: 2.2, phase: t * 0.7, seq: 'GATTCAGCATGGCTAACGTT', alpha: seg(t, .3, 1.2) });
+        if (t > 5.0 && t < 14.2) {
+          const a = vis(t, 5.0, 14.2);
+          card(ctx, 760, 260, 1000, 300, { alpha: a });
+          txt(ctx, '基因', 1010, 410, { size: 72, bold: true, color: C.red, alpha: a });
+          txt(ctx, 'DNA', 1510, 410, { size: 72, bold: true, color: C.blue, alpha: a });
+          const b = seg(t, 9.6, 10.4) * a;
+          arrow(ctx, 1150, 410, 1370, 410, { color: C.purple, w: 5, both: true, alpha: b });
+          txt(ctx, '？', 1260, 340, { size: 72, bold: true, color: C.purple, alpha: b });
+        }
+        if (t > 14.2) {
+          const a = seg(t, 14.2, 15);
+          title(ctx, '基因通常是', 1200, 360, { size: 64, color: C.ink, alpha: a });
+          title(ctx, '有遗传效应的 DNA 片段', 1200, 470, { size: 64, color: C.blue, alpha: a });
+        }
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: 'DNA 上有许多基因', dur: 36,
+      caps: [
+        [0.6, 4.6, '先看一种细菌（数据为假设）'],
+        [4.8, 9.4, '它的 DNA 共有 500 万个碱基对'],
+        [9.6, 14.2, '上面分布着约 4500 个基因'],
+        [14.4, 19.0, '平均每个基因约 1000 个碱基对'],
+        [19.2, 24.0, '基因合计约 450 万个碱基对'],
+        [24.2, 28.8, '450 万＜500 万：基因约占 90%'],
+        [29.0, 34.8, '说明：DNA 上有许多基因，也有{非基因片段}'],
+      ],
+      ev: [[1.0, 'pop'], [9.8, 'swish'], [19.4, 'ding'], [29.2, 'chime']],
+      draw(ctx, u, t) {
+        note(ctx, '（假设数据；长条为示意）');
+        const X0 = 160, WS = 1600, Y = 300;
+        txt(ctx, '一种细菌的 DNA（拉直画）', 960, 150, { size: 32, bold: true, alpha: seg(t, .5, 1.2) });
+        const S = swg130GeneStrip(ctx, X0, Y, WS, { k: seg(t, 4.8, 7.6), genes: S130_STRIP, gk: S130_STRIP.map((g, i) => stagger(t, 9.8, i, .22, .5)), hl: t > 29 ? null : undefined });
+        if (t > 4.8) {
+          const a = seg(t, 7.2, 8);
+          txt(ctx, '共 500 万个碱基对', 960, 220, { size: 30, color: C.sub, alpha: a });
+        }
+        // 指出一个基因、一段非基因片段
+        if (t > 13) {
+          const a = seg(t, 13, 13.8), g = S.gene(3);
+          arrow(ctx, g.cx, 420, g.cx, S.bot + 14, { color: C.red, w: 4, alpha: a });
+          txt(ctx, '基因', g.cx, 448, { size: 30, bold: true, color: C.red, alpha: a });
+        }
+        if (t > 29) {
+          const a = seg(t, 29, 29.8), g0 = S.gene(7), g1 = S.gene(8), cx = (g0.x1 + g1.x0) / 2;
+          arrow(ctx, cx, 420, cx, S.bot + 14, { color: C.gray, w: 4, alpha: a });
+          txt(ctx, '非基因片段', cx, 448, { size: 30, bold: true, color: C.sub, alpha: a });
+        }
+        // 计算
+        const rows = [
+          [9.6, `\\text{基因数}\\approx ${S130_BAC.n}`],
+          [14.4, `\\text{每个基因}\\approx ${S130_BAC.avg}\\,\\text{个碱基对}`],
+          [19.2, `${S130_BAC.n}\\times ${S130_BAC.avg}=4\\,500\\,000\\,\\text{（450 万）}`],
+          [24.2, `\\frac{450\\text{万}}{500\\text{万}}=${S130_BAC.pct}\\%`],
+        ];
+        rows.forEach(([t0, src], i) => { const a = seg(t, t0, t0 + .8); if (a > 0) fml(ctx, src, 220, 560 + i * 96, { size: 44, alpha: a }); });
+        if (t > 29) {
+          const a = seg(t, 29, 29.8);
+          card(ctx, 1180, 560, 600, 250, { alpha: a, color: C.blue });
+          lines(ctx, ['一个 DNA 分子上有许多个基因', '基因片段合计 < DNA 全长', '→ 还有非基因片段'], 1480, 615, { size: 32, bold: true, lh: 66, alpha: a });
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '基因有遗传效应', dur: 31,
+      caps: [
+        [0.6, 4.8, '再看一个转基因的例子'],
+        [5.0, 9.8, '苏云金杆菌有一个{抗虫蛋白基因}'],
+        [10.0, 14.6, '把这一段 DNA 转入棉花细胞'],
+        [14.8, 19.4, '培育出的棉花也能产生抗虫蛋白'],
+        [19.6, 24.6, '转入这个基因，棉花就有了抗虫性状'],
+        [24.8, 30.0, '说明：基因是{有遗传效应}的 DNA 片段'],
+      ],
+      ev: [[5.2, 'pop'], [10.4, 'whoosh', .6], [14.6, 'ding'], [25, 'chime']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const a0 = seg(t, .4, 1.2);
+        prkCell(ctx, 460, 270, { len: 440, h: 170, labels: false, alpha: a0 });
+        txt(ctx, '苏云金杆菌', 460, 400, { size: 30, bold: true, alpha: a0 });
+        plantCell(ctx, 1460, 270, 340, 240, { labels: false, alpha: a0 });
+        txt(ctx, '棉花细胞', 1460, 425, { size: 30, bold: true, alpha: a0 });
+        const gL = [{ a: 0.1, b: 0.3, color: C.orange }, { a: 0.42, b: 0.62, color: C.red, label: '抗虫蛋白基因' }, { a: 0.74, b: 0.9, color: C.orange }];
+        const SL = swg130GeneStrip(ctx, 160, 560, 600, { genes: gL, gk: [1, seg(t, 5.0, 5.8), 1], hl: t > 5 ? 1 : null, alpha: a0, labelGap: 26 });
+        txt(ctx, '杆菌的 DNA', 460, 650, { size: 28, color: C.sub, alpha: a0 });
+        // 棉花 DNA：插入位置在 0.45–0.62
+        const ins = seg(t, 13.4, 14.4);
+        const gR = [{ a: 0.08, b: 0.28, color: C.green }, { a: 0.46, b: 0.64, color: C.red, label: '抗虫蛋白基因' }, { a: 0.76, b: 0.94, color: C.green }];
+        swg130GeneStrip(ctx, 1160, 560, 600, { genes: gR, gk: [1, ins, 1], hl: 1, alpha: a0, labelGap: 26 });
+        txt(ctx, '棉花的 DNA', 1460, 650, { size: 28, color: C.sub, alpha: a0 });
+        // 片段移动
+        if (t > 10 && t < 14.4) {
+          const k = easeIO(segL(t, 10.2, 13.6)), p0 = [SL.gene(1).cx, 560], p1 = [1160 + 0.55 * 600, 560];
+          const x = lerp(p0[0], p1[0], k), y = 560 - Math.sin(k * Math.PI) * 220;
+          swc83GeneSeg(ctx, x, y, { len: 120, w: 40, color: C.red });
+        }
+        if (t > 10) curveArrow(ctx, [600, 500], [960, 300], [1300, 500], { color: C.purple, w: 4, dash: [10, 8], alpha: seg(t, 10, 10.6) * 0.8 });
+        if (t > 14.8) {
+          const a = seg(t, 14.8, 15.6);
+          tag(ctx, '能产生抗虫蛋白：表现抗虫性状', 1460, 760, { size: 32, color: C.green, alpha: a });
+        }
+        if (t > 19.6) {
+          const a = seg(t, 19.6, 20.4);
+          txt(ctx, '转入抗虫基因  →  抗虫性状', 460, 760, { size: 34, bold: true, color: C.purple, alpha: a });
+        }
+        if (t > 24.8) {
+          const a = seg(t, 24.8, 25.6);
+          rect(ctx, 360, 818, 1200, 76, { fill: C.blueL, color: C.blue, w: 4, r: 16, alpha: a });
+          rich(ctx, '基因能控制性状：它是{有遗传效应}的 DNA 片段', 960, 856, { size: 34, bold: true, alpha: a });
+        }
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '染色体、DNA 和基因', dur: 36,
+      caps: [
+        [0.6, 5.0, '从大到小，把它们排一排'],
+        [5.2, 9.8, '染色体是 DNA 的主要载体'],
+        [10.0, 14.8, '每条染色体上有 1 个或 2 个 DNA 分子'],
+        [15.0, 19.6, '每个 DNA 分子上有许多个基因'],
+        [19.8, 24.4, '基因在染色体上呈{线性排列}'],
+        [24.6, 29.4, '每个基因由许多个脱氧核苷酸组成'],
+        [29.6, 35.0, '脱氧核苷酸的{排列顺序}里藏着遗传信息'],
+      ],
+      ev: [[5.4, 'pop'], [10.2, 'click'], [15.2, 'swish'], [24.8, 'pop'], [29.8, 'ding']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        // 染色体：10–14.8 之间先未复制、再复制后
+        const ac = seg(t, 5.0, 5.8), rep = t > 12.4 && t < 15;
+        chromosome(ctx, 190, 400, { len: 380, w: 34, color: C.purple, sister: rep, alpha: ac });
+        txt(ctx, '染色体', 190, 640, { size: 32, bold: true, color: C.purple, alpha: ac });
+        if (t > 10 && t < 15) {
+          const a = vis(t, 10, 15);
+          txt(ctx, rep ? '复制后：2 个 DNA' : '复制前：1 个 DNA', 190, 690, { size: 28, bold: true, color: C.sub, alpha: a });
+        }
+        // DNA 长条
+        const ad = seg(t, 14.8, 16.0);
+        const genes = [{ a: .04, b: .16, color: C.red, label: '基因' }, { a: .22, b: .37, color: C.orange, label: '基因' }, { a: .45, b: .6, color: C.red, label: '基因' }, { a: .68, b: .8, color: C.orange, label: '基因' }, { a: .86, b: .96, color: C.red, label: '基因' }];
+        if (ad > 0) {
+          poly(ctx, [[215, 230], [400, 250], [400, 310], [215, 330]], { color: C.gray, w: 3, dash: [8, 8], alpha: ad });
+          const S = swg130GeneStrip(ctx, 400, 280, 1360, { genes, gk: genes.map((g, i) => stagger(t, 15.4, i, .3, .5)), hl: 2, alpha: ad, labelGap: 26 });
+          txt(ctx, 'DNA', 1790, 280, { size: 32, bold: true, color: C.blue, alpha: ad, align: 'left' });
+          if (t > 19.8) {
+            const a = seg(t, 19.8, 20.6);
+            arrow(ctx, 420, 355, 1740, 355, { color: C.purple, w: 4, alpha: a });
+            txt(ctx, '线性排列', 1080, 386, { size: 28, bold: true, color: C.purple, alpha: a });
+          }
+          // 放大其中一个基因 → 碱基对
+          if (t > 24.6) {
+            const a = seg(t, 24.6, 25.4), g = S.gene(2);
+            poly(ctx, [[g.x0, 312], [640, 470], [1280, 470], [g.x1, 312]], { color: C.gray, w: 3, dash: [8, 8], alpha: a });
+            const R = swg130PairRow(ctx, 640, 560, 'ATGCCTAGTC', { cw: 64, k: segL(t, 24.8, 26.6) * 10, alpha: a });
+            txt(ctx, '一个基因的一小段', 960, 700, { size: 28, color: C.sub, alpha: a });
+            // 再放大一个脱氧核苷酸
+            const b = seg(t, 26.6, 27.4);
+            hlBox(ctx, R.colX(2) - 32, R.top - 10, 64, 56, { color: C.green, w: 4, alpha: b });
+            if (b > 0) {
+              line(ctx, R.colX(2) + 32, R.top + 20, 1450, 520, { color: C.gray, w: 3, dash: [8, 8], alpha: b });
+              nucUnit(ctx, 1560, 560, { s: 0.9, kind: 'd', base: 'G', labels: true, size: 28, alpha: b });
+              txt(ctx, '脱氧核苷酸', 1620, 720, { size: 30, bold: true, color: C.green, alpha: b });
+            }
+          }
+        }
+        // 底部层级
+        if (t > 29.6) {
+          const a = seg(t, 29.6, 30.4);
+          const items = [['染色体', C.purple], ['DNA', C.blue], ['基因', C.red], ['脱氧核苷酸', C.green]];
+          const xs = [360, 760, 1140, 1560];
+          items.forEach(([s, c], i) => {
+            tag(ctx, s, xs[i], 820, { size: 34, color: c, alpha: a });
+            if (i < 3) { arrow(ctx, xs[i] + (i === 0 ? 90 : 70), 820, xs[i + 1] - (i === 2 ? 130 : 80), 820, { color: C.sub, w: 4, alpha: a }); txt(ctx, '含', (xs[i] + xs[i + 1]) / 2 + (i === 2 ? -20 : 0), 786, { size: 26, color: C.sub, alpha: a }); }
+          });
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '碱基排列的多样性', dur: 45,
+      caps: [
+        [0.6, 4.8, 'n 个碱基对的 DNA，能有几种排列？'],
+        [5.0, 9.6, '一条链定了，另一条按互补配对就定了'],
+        [9.8, 14.4, '所以每个位置有 4 种：A–T、T–A、G–C、C–G'],
+        [14.6, 19.0, '1 个碱基对：4 种'],
+        [19.2, 23.8, '2 个碱基对：4×4＝16 种'],
+        [24.0, 28.4, '3 个碱基对：4×4×4＝64 种'],
+        [28.6, 33.2, 'n 个碱基对：{4ⁿ} 种'],
+        [33.4, 38.4, S130_CAP1000],
+        [38.6, 44.4, '碱基排列千变万化，构成了 DNA 的{多样性}'],
+      ],
+      ev: [[1.0, 'pop'], [10.0, 'click'], [19.4, 'swish'], [28.8, 'ding'], [33.6, 'pop'], [38.8, 'chime']],
+      draw(ctx, u, t) {
+        // 左：每个位置 4 种碱基对
+        const a1 = seg(t, 5.0, 5.8);
+        txt(ctx, '一个位置上的 4 种碱基对', 380, 130, { size: 30, bold: true, alpha: a1 });
+        swg130PairRow(ctx, 160, 230, 'ATGC', { cw: 110, bh: 50, k: segL(t, 9.8, 12.4) * 4, alpha: a1, spine: false });
+        if (t > 5 && t < 9.9) txt(ctx, '下链由上链决定', 380, 340, { size: 28, color: C.sub, alpha: vis(t, 5.4, 9.9) });
+        // n=2 的 16 种（只写上链）
+        if (t > 19.2) {
+          const a = seg(t, 19.2, 20);
+          txt(ctx, '2 个碱基对的 16 种（只写一条链）', 400, 360, { size: 28, bold: true, alpha: a });
+          S130_ALL2.forEach((s, i) => {
+            const r = Math.floor(i / 4), c = i % 4, k = stagger(t, 19.4, i, .12, .3);
+            if (k <= 0) return;
+            const x = 130 + c * 135, y = 430 + r * 70;
+            rect(ctx, x, y - 26, 120, 52, { fill: '#FFFFFF', color: C.gray, w: 2, r: 8, alpha: k });
+            s130Seq(ctx, s, x + 60, y, { size: 32, alpha: k });
+          });
+        }
+        if (t > 24) {
+          const a = seg(t, 24, 24.8);
+          txt(ctx, '第 3 个位置再 ×4：16×4＝64', 400, 760, { size: 30, bold: true, color: C.purple, alpha: a });
+        }
+        // 右：表格
+        const at = seg(t, 14.4, 15.2);
+        if (at > 0) {
+          txt(ctx, '碱基对数 n 与排列方式', 1330, 130, { size: 30, bold: true, alpha: at });
+          const shown = t < 19.2 ? 1 : t < 24 ? 2 : t < 28.6 ? 3 : t < 33.4 ? 4 : 6;
+          const rows = [['n', '排列方式（种）'], ...S130_TAB.slice(0, shown)];
+          ctx.save(); ctx.globalAlpha *= at;
+          table(ctx, 1010, 170, rows, { colW: [200, 440], rowH: 72, size: 32, head: true, hlRow: t > 33.4 ? 6 : null });
+          ctx.restore();
+        }
+        if (t > 28.6) {
+          const a = seg(t, 28.6, 29.4);
+          fmlCard(ctx, '\\text{排列方式}=4^{n}', 1330, 760, { size: 56, alpha: a });
+        }
+        if (t > 38.6) {
+          const a = seg(t, 38.6, 39.4);
+          tag(ctx, 'DNA 的多样性', 1330, 870, { size: 34, color: C.purple, alpha: a });
+        }
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '特异性与规范表述', dur: 35,
+      caps: [
+        [0.6, 5.0, '而每个 DNA 分子，都有{特定}的碱基排列顺序'],
+        [5.2, 9.6, '这就是 DNA 的{特异性}'],
+        [9.8, 14.6, '多样性和特异性，是生物体多样性和特异性的物质基础'],
+        [14.8, 19.4, '遗传信息蕴藏在 4 种碱基的排列顺序之中'],
+        [19.6, 24.4, '所以：{基因通常是有遗传效应的 DNA 片段}'],
+        [24.6, 29.0, '为什么说「通常」？有些病毒没有 DNA'],
+        [29.2, 34.4, '它们的基因是有遗传效应的 {RNA 片段}'],
+      ],
+      ev: [[0.8, 'pop'], [5.4, 'ding'], [15, 'swish'], [19.8, 'chime'], [24.8, 'pop']],
+      draw(ctx, u, t) {
+        if (t < 19.6) {
+          const a = Math.min(seg(t, .4, 1.2), 1 - segL(t, 19.0, 19.6));
+          txt(ctx, '三个不同 DNA 分子中的一段（原创序列，示意）', 960, 130, { size: 30, bold: true, alpha: a });
+          const names = ['分子甲', '分子乙', '分子丙'];
+          S130_SPEC.forEach((s, i) => {
+            const k = stagger(t, .6, i, .5, .6) * a; if (k <= 0) return;
+            const y = 240 + i * 150;
+            txt(ctx, names[i], 520, y, { size: 32, bold: true, alpha: k });
+            const diff = s.split('').map((b, j) => (i > 0 && b !== S130_SPEC[0][j]) ? j : -1).filter(j => j >= 0);
+            swg130PairRow(ctx, 660, y, s, { cw: 76, bh: 46, alpha: k, hl: t > 5.2 ? diff : [], hlColor: C.purple });
+          });
+          if (t > 5.2) txt(ctx, '紫框：与分子甲不同的位置', 1400, 690, { size: 28, color: C.purple, bold: true, alpha: seg(t, 5.2, 6) * a });
+          if (t > 9.8) {
+            const b = seg(t, 9.8, 10.6) * a;
+            rect(ctx, 260, 740, 1400, 90, { fill: C.purpleL, color: C.purple, w: 4, r: 16, alpha: b });
+            rich(ctx, '多样性：排列千变万化　　特异性：每个 DNA 分子的{特定}顺序', 960, 785, { size: 32, bold: true, alpha: b });
+          }
+          if (t > 14.8) {
+            const b = seg(t, 14.8, 15.6) * a;
+            txt(ctx, '遗传信息 ＝ 4 种碱基的排列顺序', 960, 880, { size: 34, bold: true, color: C.blue, alpha: b });
+          }
+        } else {
+          const a = seg(t, 19.6, 20.4);
+          rect(ctx, 260, 170, 1400, 150, { fill: C.blueL, color: C.blue, w: 5, r: 20, alpha: a });
+          rich(ctx, '基因通常是{有遗传效应}的 DNA 片段', 960, 245, { size: 52, bold: true, alpha: a, hl: C.red });
+          const b = seg(t, 24.6, 25.4);
+          if (b > 0) {
+            s130Virus(ctx, 520, 560, 130, { alpha: b });
+            txt(ctx, 'RNA 病毒（示意）', 520, 740, { size: 30, bold: true, alpha: b });
+            txt(ctx, '遗传物质是 RNA', 520, 790, { size: 28, color: C.sub, alpha: b });
+          }
+          const c = seg(t, 29.2, 30);
+          if (c > 0) {
+            rect(ctx, 820, 490, 880, 140, { fill: C.pinkL, color: C.pink, w: 4, r: 18, alpha: c });
+            rich(ctx, '对 RNA 病毒：基因是有遗传效应的 {RNA 片段}', 1260, 560, { size: 36, bold: true, alpha: c, hl: C.pink });
+          }
+        }
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '算一算', dur: 31,
+      caps: [
+        [0.6, 5.0, '例 1：一段 DNA 有 6 个碱基对'],
+        [5.2, 9.8, '碱基的排列方式最多有几种？'],
+        [10.0, 14.6, '4⁶＝4096 种'],
+        [14.8, 19.6, '例 2：某 DNA 分子共 8000 个碱基对'],
+        [19.8, 24.6, '含 3 个基因：1500、2400、1100 个碱基对'],
+        [24.8, 30.0, '基因共 5000，非基因片段 3000，占 37.5%'],
+      ],
+      ev: [[0.8, 'pop'], [10.2, 'ding'], [15, 'pop'], [25, 'ding']],
+      draw(ctx, u, t) {
+        const a1 = seg(t, .4, 1.2);
+        card(ctx, 100, 110, 720, 760, { title: '例 1', alpha: a1 });
+        txt(ctx, '一段 DNA 有 6 个碱基对', 460, 230, { size: 32, alpha: a1 });
+        txt(ctx, '排列方式最多几种？', 460, 290, { size: 32, alpha: a1 });
+        swg130PairRow(ctx, 230, 420, 'GACTTG', { cw: 66, bh: 46, alpha: a1 });
+        if (t > 10) {
+          const a = seg(t, 10, 10.8);
+          fml(ctx, '4^{6}=4\\times 4\\times 4\\times 4\\times 4\\times 4', 460, 590, { size: 44, align: 'center', alpha: a });
+          fml(ctx, `=${S130_E1.v}`, 460, 680, { size: 56, align: 'center', color: C.blue, alpha: a });
+          txt(ctx, '（种）', 600, 680, { size: 30, color: C.sub, alpha: a, align: 'left' });
+        }
+        const a2 = seg(t, 14.8, 15.6);
+        if (a2 > 0) {
+          card(ctx, 880, 110, 940, 760, { title: '例 2', alpha: a2 });
+          txt(ctx, '某 DNA 分子共 8000 个碱基对', 1350, 230, { size: 32, alpha: a2 });
+          const E = S130_E2;
+          swg130GeneStrip(ctx, 940, 400, 820, { genes: E.segs, gk: E.segs.map((g, i) => stagger(t, 19.8, i, .6, .5)), alpha: a2, labelGap: 28, rung: 20 });
+          txt(ctx, '0', 940, 470, { size: 26, color: C.sub, alpha: a2 });
+          txt(ctx, '8000', 1760, 470, { size: 26, color: C.sub, alpha: a2 });
+          if (t > 19.8) {
+            const a = seg(t, 19.8, 20.6);
+            fml(ctx, `\\text{基因}:\\,${E.genes.join('+')}=${E.sum}`, 1350, 580, { size: 42, align: 'center', alpha: a });
+          }
+          if (t > 24.8) {
+            const a = seg(t, 24.8, 25.6);
+            fml(ctx, `\\text{非基因片段}:\\,${E.total}-${E.sum}=${E.non}`, 1350, 670, { size: 42, align: 'center', alpha: a });
+            fml(ctx, `\\frac{${E.non}}{${E.total}}=${E.pct}\\%`, 1350, 780, { size: 46, align: 'center', color: C.blue, alpha: a });
+          }
+        }
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 31,
+      caps: [
+        [0.6, 4.8, '错误一：DNA 上的每一段都是基因'],
+        [5.0, 9.6, '正确：只有{有遗传效应}的片段才是基因'],
+        [9.8, 14.4, '错误二：12 个碱基的 DNA 有 4¹² 种排法'],
+        [14.6, 19.4, '正确：12 个碱基＝6 个碱基对，4⁶ 种'],
+        [19.6, 24.2, '错误三：一条染色体上只有一个基因'],
+        [24.4, 29.8, '正确：一条染色体上有{许多个}基因'],
+      ],
+      ev: [[0.8, 'pop'], [5.2, 'ding'], [10, 'pop'], [14.8, 'ding'], [19.8, 'pop'], [24.6, 'ding']],
+      draw(ctx, u, t) {
+        const panel = (t0, t1) => Math.min(seg(t, t0, t0 + .8), 1 - segL(t, t1 - .4, t1));
+        if (t < 9.8) {
+          const a = panel(.4, 9.8);
+          tag(ctx, '错误一', 160, 130, { color: C.red, size: 32, alpha: a });
+          const genes = [{ a: .06, b: .28, color: C.red, label: '基因' }, { a: .4, b: .62, color: C.orange, label: '基因' }, { a: .74, b: .94, color: C.red, label: '基因' }];
+          swg130GeneStrip(ctx, 260, 360, 1400, { genes, alpha: a, labelGap: 28 });
+          txt(ctx, '“DNA ＝ 基因”', 600, 560, { size: 40, bold: true, color: C.red, alpha: a });
+          crossMark(ctx, 600, 680, 90, { w: 12, alpha: a });
+          const b = seg(t, 5.0, 5.8) * a;
+          if (b > 0) {
+            [[.28, .4], [.62, .74]].forEach(([p, q]) => { const cx = 260 + 1400 * (p + q) / 2; arrow(ctx, cx, 470, cx, 396, { color: C.gray, w: 4, alpha: b }); txt(ctx, '非基因片段', cx, 500, { size: 28, bold: true, color: C.sub, alpha: b }); });
+            checkMark(ctx, 1320, 680, 90, { w: 12, alpha: b });
+            txt(ctx, '基因只是其中有遗传效应的片段', 1320, 790, { size: 30, bold: true, color: C.green, alpha: b });
+          }
+        } else if (t < 19.6) {
+          const a = panel(9.8, 19.6);
+          tag(ctx, '错误二', 160, 130, { color: C.red, size: 32, alpha: a });
+          swg130PairRow(ctx, 768, 290, 'TGACCA', { cw: 64, alpha: a });
+          txt(ctx, '上下两条链：共 12 个碱基', 960, 410, { size: 30, color: C.sub, alpha: a });
+          fml(ctx, `4^{12}=${S130_ERR2.wrong}`, 560, 540, { size: 48, align: 'center', alpha: a });
+          crossMark(ctx, 560, 660, 90, { w: 12, alpha: a });
+          txt(ctx, '把碱基数当成了 n', 560, 780, { size: 30, bold: true, color: C.red, alpha: a });
+          const b = seg(t, 14.6, 15.4) * a;
+          if (b > 0) {
+            fml(ctx, `4^{6}=${S130_ERR2.right}`, 1380, 540, { size: 48, align: 'center', color: C.blue, alpha: b });
+            checkMark(ctx, 1380, 660, 90, { w: 12, alpha: b });
+            txt(ctx, 'n 是碱基对数：12÷2＝6', 1380, 780, { size: 30, bold: true, color: C.green, alpha: b });
+          }
+        } else {
+          const a = seg(t, 19.6, 20.4);
+          tag(ctx, '错误三', 160, 130, { color: C.red, size: 32, alpha: a });
+          swcChromRod(ctx, 560, 440, { len: 420, w: 50, color: C.purple, bands: [{ at: .5, color: C.red, h: 40 }], alpha: a });
+          crossMark(ctx, 560, 720, 90, { w: 12, alpha: a });
+          txt(ctx, '只有一个基因？', 560, 810, { size: 30, bold: true, color: C.red, alpha: a });
+          const b = seg(t, 24.4, 25.2);
+          if (b > 0) {
+            const bands = [.1, .22, .36, .5, .63, .78, .9].map((f, i) => ({ at: f, color: i % 2 ? C.orange : C.red, h: 26 }));
+            swcChromRod(ctx, 1360, 440, { len: 420, w: 50, color: C.purple, bands, alpha: b });
+            checkMark(ctx, 1360, 720, 90, { w: 12, alpha: b });
+            txt(ctx, '许多个基因，呈线性排列', 1360, 810, { size: 30, bold: true, color: C.green, alpha: b });
+            txt(ctx, '（色带表示基因位置，示意）', 1360, 180, { size: 28, color: C.sub, alpha: b });
+          }
+        }
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 22,
+      caps: [
+        [0.6, 5.0, '染色体 → DNA → 基因 → 脱氧核苷酸'],
+        [5.2, 9.8, '基因通常是有遗传效应的 DNA 片段'],
+        [10.0, 14.6, '遗传信息：碱基的排列顺序'],
+        [14.8, 21.4, '排列千变万化是多样性，特定顺序是特异性'],
+      ],
+      ev: [[0.8, 'chime']],
+      draw(ctx, u, t) {
+        title(ctx, '基因通常是有遗传效应的 DNA 片段', 960, 140, { size: 56, color: C.blue, alpha: seg(t, .3, 1) });
+        const items = [
+          ['染色体 ⊃ DNA ⊃ 基因 ⊃ 脱氧核苷酸（基因呈线性排列）', C.purple, .6],
+          ['基因通常是{有遗传效应}的 DNA 片段；RNA 病毒是 RNA 片段', C.blue, 5.2],
+          ['遗传信息蕴藏在 4 种碱基的{排列顺序}之中', C.green, 10.0],
+          ['n 个碱基对：4ⁿ 种排列 → 多样性；特定顺序 → 特异性', C.orange, 14.8],
+        ];
+        items.forEach(([s, col, t0], i) => { const a = seg(t, t0, t0 + .8); if (a > 0) s130Item(ctx, i + 1, s, 160, 300 + i * 140, col, a); });
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: '碱基排列的多样性与特异性', hint: '拖动 n 看排列方式 4ⁿ 怎样增长；点「随机抽 1000 段」，看随机序列和目标序列恰好相同的有几段',
+    controls: [
+      { key: 'n', label: '碱基对数 n', min: 1, max: 12, step: 1, value: 3, reset: true, fmt: v => String(v) },
+      { key: 'seed', label: '目标序列种子', min: 1, max: 99, step: 1, value: 7, reset: true, fmt: v => String(v) },
+    ],
+    buttons: [
+      { label: '随机抽 1000 段', action(P, S) { S.round++; const r = rng(1000 + S.round * 31 + P.n * 7 + P.seed), al = 'ATGC'; let hit = 0; for (let j = 0; j < 1000; j++) { let ok = true; for (let i = 0; i < P.n; i++) { const b = al[Math.floor(r() * 4)]; if (b !== S.seq[i]) ok = false; } if (ok) hit++; } S.hits.push(hit); S.total += 1000; return S; } },
+      { label: '清空记录', action(P, S) { S.hits = []; S.total = 0; return S; } },
+    ],
+    init(P) { return { seq: dnaRandSeq(P.seed, P.n), round: 0, hits: [], total: 0 }; },
+    draw(ctx, P, S) {
+      const n = P.n, cw = Math.min(90, 1100 / n);
+      txt(ctx, '目标序列（某个 DNA 分子中的一段）', 120, 110, { size: 30, bold: true, align: 'left' });
+      swg130PairRow(ctx, 120, 220, S.seq, { cw, bh: 46 });
+      const p = s130Pow4(n);
+      readout(ctx, '排列方式 4ⁿ', p.s, 1320, 170, { size: 34, minW: 480, vcolor: C.blue });
+      txt(ctx, n <= 8 ? `= ${Array(n).fill('4').join('×')}` : `= ${n} 个 4 相乘`, 1320, 250, { size: 30, align: 'left', color: C.sub });
+      // 中部：n ≤ 3 时列出全部；否则给出规模感
+      if (n <= 3) {
+        const all = []; const rec = s => { if (s.length === n) { all.push(s); return; } for (const b of 'ATGC') rec(s + b); }; rec('');
+        const cols = n === 3 ? 16 : n === 2 ? 8 : 4, bw = n === 3 ? 104 : 140, bhh = 46;
+        txt(ctx, `全部 ${all.length} 种（只写上链；紫框为目标）`, 120, 330, { size: 28, bold: true, align: 'left' });
+        all.forEach((s, i) => {
+          const x = 120 + (i % cols) * (bw + 6), y = 380 + Math.floor(i / cols) * (bhh + 8);
+          const hit = s === S.seq;
+          rect(ctx, x, y - bhh / 2, bw, bhh, { fill: '#FFFFFF', color: hit ? C.purple : C.gray, w: hit ? 5 : 2, r: 8 });
+          s130Seq(ctx, s, x + bw / 2, y, { size: 26, sp: 22 });
+        });
+      } else {
+        txt(ctx, '种类太多，列不出来了：', 120, 340, { size: 30, bold: true, align: 'left' });
+        const days = 4 ** n / 86400;
+        txt(ctx, `每秒写出 1 种，写完全部约需 ${days < 1 ? (4 ** n / 3600).toFixed(1) + ' 小时' : days < 365 ? days.toFixed(1) + ' 天' : (days / 365).toFixed(1) + ' 年'}`, 120, 400, { size: 30, align: 'left' });
+        txt(ctx, '真实的基因常有成百上千个碱基对，种类更是天文数字', 120, 460, { size: 28, align: 'left', color: C.sub });
+      }
+      // 下部：随机抽样
+      const exp = 1000 / 4 ** n;
+      card(ctx, 120, 640, 1680, 250, { title: '随机抽样：与目标完全相同的段数' });
+      if (S.hits.length === 0) txt(ctx, '点「随机抽 1000 段」开始', 160, 760, { size: 30, color: C.sub, align: 'left' });
+      else {
+        const last = S.hits[S.hits.length - 1], sum = S.hits.reduce((a, b) => a + b, 0);
+        txt(ctx, `最近一次：1000 段中有 ${last} 段相同`, 160, 740, { size: 30, bold: true, align: 'left' });
+        txt(ctx, `累计 ${S.total} 段中有 ${sum} 段相同，频率 ${(sum / S.total * 100).toFixed(n > 5 ? 3 : 1)}%`, 160, 800, { size: 30, align: 'left' });
+        txt(ctx, `理论：每 1000 段约 ${exp >= 1 ? exp.toFixed(1) : exp.toPrecision(2)} 段（1/4ⁿ）`, 160, 852, { size: 28, align: 'left', color: C.sub });
+      }
+      txt(ctx, 'n 越大，随机碰上同一顺序越难：特定的碱基顺序就是 DNA 的特异性', 1760, 852, { size: 28, align: 'right', color: C.purple, bold: true });
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

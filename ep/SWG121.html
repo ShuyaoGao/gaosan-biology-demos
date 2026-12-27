@@ -1,0 +1,703 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>生态系统的结构 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG121 生态系统的结构（高中生物学 · 选择性必修 2）
+ * 承接初中 SWC081（生态系统的组成）、SWC003（食物链与食物网）：本集不再重复「谁吃谁、怎样画箭头」，
+ * 而讲高中口径：生态系统的范围与类型；四种组成成分（按营养方式判断，补蓝细菌、硝化细菌、寄生生物、腐生动物）；
+ * 组成成分之间的关系模型；营养级与消费者级别；食物网中一种生物占多个营养级、种间关系既捕食又竞争；
+ * 食物网中某种生物数量变化的连锁分析。能量流动（SWG012）、物质循环（SWG028）只一句带过。
+ * 食物网是原创的：食物链条数、各生物所处营养级都由程序沿箭头穷举得到（G121_CHAINS）。
+ * 「天敌减少」的曲线来自草—兔—鹰三种群简化模型（Lotka–Volterra 型，草按逻辑斯谛增长，参数为设定的示意值），RK4 真算。 */
+
+/* ================= 原创食物网 ================= */
+const G121_NAME = { grass: '草', insect: '蝗虫', mouse: '鼠', rabbit: '兔', frog: '蛙', bird: '食虫鸟', snake: '蛇', hawk: '鹰' };
+const G121_ORDER = ['grass', 'insect', 'mouse', 'rabbit', 'bird', 'frog', 'snake', 'hawk'];
+const G121_POS = {
+  hawk: [800, 160],
+  bird: [180, 400], frog: [480, 400], snake: [880, 400],
+  insect: [360, 620], mouse: [720, 620], rabbit: [1200, 620],
+  grass: [720, 810],
+};
+// [被吃者, 吃者]
+const G121_EDGES = [
+  ['grass', 'insect'], ['grass', 'mouse'], ['grass', 'rabbit'],
+  ['insect', 'bird'], ['insect', 'frog'], ['frog', 'snake'], ['mouse', 'snake'],
+  ['mouse', 'hawk'], ['rabbit', 'hawk'], ['bird', 'hawk'], ['snake', 'hawk'],
+];
+/** 穷举食物链：从生产者（没有箭头指向它）出发，沿箭头走到最高营养级 */
+function g121EnumChains(edges) {
+  const out = {}, inc = {};
+  edges.forEach(([a, b]) => { (out[a] = out[a] || []).push(b); inc[b] = true; });
+  const ids = [...new Set(edges.flat())], res = [];
+  const dfs = p => { const l = p[p.length - 1]; if (!out[l]) { res.push(p); return; } out[l].forEach(n => dfs([...p, n])); };
+  ids.filter(i => !inc[i]).forEach(i => dfs([i]));
+  return res;
+}
+const G121_CHAINS = g121EnumChains(G121_EDGES);
+const G121_N = G121_CHAINS.length;
+/** 某生物所处的全部营养级（1 起） */
+const g121Levels = id => [...new Set(G121_CHAINS.filter(ch => ch.includes(id)).map(ch => ch.indexOf(id) + 1))].sort((a, b) => a - b);
+const g121ChainEdges = ch => G121_EDGES.map((e, i) => [e, i]).filter(([e]) => ch.some((id, j) => j + 1 < ch.length && ch[j] === e[0] && ch[j + 1] === e[1])).map(([, i]) => i);
+const g121ChainStr = ch => ch.map(i => G121_NAME[i]).join(' → ');
+const g121EdgeIdx = (a, b) => G121_EDGES.findIndex(e => e[0] === a && e[1] === b);
+const G121_CN = ['一', '二', '三', '四', '五', '六'];
+const G121_LONG = ['grass', 'insect', 'frog', 'snake', 'hawk'];
+const G121_HAWK = g121Levels('hawk');
+(function g121Check() {
+  if (G121_N !== 5) throw new Error('SWG121 食物链条数应为 5');
+  if (G121_HAWK.join() !== '3,4,5') throw new Error('SWG121 鹰的营养级算错');
+  if (!G121_CHAINS.some(ch => ch.join() === G121_LONG.join())) throw new Error('SWG121 示例链不在网中');
+  if (g121Levels('snake').join() !== '3,4') throw new Error('SWG121 蛇的营养级算错');
+})();
+function g121Nodes(o = {}) {
+  const s = o.size || 90, dx = o.dx || 0, dy = o.dy || 0;
+  return G121_ORDER.map(id => ({ id, kind: id, name: G121_NAME[id], x: G121_POS[id][0] + dx, y: G121_POS[id][1] + dy, size: s }));
+}
+const g121Node = id => ({ x: G121_POS[id][0], y: G121_POS[id][1] });
+
+/* ================= 草—兔—鹰简化模型（示意参数） ================= */
+// dG/dt = rG(1−G/K) − aGR；dR/dt = e·aGR − mR − bRH；dH/dt = f·bRH − nH
+const G121_P = { r: 1, K: 100, a: 0.02, e: 0.5, m: 0.3, b: 0.05, f: 0.3, n: 0.3 };
+function g121Deriv(s) {
+  const p = G121_P, [G, R, H] = s;
+  return [p.r * G * (1 - G / p.K) - p.a * G * R, p.e * p.a * G * R - p.m * R - p.b * R * H, p.f * p.b * R * H - p.n * H];
+}
+function g121Step(s, h) {
+  const k1 = g121Deriv(s), k2 = g121Deriv(s.map((v, j) => v + k1[j] * h / 2)), k3 = g121Deriv(s.map((v, j) => v + k2[j] * h / 2)), k4 = g121Deriv(s.map((v, j) => v + k3[j] * h));
+  return s.map((v, j) => Math.max(0, v + h / 6 * (k1[j] + 2 * k2[j] + 2 * k3[j] + k4[j])));
+}
+// 平衡点（有鹰）：R* = n/(f b) = 20，G* = K(1 − aR*/r) = 60，H* = (e a G* − m)/b = 6
+const G121_EQ = (() => { const p = G121_P, R = p.n / (p.f * p.b), G = p.K * (1 - p.a * R / p.r), H = (p.e * p.a * G - p.m) / p.b; return [G, R, H]; })();
+// 无鹰时的新平衡：G = m/(e a) = 30，R = r(1 − G/K)/a = 35
+const G121_EQ0 = (() => { const p = G121_P, G = p.m / (p.e * p.a); return [G, p.r * (1 - G / p.K) / p.a]; })();
+const G121_DT = 0.01, G121_TK = 5, G121_TEND = 50;   // τ = 5 时鹰被大量捕杀
+const G121_SIM = (() => {
+  let s = G121_EQ.slice(); const out = [];
+  for (let i = 0; i <= G121_TEND / G121_DT; i++) {
+    const tau = i * G121_DT;
+    if (tau >= G121_TK) s[2] = 0;
+    out.push(s.slice());
+    s = g121Step(s, G121_DT);
+  }
+  return out;
+})();
+const G121_PK = (() => { let bi = 0; G121_SIM.forEach((s, i) => { if (s[1] > G121_SIM[bi][1]) bi = i; }); return bi; })();
+const G121_TR = (() => { let bi = G121_PK; for (let i = G121_PK; i < G121_SIM.length; i++) { if (G121_SIM[i][1] < G121_SIM[bi][1]) bi = i; if (G121_SIM[i][1] > G121_SIM[bi][1] + 1) break; } return bi; })();
+const G121_RPEAK = G121_SIM[G121_PK][1], G121_REND = G121_SIM[G121_SIM.length - 1][1];
+(function g121SimCheck() {
+  if (Math.abs(G121_EQ[1] - 20) > 1e-9 || Math.abs(G121_EQ[2] - 6) > 1e-9) throw new Error('SWG121 平衡点算错');
+  if (!(G121_RPEAK > G121_REND + 3 && Math.abs(G121_REND - G121_EQ0[1]) < 0.5)) throw new Error('SWG121 模型没有先增后减再稳定');
+})();
+const g121Tau = i => i * G121_DT;
+// 第 7 段：画面时间 t → 模型时间 τ（分段线性，让「增加」「减少」「稳定」各对一句字幕）
+const G121_TMAP = [[10.6, 0], [13.4, G121_TK], [18.6, g121Tau(G121_PK)], [23.6, g121Tau(G121_TR)], [28.6, G121_TEND]];
+function g121TauAt(t) {
+  const M = G121_TMAP; if (t <= M[0][0]) return 0; if (t >= M[M.length - 1][0]) return M[M.length - 1][1];
+  for (let i = 0; i + 1 < M.length; i++) if (t <= M[i + 1][0]) return lerp(M[i][1], M[i + 1][1], (t - M[i][0]) / (M[i + 1][0] - M[i][0]));
+  return 0;
+}
+
+/* ================= 本集小部件 ================= */
+/** 数量变化标记：dir 1 增加（绿色上箭头）、−1 减少（红色下箭头）、0 变化不大（灰色 ≈） */
+function g121Trend(ctx, x, y, dir, a = 1) {
+  if (a <= 0) return;
+  if (dir > 0) arrow(ctx, x, y + 40, x, y - 40, { color: C.green, w: 8, head: 26, alpha: a });
+  else if (dir < 0) arrow(ctx, x, y - 40, x, y + 40, { color: C.red, w: 8, head: 26, alpha: a });
+  else { rect(ctx, x - 30, y - 28, 60, 56, { fill: C.grayL, color: C.gray, w: 3, r: 10, alpha: a }); txt(ctx, '≈', x, y, { size: 44, bold: true, color: C.gray, alpha: a }); }
+}
+/** 成分关系模型的方框 */
+function g121Box(ctx, s, x, y, w, col, a, o = {}) {
+  if (a <= 0) return;
+  const h = o.h || 96;
+  rect(ctx, x - w / 2, y - h / 2, w, h, { fill: o.hl ? bioLight(col) : '#FFFFFF', color: col, w: o.hl ? 7 : 5, r: 16, alpha: a });
+  txt(ctx, s, x, y + 1, { size: o.size || 40, bold: true, color: col, alpha: a });
+}
+/** 两框之间的箭头（按方框边缘截断）。off：垂直方向平移（双向箭头分开画） */
+function g121Link(ctx, p, q, k, o = {}) {
+  if (k <= 0) return null;
+  const dx = q[0] - p[0], dy = q[1] - p[1], D = Math.hypot(dx, dy), ux = dx / D, uy = dy / D, nx = -uy, ny = ux, off = o.off || 0;
+  const s = [p[0] + ux * (o.s0 || 0) + nx * off, p[1] + uy * (o.s0 || 0) + ny * off];
+  const e = [q[0] - ux * (o.s1 || 0) + nx * off, q[1] - uy * (o.s1 || 0) + ny * off];
+  arrow(ctx, s[0], s[1], lerp(s[0], e[0], k), lerp(s[1], e[1], k), { color: o.color || C.ink, w: o.w || 5, head: 24, alpha: o.alpha });
+  return { mid: [(s[0] + e[0]) / 2, (s[1] + e[1]) / 2], n: [nx, ny] };
+}
+/** 草—兔—鹰模型曲线：画到第 iEnd 个点 */
+function g121Plot(ctx, ax, data, iEnd, idx, o = {}) {
+  const pts = [], step = o.step || 5, mul = o.mul || 1;
+  for (let i = 0; i <= iEnd && i < data.length; i += step) pts.push([ax.X(o.tx ? o.tx(i) : g121Tau(i)), ax.Y(data[i][idx] * mul)]);
+  if (pts.length > 1) ax.clip(ctx, () => poly(ctx, pts, { color: o.color, w: o.w || 6, dash: o.dash, alpha: o.alpha }));
+}
+// 生态系统的类型（分类树）
+const G121_TREE = { id: 'root', t: '生态系统', col: 'purple', kids: [
+  { id: 'nat', t: '自然生态系统', col: 'green', kids: [
+    { id: 'aq', t: '水域：海洋、淡水', col: 'blue' },
+    { id: 'land', t: '陆地：森林、草原、荒漠、冻原', col: 'green' }] },
+  { id: 'art', t: '人工生态系统', col: 'orange', kids: [
+    { id: 'artk', t: '农田、人工林、果园、城市等', col: 'orange' }] }] };
+
+const EPISODE = {
+  id: 'SWG121', title: '生态系统的结构', subtitle: '组成成分与营养结构',
+  subject: '生物学', stage: '高中', grade: '高二·选择性必修2', outline: 'SWG-20.1',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）·选择性必修 2「生物与环境」：阐明生态系统由生产者、消费者和分解者等生物因素以及阳光、空气、水等非生物因素组成，各组分紧密联系使生态系统成为具有一定结构和功能的统一体；讨论某生态系统中生产者和消费者通过食物链和食物网联系在一起形成复杂的营养结构（条目编号与原文待核）',
+  music: { seed: 121 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 20,
+      caps: [
+        [0.6, 4.4, '一个池塘、一片森林、整个地球'],
+        [4.6, 8.8, '都可以看作一个{生态系统}'],
+        [9.0, 13.4, '初中认识了它的组成，也会画食物链'],
+        [13.6, 19.2, '高中要追问：它的{结构}是怎样的？'],
+      ],
+      ev: [[0.8, 'pop', .5], [2.0, 'pop', .5], [3.2, 'pop', .5], [4.8, 'ding', .6], [13.8, 'chime', .6]],
+      draw(ctx, u, t) {
+        const dimK = seg(t, 9, 9.8);
+        ctx.save(); ctx.globalAlpha *= 1 - .8 * dimK;
+        // 池塘
+        const a1 = seg(t, .6, 1.4);
+        ctx.save(); ctx.globalAlpha *= a1;
+        ctx.beginPath(); ctx.ellipse(330, 560, 230, 90, 0, 0, Math.PI * 2); ctx.fillStyle = C.water; ctx.fill(); ctx.strokeStyle = C.waterEdge; ctx.lineWidth = 4; ctx.stroke();
+        ctx.restore();
+        organism(ctx, 'algae', 250, 545, 70, { t, alpha: a1 });
+        organism(ctx, 'fish', 400, 565, 90, { alpha: a1 });
+        txt(ctx, '池塘', 330, 720, { size: 36, bold: true, alpha: a1 });
+        // 森林
+        const a2 = seg(t, 1.8, 2.6);
+        line(ctx, 780, 650, 1140, 650, { color: C.brown, w: 4, alpha: a2 });
+        organism(ctx, 'tree', 880, 500, 260, { alpha: a2 });
+        organism(ctx, 'fox', 1060, 605, 110, { dir: -1, alpha: a2 });
+        txt(ctx, '森林', 960, 720, { size: 36, bold: true, alpha: a2 });
+        // 地球
+        const a3 = seg(t, 3.0, 3.8);
+        earth(ctx, 1590, 480, 170, { alpha: a3, axis: false, pole: false });
+        txt(ctx, '整个地球', 1590, 720, { size: 36, bold: true, alpha: a3 });
+        if (t > 4.6) {
+          const a = seg(t, 4.6, 5.4);
+          hlBox(ctx, 90, 250, 1740, 520, { color: C.purple, alpha: a });
+          tag(ctx, '生态系统', 960, 250, { color: C.purple, size: 36, fill: C.purpleL, alpha: a });
+        }
+        ctx.restore();
+        if (t > 9) {
+          const a = seg(t, 9, 9.8);
+          card(ctx, 360, 200, 1200, 560, { alpha: a });
+          txt(ctx, '初中', 470, 300, { size: 36, bold: true, color: C.sub, alpha: a });
+          txt(ctx, '四种组成成分、画食物链', 600, 300, { size: 40, bold: true, align: 'left', alpha: a });
+          checkMark(ctx, 1440, 300, 40, { k: seg(t, 10.2, 10.8) });
+          if (t > 13.6) {
+            const b = seg(t, 13.6, 14.4);
+            txt(ctx, '高中', 470, 460, { size: 36, bold: true, color: C.blue, alpha: b });
+            txt(ctx, '生态系统的结构', 600, 460, { size: 52, bold: true, align: 'left', color: C.blue, alpha: b });
+            const c = seg(t, 15.2, 16);
+            tag(ctx, '组成成分', 760, 620, { color: C.green, size: 36, fill: C.greenL, alpha: c });
+            txt(ctx, '+', 960, 620, { size: 48, bold: true, alpha: c });
+            tag(ctx, '营养结构（食物链和食物网）', 1260, 620, { color: C.orange, size: 36, fill: C.orangeL, alpha: seg(t, 16, 16.8) });
+          }
+        }
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '范围与类型', dur: 30,
+      caps: [
+        [0.6, 5.0, '生态系统：在{一定空间}内'],
+        [5.2, 10.0, '由{生物群落}与它的{非生物环境}'],
+        [10.2, 14.6, '相互作用而形成的{统一整体}'],
+        [14.8, 19.0, '范围有大有小，最大的是{生物圈}'],
+        [19.2, 24.2, '类型众多，一般分为{自然}和{人工}两大类'],
+        [24.4, 29.4, '自然的分水域、陆地；人工的如农田、城市'],
+      ],
+      ev: [[0.8, 'pop', .5], [5.4, 'tick'], [10.4, 'ding', .6], [15.0, 'tick'], [19.4, 'whoosh', .5], [24.6, 'tick']],
+      draw(ctx, u, t) {
+        const a0 = seg(t, .6, 1.4);
+        rect(ctx, 150, 120, 1000, 190, { color: C.gray, w: 4, dash: [14, 10], r: 18, alpha: a0 });
+        tag(ctx, '一定空间内', 290, 120, { color: C.gray, size: 30, fill: C.grayL, alpha: a0 });
+        g121Box(ctx, '生物群落', 420, 215, 380, C.green, seg(t, 5.4, 6.2));
+        txt(ctx, '+', 650, 215, { size: 48, bold: true, alpha: seg(t, 6.4, 7) });
+        g121Box(ctx, '非生物环境', 880, 215, 380, C.blue, seg(t, 6.8, 7.6));
+        if (t > 10.2) {
+          const k = seg(t, 10.2, 11.2);
+          arrow(ctx, 1170, 215, lerp(1170, 1350, k), 215, { color: C.ink, w: 5, head: 24 });
+          label(ctx, '相互作用', 1262, 160, { size: 28, color: C.sub, alpha: k });
+          g121Box(ctx, '统一整体', 1560, 215, 380, C.purple, seg(t, 11, 11.8), { hl: true });
+        }
+        if (t > 14.8) {
+          const a = seg(t, 14.8, 15.6);
+          rich(ctx, '范围：小到一个池塘，大到整个地球——{生物圈}是地球上最大的生态系统', 960, 380, { size: 34, align: 'center', hl: C.blue, alpha: a });
+        }
+        if (t > 19.2) {
+          const k = lerp(0, 2, seg(t, 19.4, 21.2)) + seg(t, 24.4, 25.4);
+          mclTree(ctx, G121_TREE, 960, 500, { k, dy: 150, size: 32, crit: false, center: true });
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '组成成分', dur: 36,
+      caps: [
+        [0.6, 4.8, '生态系统的组成成分，分为四类'],
+        [5.0, 9.8, '{非生物的物质和能量}：光、热、水、空气等'],
+        [10.0, 14.8, '{生产者}：自养生物，主要是绿色植物'],
+        [15.0, 19.6, '蓝细菌、硝化细菌等也是生产者'],
+        [19.8, 24.4, '{消费者}：主要是动物，还有寄生的细菌等'],
+        [24.6, 29.4, '{分解者}：主要是细菌和真菌，还有蚯蚓等'],
+        [29.6, 35.4, '判断看{获取有机物的方式}，不看生物类群'],
+      ],
+      ev: [[5.2, 'pop'], [10.2, 'pop'], [15.2, 'tick'], [20.0, 'pop'], [24.8, 'pop'], [29.8, 'ding']],
+      draw(ctx, u, t) {
+        const cards = [
+          { t0: 5.0, name: '非生物的物质和能量', col: C.blue, l1: ['光、热、水、空气、', '无机盐等'], t1: null, l2: [], how: '为生物提供物质和能量' },
+          { t0: 10.0, name: '生产者', col: C.green, l1: ['自养生物', '主要是绿色植物'], t1: 15.0, l2: ['蓝细菌（光合作用）', '硝化细菌（化能合成）'], how: '自己把无机物合成有机物' },
+          { t0: 19.8, name: '消费者', col: C.orange, l1: ['主要是动物'], t1: 21.6, l2: ['寄生的细菌、病毒等', '菟丝子等寄生植物'], how: '取食其他生物（活体）' },
+          { t0: 24.6, name: '分解者', col: C.brown, l1: ['主要是细菌和真菌'], t1: 26.4, l2: ['蚯蚓、蜣螂等', '腐生动物'], how: '分解遗体、残落物和粪便' },
+        ];
+        const icons = [
+          (x, y, a) => { sun(ctx, x - 70, y, 40, { alpha: a }); rainDrop(ctx, x + 70, y + 14, 44, { alpha: a }); },
+          (x, y, a) => { organism(ctx, 'grass', x - 80, y + 10, 100, { t, alpha: a }); organism(ctx, 'tree', x + 70, y - 6, 140, { alpha: a }); },
+          (x, y, a) => { organism(ctx, 'rabbit', x - 80, y + 6, 110, { alpha: a }); organism(ctx, 'hawk', x + 80, y, 120, { alpha: a }); },
+          (x, y, a) => { organism(ctx, 'bacteria', x - 80, y + 6, 100, { alpha: a }); organism(ctx, 'fungus', x + 80, y, 100, { alpha: a }); },
+        ];
+        if (t < 5.0) title(ctx, '四种组成成分', 960, 480, { size: 64, alpha: vis(t, .6, 5.0) });
+        cards.forEach((c, i) => {
+          const a = seg(t, c.t0, c.t0 + .8); if (a <= 0) return;
+          const x = 80 + i * 450, w = 420, cx = x + w / 2;
+          card(ctx, x, 120, w, 760, { title: c.name, titleFill: bioLight(c.col), alpha: a });
+          icons[i](cx, 310, a);
+          c.l1.forEach((s, j) => txt(ctx, s, cx, 440 + j * 48, { size: 30, bold: j === 0, alpha: a }));
+          if (c.t1 != null && t > c.t1) {
+            const b = seg(t, c.t1, c.t1 + .8);
+            tag(ctx, '高中补充', cx, 560, { color: C.purple, size: 26, fill: C.purpleL, alpha: b });
+            c.l2.forEach((s, j) => txt(ctx, s, cx, 620 + j * 46, { size: 28, alpha: b }));
+          }
+          const hb = seg(t, 29.6 + i * .3, 30.4 + i * .3);
+          rect(ctx, x + 18, 750, w - 36, 100, { fill: hb > 0 ? bioLight(c.col) : '#FFFFFF', color: c.col, w: hb > 0 ? 5 : 3, r: 12, alpha: a });
+          txt(ctx, c.how, cx, 800, { size: 28, bold: true, color: c.col, alpha: a });
+        });
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '组成成分之间的关系', dur: 36,
+      caps: [
+        [0.6, 4.8, '四种成分之间，是怎样联系的？'],
+        [5.0, 9.8, '生产者利用光能，把无机物合成有机物'],
+        [10.0, 14.4, '有机物通过取食，流向{消费者}'],
+        [14.6, 19.4, '遗体、残落物和粪便，流向{分解者}'],
+        [19.6, 24.2, '分解者把有机物分解成无机物，归还环境'],
+        [24.4, 29.2, '生产者是生态系统的{基石}'],
+        [29.4, 35.4, '消费者能{加快物质循环}，还帮植物传粉'],
+      ],
+      ev: [[5.2, 'whoosh', .4], [10.2, 'whoosh', .4], [14.8, 'whoosh', .4], [19.8, 'whoosh', .4], [24.6, 'ding'], [29.6, 'ding']],
+      draw(ctx, u, t) {
+        note(ctx, '（示意）');
+        const N = [960, 190], Pp = [430, 500], Cn = [1490, 500], D = [960, 790];
+        const a0 = seg(t, .6, 1.4);
+        // 箭头
+        const kNP = seg(t, 5.2, 6.2), kPC = seg(t, 10.2, 11.2), kPD = seg(t, 14.8, 15.8), kCD = seg(t, 15.4, 16.4), kDN = seg(t, 19.8, 20.8);
+        const kPN = seg(t, 21.2, 22), kCN = seg(t, 21.6, 22.4);
+        const hlc = (t0, t1) => t > t0 && t < t1 ? C.orange : C.ink;
+        const l1 = g121Link(ctx, N, Pp, kNP, { off: -16, s0: 150, s1: 110, color: hlc(5, 10) });
+        const l2 = g121Link(ctx, Pp, N, kPN, { off: -16, s0: 110, s1: 150 });
+        g121Link(ctx, Pp, Cn, kPC, { s0: 220, s1: 220, color: hlc(10, 14.6) });
+        g121Link(ctx, Pp, D, kPD, { s0: 110, s1: 150, color: hlc(14.6, 19.6) });
+        g121Link(ctx, Cn, D, kCD, { s0: 110, s1: 150, color: hlc(14.6, 19.6) });
+        g121Link(ctx, D, N, kDN, { s0: 50, s1: 50, color: hlc(19.6, 24.4) });
+        const l7 = g121Link(ctx, Cn, N, kCN, { s0: 110, s1: 150 });
+        if (l1) label(ctx, '光合作用等', 780, 400, { size: 28, color: C.green, alpha: kNP });
+        if (l2) label(ctx, '呼吸作用', 500, 300, { size: 28, color: C.red, alpha: kPN });
+        if (l7) label(ctx, '呼吸作用', l7.mid[0] + 70, l7.mid[1] - 20, { size: 28, color: C.red, alpha: kCN });
+        if (kPC > 0) label(ctx, '取食', 760, 548, { size: 28, color: C.orange, alpha: kPC });
+        if (kPD > 0) label(ctx, '残枝败叶、遗体', 540, 690, { size: 28, color: C.brown, alpha: kPD });
+        if (kCD > 0) label(ctx, '遗体、粪便', 1390, 690, { size: 28, color: C.brown, alpha: kCD });
+        if (kDN > 0) label(ctx, '分解作用', 960, 380, { size: 28, color: C.brown, alpha: kDN });
+        // 方框
+        g121Box(ctx, '非生物的物质和能量', N[0], N[1], 580, C.blue, a0);
+        g121Box(ctx, '生产者', Pp[0], Pp[1], 300, C.green, a0, { hl: t > 24.4 });
+        g121Box(ctx, '消费者', Cn[0], Cn[1], 300, C.orange, a0, { hl: t > 29.4 });
+        g121Box(ctx, '分解者', D[0], D[1], 300, C.brown, a0);
+        if (t > 5) { const a = seg(t, 5, 5.8); sun(ctx, 160, 190, 40, { alpha: a }); arrow(ctx, 220, 190, 360, 190, { color: C.orange, w: 5, alpha: a }); label(ctx, '光能', 290, 140, { size: 28, color: C.orange, bold: true, alpha: a }); }
+        if (t > 24.4) tag(ctx, '基石', Pp[0], Pp[1] + 90, { color: C.green, size: 32, fill: C.greenL, alpha: seg(t, 24.4, 25.2) });
+        if (t > 29.4) tag(ctx, '加快物质循环', Cn[0], Cn[1] + 90, { color: C.orange, size: 32, fill: C.orangeL, alpha: seg(t, 29.4, 30.2) });
+        if (t > 24.4) txt(ctx, '识图：与「非生物」之间有双向箭头的是生产者', 100, 880, { size: 28, color: C.sub, align: 'left', alpha: seg(t, 25.4, 26.2) });
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '营养级', dur: 38,
+      caps: [
+        [0.6, 4.8, '看一条食物链：草→蝗虫→蛙→蛇→鹰'],
+        [5.0, 9.6, '处于食物链同一环节的生物，属同一{营养级}'],
+        [9.8, 14.2, '生产者是{第一营养级}'],
+        [14.4, 19.2, '蝗虫是初级消费者，属{第二营养级}'],
+        [19.4, 24.0, '消费者的级别，总比营养级{少一级}'],
+        [24.2, 29.0, '鹰是四级消费者，属第五营养级'],
+        [29.2, 33.6, '食物链上一般不超过{五个}营养级'],
+        [33.8, 37.6, '原因在能量流动，下一节细讲'],
+      ],
+      ev: [[1.0, 'whoosh', .4], [9.9, 'tick'], [14.5, 'tick'], [19.5, 'ding', .6], [24.3, 'tick'], [29.3, 'pop']],
+      draw(ctx, u, t) {
+        const X = [500, 810, 1120, 1430, 1740], Y = 250;
+        const nodes = G121_LONG.map((id, i) => ({ id, kind: id, name: G121_NAME[id], x: X[i], y: Y, size: 120 }));
+        const edges = G121_LONG.slice(0, -1).map((id, i) => [id, G121_LONG[i + 1]]);
+        foodWeb(ctx, nodes, edges, { nodeK: lerp(0, 5, seg(t, .4, 2.4)), k: lerp(0, 4, seg(t, 1.6, 3.8)), iconSize: 120, size: 32, t });
+        const rowA = seg(t, 5.0, 5.8);
+        tag(ctx, '营养级', 190, 490, { color: C.blue, size: 32, fill: C.blueL, alpha: rowA });
+        const lvK = t < 9.8 ? 0 : t < 14.4 ? 1 : t < 24.2 ? 2 : 5;
+        const csK = t < 14.4 ? 0 : t < 24.2 ? 2 : 5;
+        if (t > 14.4) tag(ctx, '消费者级别', 190, 630, { color: C.orange, size: 32, fill: C.orangeL, alpha: seg(t, 14.4, 15.2) });
+        const cs = ['生产者', '初级消费者', '次级消费者', '三级消费者', '四级消费者'];
+        X.forEach((x, i) => {
+          // 营养级行
+          const kk = i < lvK ? (i < 2 ? seg(t, [9.8, 14.4][i], [10.6, 15.2][i]) : seg(t, 24.2 + (i - 2) * .4, 25 + (i - 2) * .4)) : 0;
+          rect(ctx, x - 135, 455, 270, 70, { fill: kk > 0 ? C.blueL : '#FFFFFF', color: C.blue, w: 3, r: 10, alpha: rowA });
+          if (kk > 0) txt(ctx, `第${G121_CN[i]}营养级`, x, 490, { size: 30, bold: true, color: C.blue, alpha: kk });
+          if (t > 14.4) {
+            const kc = i < csK ? (i < 2 ? seg(t, 14.4 + i * .3, 15.2 + i * .3) : seg(t, 24.2 + (i - 2) * .4, 25 + (i - 2) * .4)) : 0;
+            rect(ctx, x - 135, 595, 270, 70, { fill: kc > 0 ? C.orangeL : '#FFFFFF', color: i === 0 ? C.green : C.orange, w: 3, r: 10, alpha: seg(t, 14.4, 15.2) });
+            if (kc > 0) txt(ctx, cs[i], x, 630, { size: 30, bold: true, color: i === 0 ? C.green : C.orange, alpha: kc });
+          }
+        });
+        if (t > 19.4) {
+          const a = seg(t, 19.4, 20.2);
+          fml(ctx, '\\text{消费者级别}=\\text{营养级}-1', 960, 750, { size: 44, align: 'center', show: lerp(0, fmlCount('\\text{消费者级别}=\\text{营养级}-1'), a) });
+        }
+        if (t > 24.2) hlBox(ctx, X[4] - 150, 120, 300, 560, { color: C.red, alpha: seg(t, 24.2, 25) });
+        if (t > 29.2) tag(ctx, '一般不超过五个营养级', 760, 850, { color: C.purple, size: 32, fill: C.purpleL, alpha: seg(t, 29.2, 30) });
+        if (t > 33.8) txt(ctx, '（原因：能量流动逐级递减）', 1250, 850, { size: 30, color: C.sub, align: 'left', alpha: seg(t, 33.8, 34.6) });
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '食物网', dur: 38,
+      caps: [
+        [0.6, 4.8, '许多食物链彼此交错，形成{食物网}'],
+        [5.0, 9.4, `这个食物网共有 {${G121_N} 条}食物链`],
+        [9.6, 14.4, '在食物网中，同一种生物可占{不同营养级}'],
+        [14.6, 19.4, `鹰占第${G121_HAWK.map(v => G121_CN[v - 1]).join('、')}营养级`],
+        [19.6, 24.4, '鹰吃蛇，鹰和蛇又都吃鼠'],
+        [24.6, 29.0, '鹰和蛇：既是{捕食}关系，又是{竞争}关系'],
+        [29.2, 33.6, '食物链和食物网是生态系统的{营养结构}'],
+        [33.8, 37.6, '物质循环和能量流动沿着它进行'],
+      ],
+      ev: [[1.0, 'whoosh', .5], [5.2, 'tick'], [9.8, 'ding', .6], [19.8, 'tick'], [24.8, 'ding', .6], [29.4, 'chime', .5]],
+      draw(ctx, u, t) {
+        const nodes = g121Nodes();
+        const T0 = 5.2, DT = .84, ci = Math.floor((t - T0) / DT);
+        let hl = null;
+        if (t > T0 && t < 9.6 && ci < G121_N) hl = g121ChainEdges(G121_CHAINS[ci]);
+        if (t > 9.6 && t < 19.6) hl = G121_EDGES.map((e, i) => e[1] === 'hawk' ? i : -1).filter(i => i >= 0);
+        if (t > 19.6 && t < 29.2) hl = [g121EdgeIdx('snake', 'hawk'), g121EdgeIdx('mouse', 'snake'), g121EdgeIdx('mouse', 'hawk')];
+        foodWeb(ctx, nodes, G121_EDGES, { k: lerp(0, G121_EDGES.length, segL(t, .8, 4.2)), nodeK: lerp(0, 8, seg(t, .3, 1.6)), hl, iconSize: 90, size: 28, t });
+        if (t > 9.6 && t < 19.6) { const n = g121Node('hawk'); hlBox(ctx, n.x - 70, n.y - 60, 140, 150, { color: C.orange, alpha: vis(t, 9.6, 19.6) }); }
+        if (t > 19.6 && t < 29.2) {
+          const a = vis(t, 19.6, 29.2), m = g121Node('mouse');
+          hlBox(ctx, m.x - 70, m.y - 60, 140, 150, { color: C.purple, alpha: a });
+        }
+        // 右侧：食物链清单
+        const X = 1300;
+        if (t > 5.0) {
+          const a = seg(t, 5.0, 5.8);
+          card(ctx, X, 120, 580, 520, { title: `食物链（共 ${G121_N} 条）`, titleFill: C.blueL, alpha: a });
+          G121_CHAINS.forEach((ch, i) => {
+            const ai = seg(t, T0 + i * DT, T0 + i * DT + .4); if (ai <= 0) return;
+            const y = 230 + i * 80, on = t < 9.6 && ci === i;
+            txt(ctx, `${i + 1}.`, X + 26, y, { size: 28, bold: true, align: 'left', color: on ? C.orange : C.sub, alpha: ai });
+            txt(ctx, g121ChainStr(ch), X + 70, y, { size: 28, align: 'left', bold: on, color: on ? C.orange : C.ink, alpha: ai });
+            if (t > 14.6) {
+              const b = seg(t, 14.6 + i * .3, 15.2 + i * .3), lv = ch.indexOf('hawk') + 1;
+              circle(ctx, X + 538, y, 22, { fill: C.orange, color: null, alpha: b });
+              txt(ctx, String(lv), X + 538, y + 1, { size: 26, bold: true, color: '#FFFFFF', alpha: b });
+            }
+          });
+          if (t > 14.6) txt(ctx, '圆圈：鹰在这条链上的营养级', X + 290, 625, { size: 26, color: C.sub, alpha: seg(t, 15, 15.8) });
+        }
+        if (t > 19.6) {
+          const a = seg(t, 19.6, 20.4);
+          rect(ctx, X, 670, 580, 170, { fill: C.purpleL, color: C.purple, w: 3, r: 14, alpha: a });
+          txt(ctx, '捕食：鹰吃蛇', X + 40, 720, { size: 32, bold: true, align: 'left', alpha: a });
+          txt(ctx, '竞争：鹰、蛇都吃鼠', X + 40, 790, { size: 32, bold: true, align: 'left', alpha: seg(t, 21.6, 22.4) });
+        }
+        if (t > 29.2) tag(ctx, '营养结构', 330, 170, { color: C.purple, size: 36, fill: C.purpleL, alpha: seg(t, 29.2, 30) });
+        if (t > 33.8) txt(ctx, '物质循环、能量流动的渠道', 330, 240, { size: 30, bold: true, color: C.purple, alpha: seg(t, 33.8, 34.6) });
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '数量变化的连锁分析', dur: 48,
+      caps: [
+        [0.6, 4.8, '食物网中一种生物变了，别的会怎样？'],
+        [5.0, 9.8, '情况一：{生产者}减少，其他生物都会减少'],
+        [10.0, 14.4, '情况二：{天敌}减少，比如鹰被大量捕杀'],
+        [14.6, 19.2, '兔失去天敌，数量先{增加}'],
+        [19.4, 24.0, '兔多了，草被吃得多，兔又{减少}'],
+        [24.2, 28.8, '最后{趋于稳定}'],
+        [29.0, 33.4, '情况三：{中间}营养级减少，比如蛙'],
+        [33.6, 38.0, '蛙吃蝗虫，蝗虫会{增加}'],
+        [38.2, 42.8, '蛇还能吃鼠，数量{变化不大}'],
+        [43.0, 47.6, '分析时沿箭头逐级推，注意食物来源'],
+      ],
+      ev: [[1.0, 'pop'], [5.2, 'thud', .5], [10.2, 'thud', .5], [14.8, 'tick'], [19.6, 'tick'], [24.4, 'ding', .6], [29.2, 'thud', .5], [33.8, 'tick'], [38.4, 'tick'], [43.2, 'chime', .5]],
+      draw(ctx, u, t) {
+        const X = 1300;
+        if (t < 10 || t > 29) {
+          // 食物网（情况一、三）
+          const A = t < 10 ? vis(t, 0, 10) : seg(t, 29, 29.8);
+          ctx.save(); ctx.globalAlpha *= A;
+          const nodes = g121Nodes();
+          let hl = null;
+          if (t > 38.2 && t < 43) hl = [g121EdgeIdx('mouse', 'snake')];
+          foodWeb(ctx, nodes, G121_EDGES, { iconSize: 90, size: 28, t, hl });
+          const mark = (id, dir, a) => { const n = g121Node(id); g121Trend(ctx, n.x + 80, n.y - 10, dir, a); };
+          if (t < 10) {
+            if (t > 5.0) {
+              const g = g121Node('grass');
+              crossMark(ctx, g.x, g.y, 34, { alpha: seg(t, 5.0, 5.6) });
+              mark('grass', -1, seg(t, 5.0, 5.6));
+              ['insect', 'mouse', 'rabbit', 'bird', 'frog', 'snake', 'hawk'].forEach((id, i) => mark(id, -1, seg(t, 6.0 + i * .3, 6.6 + i * .3)));
+            }
+          } else {
+            const f = g121Node('frog');
+            if (t > 29.6) { crossMark(ctx, f.x, f.y, 34, { alpha: seg(t, 29.6, 30.2) }); mark('frog', -1, seg(t, 29.6, 30.2)); }
+            if (t > 33.6) mark('insect', 1, seg(t, 33.6, 34.4));
+            if (t > 38.2) mark('snake', 0, seg(t, 38.2, 39));
+          }
+          ctx.restore();
+          // 右侧推理卡
+          const rows = t < 10
+            ? [[5.0, '草（生产者）减少', C.red], [6.4, '以草为食的动物食物不足', C.ink], [7.8, '各级消费者都减少', C.red]]
+            : [[29.6, '蛙减少', C.red], [33.6, '蝗虫：天敌少了 → 增加', C.green], [38.2, '蛇：还有鼠可吃 → 变化不大', C.gray], [43.0, '逐级推，看食物来源多少', C.blue]];
+          if (rows.length && t > rows[0][0]) {
+            const a = t < 10 ? Math.min(seg(t, 5, 5.8), vis(t, 0, 10)) : seg(t, 29.6, 30.4);
+            card(ctx, X, 160, 580, 120 + rows.length * 120, { title: t < 10 ? '情况一' : '情况三', titleFill: C.grayL, alpha: a });
+            rows.forEach(([t0, s, col], i) => {
+              const b = seg(t, t0, t0 + .7) * a; if (b <= 0) return;
+              const y = 290 + i * 120;
+              txt(ctx, s, X + 290, y, { size: 30, bold: true, color: col, alpha: b });
+              if (i + 1 < rows.length && t > rows[i + 1][0]) arrow(ctx, X + 290, y + 26, X + 290, y + 88, { color: C.gray, w: 3, head: 14, alpha: a });
+            });
+          }
+        } else {
+          // 情况二：草—兔—鹰简化模型
+          const A = vis(t, 10, 29);
+          ctx.save(); ctx.globalAlpha *= A;
+          note(ctx, '（简化模型，示意）');
+          const ax = axes({ x: 170, y: 170, w: 1000, h: 600, xr: [0, G121_TEND], yr: [0, 70], xstep: 10, ystep: 10, xlabel: '', ylabel: '', numSize: 26, grid: true, origin: false });
+          ax.draw(ctx);
+          txt(ctx, '时间（示意）', ax.x + ax.w + 10, ax.Y(0) + 64, { size: 28, color: C.sub, align: 'right' });
+          txt(ctx, '数量（相对值）', ax.X(0) + 18, ax.y - 34, { size: 28, color: C.sub, align: 'left' });
+          txt(ctx, '0', ax.X(0) - 14, ax.Y(0) + 22, { size: 26, color: C.sub, align: 'right', font: 'math' });
+          const tau = g121TauAt(t), iEnd = Math.round(tau / G121_DT);
+          g121Plot(ctx, ax, G121_SIM, iEnd, 0, { color: C.green, dash: [16, 10], w: 5 });
+          g121Plot(ctx, ax, G121_SIM, iEnd, 1, { color: C.orange, w: 7 });
+          g121Plot(ctx, ax, G121_SIM, iEnd, 2, { color: C.purple, dash: [4, 10], w: 6, mul: 5 });
+          if (tau >= G121_TK) {
+            const xk = ax.X(G121_TK);
+            line(ctx, xk, ax.y, xk, ax.Y(0), { color: C.red, w: 3, dash: [10, 8] });
+            label(ctx, '鹰被大量捕杀', xk + 10, ax.y + 30, { size: 28, color: C.red, align: 'left' });
+          }
+          const cur = G121_SIM[Math.min(iEnd, G121_SIM.length - 1)];
+          const lx = ax.X(G121_TEND) + 16;
+          if (tau > G121_TEND - .01) {
+            label(ctx, '兔', lx, ax.Y(cur[1]), { size: 30, bold: true, color: C.orange, align: 'left' });
+            label(ctx, '草', lx, ax.Y(cur[0]), { size: 30, bold: true, color: C.green, align: 'left' });
+          }
+          if (t > 14.6 && t < 19.4) { const p = G121_SIM[G121_PK]; if (iEnd >= G121_PK) label(ctx, '先增加', ax.X(g121Tau(G121_PK)), ax.Y(p[1]) - 40, { size: 30, bold: true, color: C.orange }); }
+          if (t > 19.4) { const p = G121_SIM[G121_PK]; label(ctx, '先增加', ax.X(g121Tau(G121_PK)), ax.Y(p[1]) - 40, { size: 28, color: C.orange }); }
+          if (t > 21) { const p = G121_SIM[G121_TR]; label(ctx, '后减少', ax.X(g121Tau(G121_TR)) + 20, ax.Y(p[1]) + 46, { size: 28, color: C.orange }); }
+          if (t > 24.2) tag(ctx, '趋于稳定', ax.X(40), ax.Y(G121_REND) - 52, { color: C.orange, size: 30, fill: C.orangeL, alpha: seg(t, 24.2, 25) });
+          // 图例
+          card(ctx, X, 170, 580, 300, { title: '草—兔—鹰', titleFill: C.grayL });
+          [['兔', C.orange, [], 7], ['草', C.green, [16, 10], 5], ['鹰（×5 画出）', C.purple, [4, 10], 6]].forEach(([s, col, dash, w], i) => {
+            const y = 290 + i * 60;
+            line(ctx, X + 40, y, X + 130, y, { color: col, w, dash });
+            txt(ctx, s, X + 150, y, { size: 30, bold: true, align: 'left', color: col });
+          });
+          txt(ctx, `兔：${fmt(G121_EQ[1], 0)} → 最多约 ${fmt(G121_RPEAK, 0)} → 约 ${fmt(G121_REND, 0)}`, X + 290, 540, { size: 28, bold: true, color: C.orange, alpha: seg(t, 24.2, 25) });
+          lines(ctx, ['参数是设定的示意值，', '只看变化趋势'], X + 290, 620, { size: 26, color: C.sub, lh: 38 });
+          ctx.restore();
+        }
+        if (t < 5.0) title(ctx, '数量变化的连锁分析', 960, 100, { size: 48, alpha: vis(t, .6, 5) });
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 32,
+      caps: [
+        [0.6, 4.4, '最后看三个常见错误'],
+        [4.6, 9.0, '错误一：一种生物只占一个营养级'],
+        [9.2, 13.6, '在这个食物网中，鹰占了{三个}营养级'],
+        [13.8, 18.2, '错误二：次级消费者是第二营养级'],
+        [18.4, 22.8, '次级消费者属于{第三营养级}'],
+        [23.0, 27.0, '错误三：细菌都是分解者'],
+        [27.2, 31.6, '硝化细菌是生产者，寄生细菌是消费者'],
+      ],
+      ev: [[4.7, 'pop'], [9.3, 'ding', .5], [13.9, 'pop'], [18.5, 'ding', .5], [23.1, 'pop'], [27.3, 'ding', .5]],
+      draw(ctx, u, t) {
+        const a0 = seg(t, .3, 1);
+        txt(ctx, '错误说法', 560, 120, { size: 34, bold: true, color: C.red, alpha: a0 });
+        txt(ctx, '正确理解', 1400, 120, { size: 34, bold: true, color: C.green, alpha: a0 });
+        line(ctx, 980, 160, 980, 880, { color: C.grid, w: 3, alpha: a0 });
+        const rows = [
+          [4.6, 9.2, ['一种生物', '只占一个营养级'], ['食物网中可占多个营养级', '鹰：第三、四、五营养级']],
+          [13.8, 18.4, ['次级消费者', '是第二营养级'], ['营养级 = 消费者级别 + 1', '次级消费者是第三营养级']],
+          [23.0, 27.2, ['细菌都是分解者'], ['硝化细菌：生产者（化能合成）', '寄生细菌：消费者']],
+        ];
+        rows.forEach(([t0, t1, bad, good], i) => {
+          const y = 270 + i * 230;
+          if (t > t0) {
+            const a = seg(t, t0, t0 + .7);
+            rect(ctx, 150, y - 76, 760, 152, { fill: C.redL, color: C.red, w: 3, r: 12, alpha: a });
+            crossMark(ctx, 210, y, 34, { alpha: a });
+            bad.forEach((s, j) => txt(ctx, s, 270, y + (bad.length === 1 ? 0 : (j - .5) * 56), { size: 34, bold: true, align: 'left', alpha: a }));
+          }
+          if (t > t1) {
+            const a = seg(t, t1, t1 + .7);
+            rect(ctx, 1050, y - 76, 760, 152, { fill: C.greenL, color: C.green, w: 3, r: 12, alpha: a });
+            checkMark(ctx, 1110, y, 34, { k: seg(t, t1, t1 + .6), alpha: a });
+            good.forEach((s, j) => txt(ctx, s, 1170, y + (j - .5) * 56, { size: 32, bold: j === 0, align: 'left', alpha: a }));
+          }
+        });
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 20,
+      caps: [
+        [0.6, 4.8, '生态系统：生物群落与非生物环境的统一整体'],
+        [5.0, 9.6, '四种成分紧密联系，生产者是基石'],
+        [9.8, 14.4, '食物链和食物网构成{营养结构}'],
+        [14.6, 19.4, '一种生物可占多个营养级；变化会连锁传递'],
+      ],
+      ev: [[0.8, 'chime']],
+      draw(ctx, u, t) {
+        title(ctx, '生态系统的结构', 960, 170, { size: 64, alpha: seg(t, .3, 1) });
+        const items = [['生物群落 + 非生物环境 = 统一整体', C.purple], ['四种成分紧密联系，生产者是基石', C.green], ['食物链和食物网：营养结构', C.orange], ['一种生物可占多个营养级；变化连锁传递', C.blue]];
+        const t0s = [0.6, 5.0, 9.8, 14.6];
+        items.forEach((it, i) => {
+          const a = seg(t, t0s[i], t0s[i] + .8); if (a <= 0) return;
+          const y = 330 + i * 120;
+          circle(ctx, 340, y, 28, { fill: it[1], color: null, alpha: a });
+          txt(ctx, String(i + 1), 340, y + 1, { size: 32, bold: true, color: '#FFFFFF', alpha: a });
+          txt(ctx, it[0], 400, y, { size: 44, align: 'left', bold: true, alpha: a });
+        });
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: '营养级 / 数量变化', hint: '「营养级」模式选一种生物，看它在哪几条食物链上、占第几营养级；「数量变化」模式用按钮捕杀鹰、让草减半，看草—兔—鹰怎样变化（示意模型）',
+    controls: [
+      { key: 'mode', label: '模式', type: 'select', options: [['level', '营养级'], ['sim', '数量变化（草—兔—鹰）']], value: 'level', reset: true },
+      { key: 'who', label: '生物', type: 'select', options: G121_ORDER.map(id => [id, G121_NAME[id]]), value: 'hawk', hidden: P => P.mode !== 'level' },
+      { key: 'speed', label: '速度（时间单位/秒）', min: 1, max: 8, step: 1, value: 4, hidden: P => P.mode !== 'sim' },
+    ],
+    buttons: [
+      { label: '捕杀全部鹰', hidden: P => P.mode !== 'sim', action(P, S) { S.s[2] = 0; S.ev.push([S.t, '捕杀鹰']); return S; } },
+      { label: '放回少量鹰', hidden: P => P.mode !== 'sim', action(P, S) { if (S.s[2] < 0.5) { S.s[2] = 1; S.ev.push([S.t, '放回鹰']); } return S; } },
+      { label: '草减少一半', hidden: P => P.mode !== 'sim', action(P, S) { S.s[0] *= 0.5; S.ev.push([S.t, '草减半']); return S; } },
+      { label: '重新开始', hidden: P => P.mode !== 'sim', action(P, S) { return { s: G121_EQ.slice(), t: 0, hist: [[0, ...G121_EQ]], ev: [] }; } },
+    ],
+    init(P) { return { s: G121_EQ.slice(), t: 0, hist: [[0, ...G121_EQ]], ev: [] }; },
+    update(P, S, dt) {
+      if (P.mode !== 'sim') return;
+      const T = Math.min(dt, 0.1) * P.speed, n = Math.max(1, Math.ceil(T / G121_DT)), h = T / n;
+      for (let i = 0; i < n; i++) { S.s = g121Step(S.s, h); S.t += h; }
+      const last = S.hist[S.hist.length - 1];
+      if (S.t - last[0] >= 0.1) { S.hist.push([S.t, ...S.s]); if (S.hist.length > 700) S.hist.shift(); }
+    },
+    draw(ctx, P, S) {
+      if (P.mode === 'level') {
+        const who = P.who || 'hawk';
+        const chs = G121_CHAINS.map((ch, i) => [ch, i]).filter(([ch]) => ch.includes(who));
+        const hl = [...new Set(chs.flatMap(([ch]) => g121ChainEdges(ch)))];
+        foodWeb(ctx, g121Nodes(), G121_EDGES, { iconSize: 90, size: 28, hl });
+        const n = g121Node(who);
+        hlBox(ctx, n.x - 70, n.y - 60, 140, 150, { color: C.orange });
+        const X = 1300;
+        card(ctx, X, 110, 580, 560, { title: `含「${G121_NAME[who]}」的食物链`, titleFill: C.orangeL });
+        G121_CHAINS.forEach((ch, i) => {
+          const y = 220 + i * 80, on = ch.includes(who);
+          txt(ctx, `${i + 1}.`, X + 26, y, { size: 28, bold: true, align: 'left', color: on ? C.orange : C.mute });
+          txt(ctx, g121ChainStr(ch), X + 70, y, { size: 28, align: 'left', bold: on, color: on ? C.ink : C.mute });
+          if (on) {
+            circle(ctx, X + 538, y, 22, { fill: C.orange, color: null });
+            txt(ctx, String(ch.indexOf(who) + 1), X + 538, y + 1, { size: 26, bold: true, color: '#FFFFFF' });
+          }
+        });
+        txt(ctx, '圆圈：在该链上的营养级', X + 290, 640, { size: 26, color: C.sub });
+        const lv = g121Levels(who);
+        const s1 = `${G121_NAME[who]}：第${lv.map(v => G121_CN[v - 1]).join('、')}营养级`;
+        const s2 = who === 'grass' ? '生产者' : lv.map(v => v === 2 ? '初级' : v === 3 ? '次级' : `${G121_CN[v - 2]}级`).join('、') + '消费者';
+        rect(ctx, X, 700, 580, 170, { fill: C.blueL, color: C.blue, w: 3, r: 14 });
+        txt(ctx, s1, X + 290, 750, { size: 32, bold: true, color: C.blue });
+        txt(ctx, s2, X + 290, 815, { size: 30, color: C.ink });
+        return;
+      }
+      // 数量变化
+      const t1 = Math.max(60, S.t), t0 = t1 - 60;
+      const ax = axes({ x: 170, y: 150, w: 1060, h: 640, xr: [t0, t1], yr: [0, 100], xstep: 10, ystep: 20, xlabel: '', ylabel: '', numSize: 26, grid: true, origin: false, ox: t0, oy: 0, nums: false });
+      ax.draw(ctx);
+      txt(ctx, '数量（相对值）', ax.X(t0) + 18, ax.y - 34, { size: 28, color: C.sub, align: 'left' });
+      txt(ctx, '时间（示意）→', ax.x + ax.w, ax.Y(0) + 44, { size: 28, color: C.sub, align: 'right' });
+      [0, 20, 40, 60, 80, 100].forEach(v => txt(ctx, String(v), ax.x - 16, ax.Y(v), { size: 26, color: C.sub, align: 'right', font: 'math' }));
+      const series = [[0, C.green, [16, 10], 5, 1], [1, C.orange, [], 7, 1], [2, C.purple, [4, 10], 6, 5]];
+      series.forEach(([j, col, dash, w, mul]) => {
+        const pts = S.hist.filter(r => r[0] >= t0).map(r => [ax.X(r[0]), ax.Y(Math.min(100, r[j + 1] * mul))]);
+        pts.push([ax.X(S.t), ax.Y(Math.min(100, S.s[j] * mul))]);
+        if (pts.length > 1) ax.clip(ctx, () => poly(ctx, pts, { color: col, w, dash }));
+      });
+      S.ev.filter(e => e[0] >= t0).forEach((e, i) => {
+        const x = ax.X(e[0]);
+        line(ctx, x, ax.y, x, ax.Y(0), { color: C.red, w: 3, dash: [10, 8] });
+        label(ctx, e[1], x + 8, ax.y + 26 + (i % 3) * 40, { size: 26, color: C.red, align: 'left' });
+      });
+      const X = 1320;
+      card(ctx, X, 150, 560, 400, { title: '当前数量（相对值）', titleFill: C.grayL });
+      [['草', C.green, [16, 10], 5, S.s[0]], ['兔', C.orange, [], 7, S.s[1]], ['鹰（×5 画出）', C.purple, [4, 10], 6, S.s[2]]].forEach(([s, col, dash, w, v], i) => {
+        const y = 270 + i * 80;
+        line(ctx, X + 30, y, X + 110, y, { color: col, w, dash });
+        txt(ctx, s, X + 125, y, { size: 30, bold: true, align: 'left', color: col });
+        txt(ctx, fmtFixed(v, 1), X + 530, y, { size: 30, bold: true, align: 'right', color: col, font: 'math' });
+      });
+      lines(ctx, ['捕杀鹰：兔先增后减，再趋于稳定', '草减半：兔随后减少，再逐渐恢复', '模型参数是设定的示意值'], X + 280, 640, { size: 26, color: C.sub, lh: 42 });
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

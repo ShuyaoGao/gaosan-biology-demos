@@ -1,0 +1,620 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>探究酵母菌细胞呼吸的方式 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG124 探究酵母菌细胞呼吸的方式（高中生物学 · 必修 1 第 5 章第 3 节 探究·实践）
+ * 与 SWG014「细胞呼吸的原理」衔接：SWG014 用约 45 秒概览了本实验的现象与结论；本集专讲实验本身——
+ * 原理（CO₂、酒精的检测）、两套装置中每一步的作用、对比实验与变量、结果分析、常见错误。
+ * 装置复用 90-SWG014.js 的 yeastSetup（A NaOH → B 酵母菌培养液 → C 澄清石灰水；D 酵母菌培养液 → E 澄清石灰水）。
+ * 结构：问题引入 → 实验原理 → 实验装置 → 对比实验与变量 → 结果与结论（示意模型数据）→ 常见错误 → 小结
+ *
+ * 示意模型（相对量，非实测，见旁白稿「数字从哪来」）：
+ *   每瓶葡萄糖 G₀ = 10。有氧组：葡萄糖消耗 1.0 /h，每份葡萄糖放出 6 份 CO₂（按有氧呼吸反应式）。
+ *   无氧组：D 瓶封口时含残余 O₂ 3 份；O₂ 未耗尽时先进行有氧呼吸（1.0 /h，耗 O₂ 6 份/份葡萄糖）；
+ *           O₂ 耗尽后进行无氧呼吸：葡萄糖消耗 1.5 /h，每份放出 2 份 CO₂、2 份酒精（按反应式）。
+ *   理想化：有氧组供氧充足，只进行有氧呼吸；检测瓶只收到「连通以后」产生的 CO₂；
+ *           不接 NaOH 瓶时，空气带入 CO₂ 2 份/h。溴麝香草酚蓝累计收到 6 份 CO₂ 视为变黄。
+ *           滤液中剩余葡萄糖 > 1 份时也会使酸性重铬酸钾变色（干扰）；酒精 > 0.5 份时变灰绿色。 */
+
+/* ---------- 字幕排时 ---------- */
+function s124Caps(list, t0 = 0.6) {
+  let t = t0; const out = [];
+  list.forEach(it => {
+    const s = Array.isArray(it) ? it[0] : it, extra = Array.isArray(it) ? it[1] : 0;
+    const d = Math.max(1.9, capPlain(s).length / 4.6 + 0.6) + extra;
+    out.push([+t.toFixed(1), +(t + d).toFixed(1), s]); t += d + 0.25;
+  });
+  return out;
+}
+const s124End = caps => caps[caps.length - 1][1];
+const s124T = (caps, i) => caps[i][0];
+
+/* ---------- 示意模型 ---------- */
+const S124_G0 = 10, S124_O2 = 3, S124_KA = 1.0, S124_KN = 1.5, S124_AIR = 2, S124_YEL = 6, S124_SEAL = 1.0;
+/** 模拟到第 h 小时。grp：'aer' | 'ana'；naoh：有氧组是否接 A 瓶；preseal：无氧组是否先封口放置 S124_SEAL 小时再连通。
+ *  返回 {glu, eth, o2, co2:{aer（来自有氧呼吸）, ana（无氧呼吸）, air（空气）, res（残余 O₂ 的有氧呼吸）}, tot, conn（是否已连通）} */
+function s124Sim(grp, h, naoh = true, preseal = true) {
+  const dt = 0.005, n = Math.round(h / dt);
+  let glu = S124_G0, eth = 0, o2 = S124_O2;
+  const co2 = { aer: 0, ana: 0, air: 0, res: 0 };
+  const tc = grp === 'ana' && preseal ? S124_SEAL : 0;
+  for (let i = 0; i < n; i++) {
+    const tt = i * dt, conn = tt >= tc;
+    if (grp === 'aer') {
+      const d = Math.min(glu, S124_KA * dt); glu -= d; co2.aer += 6 * d;
+      if (!naoh) co2.air += S124_AIR * dt;
+    } else if (o2 > 0 && glu > 0) {
+      const d = Math.min(glu, S124_KA * dt, o2 / 6); glu -= d; o2 -= 6 * d;
+      if (conn) co2.res += 6 * d;
+    } else {
+      const d = Math.min(glu, S124_KN * dt); glu -= d; eth += 2 * d;
+      if (conn) co2.ana += 2 * d;
+    }
+  }
+  const tot = co2.aer + co2.ana + co2.air + co2.res;
+  return { glu, eth, o2, co2, tot, conn: h >= tc };
+}
+// 溴麝香草酚蓝变黄所需时间（从开始培养算，h）
+function s124YelTime(grp, naoh = true, preseal = true) {
+  for (let h = 0; h <= 14; h += 0.05) if (s124Sim(grp, h, naoh, preseal).tot >= S124_YEL - 1e-9) return Math.round(h * 10) / 10;
+  return Infinity;
+}
+const S124_TA = s124YelTime('aer');                         // 1.0 h（从开始算，有氧组一开始就连通）
+const S124_TN = s124YelTime('ana') - S124_SEAL;             // 连通后 2.0 h
+// 葡萄糖耗尽时刻（h）
+const S124_GA = S124_G0 / S124_KA;                          // 10
+const S124_GN = (S124_O2 / 6) / S124_KA + (S124_G0 - S124_O2 / 6) / S124_KN;   // 0.5 + 9.5/1.5 ≈ 6.8
+const S124_F1 = (x) => fmtFixed(x, 1);
+
+/* ---------- 颜色 ---------- */
+const S124_BTB = [chemMix(C.blue, '#FFFFFF', .35), chemMix(C.green, '#FFFFFF', .3), chemMix(C.gold, '#FFFFFF', .2)];
+const S124_CR = chemMix(C.orange, '#FFFFFF', .35), S124_CRG = chemMix(chemMix(C.green, C.gray, .45), '#FFFFFF', .3);
+const S124_LIME = k => chemMix(C.water, chemMix(C.grayL, C.gray, .3), clamp(k));
+function s124BtbCol(pos) {
+  const p = clamp(pos, 0, 2);
+  return p <= 1 ? chemMix(S124_BTB[0], S124_BTB[1], p) : chemMix(S124_BTB[1], S124_BTB[2], p - 1);
+}
+const s124BtbPos = co2 => 2 * clamp(co2 / S124_YEL);
+// 滤液 + 酸性重铬酸钾：返回 {k（变灰绿程度）, s（结果）, why}
+function s124CrTest(r) {
+  if (r.eth > .5) return { k: 1, s: '灰绿色', why: r.glu > 1 ? '有酒精（另有葡萄糖干扰）' : '有酒精', bad: r.glu > 1 };
+  if (r.glu > 1) return { k: .75, s: '也变色了', why: '剩余葡萄糖干扰！', bad: true };
+  return { k: 0, s: '仍为橙色', why: '无酒精', bad: false };
+}
+
+/* ---------- 本集小部件 ---------- */
+// 酵母菌细胞（示意）：椭圆细胞 + 芽体 + 细胞核 + 液泡
+function s124Yeast(ctx, x, y, r, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  const bud = o.bud == null ? 1 : o.bud;
+  if (bud > 0) {
+    ctx.beginPath(); ctx.ellipse(x + r * .78, y - r * .55, r * .38 * bud, r * .32 * bud, -.6, 0, Math.PI * 2);
+    ctx.fillStyle = C.goldL; ctx.fill(); ctx.strokeStyle = C.gold; ctx.lineWidth = 4; ctx.stroke();
+  }
+  ctx.beginPath(); ctx.ellipse(x, y, r, r * .8, 0, 0, Math.PI * 2);
+  ctx.fillStyle = C.goldL; ctx.fill(); ctx.strokeStyle = C.gold; ctx.lineWidth = 5; ctx.stroke();
+  ctx.restore();
+  circle(ctx, x - r * .28, y + r * .08, r * .26, { fill: C.purpleL, color: C.purple, w: 3, alpha: o.alpha });
+  circle(ctx, x + r * .36, y + r * .18, r * .2, { fill: C.blueL, color: C.blue, w: 3, alpha: o.alpha });
+}
+// 溴麝香草酚蓝颜色条：蓝 → 绿 → 黄，pos 0~2
+function s124Strip(ctx, x, y, pos, o = {}) {
+  const bw = o.bw || 130, bh = 52, gap = 40, names = ['蓝', '绿', '黄'];
+  for (let i = 0; i < 3; i++) {
+    rect(ctx, x + i * (bw + gap), y, bw, bh, { fill: S124_BTB[i], color: C.gray, w: 2, r: 8, alpha: o.alpha });
+    txt(ctx, names[i], x + i * (bw + gap) + bw / 2, y + bh / 2 + 1, { size: 28, bold: true, alpha: o.alpha });
+    if (i < 2) arrow(ctx, x + i * (bw + gap) + bw + 6, y + bh / 2, x + (i + 1) * (bw + gap) - 6, y + bh / 2, { color: C.gray, w: 3, head: 14, alpha: o.alpha });
+  }
+  const px = x + bw / 2 + clamp(pos, 0, 2) * (bw + gap);
+  poly(ctx, [[px, y - 6], [px - 14, y - 28], [px + 14, y - 28]], { close: true, fill: o.color || C.ink, color: null, alpha: o.alpha });
+}
+// 简单的带塞瓶（酿酒）
+function s124Jar(ctx, x, y, t, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  rect(ctx, x - 110, y - 240, 220, 240, { fill: '#FFFFFF', color: C.ink, w: 4, r: 30 });
+  rect(ctx, x - 104, y - 150, 208, 144, { fill: C.goldL, color: null, r: 24 });
+  line(ctx, x - 104, y - 150, x + 104, y - 150, { color: C.gold, w: 3 });
+  rect(ctx, x - 70, y - 272, 140, 40, { fill: C.brownL, color: C.brown, w: 4, r: 8 });
+  ctx.restore();
+  const r = rng(12);
+  for (let i = 0; i < 7; i++) {
+    const bx = x - 80 + 160 * r(), ph = (t * .45 + r()) % 1;
+    circle(ctx, bx, y - 20 - ph * 115, 6 + 3 * r(), { color: C.gold, w: 3, alpha: (o.alpha == null ? 1 : o.alpha) * (1 - ph * .6) });
+  }
+}
+// 发面：碗 + 面团
+function s124Dough(ctx, x, y, k, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  const W = 340, hd = 50 + 80 * k;
+  ctx.beginPath(); ctx.ellipse(x, y - 4, W / 2 - 18, hd, 0, Math.PI, 2 * Math.PI); ctx.closePath();
+  ctx.fillStyle = C.goldL; ctx.fill(); ctx.strokeStyle = C.gold; ctx.lineWidth = 4; ctx.stroke();
+  const r = rng(5);
+  for (let i = 0; i < 12; i++) {
+    const a = Math.PI * (1.1 + .8 * r()), rr = .2 + .65 * r(), br = 5 + 6 * r();
+    if (i / 12 < k) circle(ctx, x + Math.cos(a) * (W / 2 - 40) * rr, y - 4 + Math.sin(a) * (hd - 16) * rr, br, { color: C.gold, w: 3 });
+  }
+  ctx.beginPath(); ctx.moveTo(x - W / 2, y - 4); ctx.quadraticCurveTo(x - W / 2 + 10, y + 110, x, y + 110); ctx.quadraticCurveTo(x + W / 2 - 10, y + 110, x + W / 2, y - 4); ctx.closePath();
+  ctx.fillStyle = C.blueL; ctx.fill(); ctx.strokeStyle = C.blue; ctx.lineWidth = 5; ctx.stroke();
+  ctx.restore();
+}
+// 检测管：试管 + 伸入液面下的导管 + 气泡（可选）
+function s124DetTube(ctx, x, y, o = {}) {
+  const len = o.len || 240, w = o.w || 66;
+  const T = testTube(ctx, x, y, { len, w, level: o.level || .62, liquid: o.liquid || C.water, edge: o.edge || C.waterEdge, alpha: o.alpha });
+  if (o.gas) {
+    const tx = x - 8, ty = y + len * .86;
+    if (o.flow > 0) T.inside(ctx, () => bubbles(ctx, tx - 16, T.liquidY, 32, ty - T.liquidY, o.t || 0, { seed: o.seed || 3, rate: 5 * o.flow, r: 6, speed: 80, src: [[tx, ty]], spread: 8 }));
+    deliveryTube(ctx, [[tx - 170, y - 50], [tx, y - 50], [tx, ty]], { w: 12, alpha: o.alpha });
+    txt(ctx, o.gas, tx - 130, y - 88, { size: 28, bold: true, color: C.gray, alpha: o.alpha });
+  }
+  return T;
+}
+// 错误卡
+function s124Err(ctx, y, t, t0, t1, tagS, bad, good, good2) {
+  const a = seg(t, t0, t0 + .6); if (a <= 0) return;
+  ctx.save(); ctx.globalAlpha *= a; card(ctx, 100, y, 1720, 240, {}); ctx.restore();
+  tag(ctx, tagS, 200, y + 52, { color: C.red, size: 30, alpha: a });
+  txt(ctx, bad, 300, y + 52, { size: 34, bold: true, align: 'left', alpha: a });
+  okMark(ctx, 1760, y + 52, false, { alpha: a });
+  const b = seg(t, t1, t1 + .6); if (b <= 0) return;
+  okMark(ctx, 210, y + 130, true, { alpha: b });
+  txt(ctx, good, 300, y + 130, { size: 32, color: C.green, bold: true, align: 'left', alpha: b });
+  if (good2) txt(ctx, good2, 300, y + 190, { size: 30, color: C.ink, align: 'left', alpha: b });
+}
+
+/* ---------- 字幕 ---------- */
+const S124_C1 = s124Caps([
+  '酿酒要把容器密封起来',
+  '发面却不用隔绝空气，面团照样鼓起来',
+  '两件事都离不开同一种微生物：{酵母菌}',
+  '有氧、无氧时，它都能进行细胞呼吸吗？',
+  '产物又分别是什么？用实验来回答',
+  ['今天：{探究酵母菌细胞呼吸的方式}', .6],
+]);
+const S124_C2 = s124Caps([
+  '酵母菌是单细胞真菌',
+  '有氧、无氧条件下都能生存，属于{兼性厌氧菌}',
+  '检测 CO₂：CO₂ 能使澄清石灰水变混浊',
+  '也能使溴麝香草酚蓝溶液由蓝变绿再变黄',
+  ['混浊程度、变黄快慢，反映 CO₂ 的多少', .4],
+  '检测酒精：用橙色的重铬酸钾溶液',
+  ['在酸性条件下与酒精反应，变成灰绿色', .5],
+]);
+const S124_C3 = s124Caps([
+  '两组都用酵母菌和葡萄糖溶液配成培养液',
+  '有氧组：间歇性地通入空气',
+  '空气先经过 A 瓶的 NaOH 溶液',
+  '作用：吸收空气中的 CO₂',
+  ['保证 C 瓶检测到的 CO₂ 来自酵母菌', .4],
+  '无氧组：D 瓶封口后，先放置一段时间',
+  '作用：让酵母菌消耗掉瓶中原有的 O₂',
+  '然后再连通 E 瓶的澄清石灰水',
+  ['这样检测到的 CO₂，才来自无氧呼吸', .4],
+  '两组都放在相同且适宜的温度下培养',
+]);
+const S124_C4 = s124Caps([
+  '有氧组和无氧组，都是实验组',
+  '没有哪一组是对照组，结果相互比较',
+  ['这样的实验叫{对比实验}', .4],
+  '自变量：有无 O₂',
+  '因变量：CO₂ 的多少，以及是否产生酒精',
+  '温度、培养液的量、酵母菌的量是无关变量',
+  ['无关变量要相同且适宜', .4],
+]);
+const S124_C5 = s124Caps([
+  '连通检测瓶后，比一比两组的检测结果',
+  '有氧组的溴麝香草酚蓝，变黄更快',
+  ['（示意）变黄用时：有氧组 ' + S124_F1(S124_TA) + ' h，无氧组 ' + S124_F1(S124_TN) + ' h', .4],
+  '澄清石灰水也是有氧组更混浊',
+  '充分培养后，取 B、D 两瓶的滤液',
+  '分别加入酸性重铬酸钾溶液',
+  ['B 瓶滤液仍为橙色，D 瓶滤液变成灰绿色', .4],
+  '结论：有氧时，产生大量 CO₂ 和水',
+  ['无氧时，产生酒精，还产生少量 CO₂', .6],
+]);
+const S124_C6 = s124Caps([
+  '错误一：无氧组装好后，马上连通石灰水',
+  ['瓶中原有 O₂，测到的 CO₂ 不全来自无氧呼吸', .3],
+  '错误二：两组都产生 CO₂，所以没有区别',
+  ['要比较 CO₂ 的多少和快慢，还要检测酒精', .3],
+  '错误三：培养时间太短，就检测酒精',
+  '葡萄糖也能与酸性重铬酸钾反应变色',
+  ['应适当延长培养时间，耗尽葡萄糖', .4],
+]);
+const S124_C7 = s124Caps([
+  '有氧组、无氧组都是实验组：对比实验',
+  'NaOH 除去空气中的 CO₂；封口放置耗尽 O₂',
+  '石灰水、溴麝香草酚蓝检测 CO₂ 的多少',
+  '酸性重铬酸钾检测酒精：由橙色变灰绿色',
+  ['酵母菌有氧、无氧都能进行细胞呼吸', .8],
+]);
+
+/* ---------- 装置位置（与 yeastSetup 的排布一致：有氧组 x0+235 起每 270 一个瓶；无氧组 x0+125 起） ---------- */
+const S124_AX = 40, S124_NX = 1100, S124_SY = 470;
+const S124_FA = [S124_AX + 235, S124_AX + 505, S124_AX + 775];   // A B C
+const S124_FN = [S124_NX + 125, S124_NX + 395];                  // D E
+
+const EPISODE = {
+  id: 'SWG124', title: '探究酵母菌细胞呼吸的方式', subtitle: '对比实验：有氧组与无氧组',
+  subject: '生物学', stage: '高中', grade: '高一·必修1', outline: 'SWG-E9',
+  std: '《普通高中生物学课程标准（2017 年版 2025 年修订）》必修 1「分子与细胞」2.2：说明生物通过细胞呼吸将储存在有机分子中的能量转化为生命活动可以利用的能量；教学提示所列实验「探究酵母菌的呼吸方式」（按通行表述摘要，条目措辞待核）',
+  music: { seed: 124 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '酿酒与发面', dur: s124End(S124_C1) + .6, caps: S124_C1,
+      ev: [[1.0, 'pop'], [s124T(S124_C1, 1) + .3, 'bubble', .4], [s124T(S124_C1, 2) + .3, 'tick'], [s124T(S124_C1, 3) + .2, 'tick'], [s124T(S124_C1, 5) + .1, 'chime']],
+      draw(ctx, u, t) {
+        const c = S124_C1;
+        const a1 = seg(t, .3, 1.1), a2 = seg(t, s124T(c, 1) - .2, s124T(c, 1) + .6), a3 = seg(t, s124T(c, 2), s124T(c, 2) + .8);
+        s124Jar(ctx, 330, 600, t, { alpha: a1 });
+        txt(ctx, '酿酒：密封', 330, 660, { size: 32, bold: true, alpha: a1 });
+        if (t > 1.6) tag(ctx, '隔绝空气', 330, 280, { color: C.purple, size: 28, alpha: seg(t, 1.6, 2.2) });
+        s124Dough(ctx, 1590, 520, seg(t, s124T(c, 1), s124T(c, 1) + 4, easeOut), { alpha: a2 });
+        txt(ctx, '发面：敞着放', 1590, 660, { size: 32, bold: true, alpha: a2 });
+        if (a2 > 0) tag(ctx, '接触空气', 1590, 280, { color: C.blue, size: 28, alpha: a2 });
+        if (a3 > 0) {
+          s124Yeast(ctx, 960, 420, 110, { alpha: a3 });
+          txt(ctx, '酵母菌（示意）', 960, 560, { size: 30, color: C.sub, alpha: a3 });
+          arrow(ctx, 840, 440, 500, 470, { color: C.gray, w: 4, dash: [12, 8], alpha: a3 });
+          arrow(ctx, 1080, 440, 1400, 470, { color: C.gray, w: 4, dash: [12, 8], alpha: a3 });
+        }
+        if (t > s124T(c, 3)) {
+          const b = seg(t, s124T(c, 3), s124T(c, 3) + .6);
+          tag(ctx, '有 O₂：？', 760, 710, { color: C.blue, size: 32, alpha: b });
+          tag(ctx, '无 O₂：？', 1160, 710, { color: C.purple, size: 32, alpha: b });
+        }
+        if (t > s124T(c, 5)) title(ctx, '探究酵母菌细胞呼吸的方式', 960, 840, { size: 60, color: C.orange, alpha: seg(t, s124T(c, 5), s124T(c, 5) + 1) });
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '实验原理', dur: s124End(S124_C2) + .6, caps: S124_C2,
+      ev: [[1.0, 'pop'], [s124T(S124_C2, 1) + .2, 'tick'], [s124T(S124_C2, 2) + .2, 'bubble', .4], [s124T(S124_C2, 3) + .2, 'bubble', .4], [s124T(S124_C2, 6) + .6, 'ding', .5]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const c = S124_C2, a0 = seg(t, .3, 1.1), at = i => seg(t, s124T(c, i), s124T(c, i) + .6);
+        s124Yeast(ctx, 200, 210, 70, { alpha: a0 });
+        txt(ctx, '单细胞真菌', 320, 180, { size: 34, bold: true, align: 'left', alpha: a0 });
+        if (t > s124T(c, 1)) {
+          const b = at(1);
+          tag(ctx, '兼性厌氧菌', 320, 245, { color: C.orange, size: 30, align: 'left', alpha: b });
+          okMark(ctx, 820, 210, true, { alpha: b }); txt(ctx, '有 O₂ 能生存', 860, 210, { size: 32, align: 'left', alpha: b });
+          okMark(ctx, 1160, 210, true, { alpha: b }); txt(ctx, '无 O₂ 能生存', 1200, 210, { size: 32, align: 'left', alpha: b });
+        }
+        // 卡 1：澄清石灰水
+        const d1 = at(2);
+        if (d1 > 0) {
+          ctx.save(); ctx.globalAlpha *= d1; card(ctx, 60, 340, 560, 560, { title: '检测 CO₂ ①：澄清石灰水', titleFill: C.grayL }); ctx.restore();
+          const tb = segL(t, s124T(c, 2) + .6, s124T(c, 2) + 4);
+          s124DetTube(ctx, 400, 540, { len: 200, liquid: S124_LIME(tb), gas: 'CO₂', flow: 1, t, seed: 4, alpha: d1 });
+          txt(ctx, tb > .5 ? '变混浊' : '澄清', 400, 790, { size: 32, bold: true, alpha: d1 });
+          if (t > s124T(c, 4)) txt(ctx, '越混浊 → CO₂ 越多', 340, 856, { size: 30, bold: true, color: C.blue, alpha: at(4) });
+        }
+        // 卡 2：溴麝香草酚蓝
+        const d2 = at(3);
+        if (d2 > 0) {
+          ctx.save(); ctx.globalAlpha *= d2; card(ctx, 680, 340, 560, 560, { title: '检测 CO₂ ②：溴麝香草酚蓝溶液', titleFill: C.blueL }); ctx.restore();
+          const pos = 2 * segL(t, s124T(c, 3) + .6, s124T(c, 3) + 4.5);
+          s124DetTube(ctx, 1020, 540, { len: 190, liquid: s124BtbCol(pos), edge: C.blue, gas: 'CO₂', flow: 1, t, seed: 5, alpha: d2 });
+          s124Strip(ctx, 725, 776, pos, { alpha: d2 });
+          if (t > s124T(c, 4)) txt(ctx, '变黄越快 → CO₂ 越多', 960, 856, { size: 30, bold: true, color: C.blue, alpha: at(4) });
+        }
+        // 卡 3：酸性重铬酸钾
+        const d3 = at(5);
+        if (d3 > 0) {
+          ctx.save(); ctx.globalAlpha *= d3; card(ctx, 1300, 340, 560, 560, { title: '检测酒精：重铬酸钾溶液', titleFill: C.orangeL }); ctx.restore();
+          const ch = seg(t, s124T(c, 6) + .4, s124T(c, 6) + 2.2);
+          testTube(ctx, 1450, 450, { len: 240, w: 66, level: .55, liquid: S124_CR, edge: C.orange, alpha: d3 });
+          testTube(ctx, 1710, 450, { len: 240, w: 66, level: .55, liquid: chemMix(S124_CR, S124_CRG, ch), edge: chemMix(C.orange, C.green, ch), alpha: d3 });
+          txt(ctx, '不含酒精', 1450, 740, { size: 28, color: C.sub, alpha: d3 });
+          txt(ctx, '含酒精', 1710, 740, { size: 28, color: C.sub, alpha: d3 });
+          txt(ctx, '橙色', 1450, 790, { size: 32, bold: true, color: C.orange, alpha: d3 });
+          txt(ctx, ch > .5 ? '灰绿色' : '橙色', 1710, 790, { size: 32, bold: true, color: ch > .5 ? C.green : C.orange, alpha: d3 });
+          if (t > s124T(c, 6)) tag(ctx, '酸性条件下', 1580, 856, { color: C.red, size: 28, alpha: at(6) });
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '实验装置', dur: s124End(S124_C3) + .6, caps: S124_C3,
+      ev: [[1.0, 'pop'], [s124T(S124_C3, 1) + .3, 'bubble', .5], [s124T(S124_C3, 3) + .2, 'tick'], [s124T(S124_C3, 5) + .2, 'click'], [s124T(S124_C3, 7) + .4, 'whoosh', .4], [s124T(S124_C3, 9) + .2, 'ding', .5]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const c = S124_C3, a0 = seg(t, .3, 1.1), at = i => seg(t, s124T(c, i), s124T(c, i) + .6);
+        const flowA = seg(t, s124T(c, 1), s124T(c, 1) + 1) * (.6 + .4 * Math.sin(t * 1.3) ** 2);
+        const conn = seg(t, s124T(c, 7) + .3, s124T(c, 7) + 1.8);
+        tag(ctx, '有氧组', 470, 110, { color: C.blue, size: 32, alpha: a0 });
+        tag(ctx, '无氧组', 1340, 110, { color: C.purple, size: 32, alpha: a0 });
+        yeastSetup(ctx, S124_AX, S124_SY, { mode: 'aer', t, flow: flowA, turbid: clamp((t - s124T(c, 2)) / 30), alpha: a0 });
+        yeastSetup(ctx, S124_NX, S124_SY, { mode: 'ana', t, flow: conn * .5, turbid: clamp((t - s124T(c, 7) - 2) / 40), connect: conn, alpha: a0 });
+        // 培养液
+        if (t > s124T(c, 0) && t < s124T(c, 1) + .5) {
+          const b = vis(t, s124T(c, 0), s124T(c, 1) + .5);
+          hlBox(ctx, S124_FA[1] - 105, 240, 210, 250, { color: C.gold, w: 5, alpha: b });
+          hlBox(ctx, S124_FN[0] - 105, 240, 210, 250, { color: C.gold, w: 5, alpha: b });
+        }
+        if (t > s124T(c, 2) && t < s124T(c, 5)) hlBox(ctx, S124_FA[0] - 105, 240, 210, 250, { color: C.orange, w: 5, alpha: vis(t, s124T(c, 2), s124T(c, 5)) });
+        if (t > s124T(c, 5) && t < s124T(c, 7) + .4) hlBox(ctx, S124_FN[0] - 105, 240, 210, 250, { color: C.orange, w: 5, alpha: vis(t, s124T(c, 5), s124T(c, 7) + .4) });
+        // D 瓶 O₂ 示意条
+        if (t > s124T(c, 5)) {
+          const b = at(5), o2 = 1 - segL(t, s124T(c, 5) + .8, s124T(c, 6) + 3);
+          const bx = 1660, by = 230, bh = 220;
+          txt(ctx, 'D 瓶中的 O₂', bx + 30, by - 30, { size: 26, bold: true, alpha: b });
+          rect(ctx, bx, by, 60, bh, { fill: '#FFFFFF', color: C.gray, w: 3, r: 6, alpha: b });
+          if (o2 > 0) rect(ctx, bx, by + bh * (1 - o2), 60, bh * o2, { fill: C.blueL, color: C.blue, w: 3, r: 6, alpha: b });
+          txt(ctx, o2 > .02 ? '减少中' : '耗尽', bx + 30, by + bh + 34, { size: 28, bold: true, color: o2 > .02 ? C.blue : C.red, alpha: b });
+          txt(ctx, '（示意）', bx + 30, by + bh + 74, { size: 24, color: C.sub, alpha: b });
+        }
+        // 说明卡
+        const dA = at(1), dN = at(5);
+        if (dA > 0) {
+          ctx.save(); ctx.globalAlpha *= dA; card(ctx, 40, 600, 900, 300, { title: '有氧组：每一步的作用', titleFill: C.blueL }); ctx.restore();
+          txt(ctx, '① 间歇性通入空气 → 提供 O₂', 70, 700, { size: 32, align: 'left', alpha: dA });
+          if (t > s124T(c, 3)) rich(ctx, '② A 瓶 NaOH 溶液：{吸收空气中的 CO₂}', 70, 770, { size: 32, align: 'left', hl: C.orange, alpha: at(3) });
+          if (t > s124T(c, 4)) txt(ctx, '→ C 瓶中的 CO₂ 来自酵母菌', 110, 840, { size: 32, bold: true, color: C.blue, align: 'left', alpha: at(4) });
+        }
+        if (dN > 0) {
+          ctx.save(); ctx.globalAlpha *= dN; card(ctx, 980, 600, 900, 300, { title: '无氧组：每一步的作用', titleFill: C.purpleL }); ctx.restore();
+          txt(ctx, '① D 瓶封口，先放置一段时间', 1010, 700, { size: 32, align: 'left', alpha: dN });
+          if (t > s124T(c, 6)) rich(ctx, '② 作用：{消耗掉瓶中原有的 O₂}', 1010, 770, { size: 32, align: 'left', hl: C.orange, alpha: at(6) });
+          if (t > s124T(c, 7)) txt(ctx, '③ 再连通 E 瓶 → CO₂ 来自无氧呼吸', 1010, 840, { size: 32, bold: true, color: C.purple, align: 'left', alpha: at(7) });
+        }
+        if (t > s124T(c, 9)) tag(ctx, '温度相同且适宜', 905, 110, { color: C.orange, size: 30, alpha: at(9) });
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '对比实验与变量', dur: s124End(S124_C4) + .6, caps: S124_C4,
+      ev: [[1.0, 'pop'], [s124T(S124_C4, 2) + .2, 'ding', .5], [s124T(S124_C4, 3) + .2, 'tick'], [s124T(S124_C4, 4) + .2, 'tick'], [s124T(S124_C4, 5) + .2, 'tick']],
+      draw(ctx, u, t) {
+        const c = S124_C4, a0 = seg(t, .3, 1.1), at = i => seg(t, s124T(c, i), s124T(c, i) + .6);
+        // 左：两组
+        [['有氧组', '通入除去 CO₂ 的空气', C.blue, 80], ['无氧组', '封口，耗尽 O₂', C.purple, 580]].forEach(([n, s, col, x]) => {
+          ctx.save(); ctx.globalAlpha *= a0; card(ctx, x, 150, 360, 350, { color: col, w: 4 }); ctx.restore();
+          txt(ctx, n, x + 180, 200, { size: 36, bold: true, color: col, alpha: a0 });
+          s124Yeast(ctx, x + 180, 300, 56, { alpha: a0 });
+          txt(ctx, s, x + 180, 400, { size: 28, alpha: a0 });
+          if (t > s124T(c, 0)) tag(ctx, '实验组', x + 180, 450, { color: C.orange, size: 28, alpha: at(0) });
+        });
+        if (t > s124T(c, 1)) {
+          const b = at(1);
+          arrow(ctx, 455, 300, 565, 300, { color: C.ink, w: 4, head: 14, both: true, alpha: b });
+          txt(ctx, '比较', 510, 260, { size: 28, bold: true, alpha: b });
+          txt(ctx, '没有对照组', 500, 545, { size: 30, bold: true, color: C.red, alpha: b });
+        }
+        if (t > s124T(c, 2)) {
+          const b = at(2);
+          ctx.save(); ctx.globalAlpha *= b; card(ctx, 80, 590, 840, 280, { color: C.orange, w: 4 }); ctx.restore();
+          txt(ctx, '对比实验', 500, 640, { size: 40, bold: true, color: C.orange, alpha: b });
+          lines(ctx, ['设置两个或两个以上的实验组，', '通过比较、分析各组的结果，', '探究某种因素对实验对象的影响'], 120, 710, { size: 30, lh: 52, align: 'left', alpha: b });
+        }
+        // 右：变量
+        ctx.save(); ctx.globalAlpha *= a0; card(ctx, 990, 150, 860, 720, { title: '本实验的变量', titleFill: C.goldL }); ctx.restore();
+        const rows = [
+          [3, '自变量', C.blue, ['有无 O₂']],
+          [4, '因变量', C.green, ['CO₂ 的多少（混浊程度、变黄快慢）', '是否产生酒精']],
+          [5, '无关变量', C.gray, ['温度、培养液的量和浓度、', '酵母菌的量、培养时间……']],
+        ];
+        rows.forEach(([i, nm, col, ss], k) => {
+          if (t <= s124T(c, i)) return;
+          const b = at(i), y = 270 + k * 190;
+          tag(ctx, nm, 1030, y, { color: col, size: 30, align: 'left', alpha: b });
+          ss.forEach((s, j) => txt(ctx, s, 1210, y + j * 50, { size: 30, align: 'left', bold: j === 0 && k === 0, alpha: b }));
+        });
+        if (t > s124T(c, 6)) {
+          const b = at(6);
+          hlBox(ctx, 1015, 615, 810, 150, { color: C.orange, w: 4, alpha: b });
+          tag(ctx, '相同且适宜', 1420, 810, { color: C.orange, size: 32, alpha: b });
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '结果与结论', dur: s124End(S124_C5) + .6, caps: S124_C5,
+      ev: [[1.0, 'pop'], [s124T(S124_C5, 2) + .2, 'tick'], [s124T(S124_C5, 5) + .3, 'pop'], [s124T(S124_C5, 6) + .3, 'ding', .6], [s124T(S124_C5, 7) + .1, 'chime']],
+      draw(ctx, u, t) {
+        note(ctx, '（示意模型，相对量）');
+        const c = S124_C5, a0 = seg(t, .3, 1.1), at = i => seg(t, s124T(c, i), s124T(c, i) + .6);
+        // 连通后时间 τ（0→3 h），按字幕推进
+        const tau = 3 * segL(t, s124T(c, 0) + .8, s124T(c, 2) + 1.5);
+        const rA = s124Sim('aer', tau), rN = s124Sim('ana', tau + S124_SEAL);
+        const Ax = axes({ x: 150, y: 190, w: 700, h: 560, xr: [0, 3], yr: [0, 18], xstep: .5, ystep: 3, xlabel: 'h', ylabel: 'C、E 瓶累计收到的 CO₂（相对量）', xnumEvery: 2, numSize: 26 });
+        Ax.draw(ctx, { alpha: a0 });
+        txt(ctx, '连通检测瓶后的时间', 500, 820, { size: 28, color: C.sub, alpha: a0 });
+        line(ctx, Ax.X(0), Ax.Y(S124_YEL), Ax.X(3), Ax.Y(S124_YEL), { color: C.gold, w: 4, dash: [14, 10], alpha: a0 });
+        label(ctx, '溴麝香草酚蓝变黄', Ax.X(.5), Ax.Y(S124_YEL) - 30, { size: 26, color: C.gold, bold: true, alpha: a0 });
+        const curve = (grp, col, dash) => {
+          const pts = [];
+          for (let s = 0; s <= tau + 1e-9; s += .05) pts.push(Ax.P([s, s124Sim(grp, grp === 'ana' ? s + S124_SEAL : s).tot]));
+          if (pts.length > 1) poly(ctx, pts, { color: col, w: 5, dash, alpha: a0 });
+        };
+        curve('aer', C.blue, []); curve('ana', C.purple, [16, 10]);
+        if (tau > .05) {
+          label(ctx, '有氧组', Ax.X(Math.min(tau, 2.6)) - 40, Ax.Y(s124Sim('aer', Math.min(tau, 2.6)).tot) - 30, { size: 28, bold: true, color: C.blue, alpha: a0 });
+          label(ctx, '无氧组', Ax.X(Math.min(tau, 2.6)) - 70, Ax.Y(s124Sim('ana', Math.min(tau, 2.6) + S124_SEAL).tot) - 44, { size: 28, bold: true, color: C.purple, alpha: a0 });
+        }
+        [[S124_TA, C.blue], [S124_TN, C.purple]].forEach(([tt, col]) => {
+          if (tau < tt) return;
+          dot(ctx, Ax.X(tt), Ax.Y(S124_YEL), 10, { color: col });
+          line(ctx, Ax.X(tt), Ax.Y(S124_YEL), Ax.X(tt), Ax.Y(0), { color: col, w: 3, dash: [6, 8] });
+        });
+        // 右上：BTB 与石灰水
+        ctx.save(); ctx.globalAlpha *= a0; card(ctx, 960, 110, 920, 360, { title: '检测 CO₂', titleFill: C.blueL }); ctx.restore();
+        [['有氧组 C 瓶', rA, C.blue, 250], ['无氧组 E 瓶', rN, C.purple, 390]].forEach(([n, r, col, y]) => {
+          txt(ctx, n, 990, y + 26, { size: 28, bold: true, color: col, align: 'left', alpha: a0 });
+          s124Strip(ctx, 1170, y, s124BtbPos(r.tot), { color: col, bw: 110, alpha: a0 });
+        });
+        if (t > s124T(c, 3)) {
+          const b = at(3);
+          txt(ctx, '石灰水：很混浊', 1735, 276, { size: 28, bold: true, alpha: b });
+          txt(ctx, '石灰水：较少混浊', 1735, 416, { size: 28, bold: true, alpha: b });
+        }
+        // 右下：酒精检测
+        const d2 = at(4);
+        if (d2 > 0) {
+          ctx.save(); ctx.globalAlpha *= d2; card(ctx, 960, 500, 920, 400, { title: '检测酒精：滤液 + 酸性重铬酸钾溶液', titleFill: C.orangeL }); ctx.restore();
+          const add = seg(t, s124T(c, 5), s124T(c, 5) + 1), ch = seg(t, s124T(c, 6), s124T(c, 6) + 1.5);
+          const lq = add > 0 ? S124_CR : C.goldL;
+          testTube(ctx, 1110, 590, { len: 220, w: 66, level: .3 + .25 * add, liquid: lq, edge: add > 0 ? C.orange : C.gold, alpha: d2 });
+          testTube(ctx, 1450, 590, { len: 220, w: 66, level: .3 + .25 * add, liquid: add > 0 ? chemMix(S124_CR, S124_CRG, ch) : C.goldL, edge: add > 0 ? chemMix(C.orange, C.green, ch) : C.gold, alpha: d2 });
+          txt(ctx, 'B 瓶滤液', 1210, 640, { size: 28, align: 'left', alpha: d2 });
+          txt(ctx, 'D 瓶滤液', 1550, 640, { size: 28, align: 'left', alpha: d2 });
+          txt(ctx, '（有氧组）', 1210, 684, { size: 26, color: C.blue, align: 'left', alpha: d2 });
+          txt(ctx, '（无氧组）', 1550, 684, { size: 26, color: C.purple, align: 'left', alpha: d2 });
+          if (ch > 0) {
+            txt(ctx, '仍为橙色', 1210, 750, { size: 30, bold: true, color: C.orange, align: 'left', alpha: ch });
+            txt(ctx, '灰绿色 → 有酒精', 1550, 750, { size: 30, bold: true, color: C.green, align: 'left', alpha: ch });
+          }
+          safety(ctx, '重铬酸钾溶液有腐蚀性，由老师操作', 1420, 850, { size: 26, alpha: d2 });
+        }
+        if (t > s124T(c, 7)) {
+          const b = seg(t, s124T(c, 7), s124T(c, 7) + .6);
+          ctx.save(); ctx.globalAlpha *= b; dim(ctx, .85); card(ctx, 360, 330, 1200, 320, { color: C.orange, w: 5 }); ctx.restore();
+          txt(ctx, '结论', 960, 390, { size: 40, bold: true, color: C.orange, alpha: b });
+          rich(ctx, '有氧条件下：产生{大量 CO₂} 和水', 960, 480, { size: 40, bold: true, hl: C.blue, alpha: b });
+          if (t > s124T(c, 8)) rich(ctx, '无氧条件下：产生{酒精}，还产生少量 CO₂', 960, 570, { size: 40, bold: true, hl: C.purple, alpha: at(8) });
+        }
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: s124End(S124_C6) + .6, caps: S124_C6,
+      ev: [[s124T(S124_C6, 0) + .2, 'thud', .4], [s124T(S124_C6, 1) + .2, 'ding', .4], [s124T(S124_C6, 2) + .2, 'thud', .4], [s124T(S124_C6, 3) + .2, 'ding', .4], [s124T(S124_C6, 4) + .2, 'thud', .4], [s124T(S124_C6, 5) + .2, 'ding', .4]],
+      draw(ctx, u, t) {
+        const c = S124_C6, T = i => s124T(c, i);
+        s124Err(ctx, 100, t, T(0), T(1), '错误一', '无氧组装好后，马上连通澄清石灰水', '先封口放置一段时间，耗尽瓶中原有的 O₂', '否则测到的 CO₂ 可能来自有氧呼吸');
+        s124Err(ctx, 370, t, T(2), T(3), '错误二', '两组都产生 CO₂，所以呼吸方式没有区别', '比较 CO₂ 的多少、产生快慢，并检测酒精', '有氧组 CO₂ 多而快；只有无氧组产生酒精');
+        s124Err(ctx, 640, t, T(4), T(5), '错误三', '培养时间太短，就取滤液检测酒精', '葡萄糖也能与酸性重铬酸钾反应发生颜色变化', '应适当延长培养时间，耗尽溶液中的葡萄糖');
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: s124End(S124_C7) + .6, caps: S124_C7,
+      ev: [[.8, 'pop'], [s124T(S124_C7, 4) + .2, 'success', .5]],
+      draw(ctx, u, t) {
+        const c = S124_C7;
+        title(ctx, '探究酵母菌细胞呼吸的方式', 960, 140, { size: 56, alpha: seg(t, .3, 1) });
+        const items = [
+          ['方法', '对比实验：有氧组、无氧组都是实验组', C.orange],
+          ['控制', 'NaOH 除去空气中的 CO₂；封口放置耗尽 O₂', C.blue],
+          ['CO₂', '澄清石灰水变混浊；溴麝香草酚蓝蓝 → 绿 → 黄', C.teal],
+          ['酒精', '酸性重铬酸钾：橙色 → 灰绿色', C.green],
+          ['结论', '酵母菌有氧、无氧都能进行细胞呼吸', C.purple],
+        ];
+        items.forEach(([k, s, col], i) => {
+          if (t <= s124T(c, i) - .2) return;
+          const b = seg(t, s124T(c, i) - .2, s124T(c, i) + .4), y = 270 + i * 128;
+          tag(ctx, k, 260, y, { color: col, size: 32, alpha: b });
+          txt(ctx, s, 360, y, { size: 36, bold: i === 4, align: 'left', alpha: b });
+        });
+      },
+    },
+  ],
+  sandbox: {
+    title: '酵母菌培养：改步骤，看结果', hint: '拖动培养时间或点「开始培养」；关掉 NaOH 瓶、取消「先封口放置」，看检测结果怎样被干扰（示意模型，相对量）',
+    controls: [
+      { key: 'h', label: '培养时间（h）', min: 0, max: 12, step: .1, value: 0 },
+      { key: 'naoh', label: '有氧组接 NaOH 瓶（A 瓶）', type: 'toggle', value: true },
+      { key: 'seal', label: '无氧组先封口放置 1 h 再连通', type: 'toggle', value: true },
+      { key: 'speed', label: '播放速度（h/秒）', min: .2, max: 2, step: .2, value: 1 },
+    ],
+    buttons: [
+      { label: '开始培养', action(P, S) { if (P.h >= 12) P.h = 0; S.run = true; return S; } },
+      { label: '暂停', action(P, S) { S.run = false; return S; } },
+      { label: '从头开始', action(P, S) { P.h = 0; S.run = false; return S; } },
+      { label: '示例：不接 A 瓶、不先封口，培养 3 h', action(P, S) { P.naoh = false; P.seal = false; P.h = 3; S.run = false; return S; } },
+      { label: '直接看 12 h', action(P, S) { P.h = 12; S.run = false; return S; } },
+    ],
+    init(P) { return { run: false }; },
+    update(P, S, dt) {
+      if (S.run) { P.h = Math.min(12, Math.round((P.h + Math.min(dt, .1) * P.speed) * 1000) / 1000); if (P.h >= 12) S.run = false; }
+      return S;
+    },
+    draw(ctx, P, S) {
+      note(ctx, '（示意模型）');
+      const h = P.h, rA = s124Sim('aer', h, P.naoh, P.seal), rN = s124Sim('ana', h, P.naoh, P.seal);
+      const flowA = .7;
+      yeastSetup(ctx, S124_AX, 430, { mode: 'aer', t: h * 3, flow: flowA, turbid: clamp(rA.tot / 12) });
+      yeastSetup(ctx, S124_NX, 430, { mode: 'ana', t: h * 3, flow: rN.conn ? .5 : 0, turbid: clamp(rN.tot / 12), connect: rN.conn ? 1 : 0 });
+      if (!P.naoh) {
+        crossMark(ctx, S124_FA[0], 300, 120, { w: 9 });
+        label(ctx, '去掉 A 瓶：空气直接进 B 瓶（示意）', S124_FA[0] + 120, 120, { size: 26, color: C.red, bold: true });
+      }
+      readout(ctx, '培养时间', fmtFixed(h, 1) + ' h', 1640, 120, { size: 28 });
+      // 两个结果面板
+      const panel = (x, grp, r, col) => {
+        const aer = grp === 'aer';
+        card(ctx, x, 540, 900, 360, { title: aer ? '有氧组：C 瓶收到的 CO₂ 与 B 瓶滤液' : '无氧组：E 瓶收到的 CO₂ 与 D 瓶滤液', titleFill: aer ? C.blueL : C.purpleL });
+        // CO₂ 来源条
+        const parts = [['酵母菌有氧呼吸', r.co2.aer, C.blue], ['残余 O₂ 下的有氧呼吸', r.co2.res, C.orange], ['酵母菌无氧呼吸', r.co2.ana, C.purple], ['空气中的 CO₂', r.co2.air, C.gray]];
+        const bx = x + 30, by = 600, bw = 520, sc = bw / 70;
+        rect(ctx, bx, by, bw, 40, { fill: '#FFFFFF', color: C.gray, w: 2, r: 4 });
+        let cx = bx;
+        parts.forEach(([, v, cc]) => { const w = Math.min(v * sc, bx + bw - cx); if (w > 1) { rect(ctx, cx, by, w, 40, { fill: cc, color: null }); cx += w; } });
+        const shown = parts.filter(p => p[1] > .05);
+        let lx = bx;
+        shown.slice(0, 2).forEach(([n, v, cc]) => {
+          const s = n + ' ' + fmtFixed(v, 1);
+          rect(ctx, lx, by + 50, 22, 22, { fill: cc, color: null });
+          txt(ctx, s, lx + 30, by + 62, { size: 24, align: 'left' });
+          lx += 30 + txtW(ctx, s, 24) + 36;
+        });
+        if (!shown.length) txt(ctx, r.conn ? '还没有收到 CO₂' : '尚未连通（封口放置中）', bx, by + 62, { size: 26, color: C.sub, align: 'left' });
+        // BTB
+        txt(ctx, '溴麝香草酚蓝', bx, 756, { size: 26, bold: true, align: 'left' });
+        s124Strip(ctx, bx + 180, 736, s124BtbPos(r.tot), { color: col, bw: 90 });
+        // 滤液检测
+        const cr = s124CrTest(r);
+        testTube(ctx, x + 720, 610, { len: 170, w: 56, level: .55, liquid: chemMix(S124_CR, S124_CRG, cr.k), edge: chemMix(C.orange, C.green, cr.k) });
+        txt(ctx, '滤液 + 酸性', x + 720, 812, { size: 24, color: C.sub });
+        txt(ctx, '重铬酸钾', x + 720, 840, { size: 24, color: C.sub });
+        txt(ctx, cr.s + '：' + cr.why, x + 30, 860, { size: 26, bold: true, color: cr.bad ? C.red : (cr.k > 0 ? C.green : C.orange), align: 'left' });
+        txt(ctx, '剩余葡萄糖 ' + fmtFixed(Math.max(0, r.glu), 1) + '　酒精 ' + fmtFixed(r.eth, 1), x + 30, 812, { size: 24, color: C.sub, align: 'left' });
+      };
+      panel(40, 'aer', rA, C.blue);
+      panel(980, 'ana', rN, C.purple);
+      // 干扰提示
+      const warn = [];
+      if (!P.naoh && rA.co2.air > .05) warn.push('C 瓶混有空气中的 CO₂');
+      if (!P.seal && rN.co2.res > .05) warn.push('E 瓶混有残余 O₂ 下有氧呼吸放出的 CO₂');
+      if (warn.length) txt(ctx, '干扰：' + warn.join('；'), 960, 950, { size: 26, bold: true, color: C.red });
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

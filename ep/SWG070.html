@@ -1,0 +1,848 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>细胞中的无机物 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG070 细胞中的无机物：水和无机盐（高中生物学 · 必修1）
+ * 结构：问题引入 → 水分子的极性与良好溶剂 → 氢键（液态、比热容较高） → 自由水与结合水
+ *       → 比值与代谢、抗逆性 → 无机盐的存在形式与作用（构成化合物、维持生命活动）
+ *       → 维持渗透压与酸碱平衡（红细胞） → 例题 → 常见错误 → 小结
+ * 沙盒：两种模式——「自由水与结合水」（调比值和温度）；「红细胞与 NaCl 溶液」（调浓度看形态）。
+ * 水合离子用 90-HXC035.js 的 dshHydShell，氢键点线用 90-HXG051.js 的 hbdHBond，原子/离子用 50-chem 的 atom/ion。 */
+
+/* ---------- 字幕自动排时：每句 ≈ 字数 ÷ 4.5 + 0.6 秒，句间留 0.2 秒 ---------- */
+function sw70Caps(list, t0 = .6) {
+  let t = t0; const caps = [], at = [];
+  list.forEach(it => {
+    const s = Array.isArray(it) ? it[0] : it, pre = Array.isArray(it) ? it[1] : 0;
+    t += pre;
+    const n = s.replace(/[{}]/g, '').length, d = Math.max(2.0, n / 4.5 + .6);
+    caps.push([+t.toFixed(2), +(t + d).toFixed(2), s]); at.push(+t.toFixed(2)); t += d + .2;
+  });
+  return { caps, at, dur: Math.ceil(t + .5) };
+}
+
+/* ---------- 预计算 ---------- */
+// 比热容对比：同样吸收 4200 J，100 g 水与 100 g 沙子各升高多少（c 水 = 4.2 J/(g·℃)，c 沙 ≈ 0.92 J/(g·℃)）
+const SW70_Q = 4200, SW70_M = 100;
+const SW70_DT_W = SW70_Q / (4.2 * SW70_M);              // 10
+const SW70_DT_S = SW70_Q / (0.92 * SW70_M);             // 45.65…
+const SW70_DT_S_TXT = SW70_DT_S.toFixed(1);             // '45.7'
+// 生理盐水例题
+const SW70_SAL = { m: 500, w: 0.9 };
+SW70_SAL.nacl = +(SW70_SAL.m * SW70_SAL.w / 100).toFixed(2);   // 4.5
+
+// 细胞示意里的「大分子」（蛋白质、多糖）与水分子
+const SW70_BLOBS = [
+  { x: 360, y: 330, r: 82, name: '蛋白质', ph: .4 },
+  { x: 810, y: 420, r: 96, name: '多糖', ph: 1.7 },
+  { x: 470, y: 690, r: 78, name: '蛋白质', ph: 2.9 },
+];
+const SW70_FREE = (() => {
+  const r = rng(70), arr = [];
+  for (let i = 0; i < 34; i++) {
+    const a = r() * Math.PI * 2, v = 26 + r() * 30;
+    arr.push({ x: r(), y: r(), vx: Math.cos(a) * v, vy: Math.sin(a) * v, ang: r() * 6.28, w: (r() - .5) * 1.6 });
+  }
+  return arr;
+})();
+// 三角波反射：让自由运动的点在 [a, b] 之间来回弹
+function sw70Bounce(p, a, b) {
+  const L = b - a, m = ((p - a) % (2 * L) + 2 * L) % (2 * L);
+  return a + (m < L ? m : 2 * L - m);
+}
+
+/* ---------- 共用画法 ---------- */
+// 水分子（球棍，平面示意）：ang 为两个 H 的「平分线」方向（弧度，屏幕坐标）。
+// opts: s（大小倍数，O 半径 26s）, delta（写 δ⁻、δ⁺）, alpha, ring（外圈虚线色，标出结合水）
+function sw70Water(ctx, x, y, ang, o = {}) {
+  const s = o.s || 1, rO = 26 * s, rH = 17 * s, d = 44 * s, half = deg(52.25);
+  const H = [ang - half, ang + half].map(a => [x + d * Math.cos(a), y + d * Math.sin(a)]);
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  if (o.ring) circle(ctx, x + 18 * s * Math.cos(ang), y + 18 * s * Math.sin(ang), 46 * s, { color: o.ring, w: 3, dash: [6, 5] });
+  H.forEach(h => line(ctx, x, y, h[0], h[1], { color: C.gray, w: Math.max(3, 7 * s) }));
+  const lab = s >= .9;
+  atom(ctx, x, y, 'O', { r: rO, label: lab ? undefined : false, shine: s >= .9 });
+  H.forEach(h => atom(ctx, h[0], h[1], 'H', { r: rH, label: lab ? undefined : false, shine: false }));
+  if (o.delta) {
+    const sz = o.deltaSize || 40;
+    txt(ctx, 'δ⁻', x - (rO + 34) * Math.cos(ang), y - (rO + 34) * Math.sin(ang), { size: sz, bold: true, color: C.blue });
+    H.forEach((h, i) => {
+      const a = ang + (i ? 1 : -1) * half;
+      txt(ctx, 'δ⁺', h[0] + (rH + 30) * Math.cos(a), h[1] + (rH + 30) * Math.sin(a), { size: sz, bold: true, color: C.red });
+    });
+  }
+  ctx.restore();
+  return { O: [x, y], H, rO, rH };
+}
+
+// 氢键网络（平面示意）：中心水分子 + 两个接受它 H 的邻居 + 两个把 H 给它的邻居
+function sw70Net(cx, cy, s) {
+  const d = 44 * s, hb = 100 * s, half = deg(52.25), a0 = Math.PI / 2;
+  const mols = [{ x: cx, y: cy, ang: a0 }], bonds = [];
+  // 中心的两个 H → 邻居的 O
+  [-1, 1].forEach((sg, i) => {
+    const a = a0 + sg * half, hx = cx + d * Math.cos(a), hy = cy + d * Math.sin(a);
+    mols.push({ x: hx + hb * Math.cos(a), y: hy + hb * Math.sin(a), ang: a + sg * .35 });
+    bonds.push({ from: 0, h: i, to: mols.length - 1, ph: i * 2.1 });
+  });
+  // 邻居的 H → 中心的 O（来自中心「上方」两侧）
+  [-1, 1].forEach((sg, i) => {
+    const w = a0 + Math.PI + sg * deg(54.75), L = d + hb;
+    const ox = cx + L * Math.cos(w), oy = cy + L * Math.sin(w);
+    mols.push({ x: ox, y: oy, ang: (w + Math.PI) - half });
+    bonds.push({ from: mols.length - 1, h: 1, to: 0, ph: 1 + i * 2.6 });
+  });
+  return { mols, bonds, s };
+}
+const SW70_NET = sw70Net(560, 450, 1.45);
+
+function sw70DrawNet(ctx, net, o = {}) {
+  const t = o.t || 0, jig = o.jig || 0;
+  const P = net.mols.map((m, i) => ({ x: m.x + jig * Math.sin(1.7 * t + i * 1.3), y: m.y + jig * Math.cos(1.3 * t + i * 2.1), ang: m.ang + jig * .006 * Math.sin(1.1 * t + i) }));
+  const R = P.map(m => sw70WaterGeom(m.x, m.y, m.ang, net.s));
+  net.bonds.forEach((b, i) => {
+    let k = o.bondK == null ? 1 : o.bondK;
+    if (o.flick) k *= clamp((Math.cos(1.6 * t + b.ph) + .6) / .5);
+    if (k <= 0) return;
+    hbdHBond(ctx, R[b.from].H[b.h], R[b.to].O, { rp: R[b.from].rH, rq: R[b.to].rO, color: C.orange, w: 6, alpha: k * (o.alpha == null ? 1 : o.alpha) });
+  });
+  P.forEach((m, i) => sw70Water(ctx, m.x, m.y, m.ang, { s: net.s, alpha: o.alpha }));
+  return R;
+}
+function sw70WaterGeom(x, y, ang, s) {
+  const d = 44 * s, half = deg(52.25);
+  return { O: [x, y], H: [ang - half, ang + half].map(a => [x + d * Math.cos(a), y + d * Math.sin(a)]), rO: 26 * s, rH: 17 * s };
+}
+
+// 不规则「大分子」团块（蛋白质 / 多糖，示意）
+function sw70Blob(ctx, b, o = {}) {
+  const pts = [];
+  for (let i = 0; i < 48; i++) {
+    const a = i / 48 * Math.PI * 2, rr = b.r * (1 + .08 * Math.sin(3 * a + b.ph) + .05 * Math.cos(5 * a + 2 * b.ph));
+    pts.push([b.x + rr * Math.cos(a), b.y + rr * Math.sin(a)]);
+  }
+  poly(ctx, pts, { close: true, fill: C.greenL, color: C.green, w: 4, alpha: o.alpha });
+  if (o.label !== false) txt(ctx, b.name, b.x, b.y, { size: 28, bold: true, color: C.green, alpha: o.alpha });
+}
+
+// 细胞示意框里的水：nBound 个结合水贴在团块周围，其余为自由水
+function sw70CellWater(ctx, box, t, o = {}) {
+  const [x0, y0, x1, y1] = box, s = o.s || .55, al = o.alpha == null ? 1 : o.alpha;
+  const nFree = o.nFree == null ? SW70_FREE.length : o.nFree;
+  const pad = 30;
+  for (let i = 0; i < nFree; i++) {
+    const m = SW70_FREE[i % SW70_FREE.length];
+    const x = sw70Bounce(x0 + pad + m.x * (x1 - x0 - 2 * pad) + m.vx * t, x0 + pad, x1 - pad);
+    const y = sw70Bounce(y0 + pad + m.y * (y1 - y0 - 2 * pad) + m.vy * t, y0 + pad, y1 - pad);
+    sw70Water(ctx, x, y, m.ang + m.w * t, { s, alpha: al * (o.freeAlpha == null ? 1 : o.freeAlpha) });
+  }
+  const blobs = o.blobs || SW70_BLOBS;
+  blobs.forEach(b => sw70Blob(ctx, b, { alpha: al, label: o.labels }));
+  const per = o.perBlob || 9;
+  let left = o.nBound == null ? per * blobs.length : o.nBound;
+  blobs.forEach((b, j) => {
+    const n = Math.min(per, left); left -= n;
+    for (let i = 0; i < n; i++) {
+      const a = b.ph + i * 2 * Math.PI / per, R = b.r * 1.02 + 30 * s / .55;
+      const x = b.x + R * Math.cos(a), y = b.y + R * Math.sin(a);
+      // 结合水：一个 H 朝向大分子（与大分子上的基团以氢键等结合），位置不动
+      sw70Water(ctx, x, y, a + Math.PI + .5, { s, ring: o.ring === false ? null : C.orange, alpha: al * (o.boundAlpha == null ? 1 : o.boundAlpha) });
+    }
+  });
+}
+
+// 种子（示意）：椭圆 + 腹沟
+function sw70Seed(ctx, x, y, r, ang, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  ctx.translate(x, y); ctx.rotate(ang);
+  ctx.beginPath(); ctx.ellipse(0, 0, r, r * .58, 0, 0, Math.PI * 2);
+  ctx.fillStyle = o.dry ? C.brownL : C.goldL; ctx.fill();
+  ctx.lineWidth = 3; ctx.strokeStyle = C.brown; ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(-r * .7, 0); ctx.lineTo(r * .7, 0); ctx.lineWidth = 3; ctx.stroke();
+  ctx.restore();
+}
+function sw70SeedPile(ctx, cx, cy, n, r, o = {}) {
+  const rr = rng(o.seed || 5);
+  for (let i = 0; i < n; i++) {
+    const row = Math.floor(Math.sqrt(i * 2)), x = cx + (rr() - .5) * (220 - row * 30), y = cy - row * r * .7 + (rr() - .5) * 10;
+    sw70Seed(ctx, x, y, r, (rr() - .5) * 1.4, o);
+  }
+}
+// 雪花（6 臂）
+function sw70Snow(ctx, x, y, r, o = {}) {
+  for (let i = 0; i < 6; i++) {
+    const a = i * Math.PI / 3, ex = x + r * Math.cos(a), ey = y + r * Math.sin(a);
+    line(ctx, x, y, ex, ey, { color: C.blue, w: 3, alpha: o.alpha });
+    const mx = x + r * .6 * Math.cos(a), my = y + r * .6 * Math.sin(a);
+    [-1, 1].forEach(sg => line(ctx, mx, my, mx + r * .3 * Math.cos(a + sg * .8), my + r * .3 * Math.sin(a + sg * .8), { color: C.blue, w: 3, alpha: o.alpha }));
+  }
+}
+// 冰晶（六边形，示意）
+function sw70Ice(ctx, x, y, r, o = {}) {
+  const pts = []; for (let i = 0; i < 6; i++) pts.push([x + r * Math.cos(i * Math.PI / 3 + Math.PI / 6), y + r * Math.sin(i * Math.PI / 3 + Math.PI / 6)]);
+  poly(ctx, pts, { close: true, fill: C.blueL, color: C.blue, w: 4, alpha: o.alpha });
+  sw70Snow(ctx, x, y, r * .62, o);
+}
+
+// 卟啉环（示意）：中心金属离子 + 四个五元环；tail 画叶绿素的长「尾」
+function sw70Porphyrin(ctx, x, y, o = {}) {
+  const R = o.R || 96, col = o.color || C.green, al = o.alpha;
+  ctx.save(); if (al != null) ctx.globalAlpha *= al;
+  const ring = []; for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2 + Math.PI / 16; ring.push([x + R * 1.18 * Math.cos(a), y + R * 1.18 * Math.sin(a)]); }
+  poly(ctx, ring, { close: true, color: col, w: 4, fill: bioLight(col) });
+  for (let k = 0; k < 4; k++) {
+    const a = k * Math.PI / 2, px = x + R * .72 * Math.cos(a), py = y + R * .72 * Math.sin(a);
+    const pent = []; for (let i = 0; i < 5; i++) { const b = a + i * 2 * Math.PI / 5; pent.push([px + R * .3 * Math.cos(b), py + R * .3 * Math.sin(b)]); }
+    poly(ctx, pent, { close: true, color: col, w: 4, fill: '#FFFFFF' });
+    line(ctx, x + 30 * Math.cos(a), y + 30 * Math.sin(a), px - R * .3 * Math.cos(a), py - R * .3 * Math.sin(a), { color: C.gray, w: 3, dash: [6, 5] });
+  }
+  if (o.tail) {
+    const pts = [[x + R * .85, y + R * .85]]; for (let i = 1; i <= 7; i++) pts.push([x + R * .85 + i * 26, y + R * .85 + (i % 2 ? 22 : 0) + i * 6]);
+    poly(ctx, pts, { color: col, w: 4 });
+  }
+  ctx.restore();
+  ion(ctx, x, y, o.metal || 'Mg', '2+', { r: 30, plain: true, alpha: al, size: 26 });
+}
+
+// 红细胞（示意，正面观）：state 0 正常（双凹圆盘，中央浅）；>0 吸水胀大（≥1 涨破）；<0 失水皱缩
+function sw70RBC(ctx, x, y, r, state, o = {}) {
+  const al = o.alpha;
+  ctx.save(); if (al != null) ctx.globalAlpha *= al;
+  if (state >= 1) {
+    // 涨破（示意）：破开的膜碎片 + 散开的内容物小点
+    const rr = rng(o.seed || 3);
+    for (let i = 0; i < 5; i++) {
+      const a0 = i * 1.256 + .2, a1 = a0 + .8;
+      ctx.beginPath(); ctx.arc(x, y, r * 1.35, a0, a1); ctx.strokeStyle = C.red; ctx.lineWidth = 4; ctx.stroke();
+    }
+    for (let i = 0; i < 14; i++) { const a = rr() * 6.28, d = r * (.4 + rr() * 1.3); dot(ctx, x + d * Math.cos(a), y + d * Math.sin(a), 4, { color: C.red, alpha: .7 }); }
+  } else if (state >= 0) {
+    const R = r * (1 + .35 * state);
+    circle(ctx, x, y, R, { fill: C.redL, color: C.red, w: 4 });
+    const pal = 1 - state;
+    if (pal > 0) circle(ctx, x, y, R * .42, { fill: '#FFFFFF', color: null, alpha: .75 * pal });
+  } else {
+    const k = -state, R = r * (1 - .25 * k), pts = [];
+    for (let i = 0; i < 72; i++) { const a = i / 72 * Math.PI * 2; const rr = R * (1 + .11 * k * Math.cos(12 * a)); pts.push([x + rr * Math.cos(a), y + rr * Math.sin(a)]); }
+    poly(ctx, pts, { close: true, fill: C.redL, color: C.red, w: 4 });
+    circle(ctx, x, y, R * .38, { fill: '#FFFFFF', color: null, alpha: .75 * (1 - k) });
+  }
+  ctx.restore();
+}
+// 由 NaCl 质量分数（%）得到红细胞状态（示意：0.9% 正常；低于约 0.4% 视为涨破）
+function sw70RBCState(c) {
+  if (c >= .9) return -clamp((c - .9) / 1.6);
+  if (c < .4) return 1;
+  return clamp((.9 - c) / .5) * .95;
+}
+
+// 竖直「比较条」：两段堆叠（下段 a、上段 b），示意比例
+function sw70Stack(ctx, x, y, w, h, fa, o = {}) {
+  const al = o.alpha;
+  rect(ctx, x, y - h, w, h * (1 - fa), { fill: C.orangeL, color: C.orange, w: 3, alpha: al });
+  rect(ctx, x, y - h * fa, w, h * fa, { fill: C.blueL, color: C.blue, w: 3, alpha: al });
+  sw70Hatch(ctx, x, y - h, w, h * (1 - fa), al);
+}
+function sw70Hatch(ctx, x, y, w, h, al) { // 结合水段加斜线（色弱友好）
+  ctx.save(); if (al != null) ctx.globalAlpha *= al;
+  ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
+  ctx.strokeStyle = C.orange; ctx.lineWidth = 2.5;
+  for (let k = -h; k < w + h; k += 16) { ctx.beginPath(); ctx.moveTo(x + k, y + h); ctx.lineTo(x + k + h, y); ctx.stroke(); }
+  ctx.restore();
+}
+
+/* ---------- 字幕 ---------- */
+const SW70_A = sw70Caps([
+  '新收的种子，为什么要晒干再入仓？',
+  '冬小麦过冬，为什么冻不坏？',
+  '答案都和细胞里的{水}有关',
+  '这一集看细胞中的无机物：{水}和{无机盐}',
+]);
+const SW70_B = sw70Caps([
+  '水是细胞中含量{最多}的化合物',
+  '水分子：一个氧原子连着两个氢原子',
+  '氧端带{部分负电荷}，氢端带{部分正电荷}',
+  '这样的分子叫{极性分子}',
+  '带电荷的分子或离子，都容易和水结合',
+  '所以水是细胞内{良好的溶剂}',
+]);
+const SW70_C = sw70Caps([
+  '一个水分子的氢，被另一个水分子的氧吸引',
+  '水分子之间的这种作用叫{氢键}',
+  '氢键比较弱，不断{断裂}，又不断{形成}',
+  '所以常温下水是{液体}，具有流动性',
+  ['氢键还使水具有较高的{比热容}', .2],
+  `吸收同样热量，水升温 10 ℃，沙子约 ${SW70_DT_S_TXT} ℃`,
+]);
+const SW70_D = sw70Caps([
+  '细胞中的水，有两种存在形式',
+  '大部分水以游离的形式存在，可以自由流动',
+  '这部分水叫{自由水}',
+  ['一部分水与蛋白质、多糖等物质结合', .2],
+  '失去流动性和溶解性，叫{结合水}',
+  '结合水是{细胞结构的重要组成部分}',
+  ['自由水是良好溶剂，参与许多生化反应', .2],
+  '还提供液体环境，运送养料和代谢废物',
+]);
+const SW70_E = sw70Caps([
+  '自由水和结合水，在一定条件下可以{相互转化}',
+  '自由水所占比例越大，细胞代谢越{旺盛}',
+  '如萌发的种子、生长旺盛的幼叶',
+  '结合水比例越大，{抗逆性}（如抗寒、抗旱）越强',
+  ['入冬后，冬小麦结合水的比例逐渐上升', .2],
+  '自由水减少，避免过多结冰而损害自身',
+  ['种子晒干，失去大量自由水，代谢很弱', .2],
+  '便于储存；遇到适宜条件，又能萌发',
+]);
+const SW70_F = sw70Caps([
+  '再看{无机盐}：只占细胞鲜重的 1%～1.5%',
+  '细胞中大多数无机盐以{离子}的形式存在',
+  '如 Na⁺、K⁺、Ca²⁺、Mg²⁺、Fe²⁺、Cl⁻',
+  ['作用一：是细胞中某些{复杂化合物}的成分', .2],
+  '{Mg} 是构成叶绿素的元素',
+  '{Fe} 是构成血红素的元素，缺铁会贫血',
+  ['作用二：维持细胞和生物体的{生命活动}', .2],
+  '人体缺 Na⁺，神经、肌肉细胞兴奋性降低',
+  '血液中 Ca²⁺ 含量太低，会出现{抽搐}',
+]);
+const SW70_G = sw70Caps([
+  '作用三：维持细胞的{渗透压}和{酸碱平衡}',
+  '人的红细胞放在 0.9% 的 NaCl 溶液中',
+  '能保持{正常形态}：这就是生理盐水',
+  '放在清水中，红细胞吸水{涨破}',
+  '放在较浓的盐水中，红细胞失水{皱缩}',
+  ['HCO₃⁻ 等离子，帮助维持{酸碱平衡}', .2],
+]);
+const SW70_H = sw70Caps([
+  '例 1：配 500 g 生理盐水，需要多少 NaCl？',
+  `500 g × 0.9% = {${SW70_SAL.nacl} g}`,
+  ['例 2：晒干的种子再烘烤，还能萌发吗？', .2],
+  '烘烤会失去{结合水}，细胞结构被破坏',
+  '种子死亡，{不能}萌发',
+]);
+const SW70_I = sw70Caps([
+  '错误一：晒干的种子里没有水？',
+  '晒干失去的主要是自由水，{结合水}还在',
+  ['错误二：结合水越多，代谢越旺盛？', .2],
+  '正好相反：{自由水}比例大，代谢才旺盛',
+  ['错误三：无机盐都以化合物形式存在？', .2],
+  '细胞中{大多数}无机盐以离子形式存在',
+]);
+const SW70_J = sw70Caps([
+  '水是极性分子，是良好的溶剂',
+  '氢键：水呈液态、比热容较高',
+  '自由水比例大，代谢旺盛',
+  '结合水比例大，抗逆性强',
+  '无机盐多为离子：构成化合物、维持生命活动',
+]);
+
+/* ---------- 本集 ---------- */
+const EPISODE = {
+  id: 'SWG070', title: '细胞中的无机物', subtitle: '水和无机盐',
+  subject: '生物学', stage: '高中', grade: '高一·必修1', outline: 'SWG-2.2',
+  std: '普通高中生物学课程标准（2017年版2025年修订）必修1 概念1 1.1 细胞由多种多样的分子组成：指出水大约占细胞重量的 2/3，以自由水和结合水的形式存在，赋予了细胞许多特性，在生命中具有重要作用；举例说出无机盐在细胞内含量虽少，但与生命活动密切相关（条目编号与措辞待核）',
+  music: { seed: 70 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '生活中的问题', dur: SW70_A.dur, caps: SW70_A.caps,
+      ev: [[SW70_A.at[0] + .3, 'pop', .5], [SW70_A.at[1] + .3, 'pop', .5], [SW70_A.at[3] + .3, 'ding', .5]],
+      draw(ctx, u, t) {
+        const A = SW70_A.at;
+        const a1 = seg(t, A[0], A[0] + .6);
+        if (a1 > 0) {
+          card(ctx, 110, 120, 800, 560, { title: '种子入仓前', titleFill: C.goldL, alpha: a1 });
+          sun(ctx, 760, 260, 50, { alpha: a1 });
+          sw70SeedPile(ctx, 300, 520, 22, 30, { alpha: a1, seed: 5 });
+          txt(ctx, '刚收的种子', 300, 620, { size: 30, bold: true, color: C.ink, alpha: a1 });
+          const k = seg(t, A[0] + 1, A[0] + 2);
+          arrow(ctx, 450, 470, 560, 470, { color: C.orange, w: 5, alpha: a1 * k });
+          txt(ctx, '晒干', 505, 430, { size: 30, bold: true, color: C.orange, alpha: a1 * k });
+          sw70SeedPile(ctx, 730, 520, 22, 26, { alpha: a1 * k, seed: 6, dry: true });
+          txt(ctx, '晒干的种子', 730, 620, { size: 30, bold: true, color: C.ink, alpha: a1 * k });
+        }
+        const a2 = seg(t, A[1], A[1] + .6);
+        if (a2 > 0) {
+          card(ctx, 1010, 120, 800, 560, { title: '冬小麦过冬', titleFill: C.blueL, alpha: a2 });
+          rect(ctx, 1050, 560, 720, 60, { fill: C.grayL, color: C.gray, w: 3, r: 8, alpha: a2 });
+          for (let i = 0; i < 5; i++) organism(ctx, 'grass', 1130 + i * 140, 520, 120, { alpha: a2, t });
+          rect(ctx, 1050, 548, 720, 22, { fill: '#FFFFFF', color: C.blue, w: 3, r: 10, alpha: a2 });
+          [[1120, 260], [1300, 320], [1500, 250], [1700, 330], [1610, 420], [1210, 410]].forEach(([x, y], i) => sw70Snow(ctx, x, y + 14 * Math.sin(t * 1.2 + i), 22, { alpha: a2 }));
+          txt(ctx, '零下的田野', 1410, 650, { size: 30, bold: true, color: C.ink, alpha: a2 });
+        }
+        const a3 = seg(t, A[2], A[2] + .6);
+        if (a3 > 0) {
+          tag(ctx, '细胞里的水', 960, 760, { size: 40, color: C.blue, alpha: a3 });
+        }
+        const a4 = seg(t, A[3], A[3] + .6);
+        if (a4 > 0) {
+          tag(ctx, '水', 760, 860, { size: 36, color: C.blue, alpha: a4 });
+          tag(ctx, '无机盐', 1160, 860, { size: 36, color: C.purple, alpha: a4 });
+          txt(ctx, '细胞中的无机物', 960, 860, { size: 32, bold: true, color: C.sub, alpha: a4 });
+        }
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '水分子是极性分子', dur: SW70_B.dur, caps: SW70_B.caps,
+      ev: [[SW70_B.at[1] + .3, 'pop', .5], [SW70_B.at[3] + .2, 'ding', .5], [SW70_B.at[5] + .2, 'chime', .5]],
+      draw(ctx, u, t) {
+        const A = SW70_B.at;
+        note(ctx, '（示意）');
+        const a0 = seg(t, A[0], A[0] + .5);
+        if (a0 > 0) tag(ctx, '水：细胞中含量最多的化合物', 520, 130, { size: 32, color: C.blue, alpha: a0 });
+        const a1 = seg(t, A[1], A[1] + .6);
+        if (a1 > 0) {
+          const g = sw70Water(ctx, 520, 400, Math.PI / 2, { s: 2.4, alpha: a1 });
+          // δ 标注
+          const ad = seg(t, A[2], A[2] + .5), ap = seg(t, A[2] + 1.6, A[2] + 2.1);
+          if (ad > 0) {
+            txt(ctx, 'δ⁻', 520, 400 - 62 - 50, { size: 48, bold: true, color: C.blue, alpha: ad });
+            // 共用电子偏向 O
+            g.H.forEach(h => { const m = lerp2(h, g.O, .45); const q = lerp2(h, g.O, .7); arrow(ctx, m[0] + 34, m[1], q[0] + 34, q[1], { color: C.blue, w: 4, head: 16, alpha: ad }); });
+            txt(ctx, '共用电子偏向氧', 520, 200, { size: 28, color: C.blue, bold: true, alpha: ad });
+          }
+          if (ap > 0) g.H.forEach((h, i) => txt(ctx, 'δ⁺', h[0] + (i ? -70 : 70), h[1] + 50, { size: 48, bold: true, color: C.red, alpha: ap }));
+          const a4 = seg(t, A[3], A[3] + .5);
+          if (a4 > 0) { tag(ctx, '极性分子', 520, 720, { size: 40, color: C.purple, alpha: a4 }); txt(ctx, '一端偏负、一端偏正', 520, 800, { size: 30, color: C.sub, alpha: a4 }); }
+          txt(ctx, 'O 红球、H 白球；δ 表示「部分」电荷', 520, 870, { size: 26, color: C.sub, alpha: a1 });
+        }
+        const a5 = seg(t, A[4], A[4] + .5);
+        if (a5 > 0) {
+          card(ctx, 1000, 150, 840, 650, { title: '离子溶于水（示意）', titleFill: C.blueL, alpha: a5 });
+          const k = seg(t, A[4] + .2, A[4] + 2.4);
+          dshHydShell(ctx, 1200, 470, 'Na', { k, n: 6, alpha: a5 });
+          dshHydShell(ctx, 1640, 470, 'Cl', { k, n: 6, phase: .5, alpha: a5 });
+          txt(ctx, 'Na⁺：水分子的 O 端朝向它', 1200, 680, { size: 28, color: C.ink, alpha: a5 * k });
+          txt(ctx, 'Cl⁻：水分子的 H 端朝向它', 1640, 680, { size: 28, color: C.ink, alpha: a5 * k });
+          txt(ctx, '正负相吸', 1420, 740, { size: 28, bold: true, color: C.sub, alpha: a5 * k });
+        }
+        const a6 = seg(t, A[5], A[5] + .5);
+        if (a6 > 0) fmlCard(ctx, '\\text{水是细胞内良好的溶剂}', 1420, 860, { size: 40, color: C.blue, alpha: a6 });
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '氢键', dur: SW70_C.dur, caps: SW70_C.caps,
+      ev: [[SW70_C.at[1] + .2, 'ding', .5], [SW70_C.at[5] + .3, 'tick', .5]],
+      draw(ctx, u, t) {
+        const A = SW70_C.at;
+        note(ctx, '（示意）');
+        const a0 = seg(t, A[0], A[0] + .6);
+        const bondK = seg(t, A[0] + .6, A[0] + 2.2);
+        const flick = t > A[2] + .4;
+        const R = sw70DrawNet(ctx, SW70_NET, { t, jig: flick ? 5 : 0, bondK, flick, alpha: a0 });
+        if (t > A[1] && !flick) {
+          const b = SW70_NET.bonds[1], p = R[b.from].H[b.h], q = R[b.to].O;
+          const m = lerp2(p, q, .5);
+          leaderLabel(ctx, '氢键', m[0] + 8, m[1], m[0] + 150, m[1] + 30, { size: 32, bold: true, color: C.orange, alpha: seg(t, A[1], A[1] + .5) });
+        }
+        if (flick) {
+          txt(ctx, '橙色点线 = 氢键：时断时连', 560, 860, { size: 30, bold: true, color: C.orange, alpha: seg(t, A[2] + .4, A[2] + 1) });
+        }
+        const a3 = seg(t, A[3], A[3] + .5);
+        if (a3 > 0) tag(ctx, '常温下呈液态，能流动', 560, 140, { size: 32, color: C.blue, alpha: a3 });
+        // 比热容对比
+        const a4 = seg(t, A[4], A[4] + .5);
+        if (a4 > 0) {
+          card(ctx, 1080, 150, 760, 700, { title: '比热容较高（示意）', titleFill: C.orangeL, alpha: a4 });
+          txt(ctx, `100 g 水和 100 g 沙子，各吸收 ${SW70_Q} J`, 1460, 250, { size: 28, color: C.ink, alpha: a4 });
+          const base = 720, sc = 8.4, k = seg(t, A[5], A[5] + 1.6);
+          [[1290, SW70_DT_W, C.blue, '水', '10 ℃'], [1630, SW70_DT_S, C.brown, '沙子', `约 ${SW70_DT_S_TXT} ℃`]].forEach(([x, v, col, nm, s], i) => {
+            const h = v * sc * k;
+            rect(ctx, x - 70, base - h, 140, h, { fill: bioLight(col), color: col, w: 4, alpha: a4 });
+            if (i) { ctx.save(); sw70Hatch(ctx, x - 70, base - h, 140, h, a4 * .6); ctx.restore(); }
+            txt(ctx, nm, x, base + 40, { size: 32, bold: true, color: col, alpha: a4 });
+            if (k > .95) txt(ctx, '升高 ' + s, x, base - h - 34, { size: 30, bold: true, color: col, alpha: a4 });
+          });
+          line(ctx, 1150, base, 1770, base, { color: C.axis, w: 3, alpha: a4 });
+          const a6 = seg(t, A[5] + 2.2, A[5] + 2.7);
+          if (a6 > 0) txt(ctx, '水温度相对不易改变', 1460, 810, { size: 32, bold: true, color: C.blue, alpha: a6 });
+        }
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '自由水与结合水', dur: SW70_D.dur, caps: SW70_D.caps,
+      ev: [[SW70_D.at[2] + .2, 'pop', .5], [SW70_D.at[4] + .2, 'pop', .5], [SW70_D.at[6] + .2, 'tick', .4]],
+      draw(ctx, u, t) {
+        const A = SW70_D.at;
+        const box = [90, 120, 1090, 870];
+        const a0 = seg(t, A[0], A[0] + .6);
+        rect(ctx, box[0], box[1], box[2] - box[0], box[3] - box[1], { fill: '#FFFFFF', color: C.gray, w: 4, r: 40, alpha: a0 });
+        txt(ctx, '细胞内（示意）', 590, 900, { size: 28, color: C.sub, alpha: a0 });
+        if (a0 > 0) {
+          const boundOn = seg(t, A[3], A[3] + 1.2);
+          const freeHi = t > A[1] && t < A[3] ? 1 : 0;
+          ctx.save(); ctx.beginPath(); ctx.rect(box[0] + 4, box[1] + 4, box[2] - box[0] - 8, box[3] - box[1] - 8); ctx.clip();
+          sw70CellWater(ctx, box, t, { alpha: a0, nBound: Math.round(27 * boundOn), ring: t > A[4] ? undefined : false });
+          ctx.restore();
+          if (freeHi) txt(ctx, '自由运动的水分子', 590, 160, { size: 30, bold: true, color: C.blue, alpha: seg(t, A[1], A[1] + .5) });
+        }
+        const a2 = seg(t, A[2], A[2] + .5);
+        if (a2 > 0) {
+          card(ctx, 1150, 120, 690, 420, { title: '自由水', titleFill: C.blueL, color: C.blue, alpha: a2 });
+          txt(ctx, '以游离形式存在，可以自由流动', 1180, 220, { size: 30, color: C.ink, align: 'left', alpha: a2 });
+          const f1 = seg(t, A[6], A[6] + .5), f2 = seg(t, A[7], A[7] + .5);
+          [['细胞内良好的溶剂', f1], ['参与许多生物化学反应', f1], ['为细胞提供液体环境', f2], ['运送营养物质和代谢废物', f2]].forEach(([s, k], i) => {
+            if (k <= 0) return;
+            dot(ctx, 1192, 290 + i * 56, 8, { color: C.blue, alpha: k });
+            txt(ctx, s, 1214, 290 + i * 56, { size: 30, color: C.ink, align: 'left', alpha: k });
+          });
+        }
+        const a4 = seg(t, A[4], A[4] + .5);
+        if (a4 > 0) {
+          card(ctx, 1150, 570, 690, 300, { title: '结合水（虚线圈）', titleFill: C.orangeL, color: C.orange, alpha: a4 });
+          txt(ctx, '与蛋白质、多糖等物质结合', 1180, 670, { size: 30, color: C.ink, align: 'left', alpha: a4 });
+          txt(ctx, '失去流动性和溶解性', 1180, 724, { size: 30, color: C.ink, align: 'left', alpha: a4 });
+          const a5 = seg(t, A[5], A[5] + .5);
+          if (a5 > 0) txt(ctx, '细胞结构的重要组成部分', 1180, 800, { size: 32, bold: true, color: C.orange, align: 'left', alpha: a5 });
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '比值与代谢、抗逆性', dur: SW70_E.dur, caps: SW70_E.caps,
+      ev: [[SW70_E.at[1] + .2, 'tick', .5], [SW70_E.at[3] + .2, 'tick', .5], [SW70_E.at[4] + .2, 'pop', .4], [SW70_E.at[6] + .2, 'pop', .4]],
+      draw(ctx, u, t) {
+        const A = SW70_E.at;
+        const a0 = seg(t, A[0], A[0] + .5);
+        if (a0 > 0) {
+          tag(ctx, '自由水', 760, 140, { size: 34, color: C.blue, alpha: a0 });
+          tag(ctx, '结合水', 1160, 140, { size: 34, color: C.orange, alpha: a0 });
+          arrow(ctx, 860, 128, 1060, 128, { color: C.ink, w: 4, head: 16, alpha: a0 });
+          arrow(ctx, 1060, 154, 860, 154, { color: C.ink, w: 4, head: 16, alpha: a0 });
+          txt(ctx, '一定条件下', 960, 196, { size: 26, color: C.sub, alpha: a0 });
+        }
+        // 比值轴
+        const a1 = seg(t, Math.min(A[1], A[3]), Math.min(A[1], A[3]) + .5);
+        if (a1 > 0) {
+          arrow(ctx, 360, 300, 1560, 300, { color: C.ink, w: 5, alpha: a1 });
+          txt(ctx, '自由水 / 结合水 的比值', 960, 256, { size: 30, bold: true, color: C.ink, alpha: a1 });
+          txt(ctx, '小', 330, 300, { size: 30, bold: true, color: C.orange, align: 'right', alpha: a1 });
+          txt(ctx, '大', 1610, 300, { size: 30, bold: true, color: C.blue, align: 'left', alpha: a1 });
+          const k1 = seg(t, A[1], A[1] + .5);
+          if (k1 > 0) { tag(ctx, '代谢越旺盛', 1340, 360, { size: 32, color: C.blue, alpha: k1 }); }
+          const k2 = seg(t, A[2], A[2] + .5);
+          if (k2 > 0) txt(ctx, '萌发的种子、旺盛生长的幼叶', 1340, 420, { size: 28, color: C.sub, alpha: k2 });
+          const k3 = seg(t, A[3], A[3] + .5);
+          if (k3 > 0) tag(ctx, '抗逆性越强', 580, 360, { size: 32, color: C.orange, alpha: k3 });
+          const k4 = seg(t, A[3] + 1, A[3] + 1.5);
+          if (k4 > 0) txt(ctx, '抗寒、抗旱能力更强', 580, 420, { size: 28, color: C.sub, alpha: k4 });
+        }
+        // 冬小麦：秋 vs 冬
+        const a5 = seg(t, A[4], A[4] + .5);
+        if (a5 > 0) {
+          card(ctx, 110, 470, 820, 410, { title: '冬小麦入冬（示意）', titleFill: C.blueL, alpha: a5 });
+          const k = seg(t, A[4] + .4, A[4] + 2.4);
+          sw70Stack(ctx, 260, 820, 120, 260, .9, { alpha: a5 });
+          sw70Stack(ctx, 520, 820, 120, 260, lerp(.9, .72, k), { alpha: a5 * seg(t, A[4] + .4, A[4] + .9) });
+          txt(ctx, '秋季', 320, 850, { size: 28, bold: true, color: C.ink, alpha: a5 });
+          txt(ctx, '冬季', 580, 850, { size: 28, bold: true, color: C.ink, alpha: a5 });
+          arrow(ctx, 400, 690, 500, 690, { color: C.ink, w: 4, alpha: a5 });
+          rect(ctx, 690, 560, 30, 30, { fill: C.blueL, color: C.blue, w: 3, alpha: a5 });
+          txt(ctx, '自由水', 732, 575, { size: 28, color: C.blue, bold: true, align: 'left', alpha: a5 });
+          rect(ctx, 690, 620, 30, 30, { fill: C.orangeL, color: C.orange, w: 3, alpha: a5 });
+          sw70Hatch(ctx, 690, 620, 30, 30, a5);
+          txt(ctx, '结合水', 732, 635, { size: 28, color: C.orange, bold: true, align: 'left', alpha: a5 });
+          const a6 = seg(t, A[5], A[5] + .5);
+          if (a6 > 0) { sw70Ice(ctx, 790, 740, 34, { alpha: a6 }); txt(ctx, '少结冰', 790, 810, { size: 28, bold: true, color: C.blue, alpha: a6 }); }
+        }
+        // 种子：晒干 → 储存 → 萌发
+        const a7 = seg(t, A[6], A[6] + .5);
+        if (a7 > 0) {
+          card(ctx, 990, 470, 820, 410, { title: '种子的储存与萌发', titleFill: C.goldL, alpha: a7 });
+          sw70Seed(ctx, 1110, 680, 48, -.3, { alpha: a7 });
+          txt(ctx, '刚收获', 1110, 790, { size: 28, bold: true, color: C.ink, alpha: a7 });
+          arrow(ctx, 1180, 680, 1290, 680, { color: C.orange, w: 4, alpha: a7 });
+          txt(ctx, '晒干', 1235, 640, { size: 28, bold: true, color: C.orange, alpha: a7 });
+          sw70Seed(ctx, 1370, 680, 40, -.3, { alpha: a7, dry: true });
+          txt(ctx, '代谢很弱', 1370, 790, { size: 28, bold: true, color: C.ink, alpha: a7 });
+          const a8 = seg(t, A[7], A[7] + .5);
+          if (a8 > 0) {
+            arrow(ctx, 1440, 680, 1550, 680, { color: C.blue, w: 4, alpha: a8 });
+            txt(ctx, '吸水', 1495, 640, { size: 28, bold: true, color: C.blue, alpha: a8 });
+            sw70Seed(ctx, 1660, 700, 46, -.3, { alpha: a8 });
+            const g = seg(t, A[7] + .5, A[7] + 2);
+            poly(ctx, [[1680, 680], [1690, 640 - 40 * g], [1700, 600 - 50 * g]], { color: C.green, w: 5, alpha: a8 * g });
+            txt(ctx, '萌发', 1660, 790, { size: 28, bold: true, color: C.green, alpha: a8 });
+          }
+        }
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '无机盐的存在形式和作用', dur: SW70_F.dur, caps: SW70_F.caps,
+      ev: [[SW70_F.at[1] + .2, 'pop', .5], [SW70_F.at[3] + .2, 'ding', .5], [SW70_F.at[6] + .2, 'ding', .5], [SW70_F.at[8] + .2, 'tick', .5]],
+      draw(ctx, u, t) {
+        const A = SW70_F.at;
+        const a0 = seg(t, A[0], A[0] + .5);
+        if (a0 > 0) tag(ctx, '无机盐：约占细胞鲜重的 1%～1.5%', 960, 120, { size: 32, color: C.purple, alpha: a0 });
+        const a1 = seg(t, A[1], A[1] + .5);
+        if (a1 > 0) {
+          const ions = [['Na', '+'], ['K', '+'], ['Ca', '2+'], ['Mg', '2+'], ['Fe', '2+'], ['Cl', '-']];
+          ions.forEach(([el, q], i) => {
+            const k = stagger(t, A[2], i, .25, .4) * a1;
+            if (t < A[2]) return;
+            ion(ctx, 520 + i * 176, 230, el, q, { r: 40, plain: true, alpha: k, size: 30 });
+          });
+          txt(ctx, '大多数以离子形式存在', 260, 230, { size: 30, bold: true, color: C.ink, alpha: a1 });
+        }
+        const a3 = seg(t, A[3], A[3] + .5);
+        if (a3 > 0) {
+          card(ctx, 90, 320, 860, 560, { title: '作用一：构成某些复杂化合物', titleFill: C.greenL, alpha: a3 });
+          const a4 = seg(t, A[4], A[4] + .5);
+          if (a4 > 0) {
+            sw70Porphyrin(ctx, 290, 560, { metal: 'Mg', color: C.green, tail: true, alpha: a4 });
+            txt(ctx, '叶绿素（示意）', 290, 780, { size: 30, bold: true, color: C.green, alpha: a4 });
+            txt(ctx, '含 Mg', 290, 830, { size: 30, color: C.ink, alpha: a4 });
+          }
+          const a5 = seg(t, A[5], A[5] + .5);
+          if (a5 > 0) {
+            sw70Porphyrin(ctx, 720, 560, { metal: 'Fe', color: C.red, alpha: a5 });
+            txt(ctx, '血红素（示意）', 720, 780, { size: 30, bold: true, color: C.red, alpha: a5 });
+            txt(ctx, '含 Fe，是血红蛋白的组分', 720, 830, { size: 28, color: C.ink, alpha: a5 });
+          }
+        }
+        const a6 = seg(t, A[6], A[6] + .5);
+        if (a6 > 0) {
+          card(ctx, 1000, 320, 830, 560, { title: '作用二：维持生命活动', titleFill: C.purpleL, alpha: a6 });
+          const a7 = seg(t, A[7], A[7] + .5);
+          if (a7 > 0) {
+            ion(ctx, 1090, 470, 'Na', '+', { r: 40, plain: true, alpha: a7, size: 30 });
+            txt(ctx, '人体缺乏 Na⁺', 1160, 440, { size: 30, bold: true, color: C.ink, align: 'left', alpha: a7 });
+            txt(ctx, '神经、肌肉细胞的兴奋性降低', 1160, 494, { size: 30, color: C.ink, align: 'left', alpha: a7 });
+            const a8 = seg(t, A[7] + 1.5, A[7] + 2);
+            if (a8 > 0) txt(ctx, '→ 肌肉酸痛、无力等', 1160, 548, { size: 30, color: C.purple, bold: true, align: 'left', alpha: a8 });
+          }
+          const a9 = seg(t, A[8], A[8] + .5);
+          if (a9 > 0) {
+            ion(ctx, 1090, 690, 'Ca', '2+', { r: 40, plain: true, alpha: a9, size: 30 });
+            txt(ctx, '血液中 Ca²⁺ 含量太低', 1160, 670, { size: 30, bold: true, color: C.ink, align: 'left', alpha: a9 });
+            txt(ctx, '→ 出现抽搐症状', 1160, 724, { size: 30, color: C.purple, bold: true, align: 'left', alpha: a9 });
+          }
+        }
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '维持渗透压与酸碱平衡', dur: SW70_G.dur, caps: SW70_G.caps,
+      ev: [[SW70_G.at[2] + .2, 'ding', .5], [SW70_G.at[3] + .5, 'pop', .5], [SW70_G.at[4] + .5, 'pop', .4]],
+      draw(ctx, u, t) {
+        const A = SW70_G.at;
+        note(ctx, '（示意）');
+        const a0 = seg(t, A[0], A[0] + .5);
+        if (a0 > 0) tag(ctx, '作用三：维持渗透压和酸碱平衡', 960, 120, { size: 34, color: C.teal, alpha: a0 });
+        const panels = [
+          { x: 960, t0: A[1], name: '0.9% NaCl 溶液', st: 0, res: '正常形态', col: C.green },
+          { x: 360, t0: A[3], name: '清水', st: 1, res: '吸水涨破', col: C.blue },
+          { x: 1560, t0: A[4], name: '较浓的盐水', st: -1, res: '失水皱缩', col: C.orange },
+        ];
+        panels.forEach((p, i) => {
+          const a = seg(t, p.t0, p.t0 + .5); if (a <= 0) return;
+          card(ctx, p.x - 270, 190, 540, 560, { title: p.name, titleFill: bioLight(p.col), alpha: a });
+          rect(ctx, p.x - 240, 270, 480, 360, { fill: C.water, color: null, r: 12, alpha: a * .6 });
+          const k = seg(t, p.t0 + .5, p.t0 + (i ? 2.6 : 1.5));
+          const st = i === 0 ? 0 : p.st > 0 ? (k < .8 ? k / .8 * .95 : 1) : -k;
+          [[-120, -60], [100, -80], [-20, 80], [140, 90]].forEach(([dx, dy], j) => sw70RBC(ctx, p.x + dx, 450 + dy, 54, st, { alpha: a, seed: 3 + j }));
+          const kr = seg(t, p.t0 + (i ? 2 : 1), p.t0 + (i ? 2.6 : 1.5));
+          if (kr > 0) txt(ctx, p.res, p.x, 690, { size: 34, bold: true, color: p.col, alpha: a * kr });
+        });
+        const a2 = seg(t, A[2], A[2] + .5);
+        if (a2 > 0) tag(ctx, '生理盐水', 960, 800, { size: 32, color: C.green, alpha: a2 });
+        const a5 = seg(t, A[5], A[5] + .5);
+        if (a5 > 0) txt(ctx, 'HCO₃⁻ 等离子：维持酸碱平衡', 960, 870, { size: 32, bold: true, color: C.teal, alpha: a5 });
+        if (t > A[1]) txt(ctx, '人的红细胞（示意）', 200, 800, { size: 26, color: C.sub, align: 'left', alpha: seg(t, A[1], A[1] + .5) });
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '用一用', dur: SW70_H.dur, caps: SW70_H.caps,
+      ev: [[SW70_H.at[1] + .3, 'ding', .5], [SW70_H.at[3] + .2, 'ding', .4], [SW70_H.at[4] + .2, 'thud', .4]],
+      draw(ctx, u, t) {
+        const A = SW70_H.at;
+        const a0 = seg(t, A[0], A[0] + .5);
+        if (a0 > 0) {
+          card(ctx, 90, 130, 1740, 300, { title: '例 1  配生理盐水', titleFill: C.greenL, alpha: a0 });
+          txt(ctx, `${SW70_SAL.m} g 生理盐水（NaCl 质量分数 ${SW70_SAL.w}%）`, 960, 230, { size: 30, color: C.ink, alpha: a0 });
+          const src = `m_{\\rm{NaCl}}={${SW70_SAL.m}\\,\\rm{g}}\\times{${SW70_SAL.w}\\%}={${SW70_SAL.nacl}\\,\\rm{g}}`;
+          const k = seg(t, A[1], A[1] + 1.6) * fmlCount(src);
+          fml(ctx, src, 960, 330, { size: 48, align: 'center', show: k, alpha: a0 });
+        }
+        const a5 = seg(t, A[2], A[2] + .5);
+        if (a5 > 0) {
+          card(ctx, 90, 470, 1740, 400, { title: '例 2  种子还能萌发吗？', titleFill: C.goldL, alpha: a5 });
+          const xs = [330, 880, 1430];
+          sw70Seed(ctx, xs[0], 680, 56, -.3, { alpha: a5 });
+          txt(ctx, '晒干的种子', xs[0], 800, { size: 30, bold: true, color: C.ink, alpha: a5 });
+          arrow(ctx, xs[0] + 110, 680, xs[1] - 110, 680, { color: C.red, w: 5, alpha: a5 });
+          txt(ctx, '烘烤', (xs[0] + xs[1]) / 2, 640, { size: 30, bold: true, color: C.red, alpha: a5 });
+          const a6 = seg(t, A[3], A[3] + .5);
+          sw70Seed(ctx, xs[1], 680, 52, -.3, { alpha: a5, dry: true });
+          if (a6 > 0) {
+            txt(ctx, '失去结合水', xs[1], 800, { size: 30, bold: true, color: C.orange, alpha: a6 });
+            poly(ctx, [[xs[1] - 30, 650], [xs[1] - 5, 680], [xs[1] - 25, 700], [xs[1] + 10, 720]], { color: C.ink, w: 4, alpha: a6 });
+            txt(ctx, '细胞结构被破坏', xs[1], 560, { size: 28, color: C.ink, alpha: a6 });
+          }
+          const a7 = seg(t, A[4], A[4] + .5);
+          if (a7 > 0) {
+            arrow(ctx, xs[1] + 110, 680, xs[2] - 110, 680, { color: C.gray, w: 5, alpha: a7 });
+            txt(ctx, '给水', (xs[1] + xs[2]) / 2, 640, { size: 30, bold: true, color: C.gray, alpha: a7 });
+            sw70Seed(ctx, xs[2], 680, 52, -.3, { alpha: a7, dry: true });
+            okMark(ctx, xs[2] + 110, 680, false, { r: 30, alpha: a7 });
+            txt(ctx, '不能萌发', xs[2], 800, { size: 30, bold: true, color: C.red, alpha: a7 });
+          }
+        }
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: SW70_I.dur, caps: SW70_I.caps,
+      ev: [[SW70_I.at[1] + .2, 'tick', .4], [SW70_I.at[3] + .2, 'tick', .4], [SW70_I.at[5] + .2, 'tick', .4]],
+      draw(ctx, u, t) {
+        const A = SW70_I.at;
+        const rows = [
+          ['晒干的种子里没有水', '失去的主要是自由水，结合水还在', A[0], A[1]],
+          ['结合水越多，代谢越旺盛', '自由水比例大，代谢才旺盛', A[2], A[3]],
+          ['无机盐都以化合物形式存在', '大多数以离子形式存在', A[4], A[5]],
+        ];
+        rows.forEach(([bad, good, t0, t1], i) => {
+          const a = seg(t, t0, t0 + .5); if (a <= 0) return;
+          const y = 200 + i * 240;
+          card(ctx, 90, y - 80, 1740, 200, { alpha: a });
+          okMark(ctx, 170, y - 10, false, { r: 26, alpha: a });
+          txt(ctx, bad + '？', 230, y - 10, { size: 36, bold: true, color: C.red, align: 'left', alpha: a });
+          const b = seg(t, t1, t1 + .5);
+          if (b > 0) {
+            okMark(ctx, 170, y + 60, true, { r: 26, alpha: b });
+            txt(ctx, good, 230, y + 60, { size: 36, bold: true, color: C.green, align: 'left', alpha: b });
+          }
+        });
+      },
+    },
+    /* 10 ----------------------------------------------------------- */
+    {
+      name: '小结', dur: SW70_J.dur, caps: SW70_J.caps,
+      ev: [[SW70_J.at[0] + .2, 'chime', .5]],
+      draw(ctx, u, t) {
+        const A = SW70_J.at;
+        const items = [['极性', '水是极性分子，是良好的溶剂', C.blue], ['氢键', '常温下呈液态；比热容较高', C.orange],
+          ['自由水', '比例大 → 细胞代谢旺盛', C.blue], ['结合水', '比例大 → 抗逆性强（抗寒、抗旱）', C.orange],
+          ['无机盐', '多为离子；构成化合物、维持生命活动', C.purple]];
+        items.forEach(([k, s, col], i) => {
+          const a = seg(t, A[i], A[i] + .5); if (a <= 0) return;
+          const y = 180 + i * 140;
+          tag(ctx, k, 380, y, { size: 36, color: col, alpha: a });
+          txt(ctx, s, 540, y, { size: 42, bold: true, color: C.ink, align: 'left', alpha: a });
+        });
+      },
+    },
+  ],
+
+  /* ---------- 沙盒 ---------- */
+  sandbox: {
+    title: '细胞中的水和无机盐', hint: '「自由水与结合水」：调比值和温度，看代谢与抗寒（示意）；「红细胞与 NaCl 溶液」：调浓度，看红细胞形态',
+    controls: [
+      { key: 'mode', label: '模式', type: 'select', options: [['water', '自由水与结合水'], ['rbc', '红细胞与 NaCl 溶液']], value: 'water' },
+      { key: 'r', label: '自由水 / 结合水 比值', min: 1, max: 20, step: 1, value: 8, hidden: P => P.mode !== 'water' },
+      { key: 'T', label: '温度（℃）', min: -10, max: 30, step: 1, value: 20, hidden: P => P.mode !== 'water' },
+      { key: 'c', label: 'NaCl 质量分数（%）', min: 0, max: 3, step: .1, value: .9, hidden: P => P.mode !== 'rbc' },
+    ],
+    buttons: [
+      { label: '入冬（比值降到 2，降温到 −5 ℃）', hidden: P => P.mode !== 'water', action(P, S) { P.r = 2; P.T = -5; return S; } },
+      { label: '萌发（比值升到 16，升温到 25 ℃）', hidden: P => P.mode !== 'water', action(P, S) { P.r = 16; P.T = 25; return S; } },
+      { label: '生理盐水 0.9%', hidden: P => P.mode !== 'rbc', action(P, S) { P.c = .9; return S; } },
+    ],
+    init(P) { return { time: 0 }; },
+    update(P, S, dt) { S.time += dt; },
+    draw(ctx, P, S) {
+      const t = S.time;
+      if (P.mode === 'rbc') {
+        const c = +P.c, st = sw70RBCState(c);
+        note(ctx, '（示意）');
+        rect(ctx, 120, 120, 1000, 740, { fill: C.water, color: C.waterEdge, w: 4, r: 20 });
+        txt(ctx, `NaCl 溶液 ${c.toFixed(1)}%`, 620, 170, { size: 32, bold: true, color: C.ink });
+        [[420, 380], [700, 330], [900, 520], [520, 640], [800, 720], [320, 600]].forEach(([x, y], j) => sw70RBC(ctx, x, y, 66, st, { seed: 3 + j }));
+        const X = 1180;
+        const res = st >= 1 ? ['吸水涨破', C.blue] : st > .05 ? ['吸水胀大', C.blue] : st < -.05 ? ['失水皱缩', C.orange] : ['正常形态', C.green];
+        txt(ctx, '人的红细胞', X, 200, { size: 30, color: C.sub, align: 'left' });
+        txt(ctx, res[0], X, 260, { size: 48, bold: true, color: res[1], align: 'left' });
+        const rel = c < .85 ? '外界溶液浓度 < 细胞质浓度' : c > .95 ? '外界溶液浓度 > 细胞质浓度' : '与细胞质浓度相当';
+        txt(ctx, rel, X, 340, { size: 30, color: C.ink, align: 'left' });
+        // 浓度轴
+        const x0 = 1200, x1 = 1800, y = 520, X2 = v => x0 + (x1 - x0) * v / 3;
+        line(ctx, x0, y, x1, y, { color: C.axis, w: 4 });
+        [0, 1, 2, 3].forEach(v => { line(ctx, X2(v), y - 10, X2(v), y + 10, { color: C.axis, w: 3 }); txt(ctx, v + '%', X2(v), y + 40, { size: 26, color: C.ink }); });
+        line(ctx, X2(.9), y - 40, X2(.9), y + 10, { color: C.green, w: 4, dash: [8, 6] });
+        txt(ctx, '0.9%', X2(.9), y - 60, { size: 26, bold: true, color: C.green });
+        circle(ctx, X2(c), y, 14, { fill: C.purple, color: null });
+        txt(ctx, '涨破的界限只是示意，实际与细胞有关', X, 640, { size: 26, color: C.sub, align: 'left' });
+        txt(ctx, '0.9% NaCl 溶液 = 生理盐水', X, 700, { size: 30, bold: true, color: C.green, align: 'left' });
+        return;
+      }
+      const r = Math.round(P.r), T = +P.T;
+      const total = 36, nBound = Math.max(1, Math.round(total / (1 + r))), nFree = total - nBound;
+      note(ctx, '（示意模型）');
+      const box = [80, 100, 1080, 880];
+      rect(ctx, box[0], box[1], 1000, 780, { fill: T < 0 ? C.blueL : '#FFFFFF', color: C.gray, w: 4, r: 40 });
+      ctx.save(); ctx.beginPath(); ctx.rect(box[0] + 4, box[1] + 4, 992, 772); ctx.clip();
+      const sp = clamp((T + 10) / 30) * .9 + .1;
+      sw70CellWater(ctx, box, t * sp, { nFree, nBound, perBlob: 12 });
+      // 低温 + 自由水多：结冰（示意）
+      const ice = T < 0 ? clamp(-T / 8) * clamp((nFree / total - .82) / .1) : 0;
+      const nIce = Math.round(ice * 6);
+      [[220, 200], [940, 220], [980, 760], [200, 800], [640, 560], [960, 520]].slice(0, nIce).forEach(([x, y]) => sw70Ice(ctx, x, y, 40));
+      ctx.restore();
+      txt(ctx, `自由水 ${nFree} 个 · 结合水 ${nBound} 个（虚线圈）`, 580, 910, { size: 28, color: C.ink });
+      const X = 1150, f = r / (r + 4);
+      const meter = (y, name, v, col) => {
+        txt(ctx, name, X, y, { size: 30, bold: true, color: col, align: 'left' });
+        rect(ctx, X, y + 30, 600, 40, { color: col, w: 3, r: 8 });
+        rect(ctx, X, y + 30, 600 * v, 40, { fill: bioLight(col), color: null, r: 8 });
+      };
+      txt(ctx, `比值 = ${r}`, X, 140, { size: 40, bold: true, color: C.ink, align: 'left' });
+      meter(220, '细胞代谢强度（示意）', f, C.blue);
+      meter(360, '抗逆性：抗寒、抗旱（示意）', 1 - f, C.orange);
+      const msg = T < 0 && nIce > 0 ? ['低温下自由水多，易结冰损伤细胞', C.red] : T < 0 ? ['结合水比例大，不易结冰', C.green] : r >= 10 ? ['自由水多：代谢旺盛', C.blue] : r <= 3 ? ['结合水多：代谢弱、抗逆性强', C.orange] : ['', C.ink];
+      if (msg[0]) txt(ctx, msg[0], X, 520, { size: 32, bold: true, color: msg[1], align: 'left' });
+      txt(ctx, `温度 ${T} ℃`, X, 600, { size: 30, color: C.ink, align: 'left' });
+      txt(ctx, '强度条只表示变化趋势，不是测量值', X, 680, { size: 26, color: C.sub, align: 'left' });
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

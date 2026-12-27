@@ -1,0 +1,620 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>原核细胞与真核细胞 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG069 原核细胞与真核细胞（高中生物学 · 必修 1《分子与细胞》第 1 章第 2 节）
+ * 结构：问题引入（水华、蓝细菌没有叶绿体） → 比一比（按比例看大小，再放大比结构：细胞核 vs 拟核）
+ *       → 分类依据（规范表述） → 原核细胞的结构（细胞壁、细胞膜、细胞质、核糖体、拟核）
+ *       → 蓝细菌为什么能光合作用 → 统一性与多样性（细胞学说一句回顾） → 例子检验 → 常见错误 → 小结
+ * 衔接：显微镜操作留给 SWG-E1；细胞器的细节留给 SWG033；细胞学说的建立过程留给 SWG-1.1。
+ * 画法：原核细胞用 engine/kit/90-SWG069.js（prk 前缀，基于 90-SWC025 的 bctCell），真核细胞用 90-SWG033 的 orgCell。
+ * 数字：第 2 段按同一比例尺作图（口腔上皮细胞宽约 60 μm、大肠杆菌长约 2 μm、宽约 0.6 μm），顶部预计算像素；
+ *       第 7 段四种细胞的观察记录为原创，判断结果由数据算出并自检。 */
+
+/* ---------- 预计算 ---------- */
+// 第 2 段：同一比例尺
+const SW69_EPI_UM = 60, SW69_EPI_PX = 500;            // 口腔上皮细胞宽约 60 μm，画成 500 px
+const SW69_PXUM = SW69_EPI_PX / SW69_EPI_UM;          // 每微米像素
+const SW69_ECO_L = 2 * SW69_PXUM, SW69_ECO_H = 0.6 * SW69_PXUM; // 大肠杆菌约 2 μm × 0.6 μm
+const SW69_BAR_UM = 10, SW69_BAR_PX = SW69_BAR_UM * SW69_PXUM;
+
+// 第 7 段：四种细胞的观察记录（原创）
+const SW69_REC = [
+  { n: '甲', nm: false, wall: true, chl: false, pig: true },
+  { n: '乙', nm: true, wall: true, chl: true, pig: true },
+  { n: '丙', nm: true, wall: false, chl: false, pig: false },
+  { n: '丁', nm: false, wall: true, chl: false, pig: false },
+];
+SW69_REC.forEach(r => { r.prok = !r.nm; r.photo = r.chl || r.pig; });
+const SW69_REC_OK = SW69_REC.filter(r => r.prok).map(r => r.n).join('') === '甲丁'
+  && SW69_REC.filter(r => r.photo).map(r => r.n).join('') === '甲乙'
+  && SW69_REC.filter(r => r.wall).map(r => r.n).join('') === '甲乙丁';
+
+// 第 1 段：显微镜视野里的蓝细菌（念珠状细胞链 + 单个细胞），确定性生成
+const SW69_FIELD = (() => {
+  const r = rng(69), out = [];
+  for (let c = 0; c < 6; c++) {
+    const x0 = (r() - .5) * 420, y0 = (r() - .5) * 420, a0 = r() * Math.PI * 2, n = 5 + Math.floor(r() * 6), cur = (r() - .5) * .35;
+    let x = x0, y = y0, a = a0; const cells = [];
+    for (let i = 0; i < n; i++) { cells.push([x, y]); a += cur; x += Math.cos(a) * 40; y += Math.sin(a) * 40; }
+    out.push({ cells, big: Math.floor(r() * n) });
+  }
+  const singles = []; for (let i = 0; i < 9; i++) singles.push([(r() - .5) * 480, (r() - .5) * 480]);
+  return { chains: out, singles };
+})();
+// 第 1 段：水华斑块
+const SW69_BLOOM = (() => { const r = rng(7), b = []; for (let i = 0; i < 26; i++) b.push([150 + r() * 680, 420 + r() * 300, 18 + r() * 34, r()]); return b; })();
+
+/* ---------- 本集小部件 ---------- */
+/* 居中标注（引线停在文字上方 / 下方） */
+function sw69Lab(ctx, s, ax, ay, lx, ly, o = {}) {
+  const a = o.alpha == null ? 1 : o.alpha; if (a <= 0) return;
+  const ey = ly + (ly < ay ? 22 : -22);
+  line(ctx, ax, ay, lx, ey, { color: o.lc || C.gray, w: 3, alpha: a });
+  dot(ctx, ax, ay, 5, { fill: o.lc || C.gray, alpha: a });
+  txt(ctx, s, lx, ly, { size: o.size || 30, bold: o.bold !== false, color: o.color || C.ink, alpha: a });
+}
+/* 编号小圆牌 */
+function sw69Badge(ctx, n, x, y, a = 1, col = C.red) {
+  if (a <= 0) return;
+  circle(ctx, x, y, 24, { fill: '#FFFFFF', color: col, w: 4, alpha: a });
+  txt(ctx, String(n), x, y + 1, { size: 30, bold: true, color: col, alpha: a });
+}
+/* 显微镜视野里的蓝细菌 */
+function sw69Field(ctx, cx, cy) {
+  SW69_FIELD.chains.forEach(ch => ch.cells.forEach(([x, y], i) => {
+    const big = i === ch.big;
+    circle(ctx, cx + x, cy + y, big ? 24 : 19, { fill: big ? C.goldL : C.greenL, color: C.teal, w: 3 });
+  }));
+  SW69_FIELD.singles.forEach(([x, y]) => { circle(ctx, cx + x, cy + y, 22, { fill: C.greenL, color: C.teal, w: 3 }); });
+}
+/* 酵母菌小图（示意）：椭圆细胞 + 细胞核 + 液泡 + 出芽 */
+function sw69Yeast(ctx, x, y, s, a = 1) {
+  ctx.save(); ctx.globalAlpha *= a;
+  const ell = (cx, cy, rx, ry, f, c, w) => { ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2); ctx.fillStyle = f; ctx.fill(); ctx.strokeStyle = c; ctx.lineWidth = w; ctx.stroke(); };
+  ell(x + s * .62, y - s * .42, s * .3, s * .26, C.brownL, C.brown, 4);
+  ell(x, y, s * .7, s * .55, C.brownL, C.brown, 4);
+  ell(x, y, s * .62, s * .47, C.goldL, C.orange, 3);
+  ell(x - s * .22, y + s * .05, s * .17, s * .17, C.purpleL, C.purple, 3);
+  ell(x + s * .22, y + s * .02, s * .2, s * .16, C.blueL, C.blue, 3);
+  ctx.restore();
+}
+/* 有 / 无 的格子：对勾或叉 + 文字 */
+function sw69YN(ctx, v, x, y, a = 1, size = 30) {
+  if (a <= 0) return;
+  if (v) checkMark(ctx, x - 40, y, 30, { color: C.green, w: 6, alpha: a }); else crossMark(ctx, x - 40, y, 28, { color: C.red, w: 6, alpha: a });
+  txt(ctx, v ? '有' : '无', x + 14, y, { size, bold: true, color: v ? C.green : C.red, alpha: a });
+}
+/* 一行框文字 */
+function sw69Box(ctx, s, x, y, w, col, a = 1, o = {}) {
+  if (a <= 0) return;
+  const h = o.h || 70;
+  rect(ctx, x - w / 2, y - h / 2, w, h, { fill: o.fill || bioLight(col), color: col, w: 4, r: 14, alpha: a });
+  rich(ctx, s, x, y + 1, { size: o.size || 32, bold: true, color: o.tc || C.ink, hl: col, alpha: a });
+}
+
+/* ---------- 沙盒数据 ---------- */
+const SW69_ORGS = {
+  ecoli: { name: '大肠杆菌', prok: true, draw: 'rod', flag: true, wall: true, chl: false, photo: false, grp: '细菌' },
+  lacto: { name: '乳酸菌', prok: true, draw: 'rod', flag: false, wall: true, chl: false, photo: false, grp: '细菌' },
+  strep: { name: '肺炎链球菌', prok: true, draw: 'coccus', flag: false, wall: true, chl: false, photo: false, grp: '细菌' },
+  cyano: { name: '色球蓝细菌', prok: true, draw: 'cyano', flag: false, wall: true, chl: false, photo: true, grp: '蓝细菌' },
+  yeast: { name: '酵母菌', prok: false, draw: 'yeast', wall: true, chl: false, photo: false, grp: '真菌' },
+  leaf: { name: '菠菜叶肉细胞', prok: false, draw: 'plant', wall: true, chl: true, photo: true, grp: '植物' },
+  spiro: { name: '水绵（一种绿藻）', prok: false, draw: 'lower', wall: true, chl: true, photo: true, grp: '植物（藻类）' },
+  cheek: { name: '人口腔上皮细胞', prok: false, draw: 'animal', wall: false, chl: false, photo: false, grp: '动物' },
+};
+function sw69DrawOrg(ctx, key, x, y, common) {
+  const g = SW69_ORGS[key];
+  if (g.draw === 'rod') prkCell(ctx, x - 80, y, { len: 500, h: 190, show: ['wall', 'membrane', 'cytoplasm', 'nucleoid', 'ribosome'].concat(g.flag ? ['flagella'] : []), hl: common ? ['ribosome', 'nucleoid'] : null, t: 0 });
+  else if (g.draw === 'coccus') prkCell(ctx, x, y, { shape: 'coccus', h: 380, hl: common ? ['ribosome', 'nucleoid'] : null });
+  else if (g.draw === 'cyano') prkCyano(ctx, x, y, 230, { hl: common ? ['nucleoid'] : null });
+  else {
+    const kind = g.draw === 'animal' ? 'animal' : g.draw === 'lower' ? 'lower' : 'plant';
+    const show = g.draw === 'yeast' ? ['wall', 'membrane', 'cytoplasm', 'nucleus', 'vacuole', 'mito', 'rer', 'ser', 'golgi', 'ribosome'] : null;
+    const o = { kind, focus: common ? ['membrane', 'cytoplasm', 'ribosome', 'nucleus'] : null };
+    if (show) o.show = show;
+    orgCell(ctx, x, y, 720, 514, o);
+  }
+}
+
+const EPISODE = {
+  id: 'SWG069', title: '原核细胞与真核细胞', subtitle: '细胞的多样性和统一性',
+  subject: '生物学', stage: '高中', grade: '高一·必修1', outline: 'SWG-1.3',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）必修 1「分子与细胞」概念 1.3：各种细胞具有相似的基本结构，但在形态与功能上有所差异；描述原核细胞与真核细胞的最大区别是原核细胞没有由核膜包被的细胞核（摘要，原文措辞待核）',
+  music: { seed: 69 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '湖面上的绿色', dur: 26,
+      caps: [
+        [0.6, 4.6, '夏天，有的湖面会漂起一层绿色的「水华」'],
+        [4.8, 8.8, '取一滴水放到显微镜下，能看到许多小细胞'],
+        [9.0, 13.0, '其中常见的是{蓝细菌}，能进行光合作用'],
+        [13.2, 17.2, '可是，蓝细菌的细胞里找不到{叶绿体}'],
+        [17.4, 21.4, '它和熟悉的植物细胞，到底差在哪里？'],
+        [21.6, 25.4, '今天来认识：{原核细胞}与{真核细胞}'],
+      ],
+      ev: [[1.2, 'bubble', .5], [5, 'pop'], [13.4, 'tick'], [21.8, 'chime']],
+      draw(ctx, u, t) {
+        const lakeA = 1 - seg(t, 17.2, 18.2);
+        if (lakeA > 0) {
+          ctx.save(); ctx.globalAlpha *= lakeA * seg(t, .3, 1.2);
+          rect(ctx, 130, 400, 720, 340, { fill: C.water, color: C.waterEdge, w: 4, r: 40 });
+          const kb = seg(t, 1, 4.4);
+          SW69_BLOOM.forEach(([x, y, r, d]) => { const a = clamp(kb * 1.6 - d * .6); if (a > 0) circle(ctx, x, y, r * a, { fill: C.greenL, color: C.green, w: 3 }); });
+          txt(ctx, '湖面上的「水华」（示意）', 490, 800, { size: 32, bold: true, color: C.green });
+          ctx.restore();
+        }
+        const fv = seg(t, 4.8, 6);
+        if (fv > 0) {
+          ctx.save(); ctx.globalAlpha *= fv;
+          microscopeView(ctx, 1350, 500, 300, c => { rect(c, 1000, 150, 700, 700, { fill: '#FFFFFF', color: null }); sw69Field(c, 1350, 500); });
+          txt(ctx, '显微镜下（示意）', 1350, 860, { size: 30, bold: true, color: C.sub });
+          ctx.restore();
+          if (t < 5.6) curveArrow(ctx, [860, 460], [960, 380], [1050, 440], { color: C.gray, w: 4, alpha: 1 - seg(t, 5, 5.6) });
+        }
+        if (t > 9 && t < 21.6) tag(ctx, '蓝细菌', 1350, 150, { size: 32, color: C.teal, alpha: vis(t, 9, 21.6) });
+        if (t > 13.2) {
+          const a = seg(t, 13.2, 14);
+          ctx.save(); ctx.globalAlpha *= a;
+          chloroplast(ctx, 1780, 260, 150, 70, { detail: false });
+          crossMark(ctx, 1780, 260, 90);
+          ctx.restore();
+          txt(ctx, '叶绿体？', 1780, 350, { size: 30, bold: true, color: C.red, alpha: a });
+        }
+        if (t > 17.4) {
+          const a = seg(t, 17.6, 18.6);
+          plantCell(ctx, 500, 500, 560, 400, { labels: false, alpha: a });
+          txt(ctx, '植物细胞：有叶绿体', 500, 770, { size: 32, bold: true, color: C.green, alpha: a });
+          txt(ctx, '？', 960, 500, { size: 96, bold: true, color: C.orange, alpha: seg(t, 18.6, 19.4) });
+        }
+        if (t > 21.6) {
+          const a = seg(t, 21.6, 22.6);
+          rect(ctx, 560, 96, 800, 96, { fill: '#FFFFFF', color: C.blue, w: 4, r: 18, alpha: a });
+          title(ctx, '原核细胞与真核细胞', 960, 146, { size: 60, color: C.blue, alpha: a });
+        }
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '比一比：两类细胞', dur: 42,
+      caps: [
+        [0.6, 4.8, '左边是人的口腔上皮细胞，右边是大肠杆菌'],
+        [5.0, 9.4, '按同一比例画：上皮细胞宽约 60 微米'],
+        [9.6, 13.6, '大肠杆菌只有约 2 微米长，小得多'],
+        [13.8, 17.6, '把细菌放大，再比较两者的内部结构'],
+        [17.8, 22.4, '口腔上皮细胞：DNA 在{细胞核}里'],
+        [22.6, 27.2, '细胞核由{核膜}包被，界限分明'],
+        [27.4, 31.8, '大肠杆菌：{环状 DNA} 在细胞质的特定区域'],
+        [32.0, 36.4, '没有核膜包被，这个区域叫{拟核}'],
+        [36.6, 41.4, '有无核膜包被的细胞核，是最大的区别'],
+      ],
+      ev: [[1, 'pop'], [9.8, 'tick'], [14, 'whoosh', .6], [32.2, 'ding', .6], [36.8, 'chime']],
+      draw(ctx, u, t) {
+        const zk = seg(t, 14, 17.2);
+        // 按比例阶段
+        const A1 = seg(t, .3, 1.2) * (1 - zk);
+        if (A1 > 0) {
+          animalCell(ctx, 620, 470, SW69_EPI_PX, 420, { labels: false, alpha: A1 });
+          txt(ctx, '人口腔上皮细胞', 620, 230, { size: 32, bold: true, alpha: A1 });
+          const ka = seg(t, 5, 6);
+          if (ka > 0) { arrow(ctx, 370, 720, 870, 720, { both: true, color: C.blue, w: 4, alpha: A1 * ka }); label(ctx, '约 60 微米', 620, 720, { size: 30, color: C.blue, alpha: A1 * ka }); }
+          // 比例尺
+          line(ctx, 1240, 800, 1240 + SW69_BAR_PX, 800, { color: C.ink, w: 5, alpha: A1 });
+          line(ctx, 1240, 788, 1240, 812, { color: C.ink, w: 4, alpha: A1 }); line(ctx, 1240 + SW69_BAR_PX, 788, 1240 + SW69_BAR_PX, 812, { color: C.ink, w: 4, alpha: A1 });
+          txt(ctx, `${SW69_BAR_UM} 微米`, 1240 + SW69_BAR_PX / 2, 846, { size: 28, bold: true, alpha: A1 });
+          txt(ctx, '同一比例尺', 1500, 800, { size: 28, color: C.sub, align: 'left', alpha: A1 });
+        }
+        // 细菌：从实际大小放大
+        const ecoA = seg(t, .3, 1.2);
+        if (zk < 1 && ecoA > 0) {
+          const sc = lerp(SW69_ECO_L / 620, 1, easeIn(zk)), cx = lerp(1350, 1410, zk), cy = lerp(470, 450, zk);
+          ctx.save(); ctx.globalAlpha *= ecoA; ctx.translate(cx, cy); ctx.scale(sc, sc);
+          prkCell(ctx, 0, 0, { len: 620, h: 620 * SW69_ECO_H / SW69_ECO_L });
+          ctx.restore();
+          if (zk < .2) {
+            const a = ecoA * (1 - zk * 5);
+            circle(ctx, 1350, 470, 46, { color: C.orange, w: 4, dash: [10, 8], alpha: a });
+            txt(ctx, '大肠杆菌', 1350, 380, { size: 32, bold: true, alpha: a });
+            if (t > 9.6) txt(ctx, '约 2 微米', 1350, 560, { size: 30, bold: true, color: C.orange, alpha: a * seg(t, 9.6, 10.4) });
+          }
+        }
+        if (zk >= 1 || t > 17.2) {
+          const a = seg(t, 16.6, 17.6);
+          // 左：真核细胞
+          const hlN = t > 17.8 && t < 27.4;
+          const R = orgCell(ctx, 470, 450, 640, 457, { kind: 'animal', show: ['membrane', 'cytoplasm', 'nucleus', 'mito', 'rer', 'golgi', 'ribosome', 'lysosome'], hl: hlN ? 'nucleus' : null, alpha: a });
+          txt(ctx, '真核细胞（人口腔上皮细胞）', 470, 160, { size: 32, bold: true, alpha: a });
+          // 右：原核细胞
+          const hlD = t > 27.4 && t < 36.6;
+          const Pk = prkCell(ctx, 1410, 450, { len: 640, h: 230, hl: hlD ? 'nucleoid' : null, alpha: a });
+          txt(ctx, '原核细胞（大肠杆菌）', 1410, 160, { size: 32, bold: true, alpha: a });
+          note(ctx, '（示意：两图放大倍数不同）');
+          const nc = R.pt(-50, 10), nr = 108 * R.s;
+          if (t > 17.8) sw69Lab(ctx, '细胞核（内有 DNA）', nc[0], nc[1] + nr * .5, 560, 770, { alpha: seg(t, 17.8, 18.6), color: C.purple });
+          if (t > 22.6) sw69Lab(ctx, '核膜', nc[0] - nr * Math.cos(deg(30)), nc[1] - nr * Math.sin(deg(30)), 210, 240, { alpha: seg(t, 22.6, 23.4), color: C.orange, lc: C.orange });
+          if (t > 27.4) sw69Lab(ctx, '环状 DNA', Pk.anchors.nucleoid[0] + 60, Pk.anchors.nucleoid[1] - 40, 1600, 270, { alpha: seg(t, 27.4, 28.2), color: C.purple });
+          if (t > 32) sw69Lab(ctx, '拟核（没有核膜）', 1410, 450 + 230 * .33, 1410, 770, { alpha: seg(t, 32, 32.8), color: C.red, lc: C.red });
+          if (t > 36.6) {
+            const b = seg(t, 36.6, 37.6);
+            rect(ctx, 400, 830, 1120, 72, { fill: '#FFFFFF', color: C.red, w: 4, r: 16, alpha: b });
+            rich(ctx, '最大区别：有无{以核膜为界限的细胞核}', 960, 867, { size: 36, bold: true, hl: C.red, alpha: b });
+          }
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '分类依据', dur: 32,
+      caps: [
+        [0.6, 5.0, '科学家根据细胞内有无以核膜为界限的细胞核'],
+        [5.2, 9.4, '把细胞分为{真核细胞}和{原核细胞}'],
+        [9.6, 13.8, '由真核细胞构成的生物叫{真核生物}'],
+        [14.0, 18.6, '如动物、植物，还有酵母菌、霉菌等真菌'],
+        [18.8, 23.0, '由原核细胞构成的生物叫{原核生物}'],
+        [23.2, 27.6, '主要是各种{细菌}，还有{蓝细菌}'],
+        [27.8, 31.4, '细菌如大肠杆菌、乳酸菌、肺炎链球菌'],
+      ],
+      ev: [[.8, 'pop'], [5.4, 'swish', .6], [9.8, 'tick'], [19, 'tick'], [23.4, 'ding', .5]],
+      draw(ctx, u, t) {
+        const a0 = seg(t, .4, 1.4);
+        rect(ctx, 400, 110, 1120, 84, { fill: C.goldL, color: C.gold, w: 4, r: 16, alpha: a0 });
+        rich(ctx, '依据：细胞内有无{以核膜为界限的细胞核}', 960, 153, { size: 38, bold: true, hl: C.red, alpha: a0 });
+        const ab = seg(t, 5.2, 6.4);
+        if (ab > 0) {
+          arrow(ctx, 860, 200, 560, 270, { color: C.purple, w: 5, alpha: ab }); arrow(ctx, 1060, 200, 1360, 270, { color: C.brown, w: 5, alpha: ab });
+          txt(ctx, '有', 680, 214, { size: 30, bold: true, color: C.purple, alpha: ab }); txt(ctx, '无', 1240, 214, { size: 30, bold: true, color: C.brown, alpha: ab });
+          sw69Box(ctx, '真核细胞', 520, 310, 300, C.purple, ab, { size: 38 });
+          sw69Box(ctx, '原核细胞', 1400, 310, 300, C.brown, ab, { size: 38 });
+        }
+        // 真核一侧
+        const e1 = seg(t, 9.8, 10.8), e2 = seg(t, 14.2, 15.2);
+        if (e1 > 0) {
+          animalCell(ctx, 280, 490, 190, 150, { labels: false, alpha: e1 });
+          plantCell(ctx, 520, 490, 200, 140, { labels: false, alpha: e1 });
+          txt(ctx, '动物细胞', 280, 610, { size: 28, bold: true, alpha: e1 }); txt(ctx, '植物细胞', 520, 610, { size: 28, bold: true, alpha: e1 });
+          rich(ctx, '{真核生物}：动物、植物、真菌等', 520, 720, { size: 32, bold: true, hl: C.purple, alpha: e1 });
+        }
+        if (e2 > 0) {
+          sw69Yeast(ctx, 760, 495, 90, e2);
+          txt(ctx, '酵母菌', 760, 610, { size: 28, bold: true, alpha: e2 });
+          txt(ctx, '（真菌如酵母菌、霉菌）', 520, 780, { size: 30, color: C.sub, alpha: e2 });
+        }
+        // 原核一侧
+        const p1 = seg(t, 19, 20), p2 = seg(t, 23.4, 24.4);
+        if (p1 > 0) rich(ctx, '{原核生物}：细菌、蓝细菌等', 1400, 720, { size: 32, bold: true, hl: C.brown, alpha: p1 });
+        if (p2 > 0) {
+          prkCell(ctx, 1240, 490, { len: 230, h: 84, nRibo: 7, riboR: 5, alpha: p2 });
+          prkCyano(ctx, 1580, 490, 80, { nRibo: 4, alpha: p2 });
+          txt(ctx, '细菌', 1240, 610, { size: 28, bold: true, alpha: p2 }); txt(ctx, '蓝细菌', 1580, 610, { size: 28, bold: true, alpha: p2 });
+        }
+        if (t > 27.8) txt(ctx, '（细菌如大肠杆菌、乳酸菌、肺炎链球菌）', 1400, 780, { size: 30, color: C.sub, alpha: seg(t, 27.8, 28.6) });
+        if (t > .4) schematic(ctx);
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '原核细胞的结构', dur: 32,
+      caps: [
+        [0.6, 4.6, '以细菌为例，看看原核细胞里有什么'],
+        [4.8, 9.2, '最外面是{细胞壁}，紧贴着的是{细胞膜}'],
+        [9.4, 13.8, '膜内是{细胞质}，散布着许多{核糖体}'],
+        [14.0, 18.2, '核糖体是原核细胞{唯一的细胞器}'],
+        [18.4, 22.8, '中央是拟核，有一个{环状 DNA 分子}'],
+        [23.0, 27.0, '原核细胞没有核膜，也没有染色体'],
+        [27.2, 31.4, '有的细菌还长有{鞭毛}，有助于运动'],
+      ],
+      ev: [[1, 'pop'], [5, 'tick'], [9.6, 'tick'], [14.2, 'ding', .5], [18.6, 'tick'], [27.4, 'swish', .5]],
+      draw(ctx, u, t) {
+        const a = seg(t, .4, 1.4);
+        const ths = [5, 7.2, 9.6, 11.6, 18.6, 27.4];
+        const lk = ths.reduce((s, th) => s + seg(t, th, th + .6), 0);
+        const hl = t > 14 && t < 18.4 ? 'ribosome' : t > 18.4 && t < 27 ? 'nucleoid' : null;
+        prkCell(ctx, 800, 470, {
+          len: 820, h: 290, show: ['wall', 'membrane', 'cytoplasm', 'nucleoid', 'ribosome', 'flagella'], flagK: seg(t, 27.4, 29.4), t,
+          labels: ['wall', 'membrane', 'cytoplasm', 'ribosome', 'nucleoid', 'flagella'], labelK: lk, hl, size: 32, labelSp: 300, labelSp2: 330,
+          names: { nucleoid: '拟核（环状 DNA）' }, alpha: a,
+        });
+        if (t > 14) {
+          const b = vis(t, 14, 23);
+          sw69Box(ctx, '核糖体：唯一的细胞器', 1560, 220, 420, C.brown, b, { size: 30 });
+        }
+        if (t > 23) {
+          const b = seg(t, 23, 24);
+          rect(ctx, 1340, 160, 470, 140, { fill: '#FFFFFF', color: C.red, w: 4, r: 16, alpha: b });
+          txt(ctx, '没有核膜', 1575, 205, { size: 32, bold: true, color: C.red, alpha: b });
+          txt(ctx, '没有染色体', 1575, 255, { size: 32, bold: true, color: C.red, alpha: b });
+        }
+        schematic(ctx);
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '蓝细菌为什么能光合作用', dur: 38,
+      caps: [
+        [0.6, 4.6, '再看{蓝细菌}，它也是原核生物'],
+        [4.8, 9.0, '细胞里没有叶绿体'],
+        [9.2, 13.6, '但细胞内含有{藻蓝素}和{叶绿素}'],
+        [13.8, 18.0, '这些光合色素能吸收光能'],
+        [18.2, 22.6, '所以蓝细菌能进行{光合作用}'],
+        [22.8, 27.2, '自己制造有机物，是{自养生物}'],
+        [27.4, 31.8, '绝大多数细菌则是{异养生物}'],
+        [32.0, 37.2, '发菜、念珠蓝细菌、颤蓝细菌都属于蓝细菌'],
+      ],
+      ev: [[1, 'pop'], [5, 'tick'], [9.4, 'chime', .5], [18.4, 'ding', .6], [23, 'tick']],
+      draw(ctx, u, t) {
+        const a = seg(t, .4, 1.4);
+        const order = ['wall', 'membrane', 'cytoplasm', 'ribosome', 'nucleoid', 'pigment'];
+        const tt = { wall: 1.2, membrane: 1.8, cytoplasm: 2.4, ribosome: 3, nucleoid: 3.6, pigment: 9.6 };
+        const lk = order.reduce((s, k) => s + seg(t, tt[k], tt[k] + .6), 0);
+        prkCyano(ctx, 520, 480, 270, { pig: seg(t, 9.2, 11), labels: order, labelK: lk, hl: t > 9.2 && t < 18.2 ? 'pigment' : null, size: 30, alpha: a });
+        txt(ctx, '蓝细菌细胞', 520, 150, { size: 34, bold: true, alpha: a });
+        schematic(ctx);
+        // 右侧推理链
+        if (t > 4.8) {
+          const b = seg(t, 4.8, 5.6);
+          chloroplast(ctx, 1450, 210, 150, 70, { detail: false, alpha: b });
+          crossMark(ctx, 1450, 210, 80, { alpha: b });
+          txt(ctx, '没有叶绿体', 1560, 210, { size: 32, bold: true, color: C.red, align: 'left', alpha: b });
+        }
+        const X = 1600;
+        sw69Box(ctx, '光能', X, 340, 220, C.gold, seg(t, 13.8, 14.6));
+        if (t > 13.8) { arrow(ctx, X, 380, X, 430, { color: C.gold, w: 5, alpha: seg(t, 14.4, 15) }); txt(ctx, '被吸收', X + 30, 405, { size: 28, color: C.gold, align: 'left', bold: true, alpha: seg(t, 14.4, 15) }); }
+        sw69Box(ctx, '{藻蓝素}和{叶绿素}', X, 470, 420, C.green, seg(t, 9.2, 10.2));
+        if (t > 18.2) arrow(ctx, X, 510, X, 560, { color: C.green, w: 5, alpha: seg(t, 18.2, 18.8) });
+        sw69Box(ctx, '光合作用', X, 600, 300, C.green, seg(t, 18.2, 19.2));
+        if (t > 22.8) arrow(ctx, X, 640, X, 690, { color: C.green, w: 5, alpha: seg(t, 22.8, 23.4) });
+        sw69Box(ctx, '制造有机物 → {自养生物}', X, 730, 470, C.blue, seg(t, 22.8, 23.8));
+        if (t > 27.4) rich(ctx, '绝大多数细菌：{异养生物}', X, 830, { size: 30, bold: true, hl: C.orange, alpha: seg(t, 27.4, 28.2) });
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '统一性与多样性', dur: 36,
+      caps: [
+        [0.6, 4.8, '两类细胞差别这么大，有没有相同之处？'],
+        [5.0, 9.0, '都有{细胞膜}和{细胞质}'],
+        [9.2, 13.0, '细胞质中都有{核糖体}'],
+        [13.2, 17.6, '都以 {DNA} 作为遗传物质'],
+        [17.8, 22.2, '这些共同点体现了细胞的{统一性}'],
+        [22.4, 27.0, '形态、大小、结构各不相同，是{多样性}'],
+        [27.2, 31.6, '回顾细胞学说：动植物都由细胞构成'],
+        [31.8, 35.6, '它揭示了动物和植物的{统一性}'],
+      ],
+      ev: [[5.2, 'tick'], [9.4, 'tick'], [13.4, 'tick'], [18, 'ding', .6], [27.4, 'chime', .5]],
+      draw(ctx, u, t) {
+        const a = seg(t, .4, 1.4);
+        const R = orgCell(ctx, 470, 340, 460, 328, { kind: 'animal', show: ['membrane', 'cytoplasm', 'nucleus', 'mito', 'rer', 'golgi', 'ribosome'], alpha: a });
+        txt(ctx, '真核细胞', 470, 135, { size: 32, bold: true, color: C.purple, alpha: a });
+        const Pk = prkCell(ctx, 1430, 340, { len: 560, h: 200, alpha: a });
+        txt(ctx, '原核细胞', 1430, 135, { size: 32, bold: true, color: C.brown, alpha: a });
+        const nc = R.pt(-50, 10);
+        const E = [R.A.membrane, R.A.cytoplasm, R.A.ribosome, nc], P = [Pk.anchors.membrane, Pk.anchors.cytoplasm, Pk.anchors.ribosome, [1430, 330]];
+        const at = [5.2, 6.6, 9.4, 13.4];
+        const off = [[-34, -34], [-30, 30], [-60, 30], [0, 0]], offP = [[0, -40], [0, 0], [-50, -6], [0, 0]];
+        at.forEach((th, i) => {
+          const b = seg(t, th, th + .6);
+          sw69Badge(ctx, i + 1, E[i][0] + off[i][0], E[i][1] + off[i][1], b);
+          sw69Badge(ctx, i + 1, P[i][0] + offP[i][0], P[i][1] + offP[i][1], b);
+        });
+        // 共同点卡片
+        const c1 = seg(t, 5, 6);
+        if (c1 > 0) {
+          card(ctx, 130, 580, 820, 230, { title: '共同点', titleFill: C.greenL, alpha: c1 });
+          const items = ['细胞膜', '细胞质', '核糖体', 'DNA 是遗传物质'];
+          items.forEach((s, i) => {
+            const b = seg(t, at[i], at[i] + .6) * c1; if (b <= 0) return;
+            const x = 190 + (i % 2) * 380, y = 680 + Math.floor(i / 2) * 76;
+            sw69Badge(ctx, i + 1, x, y, b);
+            txt(ctx, s, x + 40, y, { size: 32, bold: true, align: 'left', alpha: b });
+          });
+          if (t > 17.8) tag(ctx, '统一性', 820, 608, { size: 30, color: C.green, alpha: seg(t, 17.8, 18.6) });
+        }
+        const c2 = seg(t, 22.4, 23.4);
+        if (c2 > 0) {
+          card(ctx, 1000, 580, 790, 230, { title: '不同点', titleFill: C.orangeL, alpha: c2 });
+          lines(ctx, ['有无核膜包被的细胞核', '真核细胞有多种细胞器', '形态、大小各不相同'], 1040, 668, { size: 30, lh: 48, align: 'left', alpha: c2 });
+          tag(ctx, '多样性', 1660, 608, { size: 30, color: C.orange, alpha: c2 });
+        }
+        if (t > 27.2) {
+          const b = seg(t, 27.2, 28.2);
+          rect(ctx, 260, 832, 1400, 66, { fill: C.blueL, color: C.blue, w: 4, r: 16, alpha: b });
+          rich(ctx, '细胞学说：动植物都由细胞构成 → 揭示了{动物和植物的统一性}', 960, 866, { size: 32, bold: true, hl: C.blue, alpha: b });
+        }
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '练一练', dur: 36,
+      caps: [
+        [0.6, 4.6, '练一练：四种细胞的观察记录如下'],
+        [4.8, 9.0, '哪些是原核细胞？只看一列就够了'],
+        [9.2, 13.6, '看{有无核膜}：甲和丁没有核膜'],
+        [13.8, 18.2, '甲、丁是原核细胞；乙、丙是真核细胞'],
+        [18.4, 22.4, '细胞壁不能作依据：甲、乙、丁都有'],
+        [22.6, 26.8, '哪些细胞能进行光合作用？'],
+        [27.0, 31.4, '乙有叶绿体；甲没有，但含叶绿素'],
+        [31.6, 35.6, '甲可能是蓝细菌，乙可能是叶肉细胞'],
+      ],
+      ev: [[.8, 'pop'], [9.4, 'tick'], [14, 'ding', .6], [18.6, 'tick'], [27.2, 'tick'], [31.8, 'chime', .5]],
+      draw(ctx, u, t) {
+        const cols = [{ k: 'n', s: '细胞', w: 150 }, { k: 'nm', s: '核膜', w: 220 }, { k: 'wall', s: '细胞壁', w: 220 }, { k: 'chl', s: '叶绿体', w: 220 }, { k: 'pig', s: '叶绿素', w: 220 }, { k: 'res', s: '判断', w: 400 }];
+        const X0 = 270, Y0 = 150, RH = 96;
+        const xs = []; let acc = X0; cols.forEach(c => { xs.push(acc + c.w / 2); acc += c.w; });
+        const TW = acc - X0;
+        const a = seg(t, .4, 1.4);
+        // 列突出
+        const hlCol = t > 9.2 && t < 18.4 ? 1 : t > 18.4 && t < 22.6 ? 2 : t > 27 && t < 35.8 ? [3, 4] : null;
+        [].concat(hlCol == null ? [] : hlCol).forEach(ci => {
+          let x = X0; for (let j = 0; j < ci; j++) x += cols[j].w;
+          rect(ctx, x, Y0, cols[ci].w, RH * 5, { fill: ci === 2 ? C.grayL : C.goldL, color: null, alpha: a });
+        });
+        ctx.save(); ctx.globalAlpha *= a;
+        rect(ctx, X0, Y0, TW, RH, { fill: C.grayL, color: null });
+        cols.forEach((c, i) => txt(ctx, c.s, xs[i], Y0 + RH / 2, { size: 32, bold: true }));
+        for (let r = 0; r <= 5; r++) line(ctx, X0, Y0 + r * RH, X0 + TW, Y0 + r * RH, { color: C.gray, w: r === 0 || r === 5 ? 4 : 2 });
+        let x = X0; for (let i = 0; i <= cols.length; i++) { line(ctx, x, Y0, x, Y0 + 5 * RH, { color: C.gray, w: i === 0 || i === cols.length ? 4 : 2 }); if (i < cols.length) x += cols[i].w; }
+        ctx.restore();
+        SW69_REC.forEach((r, i) => {
+          const y = Y0 + (i + 1.5) * RH, b = a * seg(t, 1 + i * .5, 1.6 + i * .5);
+          txt(ctx, r.n, xs[0], y, { size: 36, bold: true, alpha: b });
+          sw69YN(ctx, r.nm, xs[1], y, b); sw69YN(ctx, r.wall, xs[2], y, b); sw69YN(ctx, r.chl, xs[3], y, b); sw69YN(ctx, r.pig, xs[4], y, b);
+          const k1 = seg(t, 13.8 + i * .3, 14.4 + i * .3);
+          if (k1 > 0) txt(ctx, r.prok ? '原核细胞' : '真核细胞', xs[5] - 60, y, { size: 32, bold: true, color: r.prok ? C.brown : C.purple, alpha: k1 });
+          const k2 = seg(t, 27.4 + i * .3, 28 + i * .3);
+          if (k2 > 0 && r.photo) tag(ctx, '光合', xs[5] + 120, y, { size: 28, color: C.green, alpha: k2 });
+        });
+        if (t > 9.2 && t < 18.4) { const b = vis(t, 9.2, 18.4); SW69_REC.forEach((r, i) => { if (r.prok) hlBox(ctx, X0 + cols[0].w + 10, Y0 + (i + 1) * RH + 8, cols[1].w - 20, RH - 16, { color: C.red, alpha: b }); }); }
+        if (t > 18.4 && t < 22.6) txt(ctx, '原核细胞和真核细胞都可能有细胞壁', 960, 700, { size: 32, bold: true, color: C.sub, alpha: vis(t, 18.4, 22.6) });
+        if (t > 31.6) {
+          const b = seg(t, 31.6, 32.6);
+          rich(ctx, '甲：可能是{蓝细菌}　　乙：可能是{植物叶肉细胞}　　丁：可能是{细菌}', 960, 740, { size: 32, bold: true, hl: C.blue, alpha: b });
+        }
+        if (!SW69_REC_OK) txt(ctx, '数据自检未通过', 960, 820, { size: 40, color: C.red });
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 31,
+      caps: [
+        [0.6, 5.0, '错误一：酵母菌、霉菌带「菌」字，是细菌'],
+        [5.2, 9.8, '纠正：它们是{真菌}，有核膜包被的细胞核'],
+        [10.0, 14.6, '错误二：能进行光合作用，就一定有叶绿体'],
+        [14.8, 19.6, '纠正：蓝细菌没有叶绿体，也能光合作用'],
+        [19.8, 24.6, '错误三：原核细胞没有细胞核，就没有 DNA'],
+        [24.8, 29.8, '纠正：它有{环状 DNA}，位于拟核'],
+      ],
+      ev: [[1, 'thud', .5], [5.4, 'ding', .5], [10.2, 'thud', .5], [15, 'ding', .5], [20, 'thud', .5], [25, 'ding', .5]],
+      draw(ctx, u, t) {
+        const rows = [
+          { w: '酵母菌、霉菌是细菌', r: '它们是真菌，属于真核生物', t0: .6, t1: 5.2 },
+          { w: '能光合作用 → 一定有叶绿体', r: '蓝细菌无叶绿体，靠藻蓝素和叶绿素', t0: 10, t1: 14.8 },
+          { w: '没有细胞核 → 没有 DNA', r: '有环状 DNA，位于拟核', t0: 19.8, t1: 24.8 },
+        ];
+        rows.forEach((R, i) => {
+          const y = 230 + i * 230, a = seg(t, R.t0, R.t0 + .8), b = seg(t, R.t1, R.t1 + .8);
+          if (a > 0) {
+            rect(ctx, 100, y - 70, 760, 140, { fill: C.redL, color: C.red, w: 4, r: 18, alpha: a });
+            crossMark(ctx, 160, y, 50, { alpha: a });
+            txt(ctx, R.w, 210, y, { size: 34, bold: true, align: 'left', alpha: a });
+          }
+          if (b > 0) {
+            arrow(ctx, 880, y, 960, y, { color: C.gray, w: 5, alpha: b });
+            rect(ctx, 980, y - 70, 840, 140, { fill: C.greenL, color: C.green, w: 4, r: 18, alpha: b });
+            checkMark(ctx, 1040, y, 50, { alpha: b });
+            txt(ctx, R.r, 1090, y, { size: 34, bold: true, align: 'left', alpha: b });
+          }
+        });
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 20,
+      caps: [
+        [0.6, 5.0, '分类依据：有无以核膜为界限的细胞核'],
+        [5.2, 9.6, '原核细胞有拟核，只有核糖体一种细胞器'],
+        [9.8, 14.2, '蓝细菌含藻蓝素和叶绿素，能光合作用'],
+        [14.4, 19.2, '各种细胞既有多样性，又有统一性'],
+      ],
+      ev: [[.8, 'pop'], [5.4, 'tick'], [10, 'tick'], [14.6, 'success', .6]],
+      draw(ctx, u, t) {
+        const a = seg(t, .3, 1.2);
+        title(ctx, '小结', 960, 140, { size: 60, color: C.blue, alpha: a });
+        const L = [
+          ['分类依据：有无{以核膜为界限的细胞核}', C.red, .6],
+          ['原核细胞：{拟核}（环状 DNA），只有{核糖体}一种细胞器', C.brown, 5.2],
+          ['蓝细菌：含{藻蓝素}和{叶绿素}，能光合作用，自养', C.green, 9.8],
+          ['细胞既有{多样性}，又有{统一性}', C.blue, 14.4],
+        ];
+        L.forEach(([s, col, th], i) => {
+          const b = seg(t, th, th + .8); if (b <= 0) return;
+          const y = 280 + i * 140;
+          rect(ctx, 240, y - 52, 1440, 104, { fill: '#FFFFFF', color: col, w: 4, r: 18, alpha: b });
+          sw69Badge(ctx, i + 1, 300, y, b, col);
+          rich(ctx, s, 350, y, { size: 36, bold: true, align: 'left', hl: col, alpha: b });
+        });
+      },
+    },
+  ],
+  sandbox: {
+    title: '细胞分类台', hint: '选一种生物的细胞，先自己判断是原核细胞还是真核细胞，再打开「显示判断」核对；「突出共有结构」可看两类细胞的共同点',
+    controls: [
+      { key: 'org', label: '细胞', type: 'select', options: Object.keys(SW69_ORGS).map(k => [k, SW69_ORGS[k].name]), value: 'ecoli' },
+      { key: 'ans', label: '显示判断', type: 'toggle', value: false },
+      { key: 'common', label: '突出共有结构', type: 'toggle', value: false },
+    ],
+    buttons: [
+      { label: '下一个', action(P, S) { const ks = Object.keys(SW69_ORGS); P.org = ks[(ks.indexOf(P.org) + 1) % ks.length]; P.ans = false; return S; } },
+    ],
+    init(P) { return {}; },
+    update(P, S, dt) { return S; },
+    draw(ctx, P, S) {
+      const g = SW69_ORGS[P.org] || SW69_ORGS.ecoli;
+      txt(ctx, g.name + '（示意）', 520, 150, { size: 36, bold: true });
+      sw69DrawOrg(ctx, P.org in SW69_ORGS ? P.org : 'ecoli', 520, 500, P.common);
+      // 右侧特征表
+      const X0 = 1020, Y0 = 150, RH = 74, W1 = 400, W2 = 420;
+      const rowsF = [
+        ['以核膜为界限的细胞核', !g.prok], ['细胞膜', true], ['细胞壁', g.wall], ['核糖体', true], ['叶绿体', g.chl], ['能进行光合作用', g.photo],
+      ];
+      rect(ctx, X0, Y0, W1 + W2, RH, { fill: C.grayL, color: null });
+      txt(ctx, '结构 / 特点', X0 + W1 / 2, Y0 + RH / 2, { size: 30, bold: true }); txt(ctx, '有无', X0 + W1 + W2 / 2, Y0 + RH / 2, { size: 30, bold: true });
+      rowsF.forEach(([s, v], i) => {
+        const y = Y0 + (i + 1.5) * RH, hide = i === 0 && !P.ans;
+        const shared = P.common && (s === '细胞膜' || s === '核糖体');
+        if (i === 0) rect(ctx, X0, Y0 + RH, W1 + W2, RH, { fill: C.goldL, color: null });
+        txt(ctx, s, X0 + W1 / 2, y, { size: 30, bold: shared || i === 0, color: shared ? C.green : C.ink });
+        if (hide) txt(ctx, '？', X0 + W1 + W2 / 2, y, { size: 36, bold: true, color: C.orange });
+        else sw69YN(ctx, v, X0 + W1 + W2 / 2, y);
+      });
+      const yD = Y0 + 7.5 * RH;
+      txt(ctx, '遗传物质', X0 + W1 / 2, yD, { size: 30, bold: P.common, color: P.common ? C.green : C.ink });
+      txt(ctx, 'DNA', X0 + W1 + W2 / 2, yD, { size: 32, bold: true, color: C.purple });
+      for (let r = 0; r <= 8; r++) line(ctx, X0, Y0 + r * RH, X0 + W1 + W2, Y0 + r * RH, { color: C.gray, w: r === 0 || r === 8 ? 4 : 2 });
+      [0, W1, W1 + W2].forEach((dx, i) => line(ctx, X0 + dx, Y0, X0 + dx, Y0 + 8 * RH, { color: C.gray, w: i === 1 ? 2 : 4 }));
+      const yR = Y0 + 8 * RH + 70;
+      if (P.ans) {
+        rect(ctx, X0, yR - 40, W1 + W2, 80, { fill: '#FFFFFF', color: g.prok ? C.brown : C.purple, w: 4, r: 16 });
+        rich(ctx, g.prok ? `{原核细胞} → 原核生物（${g.grp}）` : `{真核细胞} → 真核生物（${g.grp}）`, X0 + (W1 + W2) / 2, yR, { size: 32, bold: true, hl: g.prok ? C.brown : C.purple });
+      } else txt(ctx, '先判断，再打开「显示判断」', X0 + (W1 + W2) / 2, yR, { size: 30, color: C.sub });
+      if (P.common) txt(ctx, g.prok ? '红圈：核糖体、拟核（DNA）' : '未压淡：细胞膜、细胞质、核糖体、细胞核（DNA）', 520, 860, { size: 28, bold: true, color: C.sub });
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>细胞学说的建立 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG127 细胞学说的建立过程及意义（高中生物学 · 必修 1《分子与细胞》第 1 章第 1 节）
+ * 结构：一句熟悉的话（衔接初中）→ 看见细胞（胡克、列文虎克）→ 施莱登和施旺建立学说（引出不完全归纳）
+ *       → 魏尔肖的补充 → 学说三要点（逐条出现）→ 意义 → 不完全归纳法（原创例子与例外）→ 常见错误 → 小结（时间线）
+ * 衔接：初中 SWC011（植物细胞与动物细胞）已知「动植物都由细胞构成」；生命系统的结构层次留给 SWG-1.2；
+ *       原核细胞与真核细胞见 SWG069。
+ * 画法：人物不画肖像，用书卷（k143Scroll）和时间轴卡片（90-SWG127.js swg127Timeline）；年份按通行说法（旁白稿标待核）。
+ * 数字：沙盒的样本表为原创，支持数 / 反例数由表算出并在载入时自检。 */
+
+/* ---------- 预计算 ---------- */
+// 时间轴节点（小结、沙盒以外共用）
+const SW127_NODES = [
+  { year: 1543, name: '解剖·器官', sub: '16 世纪', color: 'gray', side: 1 },
+  { year: 1665, name: '胡克', color: 'brown', side: -1, lx: 760 },
+  { year: 1674, name: '列文虎克', sub: '17 世纪 70 年代', color: 'teal', side: 1, lx: 900 },
+  { year: 1838, name: '施莱登', color: 'green', side: -1, lx: 1400 },
+  { year: 1839, name: '施旺', color: 'orange', side: 1, lx: 1500 },
+  { year: 1858, name: '魏尔肖', color: 'purple', side: -1, lx: 1660 },
+];
+const SW127_SPAN = 1858 - 1665; // 193 年 → 「近 200 年」
+
+// 沙盒：三个待检验的结论与原创样本表（ok = 这个样本是否符合结论）
+const SW127_CLAIMS = {
+  cell: {
+    text: '动植物都由细胞构成',
+    items: [['洋葱表皮', 1], ['叶肉', 1], ['根尖', 1], ['茎', 1], ['花瓣', 1], ['口腔上皮', 1], ['肌肉', 1], ['神经', 1], ['骨组织', 1], ['皮肤', 1]],
+  },
+  nuc: {
+    text: '动物细胞都有细胞核',
+    items: [['口腔上皮细胞', 1], ['肌肉细胞', 1], ['神经细胞', 1], ['肝细胞', 1], ['小肠上皮细胞', 1], ['蛙的红细胞', 1], ['鸡的红细胞', 1], ['白细胞', 1], ['人成熟红细胞', 0], ['皮肤细胞', 1]],
+  },
+  chl: {
+    text: '植物细胞都有叶绿体',
+    items: [['菠菜叶肉', 1], ['黑藻叶片', 1], ['保卫细胞', 1], ['青菜叶肉', 1], ['苔藓叶片', 1], ['洋葱内表皮', 0], ['洋葱外表皮', 0], ['根尖分生区', 0], ['根毛细胞', 0], ['马铃薯块茎', 0]],
+  },
+};
+const SW127_BAD = Object.fromEntries(Object.entries(SW127_CLAIMS).map(([k, v]) => [k, v.items.filter(it => !it[1]).length]));
+const SW127_OK = SW127_BAD.cell === 0 && SW127_BAD.nuc === 1 && SW127_BAD.chl === 5;
+function sw127Order(n, seed) { // 确定性洗牌：观察顺序
+  const r = rng(seed), a = [...Array(n).keys()];
+  for (let i = n - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+
+/* ---------- 本集小部件 ---------- */
+// 组织小样（显微镜下，示意）：矩形框 + 标签
+function sw127Thumb(ctx, x, y, w, h, kind, o = {}) {
+  const a = o.alpha == null ? 1 : o.alpha; if (a <= 0) return;
+  ctx.save(); ctx.globalAlpha *= a;
+  rect(ctx, x - w / 2, y - h / 2, w, h, { fill: '#FFFFFF', color: null });
+  ctx.save(); ctx.beginPath(); ctx.rect(x - w / 2, y - h / 2, w, h); ctx.clip();
+  const X = x - w / 2, Y = y - h / 2;
+  if (kind === 'onion') swcOnionEpidermis(ctx, X, Y, w, h, { cell: 120, stain: 0.6, seed: 4 });
+  else if (kind === 'leaf') k139LeafEpi(ctx, X, Y, w, h, { cell: 95, seed: 6 });
+  else if (kind === 'cheek') swcCheekCells(ctx, X, Y, w, h, { n: 4, size: 95, stain: 0.8, seed: 3 });
+  else if (kind === 'muscle') k139MuscleField(ctx, X, Y, w, h, { cell: 190, seed: 2 });
+  else if (kind === 'nerve') k139NerveField(ctx, X, Y, w, h, { cell: 170, seed: 4 });
+  ctx.restore();
+  rect(ctx, x - w / 2, y - h / 2, w, h, { color: o.color || C.ink, w: 4, r: 6 });
+  if (o.label) txt(ctx, o.label, x, y + h / 2 + 30, { size: 30, bold: true, color: C.ink });
+  if (o.check) checkMark(ctx, x + w / 2 - 6, y - h / 2 + 6, 46, { k: o.check, w: 8 });
+  ctx.restore();
+}
+// 没观察过的样本：虚线框 + 问号
+function sw127Unknown(ctx, x, y, w, h, o = {}) {
+  const a = o.alpha == null ? 1 : o.alpha; if (a <= 0) return;
+  rect(ctx, x - w / 2, y - h / 2, w, h, { color: C.gray, w: 3, dash: [10, 8], r: 6, alpha: a });
+  txt(ctx, '?', x, y, { size: 52, bold: true, color: C.gray, alpha: a });
+}
+// 编号圆
+function sw127Num(ctx, n, x, y, col, a = 1) {
+  circle(ctx, x, y, 24, { fill: col, color: null, alpha: a });
+  txt(ctx, String(n), x, y + 1, { size: 30, bold: true, color: '#FFFFFF', alpha: a });
+}
+// 一组动物细胞（示意），i 号可高亮
+function sw127CellSheet(ctx, cx, cy, o = {}) {
+  const r = 50, cols = 4, rows = 3, hl = o.hl;
+  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+    const x = cx + (i - (cols - 1) / 2) * 2.05 * r + (j % 2 ? r * 0.5 : -r * 0.5), y = cy + (j - 1) * 1.8 * r;
+    const on = hl === j * cols + i;
+    circle(ctx, x, y, r, { fill: on ? C.orangeL : C.pinkL, color: on ? C.orange : C.pink, w: on ? 6 : 4 });
+    circle(ctx, x, y, r * 0.3, { fill: C.purpleL, color: C.purple, w: 3 });
+  }
+}
+
+const EPISODE = {
+  id: 'SWG127', title: '细胞学说的建立', subtitle: '建立过程及意义',
+  subject: '生物学', stage: '高中', grade: '高一·必修1', outline: 'SWG-1.1',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）必修 1「分子与细胞」概念 1：细胞是生物体结构与生命活动的基本单位；说出细胞学说的建立过程及其意义（摘要，原文措辞待核）',
+  music: { seed: 127 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '一句熟悉的话', dur: 20,
+      caps: [
+        [0.6, 4.6, '初中就学过：动植物都是由{细胞}构成的'],
+        [4.8, 8.6, '这句话，今天听来很平常'],
+        [8.8, 13.2, '可人们得出它，用了{近 200 年}'],
+        [13.4, 19.4, '今天来看：{细胞学说}是怎样建立的'],
+      ],
+      ev: [[0.8, 'pop'], [9, 'whoosh', .6], [13.6, 'chime']],
+      draw(ctx, u, t) {
+        const a1 = seg(t, .4, 1.4);
+        tag(ctx, '动植物都是由细胞构成的', 960, 150, { size: 40, color: C.blue, alpha: a1 });
+        plantCell(ctx, 620, 400, 330, 236, { labels: false, alpha: seg(t, .8, 1.8) });
+        animalCell(ctx, 1300, 400, 300, 236, { labels: false, alpha: seg(t, 1.2, 2.2) });
+        txt(ctx, '植物细胞', 620, 560, { size: 32, bold: true, color: C.green, alpha: seg(t, 1.4, 2.2) });
+        txt(ctx, '动物细胞', 1300, 560, { size: 32, bold: true, color: C.red, alpha: seg(t, 1.6, 2.4) });
+        note(ctx, '（示意）');
+        if (t > 8.8) {
+          const ak = seg(t, 8.8, 10.4);
+          const tl = swg127Timeline(ctx, 720, { x0: 360, x1: 1560, y0: 1650, y1: 1870, step: 50, axisK: ak });
+          const k2 = seg(t, 10.4, 11.6);
+          if (k2 > 0) {
+            const xa = tl.X(1665), xb = tl.X(1858);
+            [[xa, 'brown'], [xb, 'purple']].forEach(([x, c]) => circle(ctx, x, 720, 12, { fill: C[c], color: '#FFFFFF', w: 3, alpha: k2 }));
+            poly(ctx, [[xa, 690], [xa, 660], [xb, 660], [xb, 690]], { color: C.orange, w: 5, alpha: k2 });
+            label(ctx, '近 200 年', (xa + xb) / 2, 640, { size: 36, bold: true, color: C.orange, alpha: k2 });
+            txt(ctx, '1665', xa, 800, { size: 30, bold: true, color: C.brown, alpha: k2 });
+            txt(ctx, '1858', xb, 800, { size: 30, bold: true, color: C.purple, alpha: k2 });
+          }
+        }
+        if (t > 13.4) title(ctx, '细胞学说是怎样建立的？', 960, 868, { size: 56, color: C.blue, alpha: seg(t, 13.4, 14.4) });
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '看见细胞', dur: 42,
+      caps: [
+        [0.6, 4.6, '16 世纪，人们靠解剖认识了人体{器官}'],
+        [4.8, 8.6, '更小的结构，肉眼就看不见了'],
+        [8.8, 13.2, '1665 年，{胡克}用自制的显微镜'],
+        [13.4, 17.6, '观察软木薄片，看到许多{小室}'],
+        [17.8, 22.0, '他把它们命名为 cell，就是{细胞}'],
+        [22.2, 26.8, '其实他看到的是{死细胞}留下的细胞壁'],
+        [27.0, 31.4, '后来，{列文虎克}用自制的显微镜'],
+        [31.6, 36.2, '看到了细菌、红细胞等{活细胞}'],
+        [36.4, 41.4, '不过这时，细胞只是被「看见」了'],
+      ],
+      ev: [[9, 'pop'], [13.6, 'tick'], [18, 'ding'], [27.2, 'pop'], [31.8, 'bubble', .5]],
+      draw(ctx, u, t) {
+        // A：器官水平
+        if (t < 8.8) {
+          const a = vis(t, .3, 8.8);
+          person(ctx, 520, 760, { h: 420, color: C.blue, pose: 'stand', alpha: a });
+          tag(ctx, '解剖：看得见的器官', 520, 230, { size: 34, color: C.blue, alpha: a * seg(t, .8, 1.6) });
+          if (t > 4.8) {
+            const a2 = a * seg(t, 4.8, 5.6);
+            microscopeView(ctx, 1260, 480, 240, () => {
+              txt(ctx, '?', 1260, 480, { size: 120, bold: true, color: C.gray });
+            }, { alpha: a2 });
+            txt(ctx, '更小的结构？', 1260, 790, { size: 36, bold: true, color: C.sub, alpha: a2 });
+          }
+          return;
+        }
+        // B：胡克
+        const phB = t < 27, aB = phB ? vis(t, 8.8, 27) : 0;
+        const aC = t >= 26.8 ? seg(t, 27, 27.6) : 0;
+        const VX = 1220, VY = 470, VR = 300;
+        if (aB > 0) {
+          k143Scroll(ctx, 420, 430, { w: 280, h: 260, name: '胡克', year: '1665 年', book: '《显微图谱》', color: 'brown', k: seg(t, 8.8, 10.2), alpha: aB });
+          // 软木薄片
+          if (t > 13.4) {
+            const a = aB * seg(t, 13.4, 14.2);
+            rect(ctx, 300, 690, 240, 46, { fill: C.brownL, color: C.brown, w: 4, alpha: a });
+            txt(ctx, '软木薄片', 420, 780, { size: 30, bold: true, color: C.brown, alpha: a });
+            ctx.save(); ctx.globalAlpha *= a; curveArrow(ctx, [560, 700], [760, 690], [VX - VR - 30, VR * 0.3 + VY]); ctx.restore();
+          }
+          microscopeView(ctx, VX, VY, VR, () => {
+            if (t > 13.4) swg127CorkField(ctx, VX, VY, 2 * VR, 2 * VR, { cell: 92, k: seg(t, 13.6, 16) });
+          }, { alpha: aB });
+          if (t > 17.8) {
+            const a = aB * seg(t, 17.8, 18.6);
+            label(ctx, 'cell = 小室 → 细胞', VX, VY + VR + 56, { size: 34, bold: true, color: C.brown, alpha: a });
+          }
+          if (t > 22.2) {
+            const a = aB * seg(t, 22.2, 23);
+            leaderLabel(ctx, '空的小室，只剩细胞壁', VX + 168, VY - 132, 1560, 150, { size: 30, bold: true, color: C.brown, alpha: a });
+            tag(ctx, '死细胞', 1700, 760, { size: 34, color: C.red, alpha: a });
+          }
+        }
+        // C：列文虎克
+        if (aC > 0) {
+          k143Scroll(ctx, 420, 430, { w: 280, h: 260, name: '列文虎克', year: '17 世纪 70 年代', color: 'teal', k: seg(t, 27, 28.4), alpha: aC });
+          microscopeView(ctx, VX, VY, VR, () => {
+            swg127LiveField(ctx, VX, VY, VR, { t: t - 27, nB: 10, nR: 6 });
+          }, { alpha: aC });
+          if (t > 31.6) {
+            const a = seg(t, 31.6, 32.4);
+            txt(ctx, '杆状：细菌', 1700, 330, { size: 30, bold: true, color: C.purple, alpha: a });
+            txt(ctx, '圆盘：红细胞', 1700, 400, { size: 30, bold: true, color: C.red, alpha: a });
+            tag(ctx, '活细胞', 1700, 760, { size: 34, color: C.green, alpha: a });
+          }
+          if (t > 36.4) {
+            const a = seg(t, 36.4, 37.2);
+            label(ctx, '看见了细胞 ≠ 建立了学说', 420, 780, { size: 34, bold: true, color: C.orange, border: C.orange, alpha: a });
+          }
+        }
+        note(ctx, '（示意）');
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '施莱登和施旺', dur: 38,
+      caps: [
+        [0.6, 4.6, '1838 年，{施莱登}研究了许多植物'],
+        [4.8, 9.0, '发现植物体都由细胞构成'],
+        [9.2, 13.4, '1839 年，{施旺}研究了许多动物'],
+        [13.6, 17.8, '发现动物体也由细胞构成'],
+        [18.0, 22.4, '两人的结论合起来，建立了{细胞学说}'],
+        [22.6, 27.0, '注意：他们并没有看遍所有动植物'],
+        [27.2, 32.0, '由一部分推出全体，用的是{不完全归纳法}'],
+        [32.2, 37.4, '这种方法，后面还要细说'],
+      ],
+      ev: [[0.8, 'pop'], [5, 'tick'], [9.4, 'pop'], [13.8, 'tick'], [18.2, 'chime'], [27.4, 'ding']],
+      draw(ctx, u, t) {
+        const side = (dx, name, year, col, kinds, labels, t0, t1, concl) => {
+          const a = seg(t, t0, t0 + .8);
+          if (a <= 0) return;
+          k143Scroll(ctx, 200 + dx, 250, { w: 210, h: 190, name, year, color: col, size: 40, k: seg(t, t0, t0 + 1.2) });
+          kinds.forEach((kd, i) => {
+            const x = 500 + i * 270 + dx;
+            sw127Thumb(ctx, x, 250, 240, 160, kd, { label: labels[i], alpha: seg(t, t0 + .8 + i * .5, t0 + 1.6 + i * .5), check: seg(t, t1, t1 + .6) });
+          });
+          txt(ctx, concl, 500 + 135 + dx, 420, { size: 34, bold: true, color: C[col], alpha: seg(t, t1, t1 + .8) });
+        };
+        side(0, '施莱登', '1838 年', 'green', ['onion', 'leaf'], ['洋葱表皮', '叶表皮'], .6, 4.8, '植物体由细胞构成');
+        side(960, '施旺', '1839 年', 'orange', ['cheek', 'muscle'], ['口腔上皮', '肌肉'], 9.2, 13.6, '动物体由细胞构成');
+        if (t > 18) {
+          const k = seg(t, 18, 19.2);
+          arrow(ctx, 635, 450, lerp(635, 860, k), lerp(450, 560, k), { color: C.green, w: 5 });
+          arrow(ctx, 1595, 450, lerp(1595, 1060, k), lerp(450, 560, k), { color: C.orange, w: 5 });
+          const a = seg(t, 19, 20);
+          tag(ctx, '细胞学说', 960, 600, { size: 40, color: C.blue, alpha: a });
+          txt(ctx, '动植物都由细胞构成', 960, 680, { size: 36, bold: true, color: C.ink, alpha: a });
+        }
+        if (t > 22.6) {
+          for (let i = 0; i < 3; i++) {
+            sw127Unknown(ctx, 230 + i * 190, 800, 160, 100, { alpha: stagger(t, 22.8, i, .3, .5) });
+            sw127Unknown(ctx, 1310 + i * 190, 800, 160, 100, { alpha: stagger(t, 23.4, i, .3, .5) });
+          }
+          txt(ctx, '没观察过的植物……', 420, 880, { size: 28, color: C.sub, alpha: seg(t, 24, 24.8) });
+          txt(ctx, '没观察过的动物……', 1500, 880, { size: 28, color: C.sub, alpha: seg(t, 24, 24.8) });
+        }
+        if (t > 27.2) {
+          const a = seg(t, 27.2, 28);
+          tag(ctx, '不完全归纳法', 960, 800, { size: 36, color: C.purple, alpha: a });
+        }
+        note(ctx, '（示意）');
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '魏尔肖的补充', dur: 30,
+      caps: [
+        [0.6, 4.6, '新的细胞，是从哪里来的？'],
+        [4.8, 9.4, '当时，人们对这个问题还{认识不清}'],
+        [9.6, 14.0, '1858 年，{魏尔肖}总结出'],
+        [14.2, 18.8, '{细胞通过分裂产生新细胞}'],
+        [19.0, 23.6, '一个变两个，两个变四个……'],
+        [23.8, 29.4, '细胞学说由此得到{修正和补充}'],
+      ],
+      ev: [[0.8, 'pop'], [9.8, 'pop'], [14.4, 'ding'], [16.8, 'swish', .5], [20.6, 'swish', .5], [24, 'chime']],
+      draw(ctx, u, t) {
+        k143Scroll(ctx, 360, 470, { w: 280, h: 240, name: '魏尔肖', year: '1858 年', color: 'purple', k: seg(t, 9.6, 11), alpha: seg(t, 9.6, 10) });
+        const QX = 1180;
+        if (t < 14.2) {
+          const a = vis(t, .4, 14.2);
+          title(ctx, '新细胞从哪里来？', QX, 200, { size: 56, color: C.ink, alpha: a });
+          if (t > 4.8) tag(ctx, '当时认识不清', QX, 300, { size: 34, color: C.gray, alpha: a * seg(t, 4.8, 5.6) });
+          animalCell(ctx, QX, 560, 300, 236, { labels: false, alpha: a * seg(t, .6, 1.6) });
+        } else {
+          const a = seg(t, 14.2, 15);
+          tag(ctx, '细胞通过分裂产生新细胞', QX, 200, { size: 40, color: C.purple, alpha: a });
+          if (t < 19) cellDivide(ctx, QX, 540, 140, segL(t, 14.6, 18.6), { chromo: false });
+          else {
+            const g = t < 21.2 ? 0 : 1, k = t < 21.2 ? seg(t, 19.2, 21) : seg(t, 21.4, 23.2);
+            const ct = cellCluster(ctx, QX, 540, 640, 440, g + 1, k, { fitG: 3 });
+            txt(ctx, `${ct.n} 个`, QX, 800, { size: 34, bold: true, color: C.purple });
+          }
+        }
+        if (t > 23.8) tag(ctx, '修正和补充', 360, 760, { size: 36, color: C.orange, alpha: seg(t, 23.8, 24.6) });
+        note(ctx, '（示意）');
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '细胞学说的要点', dur: 34,
+      caps: [
+        [0.6, 4.6, '细胞学说的要点，可以概括为三条'],
+        [4.8, 9.6, '一：{一切动植物}都由细胞发育而来'],
+        [9.8, 14.4, '并由细胞和{细胞产物}所构成'],
+        [14.6, 19.4, '二：细胞是一个{相对独立}的单位'],
+        [19.6, 24.4, '有自己的生命，又对整体的生命起作用'],
+        [24.6, 29.0, '三：新细胞是由{老细胞分裂}产生的'],
+        [29.2, 33.4, '第三条，正来自魏尔肖的补充'],
+      ],
+      ev: [[0.8, 'pop'], [5, 'tick'], [14.8, 'tick'], [24.8, 'tick'], [29.4, 'ding']],
+      draw(ctx, u, t) {
+        card(ctx, 70, 110, 1130, 780, { title: '细胞学说的要点', titleFill: C.blueL, alpha: seg(t, .3, 1) });
+        const pts = [
+          [['细胞是一个有机体，{一切动植物}都由细胞', '发育而来，并由细胞和{细胞产物}所构成。'], C.green, 4.8],
+          [['细胞是一个{相对独立}的单位，既有它自己的', '生命，又对与其他细胞共同组成的整体', '的生命起作用。'], C.orange, 14.6],
+          [['新细胞是由{老细胞分裂}产生的。'], C.purple, 24.6],
+        ];
+        const ys = [230, 450, 720];
+        const cur = t < 14.6 ? 0 : t < 24.6 ? 1 : 2;
+        pts.forEach(([ls, col, t0], i) => {
+          const a = seg(t, t0, t0 + .8); if (a <= 0) return;
+          sw127Num(ctx, i + 1, 130, ys[i] + 4, col, a);
+          ls.forEach((s, j) => rich(ctx, s, 180, ys[i] + j * 56, { size: 36, align: 'left', hl: col, alpha: a * (cur === i ? 1 : .55) }));
+        });
+        if (t > 29.2) tag(ctx, '魏尔肖 1858 年', 940, 800, { size: 30, color: C.purple, alpha: seg(t, 29.2, 30) });
+        // 右侧示意
+        const RX = 1550;
+        if (cur === 0 && t > 4.8) {
+          const a = vis(t, 4.8, 14.6);
+          organism(ctx, 'tree', 1400, 300, 190, { alpha: a });
+          organism(ctx, 'rabbit', 1700, 320, 170, { alpha: a });
+          arrow(ctx, 1550, 420, 1550, 500, { color: C.ink, w: 4, alpha: a });
+          microscopeView(ctx, RX, 680, 160, () => { cellCluster(ctx, RX, 680, 320, 320, 2, 0, { plant: true, fitG: 2 }); }, { alpha: a });
+        } else if (cur === 1) {
+          const a = seg(t, 14.6, 15.4) * (1 - seg(t, 24.2, 24.6));
+          ctx.save(); ctx.globalAlpha *= a;
+          sw127CellSheet(ctx, RX, 470, { hl: t > 15.4 ? 5 : null });
+          txt(ctx, '一个细胞：有自己的生命', RX, 700, { size: 30, bold: true, color: C.orange });
+          if (t > 19.6) txt(ctx, '许多细胞：共同组成整体', RX, 760, { size: 30, bold: true, color: C.pink, alpha: seg(t, 19.6, 20.4) });
+          ctx.restore();
+        } else if (cur === 2) {
+          const p = segL(t, 25, 29) ;
+          cellDivide(ctx, RX, 470, 120, p, { chromo: false, alpha: seg(t, 24.6, 25.4) });
+        }
+        note(ctx, '（示意）');
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '学说的意义', dur: 26,
+      caps: [
+        [0.6, 5.0, '细胞学说指出：动物和植物都由细胞构成'],
+        [5.2, 9.6, '揭示了{动物和植物的统一性}'],
+        [9.8, 14.2, '从而阐明了{生物界的统一性}'],
+        [14.4, 19.4, '研究由器官、组织水平进入{细胞水平}'],
+        [19.6, 25.4, '还为后来{生物进化论}的确立埋下了伏笔'],
+      ],
+      ev: [[5.4, 'ding'], [14.6, 'tick'], [19.8, 'pop']],
+      draw(ctx, u, t) {
+        const a0 = seg(t, .4, 1.2);
+        organism(ctx, 'tree', 330, 250, 190, { alpha: a0 });
+        organism(ctx, 'rabbit', 700, 270, 170, { alpha: a0 });
+        const a1 = seg(t, 1.6, 2.6);
+        arrow(ctx, 330, 360, 330, 440, { color: C.ink, w: 4, alpha: a1 });
+        arrow(ctx, 700, 360, 700, 440, { color: C.ink, w: 4, alpha: a1 });
+        plantCell(ctx, 330, 540, 220, 157, { labels: false, alpha: a1 });
+        animalCell(ctx, 700, 540, 200, 157, { labels: false, alpha: a1 });
+        if (t > 5.2) {
+          const a = seg(t, 5.2, 6);
+          poly(ctx, [[220, 650], [220, 680], [810, 680], [810, 650]], { color: C.blue, w: 5, alpha: a });
+          tag(ctx, '动物和植物的统一性', 515, 740, { size: 36, color: C.blue, alpha: a });
+        }
+        if (t > 9.8) tag(ctx, '→ 生物界的统一性', 515, 830, { size: 34, color: C.teal, alpha: seg(t, 9.8, 10.6) });
+        // 右：研究水平
+        const lv = [['器官', '解剖'], ['组织', ''], ['细胞', '细胞学说'], ['分子', '后来']];
+        const LX = 1380;
+        lv.forEach(([s, n], i) => {
+          const a = stagger(t, 13.8, i, .4, .6) * (i < 3 ? 1 : seg(t, 15.4, 16.2));
+          if (a <= 0) return;
+          const y = 200 + i * 150, on = i === 2 && t > 14.4;
+          rect(ctx, LX - 120, y - 46, 240, 92, { fill: on ? C.orangeL : (i === 3 ? '#FFFFFF' : C.grayL), color: on ? C.orange : C.gray, w: on ? 6 : 4, r: 14, dash: i === 3 ? [12, 8] : null, alpha: a });
+          txt(ctx, s, LX, y, { size: 40, bold: true, color: i === 3 ? C.sub : C.ink, alpha: a });
+          if (n) txt(ctx, n, LX + 160, y, { size: 30, color: on ? C.orange : C.sub, align: 'left', bold: on, alpha: a });
+          if (i < 3) arrow(ctx, LX, y + 50, LX, y + 98, { color: C.gray, w: 4, alpha: stagger(t, 13.8, i + 1, .4, .6) });
+        });
+        if (t > 13.8) txt(ctx, '研究水平', LX, 110, { size: 32, bold: true, color: C.sub, alpha: seg(t, 13.8, 14.4) });
+        if (t > 19.6) tag(ctx, '为生物进化论埋下伏笔', LX, 820, { size: 34, color: C.green, alpha: seg(t, 19.6, 20.4) });
+        note(ctx, '（示意）');
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '不完全归纳法', dur: 34,
+      caps: [
+        [0.6, 4.8, '归纳法：由一系列{具体事实}推出一般结论'],
+        [5.0, 9.6, '考察了全部对象，叫{完全归纳法}'],
+        [9.8, 14.4, '只考察一部分，叫{不完全归纳法}'],
+        [14.6, 19.2, '试一试：观察口腔上皮、肌肉、神经细胞'],
+        [19.4, 23.6, '都有细胞核，于是推出「动物细胞都有核」'],
+        [23.8, 28.4, '可哺乳动物成熟的{红细胞}没有细胞核'],
+        [28.6, 33.4, '结论很可能可信，但要注意{例外}'],
+      ],
+      ev: [[1, 'pop'], [5.2, 'tick'], [10, 'tick'], [19.6, 'ding'], [24, 'thud', .6], [28.8, 'chime']],
+      draw(ctx, u, t) {
+        const a0 = seg(t, .6, 1.4);
+        rich(ctx, '归纳法：由一系列{具体事实}推出{一般结论}', 960, 140, { size: 38, bold: true, hl: C.blue, alpha: a0 });
+        if (t > 5) tag(ctx, '完全归纳：考察全部对象', 560, 230, { size: 32, color: C.teal, alpha: seg(t, 5, 5.8) });
+        if (t > 9.8) tag(ctx, '不完全归纳：只考察一部分', 1360, 230, { size: 32, color: C.purple, alpha: seg(t, 9.8, 10.6) });
+        if (t > 14.6) {
+          const ks = ['cheek', 'muscle', 'nerve'], ls = ['口腔上皮细胞', '肌肉细胞', '神经细胞'];
+          ks.forEach((kd, i) => sw127Thumb(ctx, 230 + i * 300, 470, 260, 180, kd, { label: ls[i], alpha: stagger(t, 14.8, i, .6, .6), check: seg(t, 19.4 + i * .3, 20 + i * .3) }));
+        }
+        if (t > 19.4) {
+          const a = seg(t, 19.4, 20.2);
+          arrow(ctx, 520, 640, 520, 720, { color: C.ink, w: 4, alpha: a });
+          label(ctx, '结论：动物细胞都有细胞核', 520, 770, { size: 34, bold: true, color: C.purple, border: C.purple, alpha: a });
+        }
+        if (t > 23.8) {
+          const a = seg(t, 23.8, 24.6);
+          swcBldSmear(ctx, 1480, 520, 200, { hl: 'rbc', nR: 26, rr: 32, nW: 0, nP: 0, alpha: a });
+          txt(ctx, '人的成熟红细胞', 1480, 770, { size: 32, bold: true, color: C.red, alpha: a });
+          txt(ctx, '没有细胞核', 1480, 818, { size: 30, bold: true, color: C.red, alpha: a });
+          if (t > 24.6) crossMark(ctx, 860, 770, 44, { alpha: seg(t, 24.6, 25.2) });
+        }
+        if (t > 28.6) tag(ctx, '很可能可信，但要注意例外', 960, 870, { size: 32, color: C.orange, alpha: seg(t, 28.6, 29.4) });
+        note(ctx, '（示意）');
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 26,
+      caps: [
+        [0.6, 5.0, '错误一：细胞学说揭示了生物的{多样性}'],
+        [5.2, 9.4, '不对，它揭示的是{统一性}'],
+        [9.6, 14.4, '错误二：学说认为{一切生物}都由细胞构成'],
+        [14.6, 19.0, '不对，说的是{一切动植物}'],
+        [19.2, 25.4, '错误三：胡克看到的是活细胞？是{死细胞}'],
+      ],
+      ev: [[0.8, 'pop'], [5.4, 'tick'], [9.8, 'pop'], [14.8, 'tick'], [19.4, 'pop'], [22.4, 'tick']],
+      draw(ctx, u, t) {
+        const rows = [
+          ['错误一', '揭示了生物的多样性', '揭示了动植物的统一性', '', .6, 5.2],
+          ['错误二', '一切生物都由细胞构成', '一切动植物都由细胞构成', '（病毒没有细胞结构）', 9.6, 14.6],
+          ['错误三', '胡克看到的是活细胞', '胡克看到的是死细胞', '（只剩细胞壁）', 19.2, 22.2],
+        ];
+        rows.forEach(([tg, bad, good, sub, t0, t1], i) => {
+          const y = 230 + i * 240, a = seg(t, t0, t0 + .8);
+          if (a <= 0) return;
+          tag(ctx, tg, 150, y, { size: 30, color: C.red, alpha: a });
+          txt(ctx, bad, 280, y, { size: 36, bold: true, align: 'left', color: C.ink, alpha: a });
+          crossMark(ctx, 790, y, 40, { alpha: seg(t, t0 + 1, t0 + 1.6) });
+          const b = seg(t, t1, t1 + .8);
+          if (b <= 0) return;
+          arrow(ctx, 860, y, 960, y, { color: C.gray, w: 4, alpha: b });
+          txt(ctx, good, 1000, y, { size: 36, bold: true, align: 'left', color: C.green, alpha: b });
+          checkMark(ctx, 1000 + txtW(ctx, good, 36, true) + 50, y, 40, { k: seg(t, t1 + .4, t1 + 1), alpha: b });
+          if (sub) txt(ctx, sub, 1000, y + 58, { size: 30, align: 'left', color: C.sub, alpha: b });
+        });
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 24,
+      caps: [
+        [0.6, 5.0, '从看见细胞，到建立学说，再到修正补充'],
+        [5.2, 9.8, '细胞学说是许多科学家{接力}完成的'],
+        [10.0, 14.4, '显微镜等{技术}，推动了科学的发展'],
+        [14.6, 19.4, '科学学说在不断{修正和发展}中完善'],
+        [19.6, 23.4, '记住：它揭示了动植物的{统一性}'],
+      ],
+      ev: [[0.8, 'whoosh', .6], [5.4, 'tick'], [10.2, 'tick'], [14.8, 'tick'], [19.8, 'chime']],
+      draw(ctx, u, t) {
+        swg127Timeline(ctx, 470, { x0: 160, x1: 1760, nodes: SW127_NODES, k: lerp(0, 6, segL(t, .6, 4.6)), axisK: seg(t, .3, 1.2), cardW: 220 });
+        const items = [['许多科学家接力', C.blue, 5.2], ['技术推动科学', C.teal, 10.0], ['不断修正和发展', C.orange, 14.6], ['揭示动植物的统一性', C.green, 19.6]];
+        items.forEach(([s, c, t0], i) => {
+          const a = seg(t, t0, t0 + .8); if (a <= 0) return;
+          tag(ctx, s, i % 2 ? 1300 : 620, 790 + Math.floor(i / 2) * 76, { size: 34, color: c, alpha: a });
+        });
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: '不完全归纳：结论靠得住吗？', hint: '选一个结论，逐个观察样本；没发现反例时结论很可能可信，一出现反例就要修正',
+    controls: [
+      { key: 'claim', label: '要检验的结论', type: 'select', options: [['cell', '动植物都由细胞构成'], ['nuc', '动物细胞都有细胞核'], ['chl', '植物细胞都有叶绿体']], value: 'nuc' },
+      { key: 'n', label: '已观察的样本数', min: 1, max: 10, step: 1, value: 4 },
+    ],
+    buttons: [
+      { label: '再观察一种', action(P, S) { P.n = Math.min(10, P.n + 1); return S; } },
+      { label: '换一批观察顺序', action(P, S) { S.seed += 1; return S; } },
+    ],
+    init(P) { return { seed: 3 }; },
+    draw(ctx, P, S) {
+      const cl = SW127_CLAIMS[P.claim] || SW127_CLAIMS.nuc, N = cl.items.length, n = Math.round(clamp(P.n, 1, N));
+      const ord = sw127Order(N, S.seed);
+      txt(ctx, '观察记录（按观察顺序）', 660, 120, { size: 34, bold: true, color: C.ink });
+      let good = 0, bad = 0;
+      ord.forEach((idx, j) => {
+        const [name, ok] = cl.items[idx];
+        const x = 180 + (j % 5) * 240, y = 260 + Math.floor(j / 5) * 260, seen = j < n;
+        rect(ctx, x - 105, y - 90, 210, 180, { fill: seen ? (ok ? C.greenL : C.redL) : '#FFFFFF', color: seen ? (ok ? C.green : C.red) : C.gray, w: 4, r: 14, dash: seen ? null : [10, 8] });
+        txt(ctx, String(j + 1), x - 80, y - 62, { size: 26, bold: true, color: C.sub });
+        if (seen) {
+          txt(ctx, name, x, y - 22, { size: 28, bold: true, color: C.ink, maxW: 196 });
+          if (ok) { checkMark(ctx, x, y + 40, 44); good++; } else { crossMark(ctx, x, y + 40, 44); bad++; }
+        } else txt(ctx, '?', x, y + 6, { size: 52, bold: true, color: C.gray });
+      });
+      txt(ctx, `共 ${N} 种样本，已观察 ${n} 种`, 660, 640, { size: 32, color: C.sub });
+      // 右侧结论卡
+      const X = 1320;
+      card(ctx, X, 120, 560, 640, { title: '要检验的结论', titleFill: C.blueL });
+      txt(ctx, cl.text, X + 280, 230, { size: 36, bold: true, color: C.blue, maxW: 520 });
+      txt(ctx, `符合：${good} 种`, X + 40, 330, { size: 34, bold: true, align: 'left', color: C.green });
+      txt(ctx, `反例：${bad} 种`, X + 40, 400, { size: 34, bold: true, align: 'left', color: bad ? C.red : C.sub });
+      if (bad === 0) {
+        tag(ctx, '暂未发现反例', X + 280, 500, { size: 34, color: C.green });
+        lines(ctx, ['结论很可能可信，', n < N ? '但没看过的样本里仍可能有例外' : '但样本表外仍可能有例外'], X + 280, 590, { size: 28, color: C.ink, lh: 44 });
+      } else {
+        tag(ctx, '出现反例', X + 280, 500, { size: 34, color: C.red });
+        lines(ctx, ['结论需要修正：', '「都」字说得太满了'], X + 280, 590, { size: 28, color: C.ink, lh: 44 });
+      }
+      if (P.claim === 'cell') txt(ctx, '施莱登和施旺正是这样归纳出细胞学说的', 960, 820, { size: 30, bold: true, color: C.purple });
+      if (!SW127_OK) txt(ctx, '样本表自检未通过', 960, 870, { size: 30, color: C.red });
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

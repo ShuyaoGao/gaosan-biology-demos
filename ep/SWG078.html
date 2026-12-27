@@ -1,0 +1,584 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>受精作用 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG078 受精作用（高中生物学 · 必修2《遗传与进化》）
+ * 结构：问题引入 → 精卵识别 → 两核融合 → 规范表述 → 数目恒定 → 后代多样性 → 意义 → 例子检验 → 常见错误 → 小结
+ * 受精过程由 fzFertCell(ctx, x, y, R, p) 画（engine/kit/90-SWG078.js），p 0~1：
+ *   0–0.25 游近、识别；0.25–0.38 头部进入、尾部留外；0.38–0.5 细胞膜反应、阻止其他精子；0.6–0.8 两核靠近；0.8–1 融合。
+ * 配色沿用 SWG001/SWG004：来自母方（卵细胞）红色实心，来自父方（精子）蓝色带白色虚线。
+ * 配子多样性：fzTypes(N, col) 列出 2^N 种配子（不考虑互换），fzZygote 拼出受精卵组成；数字在顶部真算。 */
+
+/* ---------- 共用 ---------- */
+const S78_CX = 640, S78_CY = 530, S78_R = 220;      // 受精过程主画面
+/** 段内时间 → 受精进度 p：K = [[t, p]…] 分段缓动 */
+function s78P(t, K) {
+  if (t <= K[0][0]) return K[0][1];
+  for (let i = 1; i < K.length; i++) if (t <= K[i][0]) return lerp(K[i - 1][1], K[i][1], easeIO((t - K[i - 1][0]) / (K[i][0] - K[i - 1][0])));
+  return K[K.length - 1][1];
+}
+/** 图例：来自精子（父方）/ 来自卵细胞（母方） */
+function s78Legend(ctx, x, y, o = {}) {
+  const al = o.alpha == null ? 1 : o.alpha;
+  if (al <= 0) return;
+  fzChromo(ctx, x, y, { pair: 0, col: 'f' }, { s: 170, w: 13, alpha: al });
+  txt(ctx, '来自精子（父方，白色虚线）', x + 30, y, { size: 28, align: 'left', alpha: al });
+  fzChromo(ctx, x + 460, y, { pair: 0, col: 'm' }, { s: 170, w: 13, alpha: al });
+  txt(ctx, '来自卵细胞（母方）', x + 490, y, { size: 28, align: 'left', alpha: al });
+}
+/** 一个体细胞（圆 + 核 + 染色体组），用于配子多样性段 */
+function s78Body(ctx, x, y, r, list, col, o = {}) {
+  const al = o.alpha == null ? 1 : o.alpha;
+  if (al <= 0) return;
+  circle(ctx, x, y, r, { fill: col === 'f' ? C.blueL : C.redL, color: col === 'f' ? C.blue : C.red, w: 5, alpha: al });
+  circle(ctx, x, y, r * 0.66, { fill: '#FFFFFF', color: C.purple, w: 3, alpha: al });
+  fzSet(ctx, x, y, list, { s: r * 1.9, w: 11, gap: r * 0.24, pairGap: r * 0.12, alpha: al });
+}
+/** 一个配子小框（多样性段的表头）：圆角框 + 染色体 */
+function s78Gam(ctx, x, y, list, col, o = {}) {
+  const al = o.alpha == null ? 1 : o.alpha, on = !!o.hl;
+  if (al <= 0) return;
+  rect(ctx, x - 62, y - 50, 124, 100, { fill: on ? C.orangeL : '#FFFFFF', color: on ? C.orange : (col === 'f' ? C.blue : C.red), w: on ? 6 : 3, r: 14, alpha: al });
+  fzSet(ctx, x, y, list, { s: 190, w: 11, gap: 34, alpha: al });
+}
+
+/* 配子多样性：2N = 4（2 对同源染色体） */
+const S78_N = 2;
+const S78_SP = fzTypes(S78_N, 'f'), S78_EG = fzTypes(S78_N, 'm');
+const S78_BODY_F = [{ pair: 0, col: 'f', st: false }, { pair: 0, col: 'f', st: true }, { pair: 1, col: 'f', st: false }, { pair: 1, col: 'f', st: true }];
+const S78_BODY_M = S78_BODY_F.map(c => ({ ...c, col: 'm' }));
+/* 随机结合：固定种子抽 4 次（只为演示「随机」，不是统计结论） */
+const S78_PICKS = (() => { const r = rng(78), out = []; for (let i = 0; i < 4; i++) out.push([Math.floor(r() * 4), Math.floor(r() * 4)]); return out; })();
+/* 数字（真算） */
+const S78_G46 = 2 ** 23, S78_Z46 = 2 ** 46;                     // 8388608；70368744177664
+const S78_EX = { n: 12, g: 12 / 2, z: 12 / 2 + 12 / 2, pairs: 12 / 2, types: 2 ** (12 / 2) };
+S78_EX.combo = S78_EX.types * S78_EX.types;                     // 64 × 64 = 4096
+const S78_SCI = v => { const e = Math.floor(Math.log10(v)); return [(v / 10 ** e).toFixed(1), e]; };
+const S78_G46S = S78_SCI(S78_G46), S78_Z46S = S78_SCI(S78_Z46);  // [8.4, 6]，[7.0, 13]
+
+/** 多样性段的 4×4 格子几何 */
+const S78_GX = i => 1000 + i * 150, S78_GY = j => 390 + j * 128;
+
+const EPISODE = {
+  id: 'SWG078', title: '受精作用', subtitle: '染色体数目的恢复与后代的多样性',
+  subject: '生物学', stage: '高中', grade: '高一·必修2',
+  outline: 'SWG-8.3',
+  std: '《普通高中生物学课程标准（2017年版 2025年修订）》必修2 概念3.2 / 3.2.1：阐明减数分裂产生染色体数量减半的精细胞或卵细胞，并说明在有性生殖过程中精子和卵细胞结合，使后代的染色体数恢复到亲代水平（条目号与原文待核）',
+  music: { seed: 78 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 20,
+      caps: [
+        [0.6, 4.6, '孩子像父母，兄弟姐妹之间却各不相同'],
+        [4.8, 9.0, '人的体细胞中有 46 条染色体'],
+        [9.2, 13.6, '经过减数分裂，精子、卵细胞各有 23 条'],
+        [13.8, 19.4, '它们怎样结合？结合又有什么意义？'],
+      ],
+      ev: [[0.8, 'pop'], [5.0, 'tick'], [9.4, 'swish', .5], [14.0, 'ding', .5]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const fam = [[220, 330, C.blue, '父亲'], [420, 310, C.red, '母亲'], [640, 210, C.green, '孩子甲'], [820, 200, C.orange, '孩子乙']];
+        fam.forEach(([x, h, col, s], i) => {
+          const a = seg(t, 0.6 + i * 0.4, 1.2 + i * 0.4);
+          person(ctx, x, 760, { h, color: col, alpha: a });
+          txt(ctx, s, x, 810, { size: 30, bold: true, color: col, alpha: a });
+        });
+        bubble(ctx, '像，又不完全一样', 730, 430, 700, 540, { size: 30, alpha: seg(t, 2.2, 2.8) });
+        const a1 = seg(t, 4.8, 5.6);
+        if (a1 > 0) {
+          circle(ctx, 1380, 290, 120, { fill: C.purpleL, color: C.purple, w: 5, alpha: a1 });
+          txt(ctx, '体细胞', 1380, 250, { size: 30, bold: true, alpha: a1 });
+          fml(ctx, '2N=46', 1380, 310, { size: 48, align: 'center', alpha: a1 });
+        }
+        const a2 = seg(t, 9.2, 10.0);
+        if (a2 > 0) {
+          arrow(ctx, 1330, 420, 1210, 540, { color: C.ink, w: 5, alpha: a2 });
+          arrow(ctx, 1430, 420, 1560, 520, { color: C.ink, w: 5, alpha: a2 });
+          label(ctx, '减数分裂', 1380, 470, { size: 28, bold: true, alpha: a2 });
+          embrSperm(ctx, 1270, 640, 0, 230, { t, alpha: a2 });
+          txt(ctx, '精子 23 条', 1190, 720, { size: 30, bold: true, color: C.blue, alpha: a2 });
+          circle(ctx, 1600, 640, 90, { fill: C.pinkL, color: C.pink, w: 5, alpha: a2 });
+          circle(ctx, 1600, 640, 32, { fill: C.purpleL, color: C.purple, w: 3, alpha: a2 });
+          txt(ctx, '卵细胞 23 条', 1600, 770, { size: 30, bold: true, color: C.red, alpha: a2 });
+        }
+        const a3 = seg(t, 13.8, 14.6);
+        if (a3 > 0) { txt(ctx, '？', 1400, 640, { size: 96, bold: true, color: C.orange, alpha: a3 }); txt(ctx, '结合后：几条？', 1400, 850, { size: 34, bold: true, color: C.purple, alpha: seg(t, 15, 15.8) }); }
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '精卵识别', dur: 26,
+      caps: [
+        [0.6, 4.6, '精子与卵细胞相互{识别}'],
+        [4.8, 9.4, '精子的{头部}进入卵细胞，尾部留在外面'],
+        [9.6, 14.6, '卵细胞的细胞膜随即发生复杂的生理反应'],
+        [14.8, 19.6, '阻止其他精子再进入：通常只进入{一个}'],
+        [19.8, 25.4, '精子头部的{细胞核}留在卵细胞里'],
+      ],
+      ev: [[1.0, 'whoosh', .4], [6.0, 'pop'], [10.0, 'zap', .4], [15.2, 'thud', .4], [20.2, 'ding', .5]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const p = s78P(t, [[0.6, 0], [4.6, 0.25], [8.6, 0.38], [13.6, 0.5], [19.0, 0.52], [24.6, 0.6]]);
+        const g = fzFertCell(ctx, S78_CX, S78_CY, S78_R, p, { t });
+        const L = (s, ax, ay, lx, ly, o = {}) => leaderLabel(ctx, s, ax, ay, lx, ly, { size: 28, ...o });
+        L('卵细胞', S78_CX + S78_R * 0.6, S78_CY + S78_R * 0.62, 980, 820, { alpha: seg(t, 1.0, 1.6) });
+        if (p < 0.5) L('精子', S78_CX - S78_R * 1.45, S78_CY - 6, 140, 260, { alpha: seg(t, 1.4, 2.0) * (1 - seg(t, 12, 12.6)) });
+        if (g.tail) L('尾部留在外面', g.tail[0], g.tail[1] + 6, 260, 800, { alpha: seg(t, 8.8, 9.4) * (1 - seg(t, 15.5, 16)) });
+        if (g.react > 0.2) L('细胞膜（生理反应）', S78_CX + S78_R * 0.72, S78_CY - S78_R * 0.7, 980, 200, { color: C.orange, lineColor: C.orange, bold: true, alpha: seg(t, 10, 10.6) });
+        if (g.spNuc && t > 19.8) L('精子的细胞核', g.spNuc[0], g.spNuc[1] + g.spNuc[2], 330, 860, { color: C.blue, bold: true, alpha: seg(t, 19.8, 20.4) });
+        if (t > 19.8) L('卵细胞的细胞核', g.eggNuc[0] + g.eggNuc[2] * 0.7, g.eggNuc[1] + g.eggNuc[2] * 0.7, 980, 700, { color: C.red, bold: true, alpha: seg(t, 20.6, 21.2) });
+        // 右侧：步骤
+        const steps = [['①', '相互识别', 0.6], ['②', '头部进入，尾部留在外面', 4.8], ['③', '细胞膜发生生理反应', 9.6], ['④', '阻止其他精子进入', 14.8]];
+        steps.forEach(([n, s, t0], i) => {
+          const a = seg(t, t0, t0 + 0.6), y = 300 + i * 120, now = t >= t0 && t < (steps[i + 1] ? steps[i + 1][2] : 19.8);
+          if (a <= 0) return;
+          tag(ctx, n, 1270, y, { color: now ? C.orange : C.purple, size: 32, alpha: a });
+          txt(ctx, s, 1320, y, { size: 34, bold: now, align: 'left', alpha: a });
+        });
+        if (t > 19.8) txt(ctx, '下一步：两个细胞核相遇', 1270, 800, { size: 32, bold: true, color: C.purple, align: 'left', alpha: seg(t, 21.4, 22) });
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '两核融合', dur: 26,
+      caps: [
+        [0.6, 5.0, '精子的细胞核与卵细胞的细胞核相遇'],
+        [5.2, 9.8, '两核融合，彼此的染色体会合在一起'],
+        [10.0, 14.8, '以 2N = 4 为例：2 条 + 2 条 = 4 条'],
+        [15.0, 20.0, '一半来自精子（父方），一半来自卵细胞（母方）'],
+        [20.2, 25.4, '同源染色体又成对了：受精卵是 {2N}'],
+      ],
+      ev: [[1.0, 'swish', .4], [7.6, 'bubble', .5], [10.4, 'tick'], [15.4, 'pop'], [20.6, 'ding', .6]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const p = s78P(t, [[0.4, 0.6], [5.0, 0.8], [9.4, 1.0]]);
+        const g = fzFertCell(ctx, S78_CX, S78_CY, S78_R, p, { t });
+        if (p >= 1) leaderLabel(ctx, '受精卵', S78_CX + S78_R * 0.68, S78_CY + S78_R * 0.58, 980, 820, { size: 30, bold: true, color: C.purple, alpha: seg(t, 9.6, 10.2) });
+        else leaderLabel(ctx, '卵细胞', S78_CX + S78_R * 0.68, S78_CY + S78_R * 0.58, 980, 820, { size: 28 });
+        s78Legend(ctx, 140, 160, { alpha: seg(t, 0.6, 1.2) });
+        // 右侧：受精卵中的染色体（放大）
+        const a = seg(t, 10.0, 10.8);
+        if (a > 0) {
+          card(ctx, 1160, 220, 700, 600, { title: '受精卵细胞核中的染色体（放大，示意）', alpha: a });
+          const zl = fzZygote(S78_SP[0].map(c => ({ ...c, st: true })), S78_EG[0]);
+          const P = fzSet(ctx, 1510, 460, zl, { s: 420, w: 22, gap: 70, pairGap: 70, alpha: a });
+          const f = '\\c{blue}{2}+\\c{red}{2}=4';
+          fml(ctx, f, 1510, 660, { size: 56, align: 'center', alpha: a, show: Math.min(fmlCount(f), 1 + (t - 10.4) * 3) });
+          const b = seg(t, 15.0, 15.8);
+          if (b > 0) {
+            [[0, 1], [2, 3]].forEach(([i, j], k) => {
+              const x0 = P[i][0] - 28, x1 = P[j][0] + 28, yb = 590;
+              ctx.save(); ctx.globalAlpha *= b * (t > 20.2 ? 1 : 0.0);
+              line(ctx, x0, yb - 12, x0, yb, { color: C.purple, w: 4 }); line(ctx, x1, yb - 12, x1, yb, { color: C.purple, w: 4 }); line(ctx, x0, yb, x1, yb, { color: C.purple, w: 4 });
+              ctx.restore();
+            });
+            txt(ctx, '父方 2 条（蓝）＋ 母方 2 条（红）', 1510, 740, { size: 30, bold: true, alpha: b });
+          }
+          if (t > 20.2) txt(ctx, '紫色括号：一对同源染色体', 1510, 790, { size: 28, color: C.purple, bold: true, alpha: seg(t, 20.4, 21) });
+        }
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '规范表述', dur: 22,
+      caps: [
+        [0.6, 5.6, '卵细胞和精子相互识别、融合成为受精卵'],
+        [5.8, 9.8, '这个过程叫作{受精作用}'],
+        [10.0, 14.6, '实质：精子细胞核与卵细胞细胞核{融合}'],
+        [14.8, 21.4, '染色体数：N + N = 2N，恢复到体细胞水平'],
+      ],
+      ev: [[0.8, 'pop'], [6.0, 'chime', .5], [10.2, 'tick'], [15.0, 'ding', .6]],
+      draw(ctx, u, t) {
+        const a = seg(t, 0.6, 1.4);
+        card(ctx, 160, 140, 1600, 250, { fill: C.purpleL, color: C.purple, alpha: a });
+        rich(ctx, '卵细胞和精子相互识别、融合成为受精卵的过程，', 960, 215, { size: 40, bold: true, alpha: a });
+        rich(ctx, '叫作{受精作用}。', 960, 285, { size: 40, bold: true, hl: C.purple, alpha: seg(t, 5.8, 6.6) });
+        txt(ctx, '实质：精子的细胞核与卵细胞的细胞核融合', 960, 348, { size: 32, bold: true, color: C.orange, alpha: seg(t, 10.0, 10.8) });
+        const f = '\\c{blue}{N}+\\c{red}{N}=\\c{purple}{2N}';
+        const k = t < 14.8 ? 0 : 1 + (t - 15.0) * 2.4;
+        if (k > 0) {
+          const F = fml(ctx, f, 960, 540, { size: 100, align: 'center', show: Math.min(fmlCount(f), k) });
+          const it = F.items;
+          [[0, '精子', C.blue, 15.0], [2, '卵细胞', C.red, 15.4], [4, '受精卵', C.purple, 16.0]].forEach(([i, s, col, t0]) => {
+            if (it[i]) txt(ctx, s, it[i].cx, 640, { size: 32, bold: true, color: col, alpha: seg(t, t0, t0 + 0.6) });
+          });
+          const b = seg(t, 17.4, 18.2);
+          if (b > 0) {
+            txt(ctx, '人：', 640, 770, { size: 40, bold: true, alpha: b });
+            fml(ctx, '\\c{blue}{23}+\\c{red}{23}=\\c{purple}{46}', 960, 770, { size: 64, align: 'center', alpha: b });
+            txt(ctx, '与亲代体细胞相同', 1280, 770, { size: 32, bold: true, color: C.green, align: 'left', alpha: seg(t, 18.6, 19.2) });
+          }
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '数目恒定', dur: 28,
+      caps: [
+        [0.6, 5.0, '把一代一代连起来看'],
+        [5.2, 10.0, '亲代 46 条，减数分裂后配子只有 23 条'],
+        [10.2, 14.8, '受精作用后，受精卵又是 46 条'],
+        [15.0, 19.8, '有丝分裂、发育，子代体细胞仍是 46 条'],
+        [20.0, 27.4, '减数分裂和受精作用，保证前后代染色体数目{恒定}'],
+      ],
+      ev: [[0.8, 'pop'], [5.4, 'tick'], [10.4, 'tick'], [15.2, 'tick'], [20.4, 'chime', .6]],
+      draw(ctx, u, t) {
+        const k = seg(t, 0.6, 1.4) + seg(t, 5.2, 6.4) + seg(t, 10.2, 11.4) + seg(t, 15.0, 16.2) + seg(t, 20.0, 21.2);
+        const hl = t < 5.2 ? null : t < 10.2 ? 'g' : t < 15 ? 'z' : t < 20 ? 'c' : null;
+        const ha = t < 5.2 ? null : t < 10.2 ? 'meio' : t < 15 ? 'fert' : t < 20 ? 'mito' : null;
+        fzCycle(ctx, 165, 150, { k, hl, hlArrow: ha, v: { p: '2N=46', g: 'N=23', z: '2N=46', c: '2N=46' } });
+        const a = seg(t, 20.4, 21.2);
+        if (a > 0) {
+          card(ctx, 260, 720, 1400, 180, { fill: C.greenL, color: C.green, alpha: a });
+          rich(ctx, '减数分裂：{减半}　　受精作用：{恢复}', 960, 780, { size: 40, bold: true, hl: C.green, alpha: a });
+          txt(ctx, '（设想配子不减半：46 → 92 → 184 ……代代翻倍）', 960, 850, { size: 28, color: C.sub, alpha: seg(t, 22.4, 23) });
+        }
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '后代多样性', dur: 38,
+      caps: [
+        [0.6, 5.0, '同一对父母，为什么孩子各不相同？'],
+        [5.2, 10.0, '减数分裂中，非同源染色体{自由组合}'],
+        [10.2, 14.8, '2N = 4 的父亲，能产生 4 种精子'],
+        [15.0, 19.0, '母亲同样能产生 4 种卵细胞'],
+        [19.2, 24.0, '哪个精子与哪个卵细胞结合，是{随机}的'],
+        [24.2, 29.0, '组合一共有 4 × 4 = 16 种'],
+        [29.2, 33.0, '人有 23 对：每人可产生 2²³ 种配子'],
+        [33.2, 37.4, '受精卵的组合可达 2⁴⁶，约 7×10¹³ 种'],
+      ],
+      ev: [[0.8, 'pop'], [10.4, 'tick'], [15.2, 'tick'], [19.4, 'click'], [20.6, 'click'], [21.8, 'click'], [23.0, 'click'], [24.4, 'swish', .5], [29.4, 'ding', .6]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const out = 1 - seg(t, 28.8, 29.3);
+        if (out > 0) {
+          ctx.save(); ctx.globalAlpha *= out;
+          const a0 = seg(t, 0.6, 1.4);
+          txt(ctx, '父亲（2N = 4）', 210, 132, { size: 30, bold: true, color: C.blue, alpha: a0 });
+          s78Body(ctx, 210, 260, 105, S78_BODY_F, 'f', { alpha: a0 });
+          const am = seg(t, 15.0, 15.8);
+          txt(ctx, '母亲（2N = 4）', 210, 512, { size: 30, bold: true, color: C.red, alpha: am });
+          s78Body(ctx, 210, 640, 105, S78_BODY_M, 'm', { alpha: am });
+          if (t > 5.2) {
+            const b = seg(t, 5.2, 5.8);
+            txt(ctx, '同色的两条：有无白色虚线', 210, 790, { size: 26, color: C.sub, alpha: b });
+            txt(ctx, '= 一对同源染色体中的两条', 210, 830, { size: 26, color: C.sub, alpha: b });
+          }
+          // 4 种精子（列表头）、4 种卵细胞（行表头）
+          const ks = seg(t, 10.2, 11.0);
+          if (ks > 0) {
+            arrow(ctx, 330, 250, 880, 250, { color: C.blue, w: 5, alpha: ks });
+            label(ctx, '减数分裂', 600, 212, { size: 28, bold: true, color: C.blue, alpha: ks });
+            txt(ctx, '4 种精子', 1225, 152, { size: 30, bold: true, color: C.blue, alpha: ks });
+          }
+          const ke = seg(t, 15.0, 15.8);
+          if (ke > 0) {
+            arrow(ctx, 330, 640, 700, 640, { color: C.red, w: 5, alpha: ke });
+            label(ctx, '减数分裂', 520, 602, { size: 28, bold: true, color: C.red, alpha: ke });
+            txt(ctx, '4 种卵细胞', 800, 860, { size: 30, bold: true, color: C.red, alpha: ke });
+          }
+          // 随机抽到的组合
+          const pi = t >= 19.2 && t < 24.0 ? Math.min(3, Math.floor((t - 19.2) / 1.2)) : -1;
+          const pk = pi >= 0 ? S78_PICKS[pi] : null;
+          for (let i = 0; i < 4; i++) s78Gam(ctx, S78_GX(i), 240, S78_SP[i], 'f', { alpha: seg(t, 10.4 + i * 0.5, 10.9 + i * 0.5), hl: pk && pk[0] === i });
+          for (let j = 0; j < 4; j++) s78Gam(ctx, 800, S78_GY(j), S78_EG[j], 'm', { alpha: seg(t, 15.2 + j * 0.5, 15.7 + j * 0.5), hl: pk && pk[1] === j });
+          // 格子
+          const kg = seg(t, 19.0, 19.6);
+          if (kg > 0) {
+            for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) rect(ctx, S78_GX(i) - 72, S78_GY(j) - 61, 144, 122, { color: C.grid, w: 2, alpha: kg });
+          }
+          const fillK = t < 24.2 ? 0 : (t - 24.4) * 3.6;
+          for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) {
+            const idx = j * 4 + i;
+            let a = clamp(fillK - idx);
+            const picked = S78_PICKS.findIndex((q, m) => q[0] === i && q[1] === j && t >= 19.2 + m * 1.2);
+            if (picked >= 0) a = Math.max(a, seg(t, 19.2 + picked * 1.2, 19.6 + picked * 1.2));
+            if (a <= 0) continue;
+            const on = pk && pk[0] === i && pk[1] === j;
+            if (on) rect(ctx, S78_GX(i) - 70, S78_GY(j) - 59, 140, 118, { fill: C.orangeL, color: C.orange, w: 5, r: 8 });
+            fzSet(ctx, S78_GX(i), S78_GY(j), fzZygote(S78_SP[i], S78_EG[j]), { s: 190, w: 10, gap: 22, pairGap: 12, alpha: a });
+          }
+          if (t > 19.2 && t < 24.2) txt(ctx, `随机抽到第 ${pi + 1} 次`, 1700, 400, { size: 30, bold: true, color: C.orange, alpha: seg(t, 19.2, 19.6) * (1 - seg(t, 23.8, 24.2)) });
+          const kf = seg(t, 24.4, 25.2);
+          if (kf > 0) {
+            fml(ctx, '4\\times4=16', 1700, 520, { size: 56, align: 'center', alpha: kf });
+            txt(ctx, '种染色体组合', 1700, 600, { size: 32, bold: true, alpha: kf });
+            txt(ctx, '（不考虑互换）', 1700, 660, { size: 26, color: C.sub, alpha: kf });
+          }
+          ctx.restore();
+        }
+        const h = seg(t, 29.2, 30.0);
+        if (h > 0) {
+          card(ctx, 180, 170, 1560, 680, { title: '人：23 对同源染色体（不考虑互换）', alpha: h });
+          txt(ctx, '一个人可产生的配子种类：', 260, 330, { size: 36, bold: true, align: 'left', alpha: h });
+          fml(ctx, `2^{23}=${S78_G46}\\approx${S78_G46S[0]}\\times10^{${S78_G46S[1]}}`, 960, 420, { size: 60, align: 'center', alpha: seg(t, 29.8, 30.6) });
+          const z = seg(t, 33.2, 34.0);
+          txt(ctx, '精子与卵细胞随机结合，受精卵的组合：', 260, 540, { size: 36, bold: true, align: 'left', alpha: z });
+          fml(ctx, `2^{23}\\times2^{23}=2^{46}\\approx${S78_Z46S[0]}\\times10^{${S78_Z46S[1]}}`, 960, 630, { size: 60, align: 'center', alpha: seg(t, 33.6, 34.4) });
+          txt(ctx, '再加上四分体中非姐妹染色单体的互换，组合还会更多', 960, 770, { size: 30, color: C.purple, bold: true, alpha: seg(t, 35.0, 35.6) });
+        }
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '意义', dur: 20,
+      caps: [
+        [0.6, 5.4, '意义一：维持前后代染色体数目恒定'],
+        [5.6, 10.0, '从而维持生物遗传的{稳定性}'],
+        [10.2, 14.6, '意义二：同一双亲的后代呈现{多样性}'],
+        [14.8, 19.4, '有利于适应多变的环境，有利于进化'],
+      ],
+      ev: [[0.8, 'pop'], [5.8, 'ding', .5], [10.4, 'pop'], [15.0, 'chime', .6]],
+      draw(ctx, u, t) {
+        const a = seg(t, 0.6, 1.4), b = seg(t, 10.2, 11.0);
+        card(ctx, 120, 150, 800, 700, { title: '意义一　稳定', fill: '#FFFFFF', color: C.green, alpha: a });
+        fml(ctx, '\\c{purple}{2N}\\to\\c{blue}{N}\\to\\c{purple}{2N}', 520, 330, { size: 64, align: 'center', alpha: a });
+        txt(ctx, '减数分裂　　受精作用', 520, 410, { size: 30, color: C.sub, alpha: a });
+        lines(ctx, ['前后代体细胞中', '染色体数目恒定', '→ 遗传的稳定性'], 520, 520, { size: 40, lh: 80, bold: true, alpha: seg(t, 5.6, 6.4), color: C.green });
+        card(ctx, 1000, 150, 800, 700, { title: '意义二　多样', fill: '#FFFFFF', color: C.orange, alpha: b });
+        [[1180, C.green], [1330, C.orange], [1480, C.teal], [1630, C.purple]].forEach(([x, col], i) => person(ctx, x, 470, { h: 160 + (i % 2) * 24, color: col, alpha: seg(t, 10.4 + i * 0.3, 10.9 + i * 0.3) }));
+        lines(ctx, ['配子的多样性 + 随机结合', '→ 后代多样性', '→ 适应环境、利于进化'], 1400, 580, { size: 38, lh: 80, bold: true, alpha: seg(t, 14.8, 15.6), color: C.orange });
+        if (b > 0) txt(ctx, '对遗传和变异都十分重要', 960, 890, { size: 32, bold: true, color: C.purple, alpha: seg(t, 16.4, 17) });
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '例子检验', dur: 29,
+      caps: [
+        [0.6, 5.0, '例：某动物体细胞中有 12 条染色体'],
+        [5.2, 9.4, '它的精子、卵细胞各有几条？'],
+        [9.6, 13.6, '减半：12 ÷ 2 = 6 条'],
+        [13.8, 18.4, '受精卵：6 + 6 = 12 条，含 6 对同源染色体'],
+        [18.6, 23.6, '不考虑互换，一个个体可产生 2⁶ = 64 种配子'],
+        [23.8, 28.4, '受精卵的染色体组合：64 × 64 = 4096 种'],
+      ],
+      ev: [[0.8, 'pop'], [9.8, 'tick'], [14.0, 'tick'], [18.8, 'tick'], [24.0, 'ding', .6]],
+      draw(ctx, u, t) {
+        const a = seg(t, 0.6, 1.4);
+        card(ctx, 120, 150, 640, 330, { title: '例题', fill: C.grayL, alpha: a });
+        lines(ctx, ['某动物：2N = 12', '① 精子、卵细胞中染色体数？', '② 受精卵中染色体数？', '③ 配子种类、受精卵组合？'], 160, 260, { size: 32, lh: 62, align: 'left', alpha: a });
+        const E = S78_EX;
+        const rows = [
+          [9.6, `N=${E.n}\\div2=${E.g}`, '精子、卵细胞', C.blue],
+          [13.8, `${E.g}+${E.g}=${E.z}`, `受精卵（${E.pairs} 对同源染色体）`, C.purple],
+          [18.6, `2^{${E.pairs}}=${E.types}`, '一个个体的配子种类', C.green],
+          [23.8, `${E.types}\\times${E.types}=${E.combo}`, '受精卵的组合种类', C.orange],
+        ];
+        rows.forEach(([t0, f, s, col], i) => {
+          const b = seg(t, t0, t0 + 0.8), y = 250 + i * 160;
+          if (b <= 0) return;
+          tag(ctx, ['①', '②', '③', '③'][i], 900, y, { color: col, size: 30, alpha: b });
+          fml(ctx, f, 960, y, { size: 56, alpha: b });
+          txt(ctx, s, 1500, y, { size: 32, bold: true, color: col, align: 'left', alpha: b });
+        });
+        if (t > 14.2) {
+          const c = seg(t, 14.2, 15.0) * (1 - seg(t, 18.2, 18.6));
+          txt(ctx, '注意：受精卵是 2N，不是 N', 440, 600, { size: 32, bold: true, color: C.red, alpha: c });
+        }
+        if (t > 24.6) txt(ctx, '（理论组合数；实际还要考虑互换）', 440, 600, { size: 28, color: C.sub, alpha: seg(t, 24.6, 25.2) });
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 30,
+      caps: [
+        [0.6, 5.0, '错误一：多个精子可以一起进入卵细胞？'],
+        [5.2, 9.8, '细胞膜的生理反应阻止其他精子：通常只进一个'],
+        [10.0, 14.6, '错误二：受精卵的遗传物质一半来自父方？'],
+        [14.8, 20.0, '只有细胞核中的染色体一半来自父方'],
+        [20.2, 24.6, '受精卵的细胞质主要来自{卵细胞}'],
+        [24.8, 29.4, '细胞质中的遗传物质也主要来自母方'],
+      ],
+      ev: [[0.8, 'pop'], [5.4, 'thud', .5], [10.2, 'pop'], [15.0, 'thud', .5], [20.4, 'ding', .5]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        if (t < 9.95) {
+          const al = vis(t, 0, 9.95);
+          ctx.save(); ctx.globalAlpha *= al;
+          tag(ctx, '错误一', 140, 130, { color: C.red, size: 32 });
+          fzFertCell(ctx, 600, 530, 200, lerp(0.3, 0.56, seg(t, 1.0, 8.0)), { t });
+          txt(ctx, '多个精子一起进入？', 1380, 330, { size: 40, bold: true, color: C.sub, alpha: seg(t, 0.8, 1.4) });
+          if (t > 5.2) {
+            const a = seg(t, 5.2, 6.0);
+            card(ctx, 1080, 430, 640, 260, { fill: C.greenL, color: C.green, alpha: a });
+            lines(ctx, ['一个精子头部进入后，', '卵细胞的细胞膜发生反应，', '其他精子不能再进入'], 1400, 500, { size: 34, lh: 64, bold: true, alpha: a });
+          }
+          ctx.restore();
+        } else {
+          const al = seg(t, 10.0, 10.6);
+          ctx.save(); ctx.globalAlpha *= al;
+          tag(ctx, '错误二', 140, 130, { color: C.red, size: 32 });
+          const x = 560, y = 520, R = 260;
+          circle(ctx, x, y, R, { fill: C.pinkL, color: C.pink, w: 5 });
+          const r = rng(781);
+          const mito = [];
+          for (let i = 0; i < 12; i++) { const a = r() * Math.PI * 2, d = R * (0.55 + r() * 0.33); mito.push([x + Math.cos(a) * d, y + Math.sin(a) * d, a + r()]); }
+          const ma = seg(t, 20.2, 21.0);
+          mito.forEach(([mx, my, ang]) => {
+            ctx.save(); ctx.translate(mx, my); ctx.rotate(ang); ctx.globalAlpha *= 0.35 + 0.65 * ma;
+            ctx.beginPath(); ctx.ellipse(0, 0, 26, 13, 0, 0, Math.PI * 2); ctx.fillStyle = C.orangeL; ctx.fill(); ctx.strokeStyle = C.orange; ctx.lineWidth = 3; ctx.stroke();
+            ctx.restore();
+          });
+          circle(ctx, x, y, R * 0.42, { fill: C.purpleL, color: C.purple, w: 4 });
+          fzSet(ctx, x, y, fzZygote(S78_SP[0].map(c => ({ ...c, st: true })), S78_EG[0]), { s: R * 0.62, w: 13, gap: 30, pairGap: 14 });
+          txt(ctx, '受精卵', x, y + R + 40, { size: 30, bold: true, color: C.purple });
+          txt(ctx, '遗传物质一半来自父方？', 1400, 230, { size: 38, bold: true, color: C.sub });
+          const b = seg(t, 14.8, 15.6);
+          if (b > 0) {
+            leaderLabel(ctx, '细胞核：染色体一半来自父方', x + R * 0.36, y - R * 0.2, 1040, 380, { size: 30, bold: true, color: C.purple, alpha: b });
+          }
+          if (ma > 0) leaderLabel(ctx, '细胞质：主要来自卵细胞', mito[0][0], mito[0][1], 1040, 520, { size: 30, bold: true, color: C.orange, alpha: ma });
+          if (ma > 0) txt(ctx, '（线粒体等，示意）', 1060, 572, { size: 26, color: C.sub, align: 'left', alpha: ma });
+          const c = seg(t, 24.8, 25.6);
+          if (c > 0) {
+            card(ctx, 1040, 640, 800, 210, { fill: C.greenL, color: C.green, alpha: c });
+            lines(ctx, ['核中染色体：父母各一半', '细胞质中的遗传物质：主要来自母方'], 1440, 705, { size: 32, lh: 70, bold: true, alpha: c });
+          }
+          ctx.restore();
+        }
+      },
+    },
+    /* 10 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 16,
+      caps: [
+        [0.6, 5.2, '受精作用：精卵识别，两个细胞核融合'],
+        [5.4, 10.0, '染色体数目恢复：N + N = 2N'],
+        [10.2, 15.4, '减数分裂与受精作用：稳定之中有多样'],
+      ],
+      ev: [[0.8, 'chime']],
+      draw(ctx, u, t) {
+        fzCycle(ctx, 165, 130, { k: seg(t, 0.6, 3.6) * 5, hlArrow: t > 5.4 && t < 10.2 ? 'fert' : null });
+        const a = seg(t, 5.4, 6.2);
+        if (a > 0) {
+          card(ctx, 200, 700, 1520, 200, { fill: C.purpleL, color: C.purple, alpha: a });
+          txt(ctx, '受精作用：N + N = 2N，染色体数目恢复', 960, 760, { size: 38, bold: true, alpha: a });
+          txt(ctx, '配子多样 + 随机结合 → 后代多样', 960, 840, { size: 38, bold: true, color: C.purple, alpha: seg(t, 10.2, 11.0) });
+        }
+      },
+    },
+  ],
+  sandbox: {
+    title: '受精作用沙盒', hint: '「受精过程」：拖进度滑块看精卵识别、头部进入、细胞膜反应、两核融合；「随机受精」：反复点按钮，统计精子与卵细胞的随机组合',
+    controls: [
+      { key: 'mode', label: '模式', type: 'select', options: [['proc', '受精过程'], ['rand', '随机受精']], value: 'proc' },
+      { key: 'p', label: '进度', min: 0, max: 1, step: 0.01, value: 0.3, hidden: P => P.mode !== 'proc' },
+      { key: 'n', label: '染色体数', type: 'select', options: [['4', '2N = 4'], ['6', '2N = 6'], ['8', '2N = 8']], value: 4, reset: true },
+      { key: 'ns', label: '精子个数', min: 1, max: 6, step: 1, value: 5, hidden: P => P.mode !== 'proc' },
+    ],
+    buttons: [
+      { label: '播放 / 暂停', hidden: P => P.mode !== 'proc', action(P, S) { S.run = !S.run; if (S.run && P.p >= 1) P.p = 0; return S; } },
+      { label: '受精 1 次', hidden: P => P.mode !== 'rand', action(P, S) { s78Fert(P, S, 1); return S; } },
+      { label: '受精 100 次', hidden: P => P.mode !== 'rand', action(P, S) { s78Fert(P, S, 100); return S; } },
+      { label: '清空', hidden: P => P.mode !== 'rand', action(P, S) { return s78Init(P); } },
+    ],
+    init(P) { return s78Init(P); },
+    update(P, S, dt) { S.clock = (S.clock || 0) + dt; if (S.run && P.mode === 'proc') { P.p = Math.min(1, P.p + dt * 0.08); if (P.p >= 1) S.run = false; } return S; },
+    draw(ctx, P, S) {
+      const n = +P.n || 4, N = n / 2;
+      schematic(ctx);
+      if (P.mode === 'proc') {
+        const p = P.p;
+        const g = fzFertCell(ctx, S78_CX, S78_CY, S78_R, p, { n, sperms: +P.ns || 1, t: S.clock || 0 });
+        const st = p < 0.25 ? '① 游近、相互识别' : p < 0.38 ? '② 头部进入，尾部留在外面' : p < 0.6 ? '③ 细胞膜反应，阻止其他精子' : p < 0.8 ? '④ 两个细胞核相互靠近' : p < 1 ? '⑤ 两核融合，染色体会合' : '受精卵形成';
+        tag(ctx, st, S78_CX, 130, { color: C.purple, size: 32 });
+        s78Legend(ctx, 140, 880);
+        const sp = p >= 0.5 ? N : 0, eg = N, tot = p >= 1 ? n : null;
+        card(ctx, 1240, 220, 600, 420, { title: `一个细胞中的染色体数（2N = ${n}）` });
+        readout(ctx, '卵细胞核', `${eg} 条`, 1290, 330, { size: 34 });
+        readout(ctx, '精子核', p >= 0.38 ? `${N} 条` : '尚未进入', 1290, 420, { size: 34 });
+        readout(ctx, '受精卵核', tot == null ? '—' : `${tot} 条（${N} 对）`, 1290, 510, { size: 34 });
+        txt(ctx, `体细胞 2N = ${n}，配子 N = ${N}`, 1540, 600, { size: 26, color: C.sub });
+        if (sp && p < 0.6) txt(ctx, '精子核中的染色体显出', 1540, 700, { size: 28, color: C.blue, bold: true });
+        if (g.react > 0.3) txt(ctx, '细胞膜发生生理反应', 1540, 760, { size: 28, color: C.orange, bold: true });
+      } else {
+        const T = 1 << N, sp = fzTypes(N, 'f'), eg = fzTypes(N, 'm');
+        // 左：最近一次受精
+        txt(ctx, `随机受精（2N = ${n}，每方 ${T} 种配子）`, 80, 120, { size: 32, bold: true, align: 'left' });
+        if (S.last) {
+          const [i, j] = S.last;
+          card(ctx, 70, 170, 760, 640, { title: `最近一次：精子第 ${i + 1} 种 × 卵细胞第 ${j + 1} 种` });
+          txt(ctx, '精子', 250, 290, { size: 30, bold: true, color: C.blue });
+          fzSet(ctx, 250, 400, sp[i], { s: 240, w: 14, gap: 40 });
+          txt(ctx, '卵细胞', 650, 290, { size: 30, bold: true, color: C.red });
+          fzSet(ctx, 650, 400, eg[j], { s: 240, w: 14, gap: 40 });
+          txt(ctx, '+', 450, 400, { size: 60, bold: true });
+          arrow(ctx, 450, 490, 450, 560, { color: C.ink, w: 5 });
+          txt(ctx, `受精卵（${n} 条，${N} 对）`, 450, 610, { size: 30, bold: true, color: C.purple });
+          fzSet(ctx, 450, 710, fzZygote(sp[i], eg[j]), { s: 240, w: 14, gap: 30, pairGap: 22 });
+        } else {
+          card(ctx, 70, 170, 760, 640, {});
+          lines(ctx, ['点「受精 1 次」：', '随机取一种精子、一种卵细胞', '看受精卵的染色体组成'], 450, 400, { size: 32, lh: 64 });
+        }
+        // 右：组合计数矩阵
+        const gx = 1000, gy = 230, cs = Math.min(110, 560 / T);
+        txt(ctx, '精子种类 →', gx, gy - 36, { size: 28, bold: true, color: C.blue, align: 'left' });
+        txt(ctx, '卵细胞种类 ↓', gx - 20, gy + T * cs + 36, { size: 28, bold: true, color: C.red, align: 'left' });
+        const mx = Math.max(1, ...S.cnt);
+        for (let j = 0; j < T; j++) for (let i = 0; i < T; i++) {
+          const v = S.cnt[j * T + i], x = gx + i * cs, y = gy + j * cs;
+          rect(ctx, x, y, cs, cs, { fill: v ? chemMix('#FFFFFF', C.purple, 0.15 + 0.6 * v / mx) : '#FFFFFF', color: C.grid, w: 2 });
+          if (cs >= 60 && v) txt(ctx, String(v), x + cs / 2, y + cs / 2, { size: 28, bold: true, color: v / mx > 0.6 ? '#FFFFFF' : C.ink });
+          if (S.last && S.last[0] === i && S.last[1] === j) rect(ctx, x + 2, y + 2, cs - 4, cs - 4, { color: C.orange, w: 5 });
+        }
+        const seen = S.cnt.filter(v => v > 0).length;
+        lines(ctx, [`已受精 ${S.total} 次`, '出现过的组合：', `${seen} / ${T * T} 种`, `理论：${T} × ${T} = ${T * T}`], 1600, 230, { size: 28, lh: 50, align: 'left' });
+        if (cs < 60) lines(ctx, ['颜色越深：', '出现次数越多'], 1600, 440, { size: 26, lh: 40, color: C.sub, align: 'left' });
+        lines(ctx, ['不考虑互换；', '每种配子机会相等'], 1600, 540, { size: 26, lh: 40, color: C.sub, align: 'left' });
+      }
+    },
+  },
+};
+
+/** 沙盒：初始状态 */
+function s78Init(P) {
+  const N = (+P.n || 4) / 2, T = 1 << N;
+  return { run: false, R: rng(78), cnt: new Array(T * T).fill(0), total: 0, last: null, clock: 0 };
+}
+/** 沙盒：随机受精 m 次（每种精子、卵细胞机会相等） */
+function s78Fert(P, S, m) {
+  const N = (+P.n || 4) / 2, T = 1 << N;
+  if (S.cnt.length !== T * T) Object.assign(S, s78Init(P));
+  for (let k = 0; k < m; k++) {
+    const i = Math.floor(S.R() * T), j = Math.floor(S.R() * T);
+    S.cnt[j * T + i]++; S.total++; S.last = [i, j];
+  }
+}
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

@@ -1,0 +1,748 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>细胞中的糖类和脂质 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG071 细胞中的糖类和脂质（高中生物学 · 必修1）
+ * 结构：问题引入（候鸟储能）→ 单糖 → 二糖 → 多糖（淀粉、纤维素、糖原都由葡萄糖构成）→ 动植物分布归纳
+ *       → 脂质与脂肪 → 磷脂与固醇 → 等质量氧化放能比较（真算）→ 糖类与脂肪的相互转化 → 常见错误 → 小结
+ * 沙盒：三种模式——二糖拼装、多糖与水解、等质量供能比较。
+ * 复用：90-HXG090 的 sugRing（单糖环示意）、90-HXG089 的 fatComb / fatTriFormula、90-SWG032 的 swgPhospholipid；
+ *       多糖示意 sw71PolySac 在 engine/kit/90-SWG071.js。 */
+
+/* ---------- 字幕自动排时：每句 ≈ 字数 ÷ 4.5 + 0.6 秒，句间留 0.2 秒 ---------- */
+function sw71Caps(list, t0 = .6) {
+  let t = t0; const caps = [], at = [];
+  list.forEach(it => {
+    const s = Array.isArray(it) ? it[0] : it, pre = Array.isArray(it) ? it[1] : 0;
+    t += pre;
+    const n = s.replace(/[{}]/g, '').length, d = Math.max(2.0, n / 4.5 + .6);
+    caps.push([+t.toFixed(2), +(t + d).toFixed(2), s]); at.push(+t.toFixed(2)); t += d + .2;
+  });
+  return { caps, at, dur: Math.ceil(t + .5) };
+}
+
+/* ---------- 预计算：元素组成、等质量放能、例题 ---------- */
+const SW71_AM = { C: 12, H: 1, O: 16 };
+function sw71Comp(c, h, o) { const M = c * 12 + h + o * 16; return { M, C: c * 12 / M, H: h / M, O: o * 16 / M, O2: (c + h / 4 - o / 2) * 32 / M }; }
+const SW71_GLY = sw71Comp(6, 10, 5);                       // 糖原的葡萄糖单元 C₆H₁₀O₅：M=162，O 49.4%，H 6.2%，每克耗 O₂ 1.19 g
+const SW71_FATF = fatTriFormula(['pa', 'pa', 'pa']);         // 三软脂酸甘油酯 C₅₁H₉₈O₆
+const SW71_FAT = sw71Comp(SW71_FATF.C, SW71_FATF.H, SW71_FATF.O); // M=806，O 11.9%，H 12.2%，每克耗 O₂ 2.88 g
+const SW71_E = { gly: 17, fat: 39 };                       // 每克氧化分解释放的能量（kJ，教材数据，约数）
+const SW71_EX = { E: 3900 };
+SW71_EX.fat = SW71_EX.E / SW71_E.fat;                       // 100 g
+SW71_EX.gly = SW71_EX.E / SW71_E.gly;                       // 229.4 g
+SW71_EX.ratio = SW71_E.fat / SW71_E.gly;                    // 2.29
+const sw71P = x => (x * 100).toFixed(1) + '%';
+
+/* ---------- 单糖、二糖的画法 ---------- */
+const SW71_MONO = {
+  glu: { name: '葡萄糖', shape: 'glu', label: '葡', color: C.blue, fill: C.blueL, f: 'C6H12O6', c: 6 },
+  fru: { name: '果糖', shape: 'fru', label: '果', color: C.orange, fill: C.orangeL, f: 'C6H12O6', c: 6 },
+  gal: { name: '半乳糖', shape: 'glu', label: '半', color: C.green, fill: C.greenL, f: 'C6H12O6', c: 6 },
+  rib: { name: '核糖', shape: 'fru', label: '核', color: C.purple, fill: C.purpleL, f: 'C5H10O5', c: 5 },
+  dri: { name: '脱氧核糖', shape: 'fru', label: '脱', color: C.purple, fill: C.purpleL, f: 'C5H10O4', c: 5 },
+};
+function sw71Mono(ctx, key, x, y, o = {}) {
+  const m = SW71_MONO[key];
+  return sugRing(ctx, x, y, m.shape, { r: o.r || 50, color: m.color, fill: m.fill, label: m.label, size: o.size || 32, alpha: o.alpha });
+}
+// 两个单糖由 —O— 相连（二糖示意）。split 0~1 断开、左右分开。返回 {link:[x,y]}
+function sw71Pair(ctx, x, y, a, b, o = {}) {
+  const r = o.r || 50, sp = clamp(o.split || 0), half = r * 1.45 + sp * r * .9;
+  const ex = k => SW71_MONO[k].shape === 'fru' ? r * Math.cos(deg(18)) : r;
+  const pa = [x - half, y], pb = [x + half, y];
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  const L = [pa[0] + ex(a), y], R = [pb[0] - ex(b), y], m = [x, y - r * .42];
+  if (sp < 1) {
+    ctx.save(); ctx.globalAlpha *= 1 - sp;
+    line(ctx, L[0], L[1], m[0] - 12, m[1] + 4, { color: C.ink, w: 4 });
+    line(ctx, m[0] + 12, m[1] + 4, R[0], R[1], { color: C.ink, w: 4 });
+    txt(ctx, 'O', m[0], m[1] - 6, { size: 30, bold: true, color: C.red });
+    ctx.restore();
+  }
+  sw71Mono(ctx, a, pa[0], pa[1], { r });
+  sw71Mono(ctx, b, pb[0], pb[1], { r });
+  ctx.restore();
+  return { link: m };
+}
+const SW71_DI = [
+  { a: 'glu', b: 'fru', name: '蔗糖', src: '甘蔗、甜菜等植物', col: C.orange },
+  { a: 'glu', b: 'glu', name: '麦芽糖', src: '发芽的小麦等谷粒', col: C.blue },
+  { a: 'glu', b: 'gal', name: '乳糖', src: '人和动物的乳汁', col: C.green },
+];
+const SW71_POLY = {
+  starch: { name: '淀粉', where: '植物', fn: '植物体内的储能物质', shape: '长链弯曲，分支少' },
+  cellulose: { name: '纤维素', where: '植物', fn: '植物细胞壁的主要成分', shape: '直链，多条平行' },
+  glycogen: { name: '糖原', where: '动物', fn: '人和动物细胞的储能物质', shape: '分支多而短' },
+};
+
+/* ---------- 字幕 ---------- */
+const SW71_A = sw71Caps([
+  '一只小候鸟要飞越大海，出发前拼命进食',
+  '多出来的分量，主要储存成了{脂肪}',
+  '为什么不多存些{糖}呢？',
+  '先来认识细胞中的{糖类}和{脂质}',
+]);
+const SW71_B = sw71Caps([
+  '糖类一般由 {C、H、O} 三种元素构成',
+  '多数糖类中 H∶O 为 2∶1，又称{碳水化合物}',
+  '不能水解的糖叫{单糖}，可被细胞直接吸收',
+  '{葡萄糖}是细胞生命活动的主要能源物质',
+  '果糖、半乳糖也是常见的六碳糖',
+  '{核糖}和{脱氧核糖}是五碳糖，参与组成核酸',
+  '注意：脱氧核糖中 H∶O 就不是 2∶1',
+]);
+const SW71_C = sw71Caps([
+  '两分子单糖{脱水缩合}，形成{二糖}',
+  '葡萄糖 + 果糖 → {蔗糖}',
+  '葡萄糖 + 葡萄糖 → {麦芽糖}',
+  '葡萄糖 + 半乳糖 → {乳糖}',
+  '二糖要先{水解}成单糖，才能被细胞吸收',
+]);
+const SW71_D = sw71Caps([
+  '许多葡萄糖连接起来，就形成{多糖}',
+  '{淀粉}：植物体内的储能物质',
+  '{纤维素}：植物细胞壁的主要成分',
+  '{糖原}：人和动物细胞的储能物质',
+  '糖原主要分布在{肝脏}和{肌肉}中',
+  '基本单位都是{葡萄糖}，只是{连接方式}不同',
+  '虾蟹外壳、昆虫外骨骼中的{几丁质}也是多糖',
+]);
+const SW71_E2 = sw71Caps([
+  '核糖、脱氧核糖、葡萄糖：{动植物细胞都有}',
+  '果糖、蔗糖、麦芽糖、淀粉、纤维素：{植物}',
+  '半乳糖、乳糖、糖原：{动物}',
+]);
+const SW71_F = sw71Caps([
+  '再看{脂质}：主要含 C、H、O，有的还含 N、P',
+  '脂质{氧少氢多}，通常不溶于水，溶于脂溶性有机溶剂',
+  '{脂肪}由一分子甘油和三分子脂肪酸构成',
+  '它是细胞内良好的{储能物质}',
+  '还能{保温}，并能{缓冲和减压}、保护内脏',
+  '植物脂肪大多含{不饱和}脂肪酸，室温下呈液态',
+  '动物脂肪大多含{饱和}脂肪酸，室温下呈固态',
+]);
+const SW71_G = sw71Caps([
+  '{磷脂}是构成细胞膜和细胞器膜的重要成分',
+  '脑、卵细胞、肝脏和大豆种子中磷脂丰富',
+  '{固醇}包括胆固醇、性激素和维生素 D',
+  '胆固醇构成动物细胞膜，还参与血液中脂质的运输',
+  '性激素促进生殖器官发育和生殖细胞形成',
+  '维生素 D 能促进肠道对钙和磷的吸收',
+]);
+const SW71_H = sw71Caps([
+  '1 g 糖原氧化分解，约释放 {17 kJ} 能量',
+  '1 g 脂肪约释放 {39 kJ}，是糖原的两倍多',
+  '脂肪{含氢多、含氧少}，氧化时耗氧多、放能多',
+  '算一算：储存 3900 kJ 能量',
+  '用脂肪：3900 ÷ 39 = {100 g}',
+  '用糖原：3900 ÷ 17 ≈ {229 g}',
+  '同样的能量，脂肪轻得多，利于候鸟远飞',
+]);
+const SW71_I = sw71Caps([
+  '细胞中的糖类和脂质可以{相互转化}',
+  '血液中的葡萄糖，首先氧化分解供能',
+  '多余的合成{糖原}，再多就转变成{脂肪}等',
+  '脂肪一般在糖类代谢障碍、供能不足时才分解供能',
+  '而且脂肪{不能大量}转化为糖类',
+]);
+const SW71_J = sw71Caps([
+  '误区一：糖类都是能源物质？',
+  '纤维素、核糖、脱氧核糖是{结构成分}，一般不供能',
+  ['误区二：脂质就是脂肪？', .2],
+  '脂肪只是一种脂质，还有{磷脂}和{固醇}',
+  ['误区三：糖和脂肪能大量互相转化？', .2],
+  '糖类可大量转成脂肪，反过来{不能大量}',
+]);
+const SW71_K = sw71Caps([
+  '糖类分单糖、二糖、多糖，是主要能源物质',
+  '淀粉、糖原、纤维素，都由{葡萄糖}构成',
+  '脂肪储能，磷脂构成膜，固醇各有作用',
+  '等质量时脂肪放能多；糖可大量转成脂肪',
+]);
+
+/* ---------- 小工具 ---------- */
+function sw71Ellipse(ctx, x, y, rx, ry, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+  if (o.fill) { ctx.fillStyle = o.fill; ctx.fill(); }
+  if (o.color) { ctx.strokeStyle = o.color; ctx.lineWidth = o.w || 5; if (o.dash) ctx.setLineDash(o.dash); ctx.stroke(); }
+  ctx.restore();
+}
+function sw71Box(ctx, s, x, y, w, h, o = {}) { // 圆角框 + 居中文字（流程图用）
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  rect(ctx, x - w / 2, y - h / 2, w, h, { fill: o.fill || C.grayL, color: o.color || C.ink, w: o.w || 4, r: 16 });
+  if (Array.isArray(s)) lines(ctx, s, x, y - (s.length - 1) * (o.size || 34) * .62, { size: o.size || 34, bold: true, color: o.color || C.ink, lh: (o.size || 34) * 1.25 });
+  else txt(ctx, s, x, y, { size: o.size || 34, bold: true, color: o.color || C.ink });
+  ctx.restore();
+}
+// 等质量放能 / 元素组成的横条
+function sw71Bar(ctx, x, y, w, h, col, fill, o = {}) { rect(ctx, x, y - h / 2, Math.max(0, w), h, { fill, color: col, w: 4, alpha: o.alpha }); }
+function sw71Stack(ctx, x, y, W2, h, comp, o = {}) { // C、H、O 质量分数堆叠条
+  const parts = [['C', comp.C, C.gray, C.grayL], ['H', comp.H, C.teal, C.tealL], ['O', comp.O, C.red, C.redL]];
+  let xx = x;
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  parts.forEach(([n, f, c, l]) => {
+    const w = W2 * f; rect(ctx, xx, y - h / 2, w, h, { fill: l, color: c, w: 3 });
+    if (w > 70) txt(ctx, n, xx + w / 2, y, { size: 28, bold: true, color: c });
+    xx += w;
+  });
+  ctx.restore();
+}
+
+/* ---------- 候鸟（几何示意） ---------- */
+function sw71Sea(ctx, t, a = 1) {
+  for (let r = 0; r < 3; r++) {
+    const y = 760 + r * 50, pts = [];
+    for (let x = 80; x <= 1840; x += 20) pts.push([x, y + Math.sin(x / 70 + t * 1.6 + r) * 8]);
+    poly(ctx, pts, { color: C.blue, w: 4, alpha: a * (1 - r * .25) });
+  }
+}
+
+const EPISODE = {
+  id: 'SWG071', title: '细胞中的糖类和脂质', subtitle: '种类、分布与作用',
+  subject: '生物学', stage: '高中', grade: '高一·必修1', outline: 'SWG-2.3',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）必修1 概念1 · 1.1：概述糖类有多种类型，它们既是细胞的重要结构成分，又是生命活动的主要能源物质；举例说出不同种类的脂质对维持细胞结构和功能有重要作用（待核）',
+  music: { seed: 71 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '生活中的问题', dur: SW71_A.dur, caps: SW71_A.caps,
+      ev: [[SW71_A.at[0] + .3, 'whoosh', .5], [SW71_A.at[1] + .3, 'pop'], [SW71_A.at[3], 'chime']],
+      draw(ctx, u, t) {
+        const T = SW71_A.at;
+        sw71Sea(ctx, t, seg(t, .3, 1.2));
+        const fly = segL(t, .6, T[1]);
+        const bx = lerp(260, 760, fly), by = 470 + Math.sin(t * 3) * 10;
+        const T1 = T[0] + 2;
+        const sz = lerp(150, 200, seg(t, T1, T1 + 2));
+        organism(ctx, 'bird', bx, by, sz, { alpha: seg(t, .3, 1) });
+        if (t > T1) { const a = seg(t, T1, T1 + .8); txt(ctx, '拼命进食 → 体重增加', bx, by - 150, { size: 34, bold: true, color: C.brown, alpha: a * vis(t, T1, T[1] + .2) }); }
+        if (t > T[1]) {
+          const a = seg(t, T[1], T[1] + .8);
+          tag(ctx, '主要储存：脂肪', bx, by - 150, { color: C.gold, size: 36, alpha: a });
+        }
+        if (t > T[2]) {
+          const a = seg(t, T[2], T[2] + .8);
+          card(ctx, 1100, 230, 640, 300, { title: '储能物质选哪个？', alpha: a });
+          tag(ctx, '脂肪', 1260, 420, { color: C.gold, size: 44, alpha: a });
+          tag(ctx, '糖', 1580, 420, { color: C.blue, size: 44, alpha: a });
+          txt(ctx, '？', 1420, 420, { size: 64, bold: true, color: C.orange, alpha: a });
+        }
+        if (t > T[3]) title(ctx, '糖类和脂质', 1420, 640, { size: 68, color: C.blue, alpha: seg(t, T[3], T[3] + 1) });
+        note(ctx, '（示意）');
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '糖类与单糖', dur: SW71_B.dur, caps: SW71_B.caps,
+      ev: [[SW71_B.at[1] + .5, 'tick'], [SW71_B.at[2], 'pop'], [SW71_B.at[3], 'ding'], [SW71_B.at[6], 'pop']],
+      draw(ctx, u, t) {
+        const T = SW71_B.at;
+        // 元素
+        const a0 = seg(t, T[0], T[0] + .8);
+        [['C', C.gray], ['H', C.teal], ['O', C.red]].forEach(([s, c], i) => {
+          circle(ctx, 200 + i * 110, 190, 42, { fill: bioLight(c), color: c, w: 4, alpha: a0 });
+          txt(ctx, s, 200 + i * 110, 192, { size: 44, bold: true, color: c, alpha: a0 });
+        });
+        if (t > T[1]) {
+          const a = seg(t, T[1], T[1] + .8);
+          txt(ctx, '例：葡萄糖', 150, 300, { size: 32, color: C.sub, align: 'left', alpha: a });
+          fml(ctx, '\\ce{C6H12O6}', 330, 300, { size: 64, alpha: a });
+          fml(ctx, 'H:O=12:6=2:1', 150, 400, { size: 48, show: lerp(0, fmlCount('H:O=12:6=2:1'), seg(t, T[1] + .6, T[1] + 2.4)) });
+        }
+        if (t > T[1] + 2.6) tag(ctx, '碳水化合物', 730, 300, { color: C.blue, size: 40, alpha: seg(t, T[1] + 2.6, T[1] + 3.4) });
+        // 单糖定义卡
+        if (t > T[2]) {
+          const a = seg(t, T[2], T[2] + .8);
+          card(ctx, 900, 130, 880, 230, { title: '单糖', titleFill: C.blueL, alpha: a });
+          lines(ctx, ['不能水解的糖', '可以被细胞直接吸收'], 940, 240, { size: 36, align: 'left', alpha: a, lh: 52 });
+        }
+        // 五种单糖
+        const keys = ['glu', 'fru', 'gal', 'rib', 'dri'];
+        keys.forEach((k, i) => {
+          const t0 = i === 0 ? T[2] + 1 : i < 3 ? T[4] + (i - 1) * .5 : T[5] + (i - 3) * .5;
+          const a = seg(t, t0, t0 + .7); if (a <= 0) return;
+          const x = 230 + i * 365, m = SW71_MONO[k];
+          sw71Mono(ctx, k, x, 630, { alpha: a });
+          txt(ctx, m.name, x, 715, { size: 36, bold: true, color: m.color, alpha: a });
+          fml(ctx, '\\ce{' + m.f + '}', x, 775, { size: 42, align: 'center', alpha: a });
+        });
+        if (t > T[3]) {
+          const a = seg(t, T[3], T[3] + .6);
+          hlBox(ctx, 230 - 165, 560, 330, 255, { color: C.blue, alpha: a });
+          tag(ctx, '主要能源物质', 230, 520, { color: C.blue, size: 30, alpha: a });
+        }
+        if (t > T[4]) { const a = seg(t, T[4], T[4] + .6); line(ctx, 80, 850, 1110, 850, { color: C.gray, w: 3, alpha: a }); label(ctx, '六碳糖', 595, 850, { size: 30, color: C.sub, alpha: a, bold: true }); }
+        if (t > T[5]) { const a = seg(t, T[5], T[5] + .6); line(ctx, 1150, 850, 1840, 850, { color: C.purple, w: 3, alpha: a }); label(ctx, '五碳糖 · 组成核酸', 1495, 850, { size: 30, color: C.purple, alpha: a, bold: true }); }
+        if (t > T[6]) {
+          const a = pulse(t, T[6], T[6] + 3, 1.5);
+          hlBox(ctx, 1690 - 150, 745, 300, 62, { color: C.red, w: 4 + 3 * a });
+          label(ctx, 'H∶O = 10∶4', 1690, 500, { size: 34, color: C.red, bold: true, alpha: seg(t, T[6], T[6] + .6) });
+        }
+        if (t > T[2] + 1) note(ctx, '（环状结构示意）');
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '二糖', dur: SW71_C.dur, caps: SW71_C.caps,
+      ev: [[SW71_C.at[0] + 1.6, 'pop'], [SW71_C.at[1], 'tick'], [SW71_C.at[2], 'tick'], [SW71_C.at[3], 'tick'], [SW71_C.at[4] + .4, 'whoosh', .6]],
+      draw(ctx, u, t) {
+        const T = SW71_C.at;
+        fml(ctx, '{\\text{单糖}}+{\\text{单糖}}\\to{\\text{二糖}}+{\\ce{H2O}}', 960, 150, { size: 46, align: 'center', show: lerp(0, 5, seg(t, T[0], T[0] + 2.4)) });
+        const split = seg(t, T[4] + .4, T[4] + 2.2);
+        SW71_DI.forEach((d, i) => {
+          const t0 = T[1 + i], y = 300 + i * 190;
+          const a = seg(t, t0, t0 + .8); if (a <= 0) return;
+          const join = seg(t, t0 + .2, t0 + 1.6);
+          sw71Pair(ctx, 520, y, d.a, d.b, { split: Math.max(1 - join, split), alpha: a });
+          if (join > .3 && join < 1 && split <= 0) txt(ctx, 'H₂O', 520, y + 60 + join * 20, { size: 30, bold: true, color: C.teal, alpha: 1 - join });
+          arrow(ctx, 770, y, 900, y, { color: C.ink, w: 4, alpha: a });
+          txt(ctx, d.name, 940, y, { size: 46, bold: true, color: d.col, align: 'left', alpha: a });
+          txt(ctx, d.src, 1150, y, { size: 34, color: C.ink, align: 'left', alpha: a });
+          if (split > 0) txt(ctx, '+ H₂O', 520, y + 70, { size: 30, bold: true, color: C.teal, alpha: split });
+        });
+        if (t > T[4]) tag(ctx, '水解成单糖后才能被吸收', 1380, 850, { color: C.teal, size: 34, alpha: seg(t, T[4], T[4] + .8) });
+        note(ctx, '（示意）');
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '多糖', dur: SW71_D.dur, caps: SW71_D.caps,
+      ev: [[SW71_D.at[1], 'pop'], [SW71_D.at[2], 'pop'], [SW71_D.at[3], 'pop'], [SW71_D.at[5], 'ding'], [SW71_D.at[6], 'tick']],
+      draw(ctx, u, t) {
+        const T = SW71_D.at;
+        const panels = [['starch', 330, T[1]], ['cellulose', 960, T[2]], ['glycogen', 1590, T[3]]];
+        // 引入：几个葡萄糖单元连起来
+        if (t < T[1] + .4) {
+          const a = vis(t, .3, T[1] + .4);
+          for (let i = 0; i < 7; i++) {
+            const x = 600 + i * 120, kk = seg(t, T[0] + .5, T[0] + 3);
+            if (i < 6) line(ctx, x, 450, x + 120, 450, { color: C.ink, w: 4, alpha: a * kk });
+            sw71Hex(ctx, x, 450, 34, { alpha: a });
+          }
+          txt(ctx, '葡萄糖单元', 960, 540, { size: 34, color: C.blue, bold: true, alpha: a });
+        }
+        panels.forEach(([kind, x, t0], i) => {
+          const a = seg(t, t0, t0 + .8); if (a <= 0) return;
+          const P = SW71_POLY[kind];
+          card(ctx, x - 290, 130, 580, 640, { alpha: a });
+          txt(ctx, P.name, x, 185, { size: 48, bold: true, color: C.blue, alpha: a });
+          tag(ctx, P.where, x + 200, 185, { color: P.where === '植物' ? C.green : C.orange, size: 28, alpha: a });
+          sw71PolySac(ctx, kind, x, 420, { d: kind === 'glycogen' ? 30 : 36, k: seg(t, t0, t0 + 2.2) });
+          lines(ctx, [P.fn.slice(0, P.fn.indexOf('的') + 1), P.fn.slice(P.fn.indexOf('的') + 1)], x, 615, { size: 34, bold: true, alpha: seg(t, t0 + .6, t0 + 1.4), lh: 46 });
+        });
+        if (t > T[4]) {
+          const a = seg(t, T[4], T[4] + .8);
+          tag(ctx, '肝糖原', 1500, 728, { color: C.orange, size: 30, alpha: a });
+          tag(ctx, '肌糖原', 1690, 728, { color: C.orange, size: 30, alpha: a });
+        }
+        if (t > T[5]) {
+          const a = seg(t, T[5], T[5] + .8);
+          panels.forEach(([kind, x]) => {
+            const U = sw71PolyUnits(kind, kind === 'glycogen' ? 30 : 36).u[0].p;
+            circle(ctx, x + U[0], 420 + U[1], 26, { color: C.red, w: 5, alpha: a });
+          });
+          tag(ctx, '基本单位：葡萄糖', 960, 830, { color: C.blue, size: 34, alpha: a * (1 - seg(t, T[5] + 2, T[5] + 2.4)) });
+        }
+        if (t > T[5] + 2.4 && t < T[6]) {
+          const a = vis(t, T[5] + 2.4, T[6]);
+          panels.forEach(([kind, x]) => txt(ctx, SW71_POLY[kind].shape, x, 540, { size: 30, color: C.purple, bold: true, alpha: a }));
+          tag(ctx, '连接方式不同 → 结构不同 → 功能不同', 960, 830, { color: C.purple, size: 34, alpha: a });
+        }
+        if (t > T[6]) tag(ctx, '几丁质：甲壳类动物和昆虫的外骨骼', 960, 830, { color: C.brown, size: 34, alpha: seg(t, T[6], T[6] + .8) });
+        note(ctx, '（示意）');
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '糖类的分布', dur: SW71_E2.dur, caps: SW71_E2.caps,
+      ev: [[SW71_E2.at[0], 'pop'], [SW71_E2.at[1], 'pop'], [SW71_E2.at[2], 'pop']],
+      draw(ctx, u, t) {
+        const T = SW71_E2.at;
+        const a0 = seg(t, .4, 1.4);
+        sw71Ellipse(ctx, 700, 520, 450, 310, { fill: C.greenL, alpha: a0 * .6 });
+        sw71Ellipse(ctx, 1220, 520, 450, 310, { fill: C.orangeL, alpha: a0 * .6 });
+        sw71Ellipse(ctx, 700, 520, 450, 310, { color: C.green, w: 5, alpha: a0 });
+        sw71Ellipse(ctx, 1220, 520, 450, 310, { color: C.orange, w: 5, alpha: a0, dash: [18, 10] });
+        txt(ctx, '植物细胞', 520, 170, { size: 42, bold: true, color: C.green, alpha: a0 });
+        txt(ctx, '动物细胞', 1400, 170, { size: 42, bold: true, color: C.orange, alpha: a0 });
+        const list = (arr, x, t0, col) => arr.forEach((s, i) => {
+          const a = seg(t, t0 + i * .35, t0 + i * .35 + .5); if (a <= 0) return;
+          txt(ctx, s, x, 520 + (i - (arr.length - 1) / 2) * 70, { size: 38, bold: true, color: col, alpha: a });
+        });
+        list(['核糖', '脱氧核糖', '葡萄糖'], 960, T[0] + .4, C.ink);
+        list(['果糖', '蔗糖', '麦芽糖', '淀粉', '纤维素'], 500, T[1], C.green);
+        list(['半乳糖', '乳糖', '糖原'], 1420, T[2], C.orange);
+        if (t > T[0]) tag(ctx, '共有', 960, 260, { color: C.ink, size: 30, alpha: seg(t, T[0] + .4, T[0] + 1) });
+        note(ctx, '（主要分布，教学归纳）');
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '脂质与脂肪', dur: SW71_F.dur, caps: SW71_F.caps,
+      ev: [[SW71_F.at[1] + 3, 'bubble', .5], [SW71_F.at[2], 'pop'], [SW71_F.at[3], 'tick'], [SW71_F.at[5], 'tick'], [SW71_F.at[6], 'tick']],
+      draw(ctx, u, t) {
+        const T = SW71_F.at;
+        // 第一部分：元素、氧少氢多、不溶于水
+        if (t < T[2] + .5) {
+          const A = 1 - seg(t, T[2], T[2] + .5);
+          ctx.save(); ctx.globalAlpha *= A;
+          const a0 = seg(t, T[0], T[0] + .8);
+          [['C', C.gray], ['H', C.teal], ['O', C.red], ['N', C.blue], ['P', C.gold]].forEach(([s, c], i) => {
+            circle(ctx, 200 + i * 110, 230, 42, { fill: bioLight(c), color: c, w: 4, alpha: a0, dash: i > 2 ? [8, 6] : null });
+            txt(ctx, s, 200 + i * 110, 232, { size: 44, bold: true, color: c, alpha: a0 });
+          });
+          txt(ctx, '（有的还含）', 585, 310, { size: 28, color: C.sub, alpha: a0 });
+          if (t > T[1]) {
+            const a = seg(t, T[1], T[1] + .8);
+            card(ctx, 120, 400, 720, 220, { title: '与糖类相比', alpha: a });
+            txt(ctx, '氧的含量低得多', 160, 500, { size: 38, bold: true, color: C.red, align: 'left', alpha: a });
+            txt(ctx, '氢的含量更高', 160, 565, { size: 38, bold: true, color: C.teal, align: 'left', alpha: a });
+          }
+          if (t > T[1] + 2.6) {
+            const a = seg(t, T[1] + 2.6, T[1] + 3.4);
+            ctx.save(); ctx.globalAlpha *= a;
+            const b = beaker(ctx, 1350, 800, { w: 300, h: 380, level: .72 });
+            b.inside(ctx, () => { rect(ctx, 1150, b.liquidY - 2, 400, 46, { fill: C.goldL, color: null }); line(ctx, 1150, b.liquidY + 44, 1550, b.liquidY + 44, { color: C.gold, w: 4 }); });
+            leaderLabel(ctx, '油（脂质）', 1440, b.liquidY + 20, 1620, b.liquidY - 70, { size: 32, color: C.brown, bold: true });
+            leaderLabel(ctx, '水', 1420, 700, 1620, 700, { size: 32, color: C.blue, bold: true });
+            txt(ctx, '分层：不溶于水', 1350, 340, { size: 36, bold: true, color: C.ink });
+            ctx.restore();
+          }
+          ctx.restore();
+          if (t > T[1] + 2.6) note(ctx, '（示意）');
+          return;
+        }
+        // 第二部分：脂肪
+        const a1 = seg(t, T[2], T[2] + .8);
+        ctx.save(); ctx.globalAlpha *= a1;
+        const cb = fatComb(ctx, 760, 170, { rowGap: 62, n: 14, L: 34, w: 5 });
+        leaderLabel(ctx, '甘油', 760, 232, 600, 232, { size: 34, color: C.brown, bold: true });
+        leaderLabel(ctx, '脂肪酸 ×3', cb.box[2] - 20, 170, cb.box[2] + 80, 150, { size: 34, color: C.ink, bold: true });
+        txt(ctx, '1 分子甘油 + 3 分子脂肪酸 → 脂肪（甘油三酯）', 960, 380, { size: 36, bold: true, color: C.ink });
+        ctx.restore();
+        const fnA = Math.min(seg(t, T[3], T[3] + .6), 1 - seg(t, T[5] - .2, T[5] + .3));
+        if (fnA > 0) {
+          [['储能物质', C.gold, T[3]], ['保温', C.red, T[4]], ['缓冲和减压', C.blue, T[4] + 1.2]].forEach(([s, c, t0], i) => {
+            const a = seg(t, t0, t0 + .6) * fnA; if (a <= 0) return;
+            tag(ctx, s, 480 + i * 480, 560, { color: c, size: 44, alpha: a });
+          });
+          if (t > T[4] + 1.5) txt(ctx, '保护内脏器官', 1440, 650, { size: 32, color: C.sub, alpha: seg(t, T[4] + 1.5, T[4] + 2.1) * fnA });
+        }
+        const sat = (x, t0, dbs, head, sub, col) => {
+          const a = seg(t, t0, t0 + .8); if (a <= 0) return;
+          fatComb(ctx, x, 580, { rowGap: 40, n: 12, L: 26, db: dbs, alpha: a });
+          txt(ctx, head, x + 140, 780, { size: 38, bold: true, color: col, alpha: a });
+          txt(ctx, sub, x + 140, 845, { size: 32, color: C.ink, alpha: a });
+        };
+        sat(330, T[5], [[5], [4, 8], [6]], '植物脂肪：多不饱和', '室温下多呈液态', C.green);
+        sat(1150, T[6], [[], [], []], '动物脂肪：多饱和', '室温下多呈固态', C.orange);
+        if (t > T[5]) txt(ctx, '红色：碳碳双键处弯折', 860, 640, { size: 28, color: C.red, alpha: seg(t, T[5] + .5, T[5] + 1.2) });
+        note(ctx, '（示意）');
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '磷脂与固醇', dur: SW71_G.dur, caps: SW71_G.caps,
+      ev: [[SW71_G.at[0], 'pop'], [SW71_G.at[2], 'pop'], [SW71_G.at[3], 'tick'], [SW71_G.at[4], 'tick'], [SW71_G.at[5], 'tick']],
+      draw(ctx, u, t) {
+        const T = SW71_G.at;
+        const a0 = seg(t, T[0], T[0] + .8);
+        txt(ctx, '磷脂', 680, 170, { size: 52, bold: true, color: C.gold, alpha: a0 });
+        swgPhospholipid(ctx, 250, 260, { hr: 34, len: 120, w: 5, labels: a0, size: 30, alpha: a0 });
+        // 膜（双层示意）
+        const a1 = seg(t, T[0] + 1.2, T[0] + 2.4);
+        if (a1 > 0) {
+          for (let i = 0; i < 14; i++) {
+            const x = 140 + i * 44;
+            swgPhospholipid(ctx, x, 560, { hr: 13, len: 40, alpha: a1 });
+            swgPhospholipid(ctx, x, 700, { hr: 13, len: 40, ang: Math.PI, alpha: a1 });
+          }
+          txt(ctx, '细胞膜、细胞器膜（磷脂双分子层）', 440, 770, { size: 30, color: C.ink, bold: true, alpha: a1 });
+        }
+        if (t > T[1]) {
+          const a = seg(t, T[1], T[1] + .8);
+          ['脑', '卵细胞', '肝脏', '大豆种子'].forEach((s, i) => tag(ctx, s, 150 + i * 165 + (i > 2 ? 30 : 0), 850, { color: C.gold, size: 28, alpha: a }));
+        }
+        // 固醇
+        if (t > T[2]) {
+          const a = seg(t, T[2], T[2] + .8);
+          line(ctx, 900, 130, 900, 880, { color: C.grayL, w: 3, alpha: a });
+          txt(ctx, '固醇', 1380, 160, { size: 52, bold: true, color: C.purple, alpha: a });
+        }
+        const rows = [
+          ['胆固醇', ['构成动物细胞膜的重要成分', '参与血液中脂质的运输'], T[3]],
+          ['性激素', ['促进生殖器官的发育', '和生殖细胞的形成'], T[4]],
+          ['维生素 D', ['促进肠道对钙和磷的吸收'], T[5]],
+        ];
+        rows.forEach(([n, ls, t0], i) => {
+          const y = 300 + i * 200;
+          const aN = seg(t, T[2] + .4 + i * .4, T[2] + 1 + i * .4); if (aN <= 0) return;
+          tag(ctx, n, 1060, y, { color: C.purple, size: 36, alpha: aN });
+          const a = seg(t, t0, t0 + .8);
+          if (a > 0) lines(ctx, ls, 1200, y - (ls.length - 1) * 23, { size: 34, align: 'left', alpha: a, lh: 46 });
+        });
+        note(ctx, '（示意）');
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '等质量氧化放能', dur: SW71_H.dur, caps: SW71_H.caps,
+      ev: [[SW71_H.at[0] + .3, 'tick'], [SW71_H.at[1] + .3, 'tick'], [SW71_H.at[4], 'ding'], [SW71_H.at[5], 'ding'], [SW71_H.at[6], 'success', .6]],
+      draw(ctx, u, t) {
+        const T = SW71_H.at, X0 = 250, PX = 18;
+        txt(ctx, '每 1 g 氧化分解释放的能量', 80, 150, { size: 34, bold: true, align: 'left', alpha: seg(t, .3, 1) });
+        const bar = (y, name, v, col, fill, t0) => {
+          const a = seg(t, t0, t0 + .4); if (a <= 0) return;
+          const k = seg(t, t0, t0 + 1.6);
+          txt(ctx, name, X0 - 20, y, { size: 36, bold: true, color: col, align: 'right', alpha: a });
+          sw71Bar(ctx, X0, y, v * PX * k, 56, col, fill);
+          if (k > .9) txt(ctx, '约 ' + v + ' kJ', X0 + v * PX + 16, y, { size: 34, bold: true, color: col, align: 'left' });
+        };
+        bar(230, '糖原', SW71_E.gly, C.blue, C.blueL, T[0]);
+        bar(320, '脂肪', SW71_E.fat, C.gold, C.goldL, T[1]);
+        if (t > T[1] + 1.6) txt(ctx, '39 ÷ 17 ≈ ' + SW71_EX.ratio.toFixed(1) + ' 倍', X0 + 400, 400, { size: 32, color: C.brown, bold: true, alpha: seg(t, T[1] + 1.6, T[1] + 2.2) });
+        // 元素组成
+        if (t > T[2]) {
+          const a = seg(t, T[2], T[2] + .8);
+          txt(ctx, '元素的质量分数（拓展）', 80, 480, { size: 32, bold: true, align: 'left', alpha: a });
+          txt(ctx, '糖原单元', X0 - 20, 550, { size: 30, bold: true, color: C.blue, align: 'right', alpha: a });
+          sw71Stack(ctx, X0, 550, 700, 48, SW71_GLY, { alpha: a });
+          txt(ctx, '脂肪', X0 - 20, 650, { size: 30, bold: true, color: C.gold, align: 'right', alpha: a });
+          sw71Stack(ctx, X0, 650, 700, 48, SW71_FAT, { alpha: a });
+          txt(ctx, `H ${sw71P(SW71_GLY.H)}   O ${sw71P(SW71_GLY.O)}`, X0 + 360, 597, { size: 28, color: C.ink, alpha: a });
+          txt(ctx, `H ${sw71P(SW71_FAT.H)}   O ${sw71P(SW71_FAT.O)}`, X0 + 360, 697, { size: 28, color: C.ink, alpha: a });
+          txt(ctx, '按 C₆H₁₀O₅ 和 C₅₁H₉₈O₆（一种脂肪）计算', 80, 760, { size: 28, color: C.sub, align: 'left', alpha: a });
+        }
+        if (t > T[2] + 2.5) {
+          const a = seg(t, T[2] + 2.5, T[2] + 3.3);
+          txt(ctx, `每克耗 O₂：糖原约 ${SW71_GLY.O2.toFixed(2)} g，脂肪约 ${SW71_FAT.O2.toFixed(2)} g`, 80, 830, { size: 30, color: C.red, bold: true, align: 'left', alpha: a });
+        }
+        // 例题
+        const X = 1130;
+        if (t > T[3]) {
+          const a = seg(t, T[3], T[3] + .8);
+          card(ctx, X, 130, 730, 470, { title: '储存 3900 kJ 能量', titleFill: C.goldL, alpha: a });
+        }
+        if (t > T[4]) {
+          fml(ctx, '{\\text{脂肪：}}{3900}{\\div}{39}{=}{100}', X + 40, 270, { size: 46, show: lerp(0, 6, seg(t, T[4], T[4] + 2)) });
+          if (t > T[4] + 2) txt(ctx, 'g', X + 40 + fmlW(ctx, '{\\text{脂肪：}}{3900}{\\div}{39}{=}{100}', 46) + 12, 272, { size: 40, align: 'left' });
+        }
+        if (t > T[5]) {
+          const s = '{\\text{糖原：}}{3900}{\\div}{17}{\\approx}{229}';
+          fml(ctx, s, X + 40, 370, { size: 46, show: lerp(0, 6, seg(t, T[5], T[5] + 2)) });
+          if (t > T[5] + 2) txt(ctx, 'g', X + 40 + fmlW(ctx, s, 46) + 12, 372, { size: 40, align: 'left' });
+        }
+        if (t > T[6]) {
+          const a = seg(t, T[6], T[6] + 1.2);
+          sw71Bar(ctx, X + 200, 470, SW71_EX.fat * 1.9 * a, 40, C.gold, C.goldL);
+          sw71Bar(ctx, X + 200, 530, SW71_EX.gly * 1.9 * a, 40, C.blue, C.blueL);
+          txt(ctx, '脂肪', X + 180, 470, { size: 30, bold: true, color: C.gold, align: 'right' });
+          txt(ctx, '糖原', X + 180, 530, { size: 30, bold: true, color: C.blue, align: 'right' });
+        }
+        if (t > T[6] + 1.2) {
+          const a = seg(t, T[6] + 1.2, T[6] + 2);
+          organism(ctx, 'bird', X + 200, 740, 150, { alpha: a });
+          bubble(ctx, '带脂肪更轻', X + 500, 700, X + 280, 730, { size: 34, alpha: a });
+        }
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '糖类和脂肪的相互转化', dur: SW71_I.dur, caps: SW71_I.caps,
+      ev: [[SW71_I.at[1], 'tick'], [SW71_I.at[2], 'tick'], [SW71_I.at[2] + 2.2, 'tick'], [SW71_I.at[4], 'pop']],
+      draw(ctx, u, t) {
+        const T = SW71_I.at;
+        const G = [420, 480], bx = 1260;
+        sw71Box(ctx, ['血液中的', '葡萄糖'], G[0], G[1], 320, 150, { fill: C.blueL, color: C.blue, size: 38, alpha: seg(t, T[0], T[0] + .8) });
+        const tgt = [
+          [['氧化分解', '释放能量'], 200, C.red, C.redL, T[1], '①'],
+          [['合成糖原', '（肝脏、肌肉）'], 480, C.blue, C.blueL, T[2], '②'],
+          [['转变成脂肪', '和某些氨基酸'], 760, C.gold, C.goldL, T[2] + 2.2, '③'],
+        ];
+        tgt.forEach(([s, y, c, f, t0, n]) => {
+          const a = seg(t, t0, t0 + .8); if (a <= 0) return;
+          const k = seg(t, t0, t0 + 1.2);
+          arrow(ctx, G[0] + 170, G[1] + (y - G[1]) * .25, lerp(G[0] + 170, bx - 230, k), lerp(G[1] + (y - G[1]) * .25, y, k), { color: c, w: 7, head: 26 });
+          sw71Box(ctx, s, bx, y, 440, 130, { fill: f, color: c, size: 34, alpha: a });
+          txt(ctx, n, bx - 185, y, { size: 36, bold: true, color: c, alpha: a });
+        });
+        if (t > T[3]) {
+          const a = seg(t, T[3], T[3] + .8);
+          ctx.save(); ctx.globalAlpha *= a;
+          curveArrow(ctx, [bx + 225, 740], [bx + 420, 480], [bx + 225, 220], { color: C.gold, w: 5, dash: [14, 10] });
+          ctx.restore();
+          label(ctx, '供能不足时', bx + 340, 480, { size: 30, color: C.brown, bold: true, alpha: a });
+        }
+        if (t > T[4]) {
+          const a = seg(t, T[4], T[4] + .8);
+          ctx.save(); ctx.globalAlpha *= a;
+          curveArrow(ctx, [bx - 230, 800], [700, 860], [G[0] + 20, G[1] + 80], { color: C.gray, w: 3, dash: [6, 10] });
+          ctx.restore();
+          label(ctx, '不能大量转化', 720, 845, { size: 32, color: C.red, bold: true, alpha: a });
+          crossMark(ctx, 560, 760, 34, { alpha: a });
+        }
+      },
+    },
+    /* 10 ----------------------------------------------------------- */
+    {
+      name: '常见错误', dur: SW71_J.dur, caps: SW71_J.caps,
+      ev: [[SW71_J.at[0], 'pop'], [SW71_J.at[2], 'pop'], [SW71_J.at[4], 'pop'], [SW71_J.at[5], 'ding']],
+      draw(ctx, u, t) {
+        const T = SW71_J.at;
+        const part = t < T[2] - .1 ? 0 : t < T[4] - .1 ? 1 : 2;
+        const ends = [T[2] - .1, T[4] - .1, 1e9], starts = [0, T[2] - .1, T[4] - .1];
+        const A = vis(t, starts[part] + .1, ends[part]);
+        ctx.save(); ctx.globalAlpha *= A;
+        tag(ctx, ['误区一', '误区二', '误区三'][part], 160, 140, { color: C.red, size: 32 });
+        const q = ['糖类都是能源物质？', '脂质就是脂肪？', '糖类和脂肪可以大量互相转化？'][part];
+        txt(ctx, q, 960, 230, { size: 52, bold: true });
+        crossMark(ctx, 960 + txtW(ctx, q, 52, true) / 2 + 60, 230, 40);
+        if (part === 0) {
+          const a = seg(t, T[1], T[1] + .8);
+          sw71PolySac(ctx, 'cellulose', 420, 500, { d: 30, alpha: a });
+          txt(ctx, '纤维素：植物细胞壁', 420, 650, { size: 34, bold: true, color: C.green, alpha: a });
+          sw71Mono(ctx, 'rib', 1260, 500, { alpha: a });
+          sw71Mono(ctx, 'dri', 1500, 500, { alpha: a });
+          txt(ctx, '核糖、脱氧核糖：组成核酸', 1380, 650, { size: 34, bold: true, color: C.purple, alpha: a });
+          if (t > T[1] + 2) tag(ctx, '结构成分，一般不供能', 960, 790, { color: C.blue, size: 40, alpha: seg(t, T[1] + 2, T[1] + 2.8) });
+        } else if (part === 1) {
+          const a = seg(t, T[3], T[3] + .8);
+          sw71Box(ctx, '脂质', 960, 400, 260, 100, { fill: C.goldL, color: C.brown, size: 44, alpha: a });
+          [['脂肪', 560], ['磷脂', 960], ['固醇', 1360]].forEach(([s, x], i) => {
+            const b = seg(t, T[3] + .4 + i * .4, T[3] + 1 + i * .4);
+            arrow(ctx, 960, 455, x, 590, { color: C.ink, w: 4, alpha: b });
+            sw71Box(ctx, s, x, 650, 220, 96, { fill: i === 0 ? C.grayL : C.purpleL, color: i === 0 ? C.ink : C.purple, size: 40, alpha: b });
+          });
+          if (t > T[3] + 1.6) txt(ctx, '胆固醇、性激素、维生素 D', 1360, 760, { size: 30, color: C.purple, alpha: seg(t, T[3] + 1.6, T[3] + 2.2) });
+        } else {
+          const a = seg(t, T[5], T[5] + .8);
+          sw71Box(ctx, '糖类', 600, 520, 240, 100, { fill: C.blueL, color: C.blue, size: 44 });
+          sw71Box(ctx, '脂肪', 1320, 520, 240, 100, { fill: C.goldL, color: C.brown, size: 44 });
+          arrow(ctx, 740, 490, 1180, 490, { color: C.ink, w: 8, head: 30, alpha: a });
+          label(ctx, '可以大量', 960, 430, { size: 34, bold: true, color: C.green, alpha: a });
+          arrow(ctx, 1180, 560, 740, 560, { color: C.gray, w: 3, dash: [6, 10], alpha: a });
+          label(ctx, '不能大量', 960, 615, { size: 34, bold: true, color: C.red, alpha: a });
+        }
+        ctx.restore();
+      },
+    },
+    /* 11 ----------------------------------------------------------- */
+    {
+      name: '小结', dur: SW71_K.dur, caps: SW71_K.caps,
+      ev: [[.8, 'chime']],
+      draw(ctx, u, t) {
+        const T = SW71_K.at;
+        title(ctx, '细胞中的糖类和脂质', 960, 170, { size: 64, color: C.blue, alpha: seg(t, .3, 1.1) });
+        const items = [['糖类：单糖、二糖、多糖；主要能源物质', C.blue], ['淀粉、糖原、纤维素都由葡萄糖构成', C.green], ['脂肪储能，磷脂构成膜，固醇各有作用', C.gold], ['等质量脂肪放能多；糖可大量转成脂肪', C.red]];
+        items.forEach((it, i) => {
+          const a = seg(t, T[i], T[i] + .8); if (a <= 0) return;
+          const y = 330 + i * 120;
+          circle(ctx, 400, y, 28, { fill: it[1], color: null, alpha: a });
+          txt(ctx, String(i + 1), 400, y + 1, { size: 30, bold: true, color: '#FFFFFF', alpha: a });
+          txt(ctx, it[0], 455, y, { size: 42, align: 'left', alpha: a, bold: true });
+        });
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: '糖类和脂质沙盒', hint: '选模式：拼二糖、看多糖水解、比较等质量糖原与脂肪储存的能量',
+    controls: [
+      { key: 'mode', label: '模式', type: 'select', options: [['di', '二糖拼装'], ['poly', '多糖与水解'], ['energy', '等质量供能']], value: 'di' },
+      { key: 'a', label: '单糖甲', type: 'select', options: [['glu', '葡萄糖'], ['fru', '果糖'], ['gal', '半乳糖']], value: 'glu', hidden: P => P.mode !== 'di' },
+      { key: 'b', label: '单糖乙', type: 'select', options: [['glu', '葡萄糖'], ['fru', '果糖'], ['gal', '半乳糖']], value: 'fru', hidden: P => P.mode !== 'di' },
+      { key: 'kind', label: '多糖', type: 'select', options: [['starch', '淀粉'], ['cellulose', '纤维素'], ['glycogen', '糖原']], value: 'starch', hidden: P => P.mode !== 'poly' },
+      { key: 'hyd', label: '水解程度', min: 0, max: 1, step: 0.05, value: 0, hidden: P => P.mode !== 'poly' },
+      { key: 'E', label: '要储存的能量', min: 100, max: 8000, step: 100, value: 3900, unit: ' kJ', hidden: P => P.mode !== 'energy' },
+    ],
+    buttons: [
+      { label: '完全水解', hidden: P => P.mode !== 'poly', action(P, S) { P.hyd = 1; return S; } },
+      { label: '恢复', hidden: P => P.mode !== 'poly', action(P, S) { P.hyd = 0; return S; } },
+    ],
+    draw(ctx, P) {
+      if (P.mode === 'di') {
+        const a = P.a, b = P.b;
+        const key = [a, b].sort().join('+');
+        const hit = SW71_DI.find(d => [d.a, d.b].sort().join('+') === key);
+        sw71Pair(ctx, 560, 420, a, b, { r: 70 });
+        txt(ctx, SW71_MONO[a].name, 560 - 102, 540, { size: 34, bold: true, color: SW71_MONO[a].color });
+        txt(ctx, SW71_MONO[b].name, 560 + 102, 540, { size: 34, bold: true, color: SW71_MONO[b].color });
+        txt(ctx, '+ 脱去 1 分子 H₂O', 560, 620, { size: 32, color: C.teal, bold: true });
+        card(ctx, 1080, 200, 760, 460, { title: '结果' });
+        if (hit) {
+          txt(ctx, hit.name, 1460, 350, { size: 72, bold: true, color: hit.col });
+          txt(ctx, '主要存在于：' + hit.src, 1460, 460, { size: 34 });
+          tag(ctx, '二糖：水解成单糖后才能被吸收', 1460, 570, { color: C.teal, size: 30 });
+        } else {
+          txt(ctx, '本节不涉及', 1460, 350, { size: 56, bold: true, color: C.gray });
+          lines(ctx, ['教材中的三种二糖：', '蔗糖 = 葡萄糖 + 果糖', '麦芽糖 = 葡萄糖 + 葡萄糖', '乳糖 = 葡萄糖 + 半乳糖'], 1460, 440, { size: 30, lh: 48 });
+        }
+        note(ctx, '（示意）');
+      } else if (P.mode === 'poly') {
+        const Pk = SW71_POLY[P.kind];
+        const r = sw71PolySac(ctx, P.kind, 640, 470, { d: P.kind === 'glycogen' ? 40 : 46, split: P.hyd });
+        txt(ctx, Pk.name, 640, 140, { size: 56, bold: true, color: C.blue });
+        card(ctx, 1240, 180, 620, 560, { title: '说明' });
+        lines(ctx, ['分布：' + Pk.where + '细胞', '作用：' + Pk.fn, '形态：' + Pk.shape, '基本单位：葡萄糖'], 1280, 290, { size: 32, align: 'left', lh: 60 });
+        const ng = Math.round(r.n * P.hyd);
+        readout(ctx, '游离葡萄糖', ng + ' / ' + r.n, 1280, 640, { size: 34 });
+        txt(ctx, '（单元数为示意，真实多糖含成百上千个葡萄糖）', 640, 860, { size: 28, color: C.sub });
+        note(ctx, '（示意）');
+      } else {
+        const E = P.E, mf = E / SW71_E.fat, mg = E / SW71_E.gly;
+        txt(ctx, '储存 ' + E + ' kJ 能量，需要：', 120, 170, { size: 40, bold: true, align: 'left' });
+        const sc = 1300 / (8000 / SW71_E.gly);
+        sw71Bar(ctx, 300, 300, mf * sc, 70, C.gold, C.goldL);
+        sw71Bar(ctx, 300, 420, mg * sc, 70, C.blue, C.blueL);
+        txt(ctx, '脂肪', 270, 300, { size: 38, bold: true, color: C.gold, align: 'right' });
+        txt(ctx, '糖原', 270, 420, { size: 38, bold: true, color: C.blue, align: 'right' });
+        const lab = (v, y, col, w) => { const x = 300 + w + 16, inside = x > 1600; txt(ctx, fmt(v, 1) + ' g', inside ? 300 + w - 16 : x, y, { size: 36, bold: true, color: col, align: inside ? 'right' : 'left' }); };
+        lab(mf, 300, C.brown, mf * sc); lab(mg, 420, C.blue, mg * sc);
+        card(ctx, 120, 540, 1680, 300, { title: '计算' });
+        fml(ctx, `m_{\\text{脂肪}}=${E}\\div39\\approx${fmt(mf, 1)}\\,\\rm{g}`, 170, 650, { size: 44 });
+        fml(ctx, `m_{\\text{糖原}}=${E}\\div17\\approx${fmt(mg, 1)}\\,\\rm{g}`, 170, 750, { size: 44 });
+        txt(ctx, '糖原质量约是脂肪的 ' + SW71_EX.ratio.toFixed(2) + ' 倍', 1400, 700, { size: 36, bold: true, color: C.red });
+        txt(ctx, '按每克约 17 kJ、39 kJ 计', 1400, 770, { size: 28, color: C.sub });
+      }
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

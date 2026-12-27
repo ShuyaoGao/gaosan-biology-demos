@@ -1,0 +1,674 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>隔离在物种形成中的作用 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG061 隔离在物种形成中的作用（高中生物学 · 必修 2《遗传与进化》）
+ * 结构：问题引入（加拉帕戈斯群岛的地雀）→ 什么是物种（马、驴与骡；生殖隔离）→ 隔离与地理隔离
+ *       → 地雀的物种形成（两岛种群逐代真算）→ 规范表述（流程）→ 多倍体：不经地理隔离也能形成新物种
+ *       → 常见错误 → 小结
+ * 数字（原创，真算；示意模型）：只看控制喙大小的一对基因 B/b（B 为大喙基因），两岛起始 B 的频率都为 50%。
+ *   甲岛（大而硬的种子多）BB、Bb、bb 相对存活率 1、0.95、0.9；乙岛（小种子多）0.9、0.95、1。
+ *   每代：各岛先选择、再随机交配；然后按迁移率 m 交换个体。swgTwoIslandSeries 逐代算 100 代：
+ *   m = 0（地理隔离）：第 100 代 甲 ≈ 99.4%、乙 ≈ 0.6%；m = 5%：甲 ≈ 61.1%、乙 ≈ 38.9%。 */
+
+/* ---------- 预计算 ---------- */
+const S61_WA = [1, 0.95, 0.9], S61_WB = [0.9, 0.95, 1], S61_N = 100;
+const S61_ISO = swgTwoIslandSeries(0.5, 0.5, S61_WA, S61_WB, 0, S61_N);
+const S61_MIG = swgTwoIslandSeries(0.5, 0.5, S61_WA, S61_WB, 0.05, S61_N);
+const s61Pct = v => Math.round(v * 100) + '%';
+// 自检：字幕里写的数字
+(() => {
+  const ok = s61Pct(S61_ISO.A[100]) === '99%' && s61Pct(S61_ISO.B[100]) === '1%' && s61Pct(S61_MIG.A[100]) === '61%' && s61Pct(S61_MIG.B[100]) === '39%';
+  if (!ok) throw new Error('SWG061 数字与字幕不符');
+})();
+const s61At = (arr, g) => { const i = Math.min(arr.length - 2, Math.floor(g)); return lerp(arr[i], arr[i + 1], clamp(g - i)); };
+
+/* ---------- 本集小工具 ---------- */
+function s61Sea(ctx, x, y, w, h, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  rect(ctx, x, y, w, h, { fill: C.water, color: C.waterEdge, w: 3, r: 18 });
+  const r = rng(o.seed || 61);
+  for (let i = 0; i < (o.n || 14); i++) {
+    const cx = x + 40 + r() * (w - 80), cy = y + 30 + r() * (h - 60);
+    ctx.beginPath(); ctx.moveTo(cx - 18, cy); ctx.quadraticCurveTo(cx - 9, cy - 8, cx, cy); ctx.quadraticCurveTo(cx + 9, cy + 8, cx + 18, cy);
+    ctx.strokeStyle = C.waterEdge; ctx.lineWidth = 3; ctx.stroke();
+  }
+  ctx.restore();
+}
+function s61Mark(ctx, x, y, ok, o = {}) {
+  const r = o.r || 28, col = ok ? C.green : C.red;
+  circle(ctx, x, y, r, { color: col, w: 5, alpha: o.alpha });
+  if (ok) poly(ctx, [[x - r * .45, y + r * .02], [x - r * .1, y + r * .38], [x + r * .5, y - r * .35]], { color: col, w: 6, alpha: o.alpha });
+  else { line(ctx, x - r * .4, y - r * .4, x + r * .4, y + r * .4, { color: col, w: 6, alpha: o.alpha }); line(ctx, x + r * .4, y - r * .4, x - r * .4, y + r * .4, { color: col, w: 6, alpha: o.alpha }); }
+}
+// 种子：大而硬（棕色椭圆）/ 小（深色小点）
+function s61Seeds(ctx, x, y, big, o = {}) {
+  const r = rng(o.seed || 7);
+  for (let i = 0; i < (o.n || 7); i++) {
+    const sx = x + (r() - .5) * (o.w || 160), sy = y + (r() - .5) * (o.h || 50);
+    if (big) { ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha; ctx.beginPath(); ctx.ellipse(sx, sy, 15, 10, r() * 3, 0, Math.PI * 2); ctx.fillStyle = C.brown; ctx.fill(); ctx.restore(); }
+    else dot(ctx, sx, sy, 5, { fill: C.ink, alpha: o.alpha });
+  }
+}
+// 动物名牌
+function s61Tile(ctx, s, x, y, o = {}) {
+  rect(ctx, x - 100, y - 62, 200, 124, { fill: o.fill || C.brownL, color: o.color || C.brown, w: 4, r: 18, alpha: o.alpha });
+  txt(ctx, s, x, y, { size: 56, bold: true, color: o.color || C.brown, alpha: o.alpha });
+}
+// 基因库方框：48 个点，B（实心）个数按频率 p
+const S61_POOL = (() => {
+  const r = rng(611), pts = []; let guard = 0;
+  while (pts.length < 48 && guard < 20000) {
+    guard++;
+    const x = 30 + r() * 400, y = 70 + r() * 230;
+    if (pts.every(p => Math.hypot(p[0] - x, p[1] - y) > 40)) pts.push([x, y]);
+  }
+  return pts;
+})();
+function s61Pool(ctx, x, y, p, name, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  rect(ctx, x, y, 460, 330, { fill: '#FFFFFF', color: o.color || C.blue, w: 4, r: 20 });
+  txt(ctx, name, x + 230, y + 34, { size: 30, bold: true, color: o.color || C.blue });
+  const nB = Math.round(p * S61_POOL.length);
+  S61_POOL.forEach((q, i) => {
+    if (i < nB) dot(ctx, x + q[0] + 15, y + q[1] + 10, 11, { fill: C.ink });
+    else circle(ctx, x + q[0] + 15, y + q[1] + 10, 10, { fill: '#FFFFFF', color: C.gray, w: 3.5 });
+  });
+  ctx.restore();
+}
+// 两岛地图（第 4 段左栏）
+function s61TwoIslands(ctx, g, o = {}) {
+  s61Sea(ctx, 80, 100, 520, 790, { seed: 64, n: 10, alpha: o.alpha });
+  swgIsland(ctx, 340, 300, 210, 150, { seed: 3, label: '甲岛', alpha: o.alpha });
+  swgIsland(ctx, 340, 690, 210, 150, { seed: 5, label: '乙岛', color: C.teal, fill: C.tealL, alpha: o.alpha });
+  const pa = s61At(S61_ISO.A, g), pb = s61At(S61_ISO.B, g);
+  [[-90, 0], [0, 30], [90, 0]].forEach((d, i) => {
+    swgFinch(ctx, 340 + d[0], 330 + d[1], 70, { beak: pa, dir: i === 2 ? -1 : 1, alpha: o.alpha });
+    swgFinch(ctx, 340 + d[0], 720 + d[1], 70, { beak: pb, dir: i === 2 ? -1 : 1, alpha: o.alpha });
+  });
+}
+function s61Legend(ctx, x, y, s, o = {}) {
+  line(ctx, x, y, x + 56, y, { color: o.color, w: o.w || 6, dash: o.dash, alpha: o.alpha });
+  txt(ctx, s, x + 68, y, { size: 28, align: 'left', color: o.color, bold: true, alpha: o.alpha });
+}
+function s61Axes(x, y, w, h, n) {
+  return axes({ x, y, w, h, xr: [0, n], yr: [0, 1], xstep: n / 10, ystep: .2, xlabel: '', ylabel: '', numSize: 26, grid: true, origin: false, yfmt: v => Math.round(v * 100) + '%' });
+}
+function s61AxNames(ctx, ax, o = {}) {
+  txt(ctx, '代数', ax.x + ax.w + 10, ax.Y(0) + 62, { size: 28, color: C.sub, align: 'right', alpha: o.alpha });
+  txt(ctx, 'B（大喙基因）的频率', ax.X(0) + 18, ax.y - 32, { size: 28, color: C.sub, align: 'left', alpha: o.alpha });
+  txt(ctx, '0', ax.X(0) - 14, ax.Y(0) + 22, { size: 26, color: C.sub, align: 'right', font: 'math', alpha: o.alpha });
+}
+function s61Curve(ax, arr, g) {
+  const pts = [], n = Math.min(arr.length - 1, Math.floor(g));
+  for (let i = 0; i <= n; i++) pts.push([ax.X(i), ax.Y(arr[i])]);
+  if (g > n && n < arr.length - 1) pts.push([ax.X(g), ax.Y(s61At(arr, g))]);
+  return pts;
+}
+
+const EPISODE = {
+  id: 'SWG061', title: '隔离在物种形成中的作用', subtitle: '地理隔离、生殖隔离与新物种',
+  subject: '生物学', stage: '高中', grade: '高一·必修2', outline: 'SWG-12.4',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）·必修 2 遗传与进化 4.2：阐述变异、选择和隔离可导致新物种形成（条目编号与表述待核）',
+  music: { seed: 61 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 24,
+      caps: [
+        [0.6, 4.4, '太平洋上有一片火山群岛'],
+        [4.6, 8.8, '叫{加拉帕戈斯群岛}，岛上有多种地雀'],
+        [9.0, 13.4, '有的喙又厚又大，有的喙又细又小'],
+        [13.6, 18.0, '一般认为，它们的祖先来自南美洲大陆'],
+        [18.2, 23.4, '一个物种，怎样变成了{多个物种}？'],
+      ],
+      ev: [[1, 'whoosh', .5], [5, 'pop'], [9.2, 'tick'], [13.8, 'swish', .5], [18.4, 'chime']],
+      draw(ctx, u, t) {
+        note(ctx, '（示意）');
+        const a0 = seg(t, .3, 1.3);
+        s61Sea(ctx, 80, 100, 1760, 790, { alpha: a0, n: 20 });
+        // 大陆
+        ctx.save(); ctx.globalAlpha *= a0;
+        poly(ctx, [[80, 120], [250, 120], [290, 300], [240, 520], [300, 720], [250, 870], [80, 870]], { close: true, fill: C.goldL, color: C.gold, w: 4 });
+        ctx.restore();
+        txt(ctx, '南美洲', 170, 440, { size: 32, bold: true, color: C.gold, alpha: a0 });
+        txt(ctx, '大陆', 170, 486, { size: 32, bold: true, color: C.gold, alpha: a0 });
+        // 群岛
+        const isl = [[1100, 260, 170, 110, 2], [1560, 400, 170, 120, 4], [1180, 640, 200, 130, 6], [1600, 740, 120, 80, 8]];
+        isl.forEach((d, i) => swgIsland(ctx, d[0], d[1], d[2], d[3], { seed: d[4], alpha: seg(t, .8 + i * .3, 1.6 + i * .3) }));
+        if (t > 4.6) {
+          const a = seg(t, 4.6, 5.4);
+          label(ctx, '加拉帕戈斯群岛', 1360, 520, { size: 34, bold: true, color: C.green, alpha: a });
+          const beaks = [1, 0, .5, .2];
+          isl.forEach((d, i) => swgFinch(ctx, d[0] - 10, d[1] + 6, 80, { beak: beaks[i], alpha: a * seg(t, 5 + i * .3, 5.6 + i * .3), dir: i % 2 ? -1 : 1 }));
+        }
+        // 两种喙的特写
+        if (t > 9 && t < 13.6) {
+          const a = vis(t, 9, 13.6);
+          card(ctx, 380, 170, 560, 420, { alpha: a });
+          swgFinch(ctx, 520, 360, 170, { beak: 1, alpha: a });
+          swgFinch(ctx, 800, 360, 170, { beak: 0, alpha: a, dir: -1 });
+          txt(ctx, '喙厚而大', 520, 520, { size: 32, bold: true, alpha: a });
+          txt(ctx, '喙细而小', 800, 520, { size: 32, bold: true, alpha: a });
+        }
+        // 祖先来自大陆
+        if (t > 13.6) {
+          const k = seg(t, 13.8, 16);
+          [[1100, 260], [1560, 400], [1180, 640], [1600, 740]].forEach((p, i) => {
+            const kk = clamp(k * 1.4 - i * .12);
+            if (kk > 0) curveArrow(ctx, [300, 470], [700, 300 + i * 90], lerp2([300, 470], [p[0] - 150, p[1]], kk), { color: C.brown, w: 4, dash: [12, 10] });
+          });
+          label(ctx, '祖先：同一种地雀', 560, 640, { size: 32, bold: true, color: C.brown, alpha: seg(t, 15, 15.8) });
+        }
+        if (t > 18.2) {
+          const a = seg(t, 18.2, 19.2);
+          rect(ctx, 360, 720, 640, 120, { fill: '#FFFFFF', color: C.blue, w: 4, r: 18, alpha: a });
+          title(ctx, '一个物种 → 多个物种？', 680, 780, { size: 48, color: C.blue, alpha: a });
+        }
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '什么是物种', dur: 36,
+      caps: [
+        [0.6, 4.8, '先弄清楚：什么是{物种}？'],
+        [5.0, 10.0, '能够在自然状态下相互交配'],
+        [10.2, 14.6, '并且产生{可育后代}的一群生物'],
+        [14.8, 19.0, '马和驴交配，能生下骡'],
+        [19.2, 23.4, '但骡一般{不能生育}'],
+        [23.6, 28.2, '所以，马和驴是两个物种'],
+        [28.4, 35.2, '这叫{生殖隔离}：不能交配，或后代不育'],
+      ],
+      ev: [[5.2, 'pop'], [10.4, 'pop'], [15, 'tick'], [19.4, 'thud', .5], [28.6, 'chime', .6]],
+      draw(ctx, u, t) {
+        const a0 = seg(t, .4, 1.2);
+        card(ctx, 120, 100, 1680, 220, { title: '物种', titleFill: C.blueL, alpha: a0 });
+        rich(ctx, '能够在{自然状态下}相互交配', 960, 205, { size: 42, hl: C.blue, alpha: seg(t, 5, 6) });
+        rich(ctx, '并且产生{可育后代}的一群生物', 960, 270, { size: 42, hl: C.blue, alpha: seg(t, 10.2, 11.2) });
+        // 马 × 驴 → 骡
+        const ka = seg(t, 14.8, 15.8);
+        if (ka > 0) {
+          s61Tile(ctx, '马', 260, 480, { alpha: ka });
+          txt(ctx, '×', 440, 480, { size: 56, bold: true, alpha: ka });
+          s61Tile(ctx, '驴', 620, 480, { alpha: ka, fill: C.grayL, color: C.gray });
+          const kb = seg(t, 16, 17);
+          arrow(ctx, 440, 560, 440, 650, { color: C.ink, w: 5, alpha: kb });
+          s61Tile(ctx, '骡', 440, 740, { alpha: kb, fill: C.purpleL, color: C.purple });
+          txt(ctx, '（能交配，有后代）', 760, 655, { size: 28, color: C.sub, alpha: kb });
+        }
+        if (t > 19.2) {
+          const a = seg(t, 19.2, 20);
+          arrow(ctx, 560, 740, 720, 740, { color: C.red, w: 5, dash: [12, 8], alpha: a });
+          s61Mark(ctx, 780, 740, false, { alpha: a });
+          txt(ctx, '一般不能生育', 830, 740, { size: 32, bold: true, color: C.red, align: 'left', alpha: a });
+        }
+        if (t > 23.6) {
+          const a = seg(t, 23.6, 24.4);
+          tag(ctx, '马、驴：两个物种', 1440, 420, { color: C.purple, size: 34, alpha: a });
+        }
+        if (t > 28.4) {
+          const a = seg(t, 28.4, 29.4);
+          card(ctx, 1090, 500, 720, 300, { title: '生殖隔离', titleFill: C.redL, alpha: a });
+          lines(ctx, ['不同物种之间一般不能相互交配；', '即使交配成功，也不能产生', '可育的后代'], 1120, 610, { size: 32, align: 'left', lh: 54, alpha: seg(t, 29, 30) });
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '隔离与地理隔离', dur: 30,
+      caps: [
+        [0.6, 5.0, '不同群体的个体之间，基因不能自由交流'],
+        [5.2, 9.0, '这种现象叫{隔离}'],
+        [9.2, 13.8, '一个物种可以分成许多{种群}'],
+        [14.0, 18.8, '海峡、高山、河流可能把种群分开'],
+        [19.0, 24.0, '种群之间不能交配，基因不能交流'],
+        [24.2, 29.4, '这叫{地理隔离}：刚分开时仍是同一物种'],
+      ],
+      ev: [[5.4, 'ding', .5], [9.4, 'pop'], [14.2, 'whoosh', .6], [19.2, 'thud', .5], [24.4, 'chime', .6]],
+      draw(ctx, u, t) {
+        note(ctx, '（示意）');
+        // 顶部定义条
+        const d1 = vis(t, .4, 24.2), d2 = seg(t, 24.2, 25);
+        if (d1 > 0) { rect(ctx, 80, 92, 1760, 80, { fill: C.blueL, color: C.blue, w: 3, r: 14, alpha: d1 }); rich(ctx, '{隔离}：不同群体间的个体，在自然条件下基因不能自由交流的现象', 960, 132, { size: 34, hl: C.blue, alpha: d1 * seg(t, .6, 1.4) }); }
+        if (d2 > 0) { rect(ctx, 80, 92, 1760, 80, { fill: C.greenL, color: C.green, w: 3, r: 14, alpha: d2 }); rich(ctx, '{地理隔离}：同种生物由于地理障碍分成不同种群，种群间不能发生基因交流', 960, 132, { size: 34, hl: C.green, alpha: d2 }); }
+        // 陆地（后来被海峡切开）
+        const a0 = seg(t, .4, 1.2);
+        s61Sea(ctx, 80, 210, 1760, 680, { seed: 63, n: 12, alpha: a0 });
+        swgIsland(ctx, 960, 560, 780, 270, { seed: 11, alpha: a0 });
+        const ks = seg(t, 14.2, 16.4);
+        if (ks > 0) {
+          // 海峡：从上往下切开
+          const y0 = 260, y1 = lerp(260, 860, ks);
+          rect(ctx, 900, y0, 120, y1 - y0, { fill: C.water, color: null });
+          line(ctx, 900, y0, 900, y1, { color: C.waterEdge, w: 3 }); line(ctx, 1020, y0, 1020, y1, { color: C.waterEdge, w: 3 });
+          if (ks >= 1) label(ctx, '海峡', 960, 300, { size: 32, bold: true, color: C.blue });
+        }
+        // 两个种群
+        const pos = [[-150, -40], [-20, 30], [110, -30], [-90, 110], [60, 120]];
+        [[530, 1], [1390, -1]].forEach((g, j) => {
+          pos.forEach((d, i) => swgFinch(ctx, g[0] + d[0], 520 + d[1], 70, { beak: .45 + (i % 3) * .05, dir: g[1], alpha: stagger(t, .8 + j * .4, i, .12, .4) }));
+        });
+        if (t > 9.2) {
+          const a = seg(t, 9.2, 10);
+          s61EllipseDash(ctx, 510, 560, 260, 190, a);
+          s61EllipseDash(ctx, 1410, 560, 260, 190, a);
+          tag(ctx, '种群 1', 510, 790, { color: C.purple, size: 30, alpha: a });
+          tag(ctx, '种群 2', 1410, 790, { color: C.purple, size: 30, alpha: a });
+        }
+        // 基因交流：两种群之间来回移动的「基因」
+        const flowA = t < 19 ? seg(t, 1.4, 2.2) : 1 - seg(t, 19, 19.8);
+        if (flowA > 0) {
+          arrow(ctx, 790, 440, 1130, 440, { color: C.brown, w: 4, both: true, alpha: flowA, dash: [12, 8] });
+          for (let i = 0; i < 3; i++) {
+            const ph = ((t * .5 + i / 3) % 1);
+            dot(ctx, lerp(800, 1120, ph), 440, 10, { fill: C.ink, alpha: flowA * (t < 14 ? 1 : 1 - seg(t, 14.2, 15)) });
+          }
+          if (t < 14.2) label(ctx, '基因交流', 960, 400, { size: 30, bold: true, color: C.brown, alpha: flowA * seg(t, 1.6, 2.4) });
+        }
+        if (t > 19) {
+          const a = seg(t, 19, 19.8);
+          s61Mark(ctx, 960, 470, false, { alpha: a, r: 32 });
+          label(ctx, '不能基因交流', 960, 560, { size: 32, bold: true, color: C.red, alpha: a });
+        }
+        if (t > 14) label(ctx, '（也可能是高山、河流、沙漠……）', 960, 850, { size: 28, color: C.sub, alpha: vis(t, 14, 24.2) });
+        if (t > 24.2) { const a = seg(t, 25.4, 26.2); tag(ctx, '仍是同一物种', 960, 850, { color: C.green, size: 32, alpha: a }); }
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '地雀的物种形成', dur: 74,
+      caps: [
+        [0.6, 5.0, '设祖先地雀飞到了甲、乙两个岛上'],
+        [5.2, 9.6, '海水把两个种群隔开：{地理隔离}'],
+        [9.8, 14.6, '两岛种群的{突变和基因重组}各不相同'],
+        [14.8, 19.4, '甲岛大而硬的种子多，乙岛小种子多'],
+        [19.6, 24.4, '{自然选择}的方向也就不同'],
+        [24.6, 29.4, '以控制喙大小的一对基因为例'],
+        [29.6, 34.6, '甲岛：大喙基因 B 的频率越来越高'],
+        [34.8, 39.6, '乙岛：B 的频率越来越低'],
+        [39.8, 44.6, '100 代后：甲岛约 99%，乙岛约 1%'],
+        [44.8, 49.6, '如果两岛每代有 5% 的个体往来'],
+        [49.8, 54.6, '基因交流使差异小得多：61% 和 39%'],
+        [54.8, 59.6, '隔离着，两个{基因库}的差异越来越大'],
+        [59.8, 64.6, '差异大到一定程度，就出现{生殖隔离}'],
+        [64.8, 69.6, '即使再相遇，也不能产生可育后代'],
+        [69.8, 73.6, '这时，就形成了{新物种}'],
+      ],
+      ev: [[1, 'whoosh', .5], [5.4, 'thud', .5], [10, 'pop'], [15, 'tick'], [19.8, 'ding', .5], [29.8, 'tick'], [40, 'ding', .6], [45, 'swish', .5], [55, 'pop'], [60, 'thud', .6], [70, 'success', .6]],
+      draw(ctx, u, t) {
+        note(ctx, '（示意）');
+        /* --- 阶段 A：全幅地图 --- */
+        const A = 1 - seg(t, 24.2, 25);
+        if (A > 0) {
+          ctx.save(); ctx.globalAlpha *= A;
+          s61Sea(ctx, 80, 100, 1760, 790, { seed: 62, n: 18 });
+          swgIsland(ctx, 620, 420, 330, 230, { seed: 3, label: '甲岛' });
+          swgIsland(ctx, 1320, 420, 330, 230, { seed: 5, label: '乙岛', color: C.teal, fill: C.tealL });
+          // 祖先飞来
+          const kf = seg(t, .8, 4.2);
+          [[540, 470], [700, 470], [1240, 470], [1400, 470]].forEach((p, i) => {
+            const st = [960, 860];
+            const q = [lerp(st[0], p[0], kf), lerp(st[1], p[1], kf) - Math.sin(kf * Math.PI) * 120];
+            swgFinch(ctx, q[0], q[1], 80, { beak: .5, dir: p[0] < 960 ? -1 : 1, alpha: seg(t, .6, 1.2) });
+          });
+          if (t < 5) txt(ctx, '祖先地雀（同一物种）', 960, 820, { size: 30, bold: true, color: C.brown, alpha: vis(t, .6, 5) });
+          if (t > 5.2) {
+            const a = seg(t, 5.2, 6);
+            label(ctx, '海水阻隔', 970, 300, { size: 32, bold: true, color: C.blue, alpha: a });
+            s61Mark(ctx, 970, 400, false, { alpha: a, r: 30 });
+          }
+          // 基因库里出现不同的新变异
+          if (t > 9.8) {
+            const a = seg(t, 9.8, 10.6);
+            [[620, C.purple, 'tri'], [1320, C.orange, 'sq']].forEach((g, j) => {
+              for (let i = 0; i < 4; i++) {
+                const k = seg(t, 10.2 + i * .4 + j * .2, 10.6 + i * .4 + j * .2);
+                const x = g[0] - 120 + i * 80, y = 560;
+                if (g[2] === 'tri') poly(ctx, [[x, y - 16], [x + 16, y + 12], [x - 16, y + 12]], { close: true, fill: g[1], color: null, alpha: k });
+                else rect(ctx, x - 13, y - 13, 26, 26, { fill: g[1], color: null, alpha: k });
+              }
+              txt(ctx, j ? '乙岛出现的新变异' : '甲岛出现的新变异', g[0], 610, { size: 28, bold: true, color: g[1], alpha: a });
+            });
+          }
+          if (t > 14.8) {
+            const a = seg(t, 14.8, 15.6);
+            s61Seeds(ctx, 620, 300, true, { alpha: a, seed: 3 });
+            s61Seeds(ctx, 1320, 300, false, { alpha: a, seed: 4, n: 14 });
+            txt(ctx, '大而硬的种子多', 620, 700, { size: 30, color: C.brown, bold: true, alpha: a });
+            txt(ctx, '小种子多', 1320, 700, { size: 30, color: C.ink, bold: true, alpha: a });
+          }
+          if (t > 19.6) {
+            const a = seg(t, 19.6, 20.4);
+            tag(ctx, '大喙个体更易存活', 620, 790, { color: C.green, size: 30, alpha: a });
+            tag(ctx, '小喙个体更易存活', 1320, 790, { color: C.teal, size: 30, alpha: a });
+          }
+          ctx.restore();
+        }
+        /* --- 阶段 B：两岛 + 曲线 --- */
+        if (t > 24.6) {
+          const B = seg(t, 24.6, 25.4);
+          const g = lerp(0, S61_N, segL(t, 29.8, 44.4));
+          ctx.save(); ctx.globalAlpha *= B;
+          s61TwoIslands(ctx, g);
+          ctx.restore();
+          readout(ctx, '第', Math.round(g) + ' 代', 340, 500, { size: 30, alpha: B });
+          const C2 = 1 - seg(t, 54.4, 55.2);
+          if (C2 > 0) {
+            ctx.save(); ctx.globalAlpha *= C2 * B;
+            const ax = s61Axes(780, 170, 1000, 540, S61_N);
+            ax.draw(ctx);
+            s61AxNames(ctx, ax);
+            if (t > 24.6) {
+              txt(ctx, '一对基因：B（大喙）、b（小喙）', 1520, 128, { size: 30, bold: true, alpha: seg(t, 25, 25.8) });
+            }
+            const gm = lerp(0, S61_N, segL(t, 45.4, 50));
+            ax.clip(ctx, () => {
+              if (t > 45) {
+                poly(ctx, s61Curve(ax, S61_MIG.A, gm), { color: C.purple, w: 5 });
+                poly(ctx, s61Curve(ax, S61_MIG.B, gm), { color: C.purple, w: 5, dash: DASHES[2] });
+              }
+              if (t > 29.6) poly(ctx, s61Curve(ax, S61_ISO.A, g), { color: C.blue, w: 7 });
+              if (t > 29.6) poly(ctx, s61Curve(ax, S61_ISO.B, g), { color: C.orange, w: 7, dash: DASHES[1] });
+            });
+            s61Legend(ctx, 780, 800, '甲岛', { color: C.blue, w: 7, alpha: seg(t, 29.6, 30.4) });
+            s61Legend(ctx, 990, 800, '乙岛', { color: C.orange, w: 7, dash: DASHES[1], alpha: seg(t, 34.8, 35.6) });
+            s61Legend(ctx, 1200, 800, '甲岛（有往来）', { color: C.purple, alpha: seg(t, 44.8, 45.6) });
+            s61Legend(ctx, 1520, 800, '乙岛（有往来）', { color: C.purple, dash: DASHES[2], alpha: seg(t, 44.8, 45.6) });
+            if (t > 39.8) {
+              const a = seg(t, 39.8, 40.6);
+              label(ctx, '约 ' + s61Pct(S61_ISO.A[100]), ax.X(100) - 70, ax.Y(S61_ISO.A[100]) + 40, { size: 30, bold: true, color: C.blue, alpha: a });
+              label(ctx, '约 ' + s61Pct(S61_ISO.B[100]), ax.X(100) - 70, ax.Y(S61_ISO.B[100]) - 40, { size: 30, bold: true, color: C.orange, alpha: a });
+            }
+            if (t > 49.8) {
+              const a = seg(t, 49.8, 50.6);
+              label(ctx, s61Pct(S61_MIG.A[100]), ax.X(100) - 50, ax.Y(S61_MIG.A[100]) - 34, { size: 30, bold: true, color: C.purple, alpha: a });
+              label(ctx, s61Pct(S61_MIG.B[100]), ax.X(100) - 50, ax.Y(S61_MIG.B[100]) + 34, { size: 30, bold: true, color: C.purple, alpha: a });
+              label(ctx, '有基因交流：差异小', ax.X(50), ax.Y(.5), { size: 30, bold: true, color: C.purple, border: C.purple, alpha: a });
+            }
+            txt(ctx, '（每代：各岛先选择、再随机交配，然后个体往来）', 1280, 860, { size: 26, color: C.sub, alpha: seg(t, 30, 31) });
+            ctx.restore();
+          }
+          /* --- 阶段 C：基因库与生殖隔离 --- */
+          if (t > 54.8) {
+            const a = seg(t, 54.8, 55.8);
+            s61Pool(ctx, 700, 120, S61_ISO.A[100], '甲岛种群的基因库', { alpha: a });
+            s61Pool(ctx, 1380, 120, S61_ISO.B[100], '乙岛种群的基因库', { alpha: a, color: C.teal });
+            ctx.save(); ctx.globalAlpha *= a;
+            dot(ctx, 760, 486, 11, { fill: C.ink }); txt(ctx, 'B', 784, 486, { size: 30, font: 'math', italic: true, align: 'left' });
+            circle(ctx, 860, 486, 10, { fill: '#FFFFFF', color: C.gray, w: 3.5 }); txt(ctx, 'b', 884, 486, { size: 30, font: 'math', italic: true, align: 'left' });
+            txt(ctx, '（其他许多基因也各自变化）', 1500, 486, { size: 26, color: C.sub });
+            ctx.restore();
+            if (t > 59.8) {
+              const b = seg(t, 59.8, 60.8);
+              rect(ctx, 1222, lerp(450, 120, b), 96, lerp(0, 330, b), { fill: C.redL, color: C.red, w: 5, r: 8 });
+              if (b > .9) { ctx.save(); ctx.beginPath(); ctx.rect(1222, 120, 96, 330); hatchPath(ctx, C.red, 18, 3); ctx.restore(); }
+              label(ctx, '生殖隔离', 1270, 560, { size: 34, bold: true, color: C.red, border: C.red, alpha: b });
+            }
+            if (t > 64.8) {
+              const c = seg(t, 64.8, 66.4);
+              swgFinch(ctx, lerp(820, 1130, c), 700, 110, { beak: S61_ISO.A[100], dir: 1, alpha: seg(t, 64.8, 65.4) });
+              swgFinch(ctx, lerp(1720, 1410, c), 700, 110, { beak: S61_ISO.B[100], dir: -1, alpha: seg(t, 64.8, 65.4) });
+              if (c >= 1) { s61Mark(ctx, 1270, 680, false, { r: 30 }); txt(ctx, '不能交配，或后代不育', 1270, 790, { size: 30, bold: true, color: C.red }); }
+            }
+            if (t > 69.8) {
+              const d = seg(t, 69.8, 70.6);
+              tag(ctx, '新物种', 930, 860, { color: C.green, size: 32, alpha: d });
+              tag(ctx, '新物种', 1610, 860, { color: C.teal, size: 32, alpha: d });
+            }
+          }
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '规范表述', dur: 28,
+      caps: [
+        [0.6, 5.4, '归纳一下：先是{地理隔离}'],
+        [5.6, 10.4, '各种群的突变、基因重组和选择不同'],
+        [10.6, 15.2, '种群的{基因库}逐渐出现差异'],
+        [15.4, 20.2, '最终出现{生殖隔离}，形成新物种'],
+        [20.4, 27.4, '所以说，{隔离}是物种形成的必要条件'],
+      ],
+      ev: [[.8, 'pop'], [5.8, 'pop'], [10.8, 'pop'], [15.6, 'pop'], [20.6, 'chime']],
+      draw(ctx, u, t) {
+        const boxes = [
+          ['地理隔离', '种群间不能基因交流', C.green, .6],
+          ['突变和基因重组', '各种群不同', C.purple, 5.6],
+          ['自然选择', '各地方向不同', C.orange, 7],
+          ['基因库差异', '基因频率改变', C.blue, 10.6],
+          ['生殖隔离', '不能交配或不育', C.red, 15.4],
+          ['新物种', '形成的标志', C.green, 17],
+        ];
+        const bw = 250, gap = 52, x0 = 92, y0 = 220, bh = 130;
+        boxes.forEach((b, i) => {
+          const a = seg(t, b[3], b[3] + .8);
+          if (a <= 0) return;
+          const x = x0 + i * (bw + gap);
+          rect(ctx, x, y0, bw, bh, { fill: bioLight(b[2]), color: b[2], w: 4, r: 16, alpha: a });
+          txt(ctx, b[0], x + bw / 2, y0 + bh / 2, { size: 34, bold: true, color: b[2], alpha: a, maxW: bw - 20 });
+          txt(ctx, b[1], x + bw / 2, y0 + bh + 40, { size: 28, color: C.sub, alpha: a });
+          if (i > 0) arrow(ctx, x - gap + 4, y0 + bh / 2, x - 12, y0 + bh / 2, { color: C.ink, w: 4, head: 16, alpha: a });
+        });
+        if (t > 15.4) {
+          const a = seg(t, 18, 18.8);
+          // 最后一个说明：生殖隔离的形成是新物种形成的标志
+          curveArrow(ctx, [x0 + 4 * (bw + gap) + bw / 2, y0 + bh + 70], [x0 + 4.5 * (bw + gap) + bw / 2, y0 + bh + 140], [x0 + 5 * (bw + gap) + bw / 2, y0 + bh + 70], { color: C.red, w: 4, alpha: a });
+        }
+        if (t > 5.6) {
+          const a = seg(t, 5.6, 6.4);
+          hlBox(ctx, x0 + (bw + gap) - 8, y0 - 20, 2 * bw + gap + 16, bh + 90, { color: C.purple, dash: [12, 8], alpha: a });
+          txt(ctx, '提供原材料 / 决定进化方向', x0 + (bw + gap) + bw + gap / 2, y0 - 50, { size: 28, color: C.purple, bold: true, alpha: a });
+        }
+        if (t > 20.4) {
+          const a = seg(t, 20.4, 21.4);
+          rect(ctx, 360, 560, 1200, 120, { fill: C.blueL, color: C.blue, w: 4, r: 18, alpha: a });
+          title(ctx, '{隔离}是物种形成的必要条件', 960, 620, { size: 52, hl: C.blue, alpha: a });
+          txt(ctx, '常见方式：经过长期的地理隔离而达到生殖隔离', 960, 760, { size: 32, color: C.ink, alpha: seg(t, 22, 22.8) });
+        }
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '不经地理隔离的例子', dur: 22,
+      caps: [
+        [0.6, 5.4, '物种形成不一定都经过地理隔离'],
+        [5.6, 10.6, '例如二倍体西瓜加倍后得到{四倍体}'],
+        [10.8, 15.8, '四倍体与二倍体杂交，三倍体后代不育'],
+        [16.0, 21.4, '四倍体与二倍体之间已有生殖隔离：新物种'],
+      ],
+      ev: [[.8, 'pop'], [5.8, 'whoosh', .5], [11, 'tick'], [16.2, 'chime']],
+      draw(ctx, u, t) {
+        note(ctx, '（示意）');
+        const a0 = seg(t, .6, 1.4);
+        tag(ctx, '没有地理障碍，也能形成新物种', 960, 140, { color: C.orange, size: 34, alpha: a0 });
+        // 二倍体 → 四倍体
+        swgWatermelon(ctx, 300, 420, 130, { alpha: seg(t, 1, 1.8) });
+        txt(ctx, '二倍体', 300, 580, { size: 32, bold: true, alpha: seg(t, 1, 1.8) });
+        if (t > 5.6) {
+          const a = seg(t, 5.6, 6.6);
+          arrow(ctx, 460, 420, 650, 420, { color: C.ink, w: 5, alpha: a });
+          txt(ctx, '染色体加倍', 555, 370, { size: 28, color: C.sub, alpha: a });
+          swgWatermelon(ctx, 810, 420, 130, { alpha: a });
+          txt(ctx, '四倍体', 810, 580, { size: 32, bold: true, alpha: a });
+        }
+        if (t > 10.8) {
+          const a = seg(t, 10.8, 11.8);
+          card(ctx, 1040, 250, 780, 420, { alpha: a });
+          txt(ctx, '四倍体 × 二倍体', 1430, 320, { size: 36, bold: true, alpha: a });
+          arrow(ctx, 1430, 350, 1430, 420, { color: C.ink, w: 4, alpha: a });
+          swgWatermelon(ctx, 1300, 530, 100, { cut: true, seeds: 'white', alpha: seg(t, 11.6, 12.4) });
+          txt(ctx, '三倍体', 1520, 500, { size: 34, bold: true, alpha: seg(t, 11.6, 12.4) });
+          txt(ctx, '高度不育', 1520, 556, { size: 32, bold: true, color: C.red, alpha: seg(t, 12.4, 13.2) });
+        }
+        if (t > 16) {
+          const a = seg(t, 16, 17);
+          rect(ctx, 260, 720, 1400, 110, { fill: C.redL, color: C.red, w: 4, r: 18, alpha: a });
+          rich(ctx, '四倍体与二倍体之间存在{生殖隔离}：四倍体是新物种', 960, 775, { size: 38, hl: C.red, alpha: a });
+        }
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 34,
+      caps: [
+        [0.6, 5.0, '误区一：能交配，就是同一物种？'],
+        [5.2, 9.8, '马和驴能交配，但骡不育：是两个物种'],
+        [10.0, 14.4, '误区二：有了地理隔离，就是新物种？'],
+        [14.6, 19.4, '不一定，关键看有没有{生殖隔离}'],
+        [19.6, 24.2, '误区三：基因频率变了，就是新物种？'],
+        [24.4, 29.0, '基因频率改变，说明种群发生了{进化}'],
+        [29.2, 33.6, '但进化不一定形成新物种'],
+      ],
+      ev: [[.8, 'pop'], [5.4, 'tick'], [10.2, 'pop'], [14.8, 'tick'], [19.8, 'pop'], [24.6, 'tick'], [29.4, 'ding', .6]],
+      draw(ctx, u, t) {
+        const rows = [
+          ['误区一', '能交配，就是同一物种？', '要能产生可育后代：马 × 驴 → 骡（不育）', .6, 5.2],
+          ['误区二', '有了地理隔离，就形成了新物种？', '地理隔离不等于生殖隔离；要看能否交配并产生可育后代', 10, 14.6],
+          ['误区三', '基因频率改变了，就形成了新物种？', '基因频率改变 = 进化；进化不一定形成新物种', 19.6, 24.4],
+        ];
+        rows.forEach((r, i) => {
+          const y = 110 + i * 262, a = seg(t, r[3], r[3] + .8);
+          if (a <= 0) return;
+          card(ctx, 100, y, 1720, 236, { alpha: a });
+          tag(ctx, r[0], 200, y + 60, { color: C.red, size: 30, alpha: a });
+          txt(ctx, r[1], 300, y + 60, { size: 36, bold: true, align: 'left', alpha: a });
+          s61Mark(ctx, 1740, y + 60, false, { alpha: seg(t, r[4], r[4] + .6) });
+          const b = seg(t, r[4], r[4] + .8);
+          s61Mark(ctx, 200, y + 160, true, { alpha: b, r: 24 });
+          txt(ctx, r[2], 250, y + 160, { size: 32, align: 'left', color: C.green, bold: true, alpha: b });
+        });
+        if (t > 29.2) {
+          const a = seg(t, 29.2, 30);
+          label(ctx, '新物种形成 → 一定发生了进化', 1430, 110 + 2 * 262 + 160, { size: 30, bold: true, color: C.blue, border: C.blue, alpha: a });
+        }
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 20,
+      caps: [
+        [0.6, 4.8, '物种：自然状态下能交配、产生可育后代'],
+        [5.0, 9.4, '隔离常见的有{地理隔离}和{生殖隔离}'],
+        [9.6, 14.4, '长期地理隔离，常常导致生殖隔离'],
+        [14.6, 19.4, '{生殖隔离}的出现，标志着新物种形成'],
+      ],
+      ev: [[.8, 'chime']],
+      draw(ctx, u, t) {
+        title(ctx, '隔离在物种形成中的作用', 960, 160, { size: 60, color: C.blue, alpha: seg(t, .3, 1.1) });
+        const items = [
+          ['物种', '在自然状态下能相互交配并产生可育后代的一群生物', C.blue, .6],
+          ['隔离', '地理隔离（基因不能交流）、生殖隔离（不能交配或后代不育）', C.purple, 5],
+          ['过程', '地理隔离 → 基因库出现差异 → 生殖隔离 → 新物种', C.green, 9.6],
+          ['标志', '生殖隔离的出现；多倍体可不经地理隔离形成新物种', C.red, 14.6],
+        ];
+        items.forEach((it, i) => {
+          const a = seg(t, it[3], it[3] + .8);
+          const y = 300 + i * 150;
+          tag(ctx, it[0], 230, y, { color: it[2], size: 34, alpha: a });
+          txt(ctx, it[1], 340, y, { size: 34, align: 'left', alpha: a });
+        });
+        if (t > 9.6) {
+          const a = seg(t, 10.4, 11.2);
+          swgFinch(ctx, 1620, 640, 100, { beak: 1, alpha: a });
+          swgFinch(ctx, 1760, 640, 100, { beak: 0, alpha: a, dir: -1 });
+        }
+      },
+    },
+  ],
+  sandbox: {
+    title: '两岛种群的分化', hint: '调「每代个体往来比例」：0 表示完全地理隔离；拖「查看第几代」或点「逐代播放」，看两岛 B 基因频率和地雀的喙怎样变化',
+    controls: [
+      { key: 'm', label: '每代个体往来比例（迁移率）', min: 0, max: 0.2, step: 0.01, value: 0, fmt: v => Math.round(v * 100) + '%' },
+      { key: 'sel', label: '选择强度（劣势基因型少活的比例）', min: 0.02, max: 0.4, step: 0.02, value: 0.1, fmt: v => Math.round(v * 100) + '%' },
+      { key: 'gens', label: '代数', min: 50, max: 300, step: 50, value: 100 },
+      { key: 'g', label: '查看第几代', min: 0, max: 300, step: 1, value: 0 },
+    ],
+    buttons: [
+      { label: '逐代播放 / 暂停', action(P, S) { S.play = !S.play; if (S.play && P.g >= P.gens) P.g = 0; S.acc = 0; return S; } },
+      { label: '回到第 0 代', action(P, S) { P.g = 0; S.play = false; return S; } },
+    ],
+    init(P) { return { play: false, acc: 0 }; },
+    update(P, S, dt) {
+      if (P.g > P.gens) P.g = P.gens;
+      if (!S.play) return S;
+      S.acc += Math.min(dt, .1);
+      if (S.acc > .06) { S.acc = 0; if (P.g < P.gens) P.g = P.g + 1; else S.play = false; }
+      return S;
+    },
+    draw(ctx, P, S) {
+      const s = P.sel, n = Math.round(P.gens), g = Math.min(Math.round(P.g), n);
+      const ser = swgTwoIslandSeries(0.5, 0.5, [1, 1 - s / 2, 1 - s], [1 - s, 1 - s / 2, 1], P.m, n);
+      const ax = s61Axes(160, 150, 1060, 580, n);
+      ax.draw(ctx); s61AxNames(ctx, ax);
+      ax.clip(ctx, () => {
+        poly(ctx, s61Curve(ax, ser.A, n), { color: C.blue, w: 7 });
+        poly(ctx, s61Curve(ax, ser.B, n), { color: C.orange, w: 7, dash: DASHES[1] });
+      });
+      line(ctx, ax.X(g), ax.y, ax.X(g), ax.Y(0), { color: C.red, w: 3, dash: [10, 8] });
+      ax.pt(ctx, g, ser.A[g], { color: C.blue, r: 10 });
+      ax.pt(ctx, g, ser.B[g], { color: C.orange, r: 10 });
+      s61Legend(ctx, 200, 830, '甲岛（大喙有利）', { color: C.blue, w: 7 });
+      s61Legend(ctx, 640, 830, '乙岛（小喙有利）', { color: C.orange, w: 7, dash: DASHES[1] });
+      // 右侧：两岛与读数
+      const pa = ser.A[g], pb = ser.B[g], dif = Math.abs(pa - pb);
+      card(ctx, 1300, 120, 560, 640, { title: '第 ' + g + ' 代' });
+      s61Sea(ctx, 1330, 200, 500, 320, { seed: 65, n: 6 });
+      swgIsland(ctx, 1450, 340, 100, 110, { seed: 3, label: '甲' });
+      swgIsland(ctx, 1710, 340, 100, 110, { seed: 5, label: '乙', color: C.teal, fill: C.tealL });
+      swgFinch(ctx, 1440, 380, 80, { beak: pa });
+      swgFinch(ctx, 1720, 380, 80, { beak: pb, dir: -1 });
+      if (P.m > 0) arrow(ctx, 1550, 450, 1610, 450, { color: C.brown, w: 4, both: true });
+      else s61Mark(ctx, 1580, 450, false, { r: 22 });
+      txt(ctx, '甲岛 B 的频率  ' + (pa * 100).toFixed(1) + '%', 1340, 570, { size: 30, bold: true, color: C.blue, align: 'left' });
+      txt(ctx, '乙岛 B 的频率  ' + (pb * 100).toFixed(1) + '%', 1340, 620, { size: 30, bold: true, color: C.orange, align: 'left' });
+      txt(ctx, '两岛相差  ' + (dif * 100).toFixed(1) + ' 个百分点', 1340, 670, { size: 30, bold: true, align: 'left' });
+      const msg = P.m === 0 ? '完全地理隔离：没有基因交流' : '每代 ' + Math.round(P.m * 100) + '% 个体往来：有基因交流';
+      txt(ctx, msg, 1580, 720, { size: 28, color: P.m === 0 ? C.red : C.brown, bold: true });
+      txt(ctx, '示意模型：只看喙大小一对基因；生殖隔离何时出现，不能由它算出', 1860, 880, { size: 26, color: C.sub, align: 'right' });
+    },
+  },
+};
+
+// 第 3 段用：虚线椭圆（种群范围）
+function s61EllipseDash(ctx, x, y, rx, ry, a) {
+  ctx.save(); ctx.globalAlpha *= a;
+  ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+  ctx.setLineDash([14, 10]); ctx.strokeStyle = C.purple; ctx.lineWidth = 4; ctx.stroke();
+  ctx.restore();
+}
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

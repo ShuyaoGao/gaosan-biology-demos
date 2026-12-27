@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DNA 片段的扩增及电泳鉴定 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG068 DNA 片段的扩增及电泳鉴定（高中生物学 · 选择性必修 3 探究·实践）
+ * 结构：问题引入 → PCR 反应体系一览（回顾 SWG052，不重讲三步） → 电泳原理（带负电向正极、凝胶网孔按大小分开）
+ *       → 电泳鉴定的过程 → 与 Marker 比较读胶 → 例子：三个小组的结果 → 常见错误 → 小结
+ * 只讲教材原理层面：不给电压、胶浓度、加样体积等任何操作参数。
+ * 迁移距离按 log(bp) 线性示意（gelepFrac，engine/kit/90-SWG068.js）；Marker 片段长度为示意值。 */
+
+/* ---------- 字幕自动排时 ---------- */
+function g68Caps(list, t0 = 0.6) {
+  let t = t0; const out = [];
+  list.forEach(it => {
+    const s = Array.isArray(it) ? it[0] : it, extra = Array.isArray(it) ? it[1] : 0;
+    const d = Math.max(1.9, capPlain(s).length / 4.8 + 0.6) + extra;
+    out.push([+t.toFixed(1), +(t + d).toFixed(1), s]); t += d + 0.25;
+  });
+  return out;
+}
+const g68End = caps => +(caps[caps.length - 1][1] + 0.7).toFixed(1);
+const G68A = (c, i) => c[i][0];
+const G68B = (c, i) => c[i][1];
+
+/* ---------- 预计算与自检 ---------- */
+const G68_TARGET = 600;                                  // 引物设计的目标片段（示意）
+const G68_M = GELEP_MARKER;                              // 100 250 500 750 1000 2000
+const G68_LANES_EX = [
+  { name: 'M', bands: G68_M, marker: true },
+  { name: '甲', bands: [600] },
+  { name: '乙', bands: [], loaded: true },
+  { name: '丙', bands: [1000] },
+];
+/** 某长度落在 Marker 的哪两条带之间（文字） */
+function g68Between(bp) {
+  if (G68_M.indexOf(bp) >= 0) return '与 Marker ' + bp + ' bp 平齐';
+  if (bp < G68_M[0]) return '小于 ' + G68_M[0] + ' bp';
+  if (bp > G68_M[G68_M.length - 1]) return '大于 ' + G68_M[G68_M.length - 1] + ' bp';
+  for (let i = 0; i < G68_M.length - 1; i++) if (bp > G68_M[i] && bp < G68_M[i + 1]) return G68_M[i] + '～' + G68_M[i + 1] + ' bp 之间';
+  return '';
+}
+(function g68SelfTest() {
+  // 越大走得越近；600 bp 必落在 500 与 750 之间；示意的最大片段也在胶内
+  for (let i = 0; i < G68_M.length - 1; i++) if (!(gelepFrac(G68_M[i]) > gelepFrac(G68_M[i + 1]))) throw new Error('SWG068 迁移距离不单调');
+  const f = gelepFrac(G68_TARGET);
+  if (!(f < gelepFrac(500) && f > gelepFrac(750))) throw new Error('SWG068 目标片段位置自检失败');
+  if (g68Between(600) !== '500～750 bp 之间' || g68Between(1000) !== '与 Marker 1000 bp 平齐') throw new Error('SWG068 读胶自检失败');
+  if (!(gelepFrac(3000) > 0.1 && gelepFrac(100) < 1)) throw new Error('SWG068 示意范围自检失败');
+})();
+// 第 3 段凝胶网孔里的纤维（固定种子）
+const G68_FIB = (() => {
+  const r = rng(68), out = [];
+  for (let i = 0; i < 70; i++) {
+    const x = 280 + r() * 1380, y = 515 + r() * 330, a = r() * Math.PI, L = 40 + r() * 60;
+    out.push([x, y, x + Math.cos(a) * L, y + Math.sin(a) * L]);
+  }
+  return out;
+})();
+const G68_MOL = [[300, '较小（300 bp）', 600], [1000, '中等（1000 bp）', 700], [3000, '较大（3000 bp）', 800]];
+
+/* ---------- 本集小部件 ---------- */
+function g68Check(ctx, x, y, s = 22, o = {}) { poly(ctx, [[x - s, y], [x - s * 0.3, y + s * 0.7], [x + s, y - s * 0.8]], { color: C.green, w: 7, alpha: o.alpha }); }
+function g68Cross(ctx, x, y, s = 20, o = {}) { line(ctx, x - s, y - s, x + s, y + s, { color: C.red, w: 7, alpha: o.alpha }); line(ctx, x + s, y - s, x - s, y + s, { color: C.red, w: 7, alpha: o.alpha }); }
+/** 反应体系里各成分的小图标：kind 0 模板 DNA、1 引物、2 脱氧核苷酸、3 DNA 聚合酶、4 缓冲液（Mg²⁺） */
+function g68Icon(ctx, kind, x, y, s = 1, o = {}) {
+  const a = o.alpha == null ? 1 : o.alpha; if (a <= 0) return;
+  ctx.save(); ctx.globalAlpha *= a;
+  if (kind === 0) { line(ctx, x - 26 * s, y - 6 * s, x + 26 * s, y - 6 * s, { color: C.sub, w: 5 * s }); line(ctx, x - 26 * s, y + 6 * s, x + 26 * s, y + 6 * s, { color: C.sub, w: 5 * s }); }
+  else if (kind === 1) line(ctx, x - 14 * s, y, x + 14 * s, y, { color: C.green, w: 9 * s, cap: 'butt' });
+  else if (kind === 2) rect(ctx, x - 7 * s, y - 7 * s, 14 * s, 14 * s, { fill: o.col || C.gold, color: null, r: 3 });
+  else if (kind === 3) { ctx.beginPath(); ctx.ellipse(x, y, 18 * s, 11 * s, 0, 0, Math.PI * 2); ctx.fillStyle = C.pinkL; ctx.fill(); ctx.strokeStyle = C.pink; ctx.lineWidth = 3; ctx.stroke(); }
+  else circle(ctx, x, y, 6 * s, { fill: C.teal, color: null });
+  ctx.restore();
+}
+// 管内各成分小图标的位置（固定种子）
+const G68_TUBE_ITEMS = (() => {
+  const r = rng(6801), out = [];
+  const n = [3, 5, 8, 3, 6];
+  n.forEach((m, kind) => { for (let i = 0; i < m; i++) out.push({ kind, u: r(), v: r(), col: [C.red, C.blue, C.green, C.gold][i % 4] }); });
+  return out;
+})();
+
+/* ---------- 字幕 ---------- */
+const CAP1 = g68Caps([
+  'PCR 跑完了，管里还是{无色透明}的液体',
+  '到底扩增出来没有？',
+  '扩增出的是不是{我们要的那一段}？',
+  '肉眼看不出来，需要{鉴定}',
+  '常用的方法：{琼脂糖凝胶电泳}',
+  ['今天：{DNA 片段的扩增及电泳鉴定}', .4],
+]);
+const CAP2 = g68Caps([
+  '先回顾扩增：在{微量离心管}中配反应体系',
+  '{模板 DNA}：含有要扩增的片段',
+  '{两种引物}：决定扩增哪一段',
+  '{4 种脱氧核苷酸}：合成子链的原料',
+  '{耐高温的 DNA 聚合酶}：催化子链合成',
+  '{缓冲液}一般加 Mg²⁺，用来激活聚合酶',
+  '用{微量移液器}加样，每吸一种换新枪头',
+  ['放进 {PCR 仪}，自动完成多轮循环', .6],
+]);
+const CAP3 = g68Caps([
+  '电泳鉴定，靠的是两个事实',
+  '一：在电泳缓冲液中，DNA 带{负电}',
+  ['在电场中，DNA 向{正极}移动', .8],
+  '二：琼脂糖凝胶内部像一张{多孔的网}',
+  '小分子容易穿过，大分子受阻更多',
+  ['所以{分子越小，迁移越快}', .8],
+  '迁移速率还与凝胶浓度、DNA 构象等有关',
+  ['同一块胶里，DNA 主要按{大小}分开', .4],
+]);
+const CAP4 = g68Caps([
+  '来看电泳鉴定的过程（示意）',
+  '制胶：琼脂糖凝胶中加入{核酸染料}',
+  '把凝胶放进{电泳槽}，加缓冲液没过凝胶',
+  '{加样孔}一端靠近{负极}',
+  'PCR 产物与{载样缓冲液}混合后加入孔中',
+  '另留一个孔，加入{标准参照物}（Marker）',
+  ['接通电源，DNA 向{正极}迁移', 1.6],
+  ['指示剂前沿接近凝胶边缘，停止电泳', .4],
+  '取出凝胶，放在{紫外灯}下观察',
+  ['DNA 所在的位置显出{条带}', .8],
+]);
+const CAP5 = g68Caps([
+  'Marker 是一组{已知长度}的 DNA 片段',
+  '它们跑成一排条带，像一把{尺子}',
+  '离加样孔越近，片段{越大}；越远越小',
+  '{bp} 即碱基对，表示 DNA 片段的长度',
+  '样品条带落在 {500 bp} 与 {750 bp} 之间',
+  '引物设计的目标片段是 {600 bp}',
+  ['大小相符，说明{扩增成功}', .8],
+]);
+const CAP6 = g68Caps([
+  '三个小组，都想扩增同一段 {600 bp} 的 DNA',
+  '甲组：一条带，在 500～750 bp 之间',
+  ['与目标相符：{扩增成功}', .4],
+  '乙组：样品泳道里{没有条带}',
+  ['没有扩增出 DNA，要查原因，如是否漏加成分', .4],
+  '丙组：条带与 Marker 的 {1000 bp} 平齐',
+  ['大小不符：扩增出的{不是目标片段}', .8],
+]);
+const CAP7 = g68Caps([
+  '错误一：DNA 在电场中向负极移动',
+  '正确：DNA 带负电，向{正极}移动',
+  '错误二：离加样孔越远，片段越大',
+  '正确：片段越{小}，迁移越快，跑得越远',
+  '错误三：一条条带就是一个 DNA 分子',
+  ['正确：一条带是{大量}长度相同的 DNA', .6],
+]);
+const CAP8 = g68Caps([
+  '扩增：模板、引物、原料、耐高温的酶',
+  '电泳：DNA 带负电，向{正极}迁移',
+  '分子越小，迁移越快',
+  '与 {Marker} 比较，判断片段大小',
+  ['紫外灯下看条带，鉴定扩增结果', .8],
+]);
+
+/* ---------- 第 4 段时间点 ---------- */
+const G68_RUN0 = G68A(CAP4, 6) + .3, G68_RUN1 = G68B(CAP4, 7) - .3;
+
+/* ---------- 沙盒 ---------- */
+function g68SbInit() { return { k: 0, run: false, msg: '' }; }
+
+const EPISODE = {
+  id: 'SWG068', title: 'DNA 片段的扩增及电泳鉴定', subtitle: '琼脂糖凝胶电泳',
+  subject: '生物学', stage: '高中', grade: '高二·选择性必修3', outline: 'SWG-E32',
+  std: '《普通高中生物学课程标准（2017 年版 2025 年修订）》选择性必修 3「生物技术与工程」概念 5 基因工程，5.1 重组 DNA 技术：阐明基因工程的基本操作程序；教学活动建议中有「利用 PCR 扩增 DNA 片段并完成电泳鉴定」类活动（按通行表述摘要，修订版原文措辞待核）',
+  music: { seed: 68 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: g68End(CAP1), caps: CAP1,
+      ev: [[G68A(CAP1, 1) + .2, 'pop'], [G68A(CAP1, 2) + .2, 'pop'], [G68A(CAP1, 4) + .3, 'whoosh', .5], [G68A(CAP1, 5) + .2, 'chime']],
+      draw(ctx, u, t) {
+        const c = CAP1;
+        note(ctx, '（示意）');
+        const a0 = seg(t, .3, 1.1);
+        phgCentTube(ctx, 360, 230, { w: 120, h: 380, level: 0.42, alpha: a0, label: 'PCR 后的反应液', labelSize: 30 });
+        const qs = [['扩增出来了吗？', 1], ['是目标片段吗？', 2]];
+        qs.forEach(([s, ci], i) => {
+          const a = seg(t, G68A(c, ci), G68A(c, ci) + .6);
+          if (a > 0) bubble(ctx, s, 760, 260 + i * 150, 440, 330 + i * 60, { size: 34, alpha: a });
+        });
+        if (t > G68A(c, 3)) txt(ctx, '肉眼看不出来', 760, 600, { size: 34, bold: true, color: C.red, alpha: seg(t, G68A(c, 3), G68A(c, 3) + .6) });
+        if (t > G68A(c, 4)) {
+          const k = seg(t, G68A(c, 4), G68A(c, 4) + 1);
+          arrow(ctx, 1000, 440, lerp(1000, 1180, k), 440, { color: C.ink, w: 6 });
+          gelepGel(ctx, 1300, 230, 360, 440, { lanes: [{ name: 'M', bands: G68_M, marker: true }, { name: '样品', bands: [G68_TARGET] }], k: 1, uv: true, alpha: k, markerLabels: false });
+          txt(ctx, '琼脂糖凝胶电泳', 1480, 730, { size: 32, bold: true, color: C.blue, alpha: k });
+        }
+        if (t > G68A(c, 5)) title(ctx, 'DNA 片段的扩增及电泳鉴定', 960, 850, { size: 56, color: C.blue, alpha: seg(t, G68A(c, 5), G68A(c, 5) + .8) });
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: 'PCR 反应体系', dur: g68End(CAP2), caps: CAP2,
+      ev: [[G68A(CAP2, 1) + .3, 'tick'], [G68A(CAP2, 2) + .3, 'tick'], [G68A(CAP2, 3) + .3, 'tick'], [G68A(CAP2, 4) + .3, 'tick'], [G68A(CAP2, 5) + .3, 'tick'], [G68A(CAP2, 7) + .3, 'ding']],
+      draw(ctx, u, t) {
+        const c = CAP2;
+        note(ctx, '（示意）');
+        const a0 = seg(t, .3, 1);
+        // 管内已加入的成分
+        const nIn = [1, 2, 3, 4, 5].filter(ci => t > G68A(c, ci) + .9).length;
+        const tube = phgCentTube(ctx, 330, 420, { w: 140, h: 380, level: 0.3, alpha: a0, label: '微量离心管', labelSize: 30,
+          inside: (cx, box) => {
+            G68_TUBE_ITEMS.forEach(it => {
+              if (it.kind >= nIn) return;
+              const yy = lerp(box.top + 24, box.bottom - 70, it.v), half = 50;
+              g68Icon(ctx, it.kind, 330 + (it.u - .5) * 2 * half * (it.kind === 0 ? .55 : .85), yy, .8, { col: it.col });
+            });
+          } });
+        // 移液器：每加一种成分降下来一次
+        let ci = -1; for (let i = 1; i <= 6; i++) if (t > G68A(c, i)) ci = i;
+        if (ci >= 1 && t < G68A(c, 7)) {
+          const tt = t - G68A(c, Math.min(ci, 5));
+          const down = ci <= 5 ? seg(tt, .1, .6) * (1 - seg(tt, 1.3, 1.8)) : 0;
+          gelepPipette(ctx, 330, lerp(340, 450, down), { s: .6, liquid: down > .5 && tt < 1, press: ci <= 5 ? seg(tt, .7, 1) * (1 - seg(tt, 1.3, 1.5)) : 0, alpha: seg(t, G68A(c, 1), G68A(c, 1) + .4) * (1 - seg(t, G68A(c, 7) - .4, G68A(c, 7))) });
+          if (ci === 6) txt(ctx, '每吸一种，换新枪头', 400, 260, { size: 28, bold: true, align: 'left', color: C.orange, alpha: seg(t, G68A(c, 6), G68A(c, 6) + .5) });
+        }
+        // 右：成分表
+        const rows = [['成分', '作用'],
+          ['模板 DNA', '含有要扩增的片段'], ['两种引物', '决定扩增哪一段'], ['4 种脱氧核苷酸', '合成子链的原料'],
+          ['耐高温的 DNA 聚合酶', '催化子链的合成'], ['缓冲液（一般含 Mg²⁺）', 'Mg²⁺ 激活 DNA 聚合酶']];
+        let shown = 1; for (let i = 1; i <= 5; i++) if (t > G68A(c, i)) shown = i + 1;
+        if (t > G68A(c, 0) + .4) {
+          ctx.save(); ctx.globalAlpha *= seg(t, G68A(c, 0) + .4, G68A(c, 0) + 1);
+          table(ctx, 780, 140, rows.slice(0, shown), { colW: [460, 520], rowH: 74, size: 32, head: true, hlRow: shown - 1 > 0 && t < G68A(c, 6) ? shown - 1 : null });
+          ctx.restore();
+          for (let i = 1; i < shown; i++) g68Icon(ctx, i - 1, 730, 140 + i * 74 + 37, 1.1, { col: C.gold, alpha: seg(t, G68A(c, i), G68A(c, i) + .5) });
+        }
+        // PCR 仪
+        if (t > G68A(c, 7)) {
+          const a = seg(t, G68A(c, 7), G68A(c, 7) + .7);
+          rect(ctx, 780, 640, 980, 250, { fill: C.grayL, color: C.gray, w: 4, r: 16, alpha: a });
+          txt(ctx, 'PCR 仪', 860, 680, { size: 30, bold: true, color: C.gray, alpha: a, align: 'left' });
+          const kU = segL(t, G68A(c, 7) + .4, G68B(c, 7)) * 3 * PCR_TRACE.L;
+          pcrThermoTrace(ctx, 1080, 690, 560, 150, { cycles: 3, k: kU, alpha: a, levels: false, names: true, size: 26 });
+          arrow(ctx, 480, 700, 760, 760, { color: C.ink, w: 5, alpha: a });
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '电泳的原理', dur: g68End(CAP3), caps: CAP3,
+      ev: [[G68A(CAP3, 1) + .3, 'pop'], [G68A(CAP3, 2) + .3, 'whoosh', .4], [G68A(CAP3, 3) + .3, 'pop'], [G68A(CAP3, 5) + .3, 'ding']],
+      draw(ctx, u, t) {
+        const c = CAP3;
+        note(ctx, '（示意）');
+        if (t < G68A(c, 1)) { title(ctx, '电泳：带电分子在电场中移动', 960, 450, { size: 60, color: C.blue, alpha: vis(t, .3, G68A(c, 1)) }); return; }
+        // 上：电场中的 DNA
+        const a1 = seg(t, G68A(c, 1), G68A(c, 1) + .6);
+        rect(ctx, 260, 150, 1400, 280, { fill: C.water, color: C.ink, w: 4, r: 10, alpha: a1 });
+        txt(ctx, '电泳缓冲液', 300, 180, { size: 26, color: C.sub, align: 'left', alpha: a1 });
+        [[220, '−', C.blue, '负极'], [1700, '+', C.red, '正极']].forEach(([x, s, col, nm]) => {
+          rect(ctx, x - 14, 170, 28, 240, { fill: col, color: null, r: 6, alpha: a1 });
+          circle(ctx, x, 120, 24, { fill: '#FFFFFF', color: col, w: 4, alpha: a1 });
+          txt(ctx, s, x, 121, { size: 36, bold: true, color: col, alpha: a1 });
+          txt(ctx, nm, x + (x < 900 ? 40 : -40), 120, { size: 28, bold: true, color: col, align: x < 900 ? 'left' : 'right', alpha: a1 });
+        });
+        const mv = segL(t, G68A(c, 2), G68B(c, 2) + .4);
+        [[300, 245, 160], [360, 395, 260], [560, 320, 110]].forEach(([x0, y, len], i) => {
+          gelepDNA(ctx, x0 + mv * 520, y, len, { alpha: a1, size: 26 });
+        });
+        if (t > G68A(c, 2)) arrow(ctx, 1200, 360, 1500, 360, { color: C.red, w: 6, alpha: seg(t, G68A(c, 2), G68A(c, 2) + .5) });
+        if (t > G68A(c, 2)) txt(ctx, '向正极', 1350, 320, { size: 28, bold: true, color: C.red, alpha: seg(t, G68A(c, 2), G68A(c, 2) + .5) });
+        // 下：凝胶里的网
+        if (t > G68A(c, 3)) {
+          const a2 = seg(t, G68A(c, 3), G68A(c, 3) + .6);
+          rect(ctx, 260, 490, 1400, 380, { fill: C.grayL, color: C.gray, w: 4, r: 10, alpha: a2 });
+          txt(ctx, '琼脂糖凝胶（放大示意）', 280, 520, { size: 26, color: C.sub, align: 'left', alpha: a2 });
+          txt(ctx, '−', 225, 680, { size: 40, bold: true, color: C.blue, alpha: a2 });
+          txt(ctx, '+', 1695, 680, { size: 40, bold: true, color: C.red, alpha: a2 });
+          ctx.save(); ctx.beginPath(); ctx.rect(262, 492, 1396, 376); ctx.clip();
+          G68_FIB.forEach(f => line(ctx, f[0], f[1], f[2], f[3], { color: C.mute, w: 3, alpha: a2 }));
+          ctx.restore();
+          const km = segL(t, G68A(c, 4), G68B(c, 5));
+          G68_MOL.forEach(([bp, nm, y], i) => {
+            const len = 30 + Math.log10(bp / 100) * 90, x0 = 290 + km * 1100 * gelepFrac(bp) / gelepFrac(300);
+            gelepDNA(ctx, x0, y, len, { alpha: a2, charges: false, color: [C.green, C.orange, C.purple][i], w: 5, amp: 8 });
+            if (t > G68A(c, 4)) txt(ctx, nm, x0 + len + 16, y, { size: 26, bold: true, align: 'left', color: [C.green, C.orange, C.purple][i], alpha: seg(t, G68A(c, 4), G68A(c, 4) + .5) });
+          });
+        }
+        if (t > G68A(c, 7)) tag(ctx, '同一块胶里：按大小分开', 1340, 520, { color: C.blue, size: 28, alpha: seg(t, G68A(c, 7), G68A(c, 7) + .6) });
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '电泳鉴定的过程', dur: g68End(CAP4), caps: CAP4,
+      ev: [[G68A(CAP4, 2) + .3, 'pop'], [G68A(CAP4, 4) + .6, 'bubble', .4], [G68A(CAP4, 5) + .6, 'bubble', .4], [G68_RUN0, 'zap', .4], [G68A(CAP4, 8) + .3, 'chime']],
+      draw(ctx, u, t) {
+        const c = CAP4;
+        note(ctx, '（示意）');
+        const gx = 420, gy = 250, gw = 360, gh = 520;
+        const lanes = [{ name: 'M', bands: G68_M, marker: true, loaded: t > G68A(c, 5) + .9 }, { name: '样品', bands: [G68_TARGET], loaded: t > G68A(c, 4) + .9 }];
+        const k = segL(t, G68_RUN0, G68_RUN1), uv = t > G68A(c, 8) + .3;
+        const aG = seg(t, G68A(c, 1), G68A(c, 1) + .6);
+        const aT = seg(t, G68A(c, 2), G68A(c, 2) + .6) * (1 - seg(t, G68A(c, 8), G68A(c, 8) + .5));
+        gelepTank(ctx, gx, gy, gw, gh, { mx: 50, my: 110, alpha: aT, on: t > G68_RUN0 && t < G68_RUN1 + .3 });
+        const G = gelepGel(ctx, gx, gy, gw, gh, { lanes, k, uv, alpha: aG, markerLabels: uv, names: t > G68A(c, 4) });
+        if (t > G68A(c, 1) && t < G68A(c, 2)) txt(ctx, '凝胶（含核酸染料）', gx + gw / 2, gy + gh + 50, { size: 28, bold: true, color: C.sub, alpha: aG });
+        // 加样孔靠负极
+        if (t > G68A(c, 3) && t < G68A(c, 4) + .3) {
+          const a = vis(t, G68A(c, 3), G68A(c, 4) + .3);
+          hlBox(ctx, gx + 10, G.wellY - 14, gw - 20, 46, { color: C.orange, alpha: a });
+          leaderLabel(ctx, '加样孔', gx + gw - 10, G.wellY + 9, gx + gw + 150, G.wellY + 110, { size: 28, bold: true, color: C.orange, alpha: a });
+        }
+        // 加样
+        [[4, 1], [5, 0]].forEach(([ci, li]) => {
+          if (t < G68A(c, ci) || t > G68A(c, ci) + 2.2) return;
+          const tt = t - G68A(c, ci), down = seg(tt, .1, .6) * (1 - seg(tt, 1.5, 2));
+          gelepPipette(ctx, G.laneX(li), lerp(G.wellY - 60, G.wellY + 4, down), { s: .5, liquid: tt < 1.1, press: seg(tt, .7, 1.1) * (1 - seg(tt, 1.5, 1.7)), alpha: seg(tt, 0, .3) * (1 - seg(tt, 1.9, 2.2)) });
+        });
+        if (t > G68A(c, 6) && t < G68A(c, 8)) {
+          const a = vis(t, G68A(c, 6), G68A(c, 8));
+          arrow(ctx, gx - 160, gy + 120, gx - 160, gy + 420, { color: C.red, w: 6, alpha: a });
+          txt(ctx, 'DNA 向正极', gx - 160, gy + 470, { size: 28, bold: true, color: C.red, alpha: a });
+          txt(ctx, '（此时条带肉眼看不见）', 1160, 800, { size: 28, color: C.sub, alpha: a, align: 'left' });
+          if (t > G68A(c, 7)) leaderLabel(ctx, '指示剂前沿', gx + gw - 30, G.frontY, gx + gw + 150, G.frontY - 90, { size: 28, color: C.blue, alpha: seg(t, G68A(c, 7), G68A(c, 7) + .5) });
+        }
+        if (uv) {
+          const a = seg(t, G68A(c, 8) + .3, G68A(c, 8) + .9);
+          txt(ctx, '紫外灯下', gx + gw / 2, gy + gh + 50, { size: 30, bold: true, color: C.purple, alpha: a });
+          safety(ctx, '紫外线伤害眼睛和皮肤，观察时要做好防护', 1300, 870, { size: 28, alpha: a });
+        }
+        if (t > G68A(c, 9)) {
+          const a = seg(t, G68A(c, 9), G68A(c, 9) + .6);
+          leaderLabel(ctx, '条带', G.laneX(1) + 70, G.bandY(G68_TARGET), gx + gw + 150, G.bandY(G68_TARGET) + 60, { size: 30, bold: true, color: C.orange, alpha: a });
+        }
+        // 右：步骤
+        const steps = ['制胶（含核酸染料）', '放入电泳槽，加缓冲液', '加样：产物 + 载样缓冲液', '留一孔加 Marker', '通电电泳', '紫外灯下观察'];
+        const stT = [1, 2, 4, 5, 6, 8];
+        steps.forEach((s, i) => {
+          if (t < G68A(c, stT[i])) return;
+          const a = seg(t, G68A(c, stT[i]), G68A(c, stT[i]) + .5);
+          const cur = i === steps.length - 1 ? t >= G68A(c, 8) : t < G68A(c, stT[i + 1]);
+          const y = 230 + i * 92;
+          circle(ctx, 1180, y, 26, { fill: cur ? C.blue : C.gray, color: null, alpha: a });
+          txt(ctx, String(i + 1), 1180, y + 1, { size: 28, bold: true, color: '#FFFFFF', alpha: a });
+          txt(ctx, s, 1230, y, { size: 34, bold: cur, align: 'left', color: cur ? C.ink : C.sub, alpha: a });
+        });
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '与 Marker 比较', dur: g68End(CAP5), caps: CAP5,
+      ev: [[G68A(CAP5, 1) + .3, 'tick'], [G68A(CAP5, 4) + .3, 'pop'], [G68A(CAP5, 6) + .3, 'success', .7]],
+      draw(ctx, u, t) {
+        const c = CAP5;
+        note(ctx, '（示意：迁移距离按 log(bp) 线性）');
+        const gx = 620, gy = 170, gw = 360, gh = 680;
+        const a0 = seg(t, .3, 1);
+        const showS = t > G68A(c, 4);
+        const G = gelepGel(ctx, gx, gy, gw, gh, { lanes: [{ name: 'M', bands: G68_M, marker: true }, { name: '样品', bands: [G68_TARGET], loaded: true }], k: 1, uv: true, alpha: a0, markerLabels: t > G68A(c, 1),
+          hl: t > G68A(c, 6) ? [{ lane: 1, bp: G68_TARGET, color: C.green }] : [] });
+        if (t > G68A(c, 0) && t < G68A(c, 2)) {
+          const a = vis(t, G68A(c, 0), G68A(c, 2));
+          hlBox(ctx, G.laneX(0) - 70, gy + 40, 140, gh - 60, { color: C.purple, alpha: a });
+        }
+        if (t > G68A(c, 2)) {
+          const a = seg(t, G68A(c, 2), G68A(c, 2) + .6) * (1 - seg(t, G68A(c, 4) - .3, G68A(c, 4)));
+          arrow(ctx, 420, G.bandY(2000), 420, G.bandY(100), { color: C.ink, w: 5, alpha: a });
+          txt(ctx, '大', 380, G.bandY(2000), { size: 32, bold: true, alpha: a });
+          txt(ctx, '小', 380, G.bandY(100), { size: 32, bold: true, alpha: a });
+        }
+        // 右侧说明
+        if (t > G68A(c, 3)) {
+          const a = seg(t, G68A(c, 3), G68A(c, 3) + .6);
+          card(ctx, 1160, 170, 680, 150, { alpha: a });
+          txt(ctx, 'bp：碱基对（base pair）', 1190, 215, { size: 32, bold: true, align: 'left', alpha: a });
+          txt(ctx, '600 bp 即 600 个碱基对长', 1190, 275, { size: 30, color: C.sub, align: 'left', alpha: a });
+        }
+        if (showS) {
+          const a = seg(t, G68A(c, 4), G68A(c, 4) + .7);
+          [500, 750].forEach(bp => line(ctx, G.laneX(0) + 60, G.bandY(bp), gx + gw + 40, G.bandY(bp), { color: C.orange, w: 3, dash: [10, 8], alpha: a }));
+          const y5 = G.bandY(500), y7 = G.bandY(750), xb = gx + gw + 60;
+          line(ctx, xb, y7, xb + 20, y7, { color: C.orange, w: 4, alpha: a }); line(ctx, xb + 20, y7, xb + 20, y5, { color: C.orange, w: 4, alpha: a }); line(ctx, xb, y5, xb + 20, y5, { color: C.orange, w: 4, alpha: a });
+          txt(ctx, '500～750 bp 之间', xb + 40, (y5 + y7) / 2, { size: 32, bold: true, align: 'left', color: C.orange, alpha: a });
+        }
+        if (t > G68A(c, 5)) {
+          const a = seg(t, G68A(c, 5), G68A(c, 5) + .6);
+          tag(ctx, '目标片段：600 bp', 1500, 620, { color: C.blue, size: 32, alpha: a });
+        }
+        if (t > G68A(c, 6)) {
+          const a = seg(t, G68A(c, 6), G68A(c, 6) + .6);
+          g68Check(ctx, 1380, 730, 22, { alpha: a });
+          txt(ctx, '大小相符：扩增成功', 1420, 730, { size: 36, bold: true, align: 'left', color: C.green, alpha: a });
+        }
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '例子：读三组结果', dur: g68End(CAP6), caps: CAP6,
+      ev: [[G68A(CAP6, 2) + .3, 'ding'], [G68A(CAP6, 3) + .3, 'pop'], [G68A(CAP6, 5) + .3, 'pop'], [G68A(CAP6, 6) + .3, 'thud', .5]],
+      draw(ctx, u, t) {
+        const c = CAP6;
+        note(ctx, '（示意）');
+        const gx = 420, gy = 200, gw = 640, gh = 640;
+        const a0 = seg(t, .3, 1);
+        txt(ctx, '目标：600 bp', 740, 110, { size: 32, bold: true, color: C.blue, alpha: a0 });
+        const hl = [];
+        if (t > G68A(c, 1)) hl.push({ lane: 1, bp: 600, color: C.green });
+        if (t > G68A(c, 5)) hl.push({ lane: 3, bp: 1000, color: C.red });
+        const G = gelepGel(ctx, gx, gy, gw, gh, { lanes: G68_LANES_EX, k: 1, uv: true, alpha: a0, hl });
+        if (t > G68A(c, 3)) {
+          const a = seg(t, G68A(c, 3), G68A(c, 3) + .6);
+          rect(ctx, G.laneX(2) - 70, gy + 60, 140, gh - 80, { color: C.orange, w: 4, r: 8, dash: [10, 8], alpha: a });
+        }
+        if (t > G68A(c, 5)) {
+          const a = seg(t, G68A(c, 5), G68A(c, 5) + .6);
+          line(ctx, G.laneX(0) + 55, G.bandY(1000), G.laneX(3) - 55, G.bandY(1000), { color: C.red, w: 3, dash: [10, 8], alpha: a });
+        }
+        const rows = [
+          ['甲', '一条带，500～750 bp 之间', '扩增成功', 1, 2, C.green, true],
+          ['乙', '没有条带', '没有扩增出 DNA', 3, 4, C.orange, false],
+          ['丙', '条带约 1000 bp', '不是目标片段', 5, 6, C.red, false],
+        ];
+        rows.forEach(([nm, obs, res, c1, c2, col, ok], i) => {
+          if (t < G68A(c, c1)) return;
+          const y = 270 + i * 210, a = seg(t, G68A(c, c1), G68A(c, c1) + .6), b = seg(t, G68A(c, c2), G68A(c, c2) + .6);
+          card(ctx, 1200, y - 70, 640, 170, { alpha: a });
+          txt(ctx, nm + '组', 1230, y - 28, { size: 34, bold: true, align: 'left', alpha: a });
+          txt(ctx, obs, 1320, y - 28, { size: 30, align: 'left', color: C.sub, alpha: a });
+          if (b > 0) {
+            if (ok) g68Check(ctx, 1260, y + 45, 20, { alpha: b }); else g68Cross(ctx, 1260, y + 45, 18, { alpha: b });
+            txt(ctx, res, 1300, y + 45, { size: 34, bold: true, align: 'left', color: col, alpha: b });
+          }
+        });
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: g68End(CAP7), caps: CAP7,
+      ev: [[G68A(CAP7, 0) + .2, 'pop'], [G68A(CAP7, 2) + .2, 'pop'], [G68A(CAP7, 4) + .2, 'pop'], [G68A(CAP7, 5) + .2, 'ding']],
+      draw(ctx, u, t) {
+        const c = CAP7;
+        const items = [
+          ['错误一', 'DNA 在电场中向负极移动', 'DNA 带负电，向正极移动；加样孔靠负极'],
+          ['错误二', '离加样孔越远，片段越大', '片段越小，迁移越快，离加样孔越远'],
+          ['错误三', '一条条带就是一个 DNA 分子', '一条带由大量长度相同的 DNA 分子组成'],
+        ];
+        items.forEach(([tg, wrong, right], i) => {
+          const y = 170 + i * 245;
+          const a = seg(t, G68A(c, 2 * i), G68A(c, 2 * i) + .6), b = seg(t, G68A(c, 2 * i + 1), G68A(c, 2 * i + 1) + .6);
+          if (a <= 0) return;
+          tag(ctx, tg, 200, y, { color: C.red, size: 30, alpha: a });
+          g68Cross(ctx, 340, y, 18, { alpha: a });
+          txt(ctx, wrong, 390, y, { size: 36, align: 'left', alpha: a, color: C.sub });
+          if (b > 0) {
+            g68Check(ctx, 340, y + 85, 20, { alpha: b });
+            txt(ctx, right, 390, y + 85, { size: 36, bold: true, align: 'left', alpha: b, color: C.green });
+          }
+        });
+        // 右：小凝胶示意
+        if (t > G68A(c, 1)) {
+          const a = seg(t, G68A(c, 1), G68A(c, 1) + .6);
+          const R = gelepGel(ctx, 1520, 200, 220, 560, { lanes: [{ name: 'M', bands: G68_M, marker: true }, { name: '样品', bands: [600] }], k: 1, uv: true, alpha: a, markerLabels: false, size: 26 });
+          txt(ctx, '−', 1790, R.wellY + 9, { size: 44, bold: true, color: C.blue, alpha: a });
+          txt(ctx, '+', 1790, 740, { size: 44, bold: true, color: C.red, alpha: a });
+          arrow(ctx, 1790, R.wellY + 50, 1790, 690, { color: C.red, w: 5, alpha: a });
+          if (t > G68A(c, 3)) {
+            const b = seg(t, G68A(c, 3), G68A(c, 3) + .6);
+            txt(ctx, '大', 1480, R.bandY(2000), { size: 30, bold: true, alpha: b });
+            txt(ctx, '小', 1480, R.bandY(100), { size: 30, bold: true, alpha: b });
+          }
+        }
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: g68End(CAP8), caps: CAP8,
+      ev: [[.8, 'chime']],
+      draw(ctx, u, t) {
+        const c = CAP8;
+        title(ctx, 'DNA 片段的扩增及电泳鉴定', 960, 140, { size: 60, color: C.blue, alpha: seg(t, .3, 1) });
+        const items = [['扩增：模板、两种引物、原料、耐高温的酶', C.pink], ['DNA 带负电，向正极迁移', C.red], ['分子越小，迁移越快', C.green], ['与 Marker 比较，判断片段大小', C.purple], ['紫外灯下看条带，鉴定扩增结果', C.blue]];
+        items.forEach((it, i) => {
+          const a = seg(t, G68A(c, i), G68A(c, i) + .7);
+          if (a <= 0) return;
+          const y = 270 + i * 110;
+          circle(ctx, 300, y, 26, { fill: it[1], color: null, alpha: a });
+          txt(ctx, String(i + 1), 300, y + 1, { size: 30, bold: true, color: '#FFFFFF', alpha: a });
+          txt(ctx, it[0], 350, y, { size: 40, align: 'left', alpha: a, bold: true });
+        });
+        const a = seg(t, G68A(c, 1), G68A(c, 1) + .8);
+        gelepGel(ctx, 1460, 260, 280, 560, { lanes: [{ name: 'M', bands: G68_M, marker: true }, { name: '样品', bands: [600] }], k: 1, uv: t > G68A(c, 4), alpha: a, markerLabels: t > G68A(c, 3), ghost: true, size: 26 });
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: '跑一块胶', hint: '拨动三个泳道的片段长度，点「通电跑胶」；打开紫外灯看条带，对照 Marker 读出大小。也可以试试把电极接反',
+    controls: [
+      { key: 'a', label: '泳道 1 片段（bp）', min: 100, max: 3000, step: 50, value: 600 },
+      { key: 'b', label: '泳道 2 片段（bp）', min: 100, max: 3000, step: 50, value: 1500 },
+      { key: 'c', label: '泳道 3 片段（bp）', min: 100, max: 3000, step: 50, value: 250 },
+      { key: 'pol', label: '电极', type: 'select', options: [['ok', '加样孔靠负极（正确）'], ['rev', '加样孔靠正极（接反）']], value: 'ok', reset: true },
+      { key: 'uv', label: '紫外灯下观察', type: 'toggle', value: false },
+      { key: 'plot', label: '显示「距离—log(bp)」示意图', type: 'toggle', value: true },
+      { key: 'speed', label: '速度', min: 0.5, max: 3, step: 0.5, value: 1 },
+    ],
+    buttons: [
+      { label: '通电跑胶', action(P, S) { if (S.k < 1) { S.run = true; S.msg = ''; } return S; } },
+      { label: '暂停', action(P, S) { S.run = false; return S; } },
+      { label: '重置', action() { return g68SbInit(); } },
+    ],
+    init() { return g68SbInit(); },
+    update(P, S, dt) {
+      if (!S.run) return;
+      S.k += dt * P.speed / 8;
+      if (S.k >= 1) {
+        S.k = 1; S.run = false;
+        S.msg = P.pol === 'rev' ? '接反了：DNA 向上跑出凝胶，进了缓冲液' : '指示剂前沿接近凝胶边缘：停止电泳';
+      }
+    },
+    draw(ctx, P, S) {
+      const rev = P.pol === 'rev', vals = [P.a, P.b, P.c].map(v => Math.round(+v));
+      const gx = 330, gy = 220, gw = 480, gh = 560;
+      const lanes = [{ name: 'M', bands: G68_M, marker: true }].concat(vals.map((v, i) => ({ name: String(i + 1), bands: [v] })));
+      gelepTank(ctx, gx, gy, gw, gh, { mx: 150, my: 110, rev, on: S.run });
+      const G = gelepGel(ctx, gx, gy, gw, gh, { lanes, k: S.k, uv: !!P.uv, ghost: !P.uv, rev, markerLabels: !rev && S.k > 0.6, labelSize: 24 });
+      if (!P.uv && S.k > 0.03) txt(ctx, '普通光下条带看不见，虚线框为示意位置', gx + gw / 2, 930, { size: 26, color: C.sub });
+      if (S.run) tag(ctx, '通电中', 1000, 100, { color: C.red, size: 28 });
+      if (S.msg) txt(ctx, S.msg, 1500, 100, { size: 30, bold: true, color: rev ? C.red : C.green });
+      // 右上：距离—log(bp) 示意图
+      if (P.plot) {
+        const px = 1250, py = 180, pw = 540, ph = 380;
+        card(ctx, 1140, 140, 740, 500, { title: '迁移距离与片段长度（示意）', titleFill: C.blueL });
+        const lg0 = Math.log10(100), lg1 = Math.log10(3000);
+        const X = bp => px + (Math.log10(bp) - lg0) / (lg1 - lg0) * pw;
+        const Y = d => py + 60 + d * (ph - 90);
+        line(ctx, px, py + 60, px + pw + 20, py + 60, { color: C.axis, w: 3 });
+        arrow(ctx, px, py + 60, px, py + ph, { color: C.axis, w: 3, head: 14 });
+        [100, 250, 500, 1000, 2000, 3000].forEach(bp => { line(ctx, X(bp), py + 52, X(bp), py + 68, { color: C.axis, w: 3 }); txt(ctx, String(bp), X(bp), py + 36, { size: 24, color: C.sub }); });
+        txt(ctx, '片段长度 bp（对数刻度）', px + pw / 2, py + ph + 30, { size: 24, color: C.sub });
+        txt(ctx, '迁移', px - 40, py + 200, { size: 24, color: C.sub }); txt(ctx, '距离', px - 40, py + 232, { size: 24, color: C.sub });
+        const kk = rev ? 0 : S.k;
+        line(ctx, X(100), Y(kk * gelepFrac(100)), X(3000), Y(kk * gelepFrac(3000)), { color: C.purple, w: 3, dash: [10, 8] });
+        G68_M.forEach(bp => dot(ctx, X(bp), Y(kk * gelepFrac(bp)), 9, { fill: C.purple }));
+        vals.forEach((v, i) => {
+          const xx = X(v), yy = Y(kk * gelepFrac(v));
+          rect(ctx, xx - 10, yy - 10, 20, 20, { fill: SERIES[[0, 1, 2][i]], color: null });
+          txt(ctx, String(i + 1), xx + 22, yy + 18, { size: 24, bold: true, color: SERIES[i] });
+        });
+        if (rev) txt(ctx, '接反时 DNA 向上走，不在此图', px + pw / 2, py + 230, { size: 26, color: C.red });
+      }
+      // 右下：读胶
+      card(ctx, 1140, 670, 740, 220, { title: '对照 Marker 读胶', titleFill: C.grayL });
+      vals.forEach((v, i) => {
+        const y = 755 + i * 44;
+        const s = rev ? '已跑出凝胶' : S.k < 0.3 ? '还没分开，继续跑' : (P.uv ? g68Between(v) : '打开紫外灯才能看到');
+        txt(ctx, '泳道 ' + (i + 1) + '：', 1165, y, { size: 26, bold: true, align: 'left', color: SERIES[i] });
+        txt(ctx, s, 1275, y, { size: 26, align: 'left', color: C.ink });
+        if (P.uv && !rev && S.k >= 0.3) txt(ctx, '（实际 ' + v + ' bp）', 1850, y, { size: 24, align: 'right', color: C.sub });
+      });
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

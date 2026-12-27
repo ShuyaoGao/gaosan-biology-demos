@@ -1,0 +1,669 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>检测生物组织中的糖类、脂肪和蛋白质 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG105 检测生物组织中的糖类、脂肪和蛋白质（高中生物学 · 必修1 第2章第1节 探究·实践）
+ * 结构：问题引入 → 三个颜色反应（原理） → 材料选择 → 还原糖（斐林试剂、水浴） → 脂肪（苏丹Ⅲ、洗浮色、显微镜）
+ *      → 蛋白质（双缩脲，先 A 后 B） → 两种试剂对比 → 常见错误 → 小结
+ * 与 SWG013 / SWG123 的斐林试剂画法一致（浅蓝 → 砖红色沉淀，BRICK 配色相同）。
+ * 颜色变化为示意：斐林反应进度用一级动力学 q = 1 − e^(−t/τ) 表示（τ 为设定值），双缩脲紫色深浅与蛋白质相对含量成正比。 */
+
+/* ---------- 字幕自动排时：每句 ≈ 字数 ÷ 4.5 + 0.6 秒，句间留 0.2 秒 ---------- */
+function s105Caps(list, t0 = .6) {
+  let t = t0; const caps = [], at = [];
+  list.forEach(it => {
+    const s = Array.isArray(it) ? it[0] : it, pre = Array.isArray(it) ? it[1] : 0;
+    t += pre;
+    const n = s.replace(/[{}]/g, '').length, d = Math.max(2.0, n / 4.5 + .6);
+    caps.push([+t.toFixed(2), +(t + d).toFixed(2), s]); at.push(+t.toFixed(2)); t += d + .2;
+  });
+  return { caps, at, dur: Math.ceil(t + .5) };
+}
+
+/* ---------- 配色（示意） ---------- */
+const S105_BRICK = chemMix(C.red, C.orange, .45), S105_BRICK_L = chemMix(C.redL, C.orangeL, .5);   // 与 SWG013 一致
+const S105_FEH = chemMix(C.blueL, C.blue, .22);                     // 斐林试剂：浅蓝
+const S105_BRN = chemMix(C.brownL, C.brown, .35);                   // 中间：棕色
+const S105_PUR = chemMix(C.purpleL, C.purple, .5);                  // 紫色反应
+const S105_SUDAN = chemMix(C.orange, C.red, .25);                   // 苏丹Ⅲ染液（橘红）
+const S105_FATDOT = chemMix(C.orange, C.orangeL, .3);                 // 被染成橘黄色的脂肪颗粒
+const S105_PEAR = chemMix(C.goldL, C.bg, .45);                      // 梨匀浆（近白色）
+const S105_SOY = C.grayL;                                           // 豆浆（乳白）
+
+/** 斐林反应进度 q（0 浅蓝 → .5 棕色 → 1 砖红色）对应的液体色与液面线色 */
+function s105FehCol(q) {
+  q = clamp(q);
+  if (q < .5) { const k = q / .5; return { liquid: chemMix(S105_FEH, S105_BRN, k), edge: chemMix(C.blue, C.brown, k) }; }
+  const k = (q - .5) / .5;
+  return { liquid: chemMix(S105_BRN, S105_BRICK_L, k), edge: chemMix(C.brown, S105_BRICK, k) };
+}
+
+/** 竖直试管 + 可选砖红色沉淀。o: len, w, level, liquid, edge, tilt, ppt:{t, t0, n, color}, alpha */
+function s105Tube(ctx, x, y, o = {}) {
+  const len = o.len || 300, w = o.w || 64;
+  const T = testTube(ctx, x, y, { len, w, level: o.level, liquid: o.liquid, edge: o.edge, tilt: o.tilt || 0, alpha: o.alpha });
+  if (o.ppt && o.ppt.n > 0) {
+    const bottom = y + len;
+    ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+    T.inside(ctx, () => precipitate(ctx, x - w / 2, T.liquidY, w, bottom - T.liquidY, o.ppt.t, { t0: o.ppt.t0 || 0, color: o.ppt.color || S105_BRICK, n: o.ppt.n, pile: 16, r: 4.5, seed: o.ppt.seed || 5, settle: 2.2 }));
+    ctx.restore();
+  }
+  return T;
+}
+
+/* ---------- 材料小图标（原创几何简笔，示意） ---------- */
+function s105Pear(ctx, x, y, s = 1, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  ctx.translate(x, y); ctx.scale(s, s);
+  ctx.beginPath();
+  ctx.moveTo(0, -58); ctx.bezierCurveTo(26, -58, 30, -26, 34, -6); ctx.bezierCurveTo(62, 10, 62, 66, 0, 66);
+  ctx.bezierCurveTo(-62, 66, -62, 10, -34, -6); ctx.bezierCurveTo(-30, -26, -26, -58, 0, -58); ctx.closePath();
+  ctx.fillStyle = C.goldL; ctx.fill(); ctx.strokeStyle = C.gold; ctx.lineWidth = 4; ctx.stroke();
+  ctx.restore();
+  line(ctx, x, y - 58 * s, x + 8 * s, y - 80 * s, { color: C.brown, w: 5, alpha: o.alpha });
+}
+function s105Radish(ctx, x, y, s = 1, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  ctx.translate(x, y); ctx.scale(s, s);
+  [[-16, -40, -30, -84], [0, -42, 0, -92], [16, -40, 30, -84]].forEach(([a, b, c, d]) => { ctx.beginPath(); ctx.moveTo(a, b); ctx.quadraticCurveTo((a + c) / 2 - 14, (b + d) / 2, c, d); ctx.strokeStyle = C.green; ctx.lineWidth = 6; ctx.stroke(); });
+  ctx.beginPath(); ctx.moveTo(-30, -40); ctx.quadraticCurveTo(-34, 20, 0, 76); ctx.quadraticCurveTo(34, 20, 30, -40); ctx.closePath();
+  ctx.fillStyle = C.bg; ctx.fill(); ctx.strokeStyle = C.gray; ctx.lineWidth = 4; ctx.stroke();
+  ctx.restore();
+}
+function s105Melon(ctx, x, y, s = 1, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  ctx.translate(x, y + 30 * s); ctx.scale(s, s);
+  ctx.beginPath(); ctx.arc(0, -10, 74, 0, Math.PI); ctx.closePath(); ctx.fillStyle = C.green; ctx.fill();
+  ctx.beginPath(); ctx.arc(0, -10, 64, 0, Math.PI); ctx.closePath(); ctx.fillStyle = chemMix(C.red, C.redL, .3); ctx.fill();
+  ctx.beginPath(); ctx.arc(0, -10, 74, 0, Math.PI); ctx.closePath(); ctx.strokeStyle = C.green; ctx.lineWidth = 4; ctx.stroke();
+  [[-30, 8], [0, 22], [30, 8], [-14, 38], [16, 38]].forEach(([a, b]) => { ctx.beginPath(); ctx.ellipse(a, b, 4, 7, 0, 0, Math.PI * 2); ctx.fillStyle = C.ink; ctx.fill(); });
+  ctx.restore();
+}
+function s105Cane(ctx, x, y, s = 1, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  [-22, 22].forEach((dx, i) => {
+    const x0 = x + dx * s - 13 * s, y0 = y - 80 * s, h = 160 * s;
+    rect(ctx, x0, y0 + i * 10 * s, 26 * s, h - i * 10 * s, { fill: C.goldL, color: C.brown, w: 4, r: 6 });
+    for (let k = 1; k < 4; k++) line(ctx, x0, y0 + i * 10 * s + k * (h - i * 10 * s) / 4, x0 + 26 * s, y0 + i * 10 * s + k * (h - i * 10 * s) / 4, { color: C.brown, w: 3 });
+  });
+  ctx.restore();
+}
+function s105Cup(ctx, x, y, s = 1, o = {}) {   // 一杯豆浆：(x,y) 为图标中心
+  const w = 110 * s, h = 130 * s;
+  return beaker(ctx, x, y + h / 2, { w, h, level: .72, liquid: S105_SOY, edge: C.gray, alpha: o.alpha });
+}
+function s105Egg(ctx, x, y, s = 1, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  ctx.translate(x, y); ctx.scale(s, s);
+  ctx.beginPath(); ctx.moveTo(0, -70); ctx.bezierCurveTo(46, -70, 56, 10, 52, 26); ctx.bezierCurveTo(46, 66, -46, 66, -52, 26); ctx.bezierCurveTo(-56, 10, -46, -70, 0, -70); ctx.closePath();
+  ctx.fillStyle = C.bg; ctx.fill(); ctx.strokeStyle = C.gray; ctx.lineWidth = 4; ctx.stroke();
+  ctx.restore();
+}
+
+/* ---------- 花生子叶切片在显微镜下（示意）：预先生成细胞格点与脂肪颗粒 ---------- */
+function s105MakeCells(cs, n, seed) {
+  const r = rng(seed), P = [];
+  for (let i = 0; i <= n; i++) { P.push([]); for (let j = 0; j <= n; j++) P[i].push([(i - n / 2) * cs + (r() - .5) * cs * .34, (j - n / 2) * cs + (r() - .5) * cs * .34]); }
+  const cells = [];
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+    const q = [P[i][j], P[i + 1][j], P[i + 1][j + 1], P[i][j + 1]];
+    const cx = (q[0][0] + q[1][0] + q[2][0] + q[3][0]) / 4, cy = (q[0][1] + q[1][1] + q[2][1] + q[3][1]) / 4;
+    const drops = [], m = 4 + Math.floor(r() * 4);
+    for (let k = 0; k < m; k++) drops.push([cx + (r() - .5) * cs * .5, cy + (r() - .5) * cs * .5, cs * (.06 + r() * .05)]);
+    cells.push({ q, drops });
+  }
+  return cells;
+}
+const S105_LOW = s105MakeCells(62, 12, 105), S105_HIGH = s105MakeCells(150, 6, 205);
+/** 在 (x,y) 为中心画子叶细胞。o: mag('low'|'high'), stain(0~1 脂肪颗粒染色), tint(0~1 未洗去的浮色), alpha */
+function s105Coty(ctx, x, y, o = {}) {
+  const cells = o.mag === 'low' ? S105_LOW : S105_HIGH, st = clamp(o.stain == null ? 1 : o.stain), tint = clamp(o.tint || 0);
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  cells.forEach(c => {
+    polygon(ctx, c.q.map(p => [x + p[0], y + p[1]]), { fill: chemMix(C.bg, C.goldL, .35), color: C.gray, w: o.mag === 'low' ? 2 : 3 });
+    c.drops.forEach(([a, b, rr]) => circle(ctx, x + a, y + b, rr, { fill: chemMix(chemMix(C.bg, C.goldL, .6), S105_FATDOT, st), color: st > .3 ? chemMix(C.gold, C.orange, st) : C.gray, w: 2 }));
+  });
+  if (tint > 0) { ctx.globalAlpha *= .62 * tint; rect(ctx, x - 900, y - 900, 1800, 1800, { fill: chemMix(C.orange, C.orangeL, .25), color: null }); }
+  ctx.restore();
+}
+
+/* ---------- 临时切片侧视（示意） ---------- */
+function s105Slide(ctx, x, y, o = {}) {
+  // o: drop（0~1 液滴大小）, dropCol, cover（0~1 盖玻片放下）, alpha
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  rect(ctx, x - 280, y, 560, 22, { fill: C.blueL, color: C.blue, w: 3 });
+  const dk = clamp(o.drop || 0);
+  if (dk > 0) { ctx.beginPath(); ctx.ellipse(x, y, 92 * Math.sqrt(dk) + 8, 34 * dk + 4, 0, Math.PI, 0); ctx.closePath(); ctx.fillStyle = o.dropCol || C.water; ctx.fill(); ctx.strokeStyle = C.gray; ctx.lineWidth = 2; ctx.stroke(); }
+  rect(ctx, x - 62, y - 14, 124, 14, { fill: C.goldL, color: C.gold, w: 3, r: 4 });   // 子叶薄片
+  if (o.cover > 0) {
+    const a = deg(lerp(48, 0, easeIO(clamp(o.cover)))), L = 240, x0 = x - 120, y0 = y - 18;
+    line(ctx, x0, y0, x0 + L * Math.cos(a), y0 - L * Math.sin(a), { color: C.teal, w: 6 });
+  }
+  ctx.restore();
+}
+
+/* ---------- 字幕 ---------- */
+const S105K1 = s105Caps([
+  '梨、花生、豆浆，里面各有什么物质？',
+  '糖类、脂肪、蛋白质，肉眼都看不出来',
+  '办法：让它们和试剂产生{特定的颜色}',
+  '本节：{检测生物组织中的糖类、脂肪和蛋白质}',
+]);
+const S105K2 = s105Caps([
+  '还原糖与{斐林试剂}作用，水浴加热',
+  '生成{砖红色沉淀}',
+  '脂肪被{苏丹Ⅲ染液}染成{橘黄色}',
+  '蛋白质与{双缩脲试剂}作用，产生{紫色}反应',
+  '出现特定颜色，说明含有这种物质',
+  '淀粉遇{碘液}变蓝，初中已经学过',
+]);
+const S105K3 = s105Caps([
+  '材料怎么选？有两条要求',
+  '一是被检测的物质{含量高}',
+  '二是{颜色浅}，最好白色或近白色',
+  '检测还原糖：梨、白萝卜都合适',
+  '西瓜汁含糖多，但红色会{干扰}观察',
+  '甘蔗主要含{蔗糖}，蔗糖不是还原糖',
+  '检测脂肪，选富含脂肪的{花生种子}',
+  '检测蛋白质，选豆浆或鸡蛋清',
+  '蛋清要先{稀释}，否则容易粘在管壁上',
+]);
+const S105K4 = s105Caps([
+  '斐林试剂由{甲液}和{乙液}组成',
+  '甲液：0.1 g/mL 的 NaOH 溶液',
+  '乙液：0.05 g/mL 的 CuSO₄ 溶液',
+  '甲、乙两液{等量混合}，得到浅蓝色试剂',
+  '它要{现配现用}，放久了就不能用',
+  '试管里加 2 mL 梨匀浆，另一支加清水',
+  '各加 1 mL 刚配好的斐林试剂',
+  '放进 50～65 ℃ 的温水里，{水浴加热}',
+  '约 2 min：浅蓝色 → 棕色 → {砖红色}',
+  '清水对照组：仍然是浅蓝色',
+  '说明梨匀浆中含有{还原糖}',
+]);
+const S105K5 = s105Caps([
+  '取浸泡过的花生种子，去掉种皮',
+  '把子叶切成很{薄}的片，放在载玻片中央',
+  '滴 2～3 滴{苏丹Ⅲ染液}，染色 3 min',
+  '再滴 1～2 滴体积分数 {50%} 的酒精',
+  '作用是{洗去浮色}',
+  '苏丹Ⅲ能溶于酒精，多余的染液被洗掉',
+  '吸去酒精，滴一滴蒸馏水，盖上盖玻片',
+  '先用{低倍镜}找到最薄处，再换{高倍镜}',
+  '看到被染成{橘黄色}的脂肪颗粒',
+]);
+const S105K6 = s105Caps([
+  '双缩脲试剂也分 {A 液}和 {B 液}',
+  'A 液：0.1 g/mL 的 NaOH 溶液',
+  'B 液：0.01 g/mL 的 CuSO₄ 溶液',
+  '试管里加 2 mL 豆浆',
+  '{先加 A 液} 1 mL，摇匀',
+  '先营造{碱性环境}',
+  '{再加 B 液} 4 滴，摇匀',
+  '溶液变成{紫色}，整个过程不加热',
+  ['B 液{不能多}：多了，蓝色会掩盖紫色', .2],
+]);
+const S105K7 = s105Caps([
+  '两种试剂都由 NaOH 和 CuSO₄ 溶液组成',
+  'CuSO₄ 浓度不同：{0.05} 和 {0.01} g/mL',
+  '斐林试剂：甲、乙{等量混合}后加入',
+  '双缩脲试剂：{先 A 后 B}，分开加入',
+  '斐林要{水浴加热}，双缩脲{不加热}',
+  '现象：砖红色沉淀，紫色',
+]);
+const S105K8 = s105Caps([
+  '错误一：先加甲液，再加乙液',
+  '斐林试剂应等量混合后再加入',
+  '错误二：A 液、B 液混合后一起加',
+  '双缩脲试剂应先加 A 液，再加 B 液',
+  '错误三：用西瓜汁检测还原糖',
+  '红色会掩盖砖红色，应选浅色材料',
+  '错误四：染色后不洗浮色',
+  '视野一片橘黄，看不清脂肪颗粒',
+]);
+const S105K9 = s105Caps([
+  '还原糖：斐林试剂，水浴加热，{砖红色}',
+  '脂肪：苏丹Ⅲ染液，洗浮色，{橘黄色}',
+  '蛋白质：双缩脲试剂，先 A 后 B，{紫色}',
+  '选材料：含量高、颜色浅',
+]);
+
+const EPISODE = {
+  id: 'SWG105', title: '检测生物组织中的糖类、脂肪和蛋白质', subtitle: '颜色反应与材料选择',
+  subject: '生物学', stage: '高中', grade: '高一·必修1', outline: 'SWG-E2',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）·必修 1「分子与细胞」：说出细胞主要由 C、H、O、N、P、S 等元素构成，它们以碳链为骨架形成复杂的生物大分子；教学提示中的实验「检测生物组织中的还原糖、脂肪和蛋白质」（要点摘要，条目编号待核）',
+  music: { seed: 105 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: S105K1.dur, caps: S105K1.caps,
+      ev: [[S105K1.at[1] + .4, 'pop'], [S105K1.at[2] + .5, 'ding'], [S105K1.at[3] + .3, 'chime']],
+      draw(ctx, u, t) {
+        const A = S105K1.at, fade = 1 - .85 * seg(t, A[3], A[3] + .8);
+        ctx.save(); ctx.globalAlpha *= fade;
+        const a0 = seg(t, .3, 1.2), XS = [480, 960, 1440], Y = 430;
+        s105Pear(ctx, XS[0], Y, 1.5, { alpha: a0 });
+        gymPeanut(ctx, XS[1], Y, 280, { alpha: a0 });
+        s105Cup(ctx, XS[2], Y, 1.4, { alpha: a0 });
+        ['梨', '花生', '豆浆'].forEach((s, i) => txt(ctx, s, XS[i], 600, { size: 36, bold: true, alpha: a0 }));
+        if (t > A[1]) ['糖类？', '脂肪？', '蛋白质？'].forEach((s, i) => tag(ctx, s, XS[i], 220, { size: 32, color: C.sub, alpha: seg(t, A[1] + i * .4, A[1] + i * .4 + .6) }));
+        if (t > A[2]) {
+          const cols = [[S105_BRICK, '砖红色'], [S105_FATDOT, '橘黄色'], [C.purple, '紫色']];
+          cols.forEach(([c, s], i) => { const a = seg(t, A[2] + .3 + i * .4, A[2] + .9 + i * .4); circle(ctx, XS[i] - 70, 720, 30, { fill: c, color: null, alpha: a }); txt(ctx, s, XS[i] - 24, 722, { size: 32, bold: true, align: 'left', color: c === S105_FATDOT ? C.orange : c, alpha: a }); });
+        }
+        ctx.restore();
+        if (t > A[3]) {
+          const a = seg(t, A[3], A[3] + .8);
+          card(ctx, 330, 330, 1260, 240, { fill: C.bg, color: C.green, alpha: a });
+          txt(ctx, '检测生物组织中的', 960, 405, { size: 44, bold: true, color: C.sub, alpha: a });
+          txt(ctx, '糖类、脂肪和蛋白质', 960, 490, { size: 64, bold: true, color: C.green, alpha: a });
+        }
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '三个颜色反应', dur: S105K2.dur, caps: S105K2.caps,
+      ev: [[S105K2.at[1] + .3, 'pop'], [S105K2.at[2] + .5, 'pop'], [S105K2.at[3] + .5, 'pop'], [S105K2.at[4] + .3, 'ding']],
+      draw(ctx, u, t) {
+        const A = S105K2.at, XS = [360, 960, 1560];
+        schematic(ctx);
+        const heads = [['还原糖', '+ 斐林试剂', C.orange, A[0]], ['脂肪', '+ 苏丹Ⅲ染液', C.gold, A[2]], ['蛋白质', '+ 双缩脲试剂', C.purple, A[3]]];
+        heads.forEach(([h, r, c, t0], i) => {
+          if (t < t0) return;
+          const a = seg(t, t0, t0 + .7), x = XS[i];
+          card(ctx, x - 250, 120, 500, 700, { color: c, alpha: a });
+          txt(ctx, h, x, 180, { size: 44, bold: true, color: c, alpha: a });
+          txt(ctx, r, x, 240, { size: 32, bold: true, color: C.sub, alpha: a });
+        });
+        // 还原糖：浅蓝 → 砖红色沉淀
+        if (t > A[0]) {
+          const a = seg(t, A[0], A[0] + .7), q = seg(t, A[1] - .6, A[1] + 1.8);
+          const c = s105FehCol(q);
+          s105Tube(ctx, XS[0], 300, { len: 330, w: 76, level: .45, liquid: c.liquid, edge: c.edge, alpha: a, ppt: q > .6 ? { t, t0: A[1] + .6, n: 40 } : null });
+          label(ctx, '50～65 ℃ 水浴', XS[0], 690, { size: 28, color: C.sub, alpha: a });
+          if (t > A[1]) tag(ctx, '砖红色沉淀', XS[0], 760, { size: 32, color: S105_BRICK, alpha: seg(t, A[1] + .8, A[1] + 1.4) });
+        }
+        // 脂肪：橘黄色颗粒
+        if (t > A[2]) {
+          const a = seg(t, A[2], A[2] + .7), st = seg(t, A[2] + .5, A[2] + 1.8);
+          microscopeView(ctx, XS[1], 470, 175, c => s105Coty(c, XS[1], 470, { mag: 'high', stain: st }), { alpha: a });
+          tag(ctx, '橘黄色', XS[1], 760, { size: 32, color: C.orange, alpha: seg(t, A[2] + 1.4, A[2] + 2) });
+        }
+        // 蛋白质：紫色
+        if (t > A[3]) {
+          const a = seg(t, A[3], A[3] + .7), k = seg(t, A[3] + .6, A[3] + 2);
+          s105Tube(ctx, XS[2], 300, { len: 330, w: 76, level: .45, liquid: chemMix(S105_SOY, S105_PUR, k), edge: chemMix(C.gray, C.purple, k), alpha: a });
+          label(ctx, '不加热', XS[2], 690, { size: 28, color: C.sub, alpha: a });
+          tag(ctx, '紫色', XS[2], 760, { size: 32, color: C.purple, alpha: seg(t, A[3] + 1.6, A[3] + 2.2) });
+        }
+        if (t > A[4] && t < A[5] + .2) { const p = pulse(t, A[4], A[5], 1); XS.forEach(x => hlBox(ctx, x - 110, 730, 220, 60, { color: C.green, w: 3 + 2 * p })); }
+        if (t > A[5]) txt(ctx, '（淀粉 + 碘液 → 蓝色）', 960, 868, { size: 30, color: C.sub, alpha: seg(t, A[5], A[5] + .6) });
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '材料的选择', dur: S105K3.dur, caps: S105K3.caps,
+      ev: [[S105K3.at[1] + .3, 'pop'], [S105K3.at[2] + .3, 'pop'], [S105K3.at[4] + .6, 'thud', .5], [S105K3.at[5] + .6, 'thud', .5], [S105K3.at[6] + .4, 'tick']],
+      draw(ctx, u, t) {
+        const A = S105K3.at;
+        if (t > A[1]) tag(ctx, '① 被检物质含量高', 620, 140, { size: 34, color: C.blue, alpha: seg(t, A[1], A[1] + .6) });
+        if (t > A[2]) tag(ctx, '② 颜色浅（白色或近白色）', 1240, 140, { size: 34, color: C.blue, alpha: seg(t, A[2], A[2] + .6) });
+        const Y1 = 370, Y2 = 680;
+        const items = [
+          [A[3], 520, Y1, s105Pear, '梨', '近白色、还原糖多', true],
+          [A[3] + .5, 860, Y1, s105Radish, '白萝卜', '近白色', true],
+          [A[4], 1200, Y1, s105Melon, '西瓜', '红色干扰观察', false],
+          [A[5], 1540, Y1, s105Cane, '甘蔗', '主要含蔗糖', false],
+          [A[6], 520, Y2, null, '花生种子', '富含脂肪', true],
+          [A[7], 1130, Y2, s105Cup, '豆浆', '富含蛋白质', true],
+          [A[7] + .5, 1480, Y2, s105Egg, '鸡蛋清', '要先稀释', true],
+        ];
+        if (t > A[3]) tag(ctx, '检测还原糖', 200, Y1, { size: 30, color: C.orange, alpha: seg(t, A[3], A[3] + .6) });
+        if (t > A[6]) tag(ctx, '检测脂肪', 200, Y2, { size: 30, color: C.gold, alpha: seg(t, A[6], A[6] + .6) });
+        if (t > A[7]) tag(ctx, '检测蛋白质', 820, Y2, { size: 30, color: C.purple, alpha: seg(t, A[7], A[7] + .6) });
+        items.forEach(([t0, x, y, fn, nm, why, ok], i) => {
+          if (t < t0) return;
+          const a = seg(t, t0, t0 + .6);
+          if (fn) fn(ctx, x, y, .95, { alpha: a }); else gymPeanut(ctx, x, y, 200, { alpha: a });
+          txt(ctx, nm, x, y + 110, { size: 32, bold: true, alpha: a });
+          txt(ctx, why, x, y + 152, { size: 28, color: ok ? C.green : C.red, alpha: a });
+          const m = seg(t, t0 + .4, t0 + 1);
+          if (ok) checkMark(ctx, x + 90, y - 60, 40, { k: m, alpha: a }); else if (m > 0) crossMark(ctx, x + 90, y - 60, 40, { alpha: m });
+        });
+        if (t > A[8]) { const a = seg(t, A[8], A[8] + .6); label(ctx, '稀释后再用', 1480, 590, { size: 28, bold: true, color: C.purple, border: C.purple, alpha: a }); }
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '检测还原糖', dur: S105K4.dur, caps: S105K4.caps,
+      ev: [[S105K4.at[3] + .5, 'pop'], [S105K4.at[6] + .5, 'click'], [S105K4.at[7] + .4, 'whoosh', .5], [S105K4.at[8] + 2.4, 'ding'], [S105K4.at[10] + .3, 'success', .6]],
+      draw(ctx, u, t) {
+        const A = S105K4.at;
+        schematic(ctx);
+        // 左：甲液、乙液 → 斐林试剂
+        const aB = seg(t, .3, 1);
+        aldBottle(ctx, 190, 440, { w: 130, h: 210, level: .7, liquid: C.water, edge: C.waterEdge, label: '甲液', size: 28, alpha: aB });
+        aldBottle(ctx, 410, 440, { w: 130, h: 210, level: .7, liquid: C.blueL, edge: C.blue, label: '乙液', size: 28, labelColor: C.blue, alpha: aB });
+        if (t > A[1]) { const a = seg(t, A[1], A[1] + .6); txt(ctx, 'NaOH', 190, 485, { size: 28, bold: true, alpha: a }); txt(ctx, '0.1 g/mL', 190, 522, { size: 28, color: C.sub, alpha: a }); }
+        if (t > A[2]) { const a = seg(t, A[2], A[2] + .6); txt(ctx, 'CuSO₄', 410, 485, { size: 28, bold: true, color: C.blue, alpha: a }); txt(ctx, '0.05 g/mL', 410, 522, { size: 28, color: C.sub, alpha: a }); }
+        if (t > A[3]) {
+          const a = seg(t, A[3], A[3] + .6), mk = seg(t, A[3] + .5, A[3] + 1.6);
+          arrow(ctx, 215, 560, 280, 610, { color: C.gray, w: 4, alpha: a }); arrow(ctx, 385, 560, 320, 610, { color: C.gray, w: 4, alpha: a });
+          txt(ctx, '等量', 300, 572, { size: 28, bold: true, color: C.sub, alpha: a });
+          s105Tube(ctx, 300, 630, { len: 190, w: 56, level: .5 * mk + .02, liquid: chemMix(C.water, S105_FEH, mk), edge: chemMix(C.waterEdge, C.blue, mk), alpha: a });
+          txt(ctx, '斐林试剂（浅蓝）', 300, 860, { size: 28, bold: true, color: C.blue, alpha: seg(t, A[3] + 1.2, A[3] + 1.8) });
+        }
+        if (t > A[4]) tag(ctx, '现配现用', 470, 720, { size: 30, color: C.red, alpha: seg(t, A[4], A[4] + .6) });
+        line(ctx, 640, 150, 640, 880, { color: C.grid, w: 2, alpha: seg(t, A[5], A[5] + .5) });
+        // 右：两支试管 + 水浴
+        if (t > A[5]) {
+          const a = seg(t, A[5], A[5] + .6);
+          const XS = [1010, 1270], my = 400, len = 380, w = 70;
+          const fill1 = seg(t, A[5] + .2, A[5] + 1.2);
+          const add = seg(t, A[6] + .3, A[6] + 1.8);
+          const bathA = seg(t, A[7], A[7] + .8);
+          let bath = null;
+          if (bathA > 0) {
+            bath = aldWaterBath(ctx, 1160, 850, { w: 620, h: 290, level: .8, hot: bathA, t, alpha: bathA });
+            thermometer(ctx, 1370, 805, { value: lerp(20, 60, seg(t, A[7], A[7] + 1.6)), min: 0, max: 100, h: 360, major: 20, minor: 5, alpha: bathA });
+          }
+          const tq = seg(t, A[8] + .2, A[8] + 3.2);          // 反应进度（时间压缩，示意）
+          const q = 1 - Math.exp(-3 * tq);
+          XS.forEach((x, i) => {
+            const lv = .2 * fill1 + .1 * add;
+            let liquid, edge;
+            const base = i === 0 ? S105_PEAR : C.water, bEdge = i === 0 ? C.gold : C.waterEdge;
+            if (add <= 0) { liquid = base; edge = bEdge; }
+            else if (i === 0 && tq > 0) { const c = s105FehCol(q); liquid = c.liquid; edge = c.edge; }
+            else { liquid = chemMix(base, S105_FEH, add); edge = chemMix(bEdge, C.blue, add); }
+            s105Tube(ctx, x, my, { len, w, level: lv, liquid, edge, alpha: a, ppt: i === 0 && q > .55 ? { t, t0: A[8] + 2, n: 42 } : null });
+            txt(ctx, i === 0 ? '梨匀浆' : '清水（对照）', x, my - 40, { size: 30, bold: true, color: i === 0 ? C.gold : C.blue, alpha: a });
+          });
+          if (t > A[6] && t < A[7]) {
+            const da = vis(t, A[6], A[7]), dk = ((t - A[6]) % 1.1) / 1.1;
+            XS.forEach(x => dropper(ctx, x, my - 80, { len: 150, fill: .4, drop: dk, fall: 70, liquid: S105_FEH, edge: C.blue, alpha: da }));
+          }
+          if (bath) bath.front(ctx);
+          if (t > A[7]) label(ctx, '50～65 ℃', 1140, 810, { size: 30, bold: true, color: C.orange, alpha: seg(t, A[7] + .4, A[7] + 1) });
+          if (t > A[8]) {
+            const steps = [['浅蓝色', C.blue, 0], ['棕色', C.brown, 1.1], ['砖红色', S105_BRICK, 2.2]];
+            steps.forEach(([s, c, d], i) => {
+              const al = seg(t, A[8] + .2 + d, A[8] + .8 + d); if (al <= 0) return;
+              txt(ctx, s, 870 + i * 230, 175, { size: 36, bold: true, color: c, alpha: al });
+              if (i > 0) arrow(ctx, 870 + i * 230 - 160, 175, 870 + i * 230 - 70, 175, { color: C.gray, w: 4, alpha: al });
+            });
+            txt(ctx, '约 2 min（动画已加速）', 1110, 235, { size: 28, color: C.sub, alpha: seg(t, A[8] + .4, A[8] + 1) });
+          }
+          if (t > A[9]) label(ctx, '仍是浅蓝色', XS[1], 885, { size: 28, bold: true, color: C.blue, border: C.blue, alpha: seg(t, A[9], A[9] + .6) });
+          if (t > A[10]) label(ctx, '含还原糖', XS[0], 885, { size: 28, bold: true, color: S105_BRICK, border: S105_BRICK, alpha: seg(t, A[10], A[10] + .6) });
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '检测脂肪', dur: S105K5.dur, caps: S105K5.caps,
+      ev: [[S105K5.at[2] + .5, 'pop'], [S105K5.at[3] + .5, 'pop'], [S105K5.at[6] + 1, 'click'], [S105K5.at[7] + .4, 'whoosh', .5], [S105K5.at[8] + .3, 'ding']],
+      draw(ctx, u, t) {
+        const A = S105K5.at;
+        schematic(ctx);
+        // 左：步骤
+        const steps = [[A[1], '① 子叶切薄片，放在载玻片上'], [A[2], '② 苏丹Ⅲ染液 2～3 滴，3 min'], [A[3], '③ 50% 酒精洗去浮色'], [A[6], '④ 吸去酒精，加蒸馏水，盖片'], [A[7], '⑤ 先低倍镜，再高倍镜']];
+        steps.forEach(([t0, s], i) => { if (t > t0) txt(ctx, s, 80, 180 + i * 72, { size: 30, align: 'left', bold: true, color: i === 2 ? C.orange : C.ink, alpha: seg(t, t0, t0 + .6) }); });
+        // 花生（第 1 句）
+        if (t < A[1] + .6) { const a = seg(t, .3, 1) * (1 - seg(t, A[1], A[1] + .6)); gymPeanut(ctx, 780, 640, 300, { open: seg(t, .8, 2.6), alpha: a }); txt(ctx, '去掉种皮，取子叶', 780, 810, { size: 30, bold: true, alpha: a }); }
+        // 中：切片侧视
+        const SX = 760, SY = 720;
+        if (t > A[1]) {
+          const a = seg(t, A[1], A[1] + .6);
+          const dS = seg(t, A[2] + .3, A[2] + 1.6), dW = seg(t, A[3] + .3, A[3] + 1.4), wash = seg(t, A[4] + .2, A[5] + 1);
+          const suck = seg(t, A[6] + .1, A[6] + 1), water = seg(t, A[6] + 1, A[6] + 1.6), cov = seg(t, A[6] + 1.8, A[6] + 3.2);
+          let drop = 0, col = C.water;
+          if (suck <= 0) { drop = .45 * dS + .35 * dW; col = chemMix(S105_SUDAN, chemMix(C.orangeL, C.bg, .4), .35 * dW + .55 * wash); }
+          else { drop = Math.max(.8 * (1 - suck), .35 * water); col = suck < 1 ? chemMix(C.orangeL, C.bg, .4) : C.water; }
+          s105Slide(ctx, SX, SY, { drop, dropCol: col, cover: cov, alpha: a });
+          leaderLabel(ctx, '载玻片', SX - 220, SY + 20, SX - 300, SY + 100, { size: 28, alpha: a });
+          leaderLabel(ctx, '子叶薄片', SX + 40, SY - 8, SX + 150, SY + 90, { size: 28, alpha: a });
+          if (cov > .9) leaderLabel(ctx, '盖玻片', SX + 80, SY - 20, SX + 230, SY - 110, { size: 28, color: C.teal, alpha: seg(t, A[6] + 3, A[6] + 3.6) });
+          if (t > A[2] && t < A[3]) { const da = vis(t, A[2], A[3]), dk = ((t - A[2]) % 1.1) / 1.1; dropper(ctx, SX, SY - 140, { len: 160, fill: .4, drop: t < A[2] + 2.4 ? dk : 0, fall: 90, liquid: S105_SUDAN, edge: C.orange, alpha: da }); txt(ctx, '苏丹Ⅲ染液', SX + 150, SY - 260, { size: 28, bold: true, color: C.orange, alpha: da }); }
+          if (t > A[3] && t < A[5]) { const da = vis(t, A[3], A[5]), dk = ((t - A[3]) % 1.1) / 1.1; dropper(ctx, SX, SY - 140, { len: 160, fill: .4, drop: t < A[3] + 2 ? dk : 0, fall: 90, liquid: C.water, edge: C.waterEdge, alpha: da }); txt(ctx, '50% 酒精', SX + 150, SY - 260, { size: 28, bold: true, color: C.blue, alpha: da }); }
+          if (t > A[5] && t < A[6] + .4) { const a2 = vis(t, A[5], A[6] + .4); label(ctx, '多余染液溶进酒精', SX, SY - 120, { size: 28, color: C.orange, border: C.orange, alpha: a2 }); }
+        }
+        // 右：显微镜视野
+        if (t > A[7]) {
+          const a = seg(t, A[7], A[7] + .7), hi = t > A[7] + 2.4;
+          microscopeView(ctx, 1520, 500, 300, c => s105Coty(c, 1520, 500, { mag: hi ? 'high' : 'low' }), { alpha: a });
+          txt(ctx, hi ? '高倍镜（示意）' : '低倍镜：找最薄处', 1520, 860, { size: 28, bold: true, color: C.sub, alpha: a });
+          if (t > A[8]) { const a2 = seg(t, A[8], A[8] + .6); const d = S105_HIGH[14].drops[0]; leaderLabel(ctx, '脂肪颗粒（橘黄色）', 1520 + d[0], 500 + d[1], 1240, 150, { size: 30, bold: true, color: C.orange, alpha: a2 }); }
+        }
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '检测蛋白质', dur: S105K6.dur, caps: S105K6.caps,
+      ev: [[S105K6.at[4] + .5, 'pop'], [S105K6.at[6] + .5, 'tick'], [S105K6.at[7] + .4, 'ding'], [S105K6.at[8] + .4, 'thud', .5]],
+      draw(ctx, u, t) {
+        const A = S105K6.at;
+        schematic(ctx);
+        const aB = seg(t, .3, 1);
+        aldBottle(ctx, 190, 440, { w: 130, h: 210, level: .7, liquid: C.water, edge: C.waterEdge, label: 'A 液', size: 28, alpha: aB });
+        aldBottle(ctx, 410, 440, { w: 130, h: 210, level: .7, liquid: C.blueL, edge: C.blue, label: 'B 液', size: 28, labelColor: C.blue, alpha: aB });
+        if (t > A[1]) { const a = seg(t, A[1], A[1] + .6); txt(ctx, 'NaOH', 190, 485, { size: 28, bold: true, alpha: a }); txt(ctx, '0.1 g/mL', 190, 522, { size: 28, color: C.sub, alpha: a }); }
+        if (t > A[2]) { const a = seg(t, A[2], A[2] + .6); txt(ctx, 'CuSO₄', 410, 485, { size: 28, bold: true, color: C.blue, alpha: a }); txt(ctx, '0.01 g/mL', 410, 522, { size: 28, color: C.sub, alpha: a }); }
+        // 中：试管
+        const TX = 820, TY = 300;
+        if (t > A[3]) {
+          const a = seg(t, A[3], A[3] + .6), f = seg(t, A[3] + .2, A[3] + 1.2), fa = seg(t, A[4] + .3, A[4] + 1.5);
+          const nB = t > A[6] ? Math.min(4, Math.floor((t - A[6] - .3) / .9) + 1) : 0;
+          const pk = seg(t, A[6] + .6, A[6] + 4.6);
+          const shake = (t > A[4] + 1.6 && t < A[4] + 2.6) || (t > A[6] + 4 && t < A[6] + 5) ? 6 * Math.sin(t * 18) : 0;
+          s105Tube(ctx, TX, TY, { len: 400, w: 84, level: .25 * f + .12 * fa, liquid: chemMix(S105_SOY, S105_PUR, pk), edge: chemMix(C.gray, C.purple, pk), tilt: shake, alpha: a });
+          txt(ctx, '豆浆 2 mL', TX, TY - 40, { size: 30, bold: true, alpha: a });
+          if (t > A[4] && t < A[5] + 1) { const da = vis(t, A[4], A[5] + 1), dk = ((t - A[4]) % 1) / 1; dropper(ctx, TX, TY - 70, { len: 150, fill: .5, drop: t < A[4] + 1.6 ? dk : 0, fall: 90, liquid: C.water, edge: C.waterEdge, alpha: da }); txt(ctx, 'A 液 1 mL', TX - 70, TY - 150, { size: 30, bold: true, align: 'right', alpha: da }); }
+          if (t > A[6] && t < A[7] + .4) { const da = vis(t, A[6], A[7] + .4), dk = nB < 4 ? ((t - A[6] - .3) % .9) / .9 : 0; dropper(ctx, TX, TY - 70, { len: 150, fill: .4, drop: dk, fall: 90, liquid: C.blueL, edge: C.blue, alpha: da }); txt(ctx, `B 液 第 ${Math.max(1, nB)} 滴`, TX - 70, TY - 150, { size: 30, bold: true, align: 'right', color: C.blue, alpha: da }); }
+          if (t > A[5] && t < A[6] + .2) label(ctx, '碱性环境', TX, TY + 470, { size: 30, bold: true, color: C.teal, border: C.teal, alpha: vis(t, A[5], A[6] + .2) });
+          if (t > A[7]) label(ctx, '紫色', TX, TY + 470, { size: 32, bold: true, color: C.purple, border: C.purple, alpha: seg(t, A[7], A[7] + .6) });
+        }
+        // 右：步骤卡
+        const X = 1130;
+        if (t > A[3]) {
+          card(ctx, X, 150, 720, 400, { title: '操作步骤', titleFill: C.purpleL, alpha: seg(t, A[3], A[3] + .6) });
+          const rows = [[A[3], '① 加 2 mL 豆浆'], [A[4], '② 先加 A 液 1 mL，摇匀'], [A[6], '③ 再加 B 液 4 滴，摇匀'], [A[7], '④ 观察颜色（不加热）']];
+          rows.forEach(([t0, s], i) => { if (t > t0) txt(ctx, s, X + 40, 260 + i * 72, { size: 32, align: 'left', bold: i === 1 || i === 2, alpha: seg(t, t0 + .2, t0 + .8) }); });
+        }
+        if (t > A[8]) {
+          const a = seg(t, A[8], A[8] + .6);
+          s105Tube(ctx, 1320, 620, { len: 190, w: 60, level: .55, liquid: S105_PUR, edge: C.purple, alpha: a });
+          s105Tube(ctx, 1660, 620, { len: 190, w: 60, level: .55, liquid: chemMix(S105_PUR, chemMix(C.blueL, C.blue, .45), .65), edge: chemMix(C.purple, C.blue, .65), alpha: a });
+          txt(ctx, 'B 液 4 滴', 1320, 850, { size: 28, bold: true, color: C.purple, alpha: a });
+          txt(ctx, 'B 液过量', 1660, 850, { size: 28, bold: true, color: C.blue, alpha: a });
+          checkMark(ctx, 1410, 650, 36, { k: seg(t, A[8] + .5, A[8] + 1), alpha: a });
+          if (t > A[8] + .8) crossMark(ctx, 1750, 650, 36, { alpha: seg(t, A[8] + .8, A[8] + 1.3) });
+        }
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '两种试剂对比', dur: S105K7.dur, caps: S105K7.caps,
+      ev: [[S105K7.at[1] + .3, 'tick'], [S105K7.at[2] + .3, 'tick'], [S105K7.at[3] + .3, 'tick'], [S105K7.at[4] + .3, 'tick'], [S105K7.at[5] + .3, 'ding']],
+      draw(ctx, u, t) {
+        const A = S105K7.at;
+        const rows = [
+          ['', '斐林试剂', '双缩脲试剂'],
+          ['检测对象', '还原糖', '蛋白质'],
+          ['NaOH 溶液', '0.1 g/mL（甲液）', '0.1 g/mL（A 液）'],
+          ['CuSO₄ 溶液', '0.05 g/mL（乙液）', '0.01 g/mL（B 液）'],
+          ['使用方法', '甲、乙等量混合后加入', '先 A 液 1 mL，后 B 液 4 滴'],
+          ['条件', '50～65 ℃ 水浴加热', '不加热'],
+          ['现象', '砖红色沉淀', '紫色'],
+        ];
+        const show = [0, 0, A[0], A[1], A[2], A[4], A[5]];
+        let n = 2 * seg(t, .3, 1);
+        for (let i = 2; i < rows.length; i++) if (t > show[i]) n = Math.max(n, i + seg(t, show[i], show[i] + .6));
+        const hl = t > A[5] ? 6 : t > A[4] ? 5 : t > A[2] ? 4 : t > A[1] ? 3 : null;
+        table(ctx, 180, 170, rows, { colW: [320, 620, 620], rowH: 96, size: 32, k: n / rows.length, hlRow: hl });
+        if (t > A[3] && t < A[4] + .2) { const a = vis(t, A[3], A[4] + .2); hlBox(ctx, 1120, 170 + 4 * 96 + 6, 620, 84, { color: C.purple, w: 5, alpha: a }); }
+        if (t > A[2] && t < A[3]) { const a = vis(t, A[2], A[3]); hlBox(ctx, 500, 170 + 4 * 96 + 6, 620, 84, { color: C.orange, w: 5, alpha: a }); }
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: S105K8.dur, caps: S105K8.caps,
+      ev: [[S105K8.at[0] + .3, 'pop'], [S105K8.at[2] + .3, 'pop'], [S105K8.at[4] + .3, 'pop'], [S105K8.at[6] + .3, 'pop']],
+      draw(ctx, u, t) {
+        const A = S105K8.at;
+        const cards = [
+          [120, 130, '错误一', '先加甲液，再加乙液', '甲、乙等量混合后再加入', A[0], A[1]],
+          [980, 130, '错误二', 'A 液、B 液混合后再加', '先加 A 液，再加 B 液 4 滴', A[2], A[3]],
+          [120, 520, '错误三', '用西瓜汁检测还原糖', '选白色或近白色的材料', A[4], A[5]],
+          [980, 520, '错误四', '染色后不洗浮色', '用 50% 酒精洗去浮色', A[6], A[7]],
+        ];
+        cards.forEach(([x, y, h, bad, good, t0, t1], i) => {
+          if (t < t0) return;
+          const a = seg(t, t0, t0 + .6);
+          card(ctx, x, y, 820, 350, { alpha: a });
+          tag(ctx, h, x + 100, y + 55, { size: 30, color: C.red, alpha: a });
+          crossMark(ctx, x + 60, y + 140, 32, { alpha: a });
+          txt(ctx, bad, x + 100, y + 140, { size: 32, align: 'left', bold: true, color: C.red, alpha: a });
+          if (t > t1) {
+            const a2 = seg(t, t1, t1 + .6);
+            checkMark(ctx, x + 60, y + 240, 32, { k: a2 });
+            txt(ctx, good, x + 100, y + 240, { size: 32, align: 'left', bold: true, color: C.green, alpha: a2 });
+          }
+          if (i === 2) s105Melon(ctx, x + 710, y + 150, .8, { alpha: a });
+          if (i === 3) microscopeView(ctx, x + 700, y + 180, 105, c => s105Coty(c, x + 700, y + 180, { mag: 'low', tint: 1 - seg(t, t1 + .3, t1 + 1.3) }), { alpha: a });
+        });
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: S105K9.dur, caps: S105K9.caps,
+      ev: [[.8, 'chime']],
+      draw(ctx, u, t) {
+        const A = S105K9.at;
+        title(ctx, '检测生物组织中的糖类、脂肪和蛋白质', 960, 140, { size: 56, color: C.green, alpha: seg(t, .3, 1) });
+        const rows = [
+          [A[0], '还原糖', '斐林试剂（现配现用）· 50～65 ℃ 水浴', '砖红色沉淀', S105_BRICK],
+          [A[1], '脂肪', '苏丹Ⅲ染液 · 50% 酒精洗浮色 · 显微镜', '橘黄色', C.orange],
+          [A[2], '蛋白质', '双缩脲试剂 · 先 A 后 B · 不加热', '紫色', C.purple],
+        ];
+        rows.forEach(([t0, h, m, r, c], i) => {
+          if (t < t0) return;
+          const a = seg(t, t0, t0 + .6), y = 290 + i * 150;
+          circle(ctx, 200, y, 34, { fill: c === C.orange ? S105_FATDOT : c, color: null, alpha: a });
+          txt(ctx, h, 260, y, { size: 42, bold: true, align: 'left', color: c, alpha: a });
+          txt(ctx, m, 480, y, { size: 32, align: 'left', alpha: a });
+          tag(ctx, r, 1640, y, { size: 32, color: c, alpha: a });
+        });
+        if (t > A[3]) { const a = seg(t, A[3], A[3] + .6); card(ctx, 360, 720, 1200, 120, { color: C.blue, alpha: a }); txt(ctx, '选材料：被检物质含量高、颜色浅', 960, 780, { size: 40, bold: true, color: C.blue, alpha: a }); }
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: '组织样液检测台（示意）', hint: '选检测项目和材料，改操作条件，看颜色怎样变化',
+    controls: [
+      { key: 'mode', label: '检测', type: 'select', options: [['sugar', '还原糖'], ['fat', '脂肪'], ['protein', '蛋白质']], value: 'sugar' },
+      { key: 'mat', label: '材料', type: 'select', options: [['pear', '梨匀浆'], ['radish', '白萝卜匀浆'], ['melon', '西瓜汁'], ['cane', '甘蔗汁'], ['soy', '豆浆'], ['egg', '鸡蛋清稀释液'], ['water', '清水']], value: 'pear', hidden: P => P.mode === 'fat' },
+      { key: 'bath', label: '50～65 ℃ 水浴', type: 'toggle', value: true, hidden: P => P.mode !== 'sugar' },
+      { key: 'time', label: '加热时间', min: 0, max: 4, step: .1, value: 2, unit: ' min', fmt: v => (+v).toFixed(1), hidden: P => P.mode !== 'sugar' },
+      { key: 'drops', label: 'B 液滴数', min: 1, max: 20, step: 1, value: 4, unit: ' 滴', fmt: v => String(Math.round(v)), hidden: P => P.mode !== 'protein' },
+      { key: 'wash', label: '酒精洗去浮色', type: 'toggle', value: true, hidden: P => P.mode !== 'fat' },
+      { key: 'mag', label: '物镜', type: 'select', options: [['low', '低倍镜'], ['high', '高倍镜']], value: 'high', hidden: P => P.mode !== 'fat' },
+    ],
+    draw(ctx, P) {
+      // 各材料的相对含量（示意）：r 还原糖，p 蛋白质；pig 自身颜色
+      const MAT = {
+        pear: { n: '梨匀浆', r: .9, p: .04, base: S105_PEAR, edge: C.gold },
+        radish: { n: '白萝卜匀浆', r: .6, p: .05, base: C.bg, edge: C.gray },
+        melon: { n: '西瓜汁', r: .9, p: .03, base: chemMix(C.red, C.redL, .45), edge: C.red, pig: true },
+        cane: { n: '甘蔗汁', r: .06, p: .02, base: chemMix(C.goldL, C.bg, .3), edge: C.gold },
+        soy: { n: '豆浆', r: .12, p: .75, base: S105_SOY, edge: C.gray },
+        egg: { n: '鸡蛋清稀释液', r: .02, p: 1, base: chemMix(C.goldL, C.bg, .7), edge: C.gold },
+        water: { n: '清水', r: 0, p: 0, base: C.water, edge: C.waterEdge },
+      };
+      const X = 1180;
+      if (P.mode === 'fat') {
+        const wash = !!P.wash;
+        microscopeView(ctx, 600, 490, 330, c => s105Coty(c, 600, 490, { mag: P.mag === 'low' ? 'low' : 'high', tint: wash ? 0 : 1 }));
+        card(ctx, X, 160, 680, 560, { title: '花生子叶切片', titleFill: C.orangeL });
+        lines(ctx, ['苏丹Ⅲ染液染色 3 min', wash ? '已用 50% 酒精洗去浮色' : '没有洗去浮色', P.mag === 'low' ? '低倍镜：先找最薄处' : '高倍镜：看清颗粒'], X + 40, 270, { size: 32, align: 'left', lh: 64 });
+        tag(ctx, wash ? '橘黄色脂肪颗粒清晰' : '视野一片橘黄，看不清', X + 340, 560, { size: 32, color: wash ? C.orange : C.red });
+        txt(ctx, '（示意）', X + 340, 650, { size: 28, color: C.sub });
+        return;
+      }
+      const m = MAT[P.mat] || MAT.pear;
+      let liquid, edge, res, resCol, n = 0, extra = '';
+      if (P.mode === 'sugar') {
+        const tm = +P.time, e = P.bath ? m.r * (1 - Math.exp(-tm / .6)) : 0;   // 示意：一级反应，τ = 0.6 min
+        const q = clamp(e / .75);
+        const c = s105FehCol(q);
+        liquid = m.pig ? chemMix(c.liquid, m.base, .55) : c.liquid; edge = m.pig ? C.red : c.edge;
+        n = Math.round(46 * clamp(e / .75));
+        if (!P.bath) { res = '没有水浴加热：不出现砖红色'; resCol = C.blue; }
+        else if (e > .3) { res = '砖红色沉淀：含较多还原糖'; resCol = S105_BRICK; }
+        else if (e > .05) { res = '少量沉淀：还原糖较少'; resCol = C.brown; }
+        else { res = '仍为浅蓝色：几乎不含还原糖'; resCol = C.blue; }
+        if (m.pig) extra = '西瓜汁本身是红色，干扰判断';
+        if (P.mat === 'cane') extra = '甘蔗主要含蔗糖（非还原糖）';
+      } else {
+        const d = Math.round(+P.drops), pk = m.p > 0 ? m.p * clamp(d / 3) : 0, bx = clamp((d - 4) / 12);
+        const pur = chemMix(m.base, S105_PUR, pk), blu = chemMix(C.blueL, C.blue, .45);
+        liquid = chemMix(pur, blu, m.p > 0 ? .75 * bx : clamp(d / 10) * .8);
+        edge = chemMix(chemMix(m.edge, C.purple, pk), C.blue, .75 * bx);
+        if (m.pig) extra = '西瓜汁本身是红色，干扰判断';
+        if (m.p <= 0) { res = d > 6 ? '只见 B 液的蓝色：不含蛋白质' : '无紫色：不含蛋白质'; resCol = C.blue; }
+        else if (bx > .3) { res = 'B 液过多：蓝色掩盖紫色'; resCol = C.blue; }
+        else if (pk > .4) { res = '紫色：含较多蛋白质'; resCol = C.purple; }
+        else if (m.p < .1) { res = '几乎不显紫色：蛋白质很少'; resCol = C.gray; }
+        else { res = '浅紫色：蛋白质较少'; resCol = C.purple; }
+      }
+      s105Tube(ctx, 560, 230, { len: 520, w: 110, level: .42, liquid, edge, ppt: n > 0 ? { t: 99, t0: 0, n, seed: 7 } : null });
+      txt(ctx, m.n, 560, 180, { size: 34, bold: true });
+      card(ctx, X, 160, 680, 560, { title: P.mode === 'sugar' ? '斐林试剂' : '双缩脲试剂', titleFill: P.mode === 'sugar' ? C.blueL : C.purpleL });
+      const info = P.mode === 'sugar'
+        ? ['2 mL 样液 + 1 mL 斐林试剂', P.bath ? `50～65 ℃ 水浴 ${(+P.time).toFixed(1)} min` : '未水浴加热']
+        : ['2 mL 样液 + A 液 1 mL', `再加 B 液 ${Math.round(+P.drops)} 滴（教材：4 滴）`];
+      lines(ctx, info, X + 40, 270, { size: 32, align: 'left', lh: 64 });
+      label(ctx, res, X + 340, 470, { size: 32, bold: true, color: resCol, border: resCol });
+      if (extra) txt(ctx, extra, X + 340, 560, { size: 28, bold: true, color: C.red });
+      txt(ctx, '颜色深浅为示意', X + 340, 650, { size: 28, color: C.sub });
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

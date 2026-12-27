@@ -1,0 +1,643 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>细胞中的元素和化合物 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG129 细胞中的元素和化合物（高中生物学 · 必修1）
+ * 结构：问题引入 → 统一性（细胞中的元素自然界都有） → 差异性（地壳与人体含量对比）
+ *       → 大量元素与微量元素 → 鲜重与干重（把水「抽掉」，真算各元素占比）
+ *       → 组成细胞的化合物（种类与含量） → 算一算 → 常见错误 → 小结
+ * 颜色反应检测见 SWG105，水和无机盐见 SWG070，糖类和脂质见 SWG071：本集只一句带过。
+ * 沙盒：调含水量，按「干物质成分不变」真算鲜重中 O、C、H、N 的占比。 */
+
+/* ---------- 字幕自动排时：每句 ≈ 字数 ÷ 4.5 + 0.6 秒，句间留 0.2 秒 ---------- */
+function sw129Caps(list, t0 = .6) {
+  let t = t0; const caps = [], at = [];
+  list.forEach(it => {
+    const s = Array.isArray(it) ? it[0] : it, pre = Array.isArray(it) ? it[1] : 0;
+    t += pre;
+    const n = s.replace(/[{}]/g, '').length, d = Math.max(2.0, n / 4.5 + .6);
+    caps.push([+t.toFixed(2), +(t + d).toFixed(2), s]); at.push(+t.toFixed(2)); t += d + .2;
+  });
+  return { caps, at, dur: Math.ceil(t + .5) };
+}
+
+/* ---------- 预计算：数据与真算 ---------- */
+// 人体（整体）鲜重中各元素的质量分数，参考近似值（%）；合计 100
+const SW129_FRESH = { O: 65, C: 18.5, H: 9.5, N: 3.2, X: 3.8 };   // X = Ca 1.5 + P 1.0 + 其他 1.3
+const SW129_W0 = 62;                                              // 人体含水约 62%（参考近似值）
+const SW129_FO = 16 / 18, SW129_FH = 2 / 18;                       // 水中 O、H 的质量分数（相对原子质量 H 1、O 16）
+const SW129_KEYS = ['O', 'C', 'H', 'N', 'X'];
+const SW129_NAME = { O: 'O', C: 'C', H: 'H', N: 'N', X: '其他' };
+const SW129_COL = { O: C.red, C: C.ink, H: C.blue, N: C.purple, X: C.gray };
+// 干物质组成（%）：鲜重减去水中的 O、H，再按干物质总量归一
+const SW129_DRY = (() => {
+  const d = {}, dryTot = 100 - SW129_W0;
+  SW129_KEYS.forEach(k => {
+    let m = SW129_FRESH[k];
+    if (k === 'O') m -= SW129_W0 * SW129_FO;
+    if (k === 'H') m -= SW129_W0 * SW129_FH;
+    d[k] = m / dryTot * 100;
+  });
+  return d;
+})();   // 约 C 48.7、O 26.0、N 8.4、H 6.9、其他 10.0
+// 含水 w%（0~100）时的鲜重组成：干物质成分不变
+function sw129Comp(w) {
+  const o = {};
+  SW129_KEYS.forEach(k => {
+    o[k] = (1 - w / 100) * SW129_DRY[k] + (k === 'O' ? w * SW129_FO : k === 'H' ? w * SW129_FH : 0);
+  });
+  return o;
+}
+// O 与 C 相等时的含水量（%）：(1−w)·Do + w·fo = (1−w)·Dc
+const SW129_CROSS = (SW129_DRY.C - SW129_DRY.O) / (SW129_FO * 100 + SW129_DRY.C - SW129_DRY.O) * 100;   // 约 20%
+const SW129_F = v => v.toFixed(1);
+
+// 地壳与人体：部分元素质量分数（参考近似值，%）
+const SW129_CRUST = [
+  { e: 'O', crust: 46.6, body: 65 },
+  { e: 'Si', crust: 27.7, body: 0, bodyTxt: '极少' },
+  { e: 'C', crust: 0.02, body: 18.5 },
+  { e: 'H', crust: 0.14, body: 9.5 },
+];
+const SW129_CHON = SW129_FRESH.O + SW129_FRESH.C + SW129_FRESH.H + SW129_FRESH.N;   // 96.2
+
+// 元素卡片
+const SW129_MAJOR = ['C', 'H', 'O', 'N', 'P', 'S', 'K', 'Ca', 'Mg'];
+const SW129_TRACE = ['Fe', 'Mn', 'Zn', 'Cu', 'B', 'Mo'];
+const SW129_CELLEL = SW129_MAJOR.concat(SW129_TRACE);
+const SW129_OTHER = ['Ti', 'Ar', 'Ne', 'He', 'Au', 'Ag', 'Pt', 'Kr', 'W'];
+// 自然界方格中 24 张卡片的次序（确定性打乱）
+const SW129_NAT = (() => {
+  const all = SW129_CELLEL.concat(SW129_OTHER), r = rng(129);
+  for (let i = all.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [all[i], all[j]] = [all[j], all[i]]; }
+  return all;
+})();
+
+// 算一算：100 g 细胞样品（示意数据）
+const SW129_EX = { tot: 100, water: 80, protFrac: 45 };
+SW129_EX.dry = SW129_EX.tot - SW129_EX.water;                 // 20 g
+SW129_EX.mO = SW129_EX.water * SW129_FO;                       // 71.1 g
+SW129_EX.mOtxt = SW129_EX.mO.toFixed(1);
+SW129_EX.prot = SW129_EX.dry * SW129_EX.protFrac / 100;        // 9 g
+SW129_EX.protPct = SW129_EX.prot / SW129_EX.tot * 100;         // 9%
+
+/* ---------- 小部件 ---------- */
+// 元素卡片：圆角方块 + 元素符号
+function sw129Tile(ctx, sym, x, y, o = {}) {
+  const s = o.s || 84, col = o.color || C.blue;
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  rect(ctx, x - s / 2, y - s / 2, s, s, { fill: o.fill || bioLight(col), color: col, w: o.w || 3, r: 12 });
+  ctx.restore();
+  txt(ctx, sym, x, y + 2, { size: o.size || 40, bold: true, color: o.text || C.ink, alpha: o.alpha, font: 'serif' });
+}
+// 自然界小景：岩石、土壤、水、空气
+function sw129Nature(ctx, x, y, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  // 空气（云）
+  [[-20, 0, 40], [30, -14, 50], [86, 0, 38]].forEach(([dx, dy, r]) => circle(ctx, x + 120 + dx, y + 70 + dy, r, { fill: '#FFFFFF', color: C.gray, w: 3 }));
+  rect(ctx, x + 70, y + 70, 160, 40, { fill: '#FFFFFF', color: null });
+  line(ctx, x + 70, y + 108, x + 230, y + 108, { color: C.gray, w: 3 });
+  // 岩石
+  poly(ctx, [[x + 420, y + 260], [x + 470, y + 160], [x + 560, y + 130], [x + 650, y + 190], [x + 690, y + 260]], { close: true, fill: C.grayL, color: C.gray, w: 4 });
+  // 水
+  rect(ctx, x + 40, y + 230, 300, 50, { fill: C.water, color: C.waterEdge, w: 3, r: 10 });
+  // 土壤
+  rect(ctx, x, y + 280, 740, 120, { fill: C.brownL, color: C.brown, w: 4, r: 8 });
+  const r = rng(7);
+  for (let i = 0; i < 24; i++) dot(ctx, x + 30 + r() * 680, y + 310 + r() * 70, 5 + r() * 4, { color: C.brown });
+  ctx.restore();
+  const a = o.alpha;
+  label(ctx, '空气', x + 150, y + 160, { size: 28, color: C.gray, alpha: a });
+  label(ctx, '水', x + 190, y + 205, { size: 28, color: C.blue, alpha: a });
+  label(ctx, '岩石', x + 560, y + 100, { size: 28, color: C.gray, alpha: a });
+  label(ctx, '土壤', x + 370, y + 340, { size: 28, color: C.brown, alpha: a });
+}
+// 横向条形（元素组成），x0 为起点，pxPer 每 1% 的像素
+function sw129Bars(ctx, comp, x0, y0, o = {}) {
+  const pxPer = o.pxPer || 13, gap = o.gap || 112, h = o.h || 60;
+  const best = SW129_KEYS.slice(0, 4).reduce((b, k) => comp[k] > comp[b] ? k : b, 'O');
+  SW129_KEYS.forEach((k, i) => {
+    const y = y0 + i * gap, v = comp[k], col = SW129_COL[k];
+    txt(ctx, SW129_NAME[k], x0 - 24, y, { size: k === 'X' ? 30 : 44, bold: true, color: col, align: 'right', font: k === 'X' ? 'sans' : 'serif', alpha: o.alpha });
+    rect(ctx, x0, y - h / 2, Math.max(2, v * pxPer), h, { fill: bioLight(col === C.ink ? C.gray : col), color: col, w: 3, r: 6, alpha: o.alpha });
+    txt(ctx, SW129_F(v) + '%', x0 + v * pxPer + 16, y, { size: 32, bold: true, color: C.ink, align: 'left', alpha: o.alpha });
+    if (k === best && o.best !== false) tag(ctx, '最多', x0 + v * pxPer + 170, y, { size: 28, color: C.orange, alpha: o.alpha });
+  });
+  if (o.xlabel) txt(ctx, o.xlabel, x0, y0 + 4 * gap + 70, { size: 26, color: C.sub, align: 'left', alpha: o.alpha });
+  return best;
+}
+
+/* ---------- 字幕 ---------- */
+const SW129_A = sw129Caps([
+  '人体由哪些元素组成？土壤里又有哪些？',
+  '吃下的米饭、喝下的水，都来自{自然界}',
+  '细胞里有没有自然界{没有}的「生命元素」？',
+  '各种元素在细胞里又各占多少？',
+  '今天学习：{细胞中的元素和化合物}',
+]);
+const SW129_B = sw129Caps([
+  '左边是无机自然界中的一些元素',
+  '细胞从中{有选择地}吸收所需的元素',
+  '细胞中的元素，自然界里{都能找到}',
+  '没有哪一种元素是细胞{特有}的',
+  '这说明生物界与无机自然界具有{统一性}',
+]);
+const SW129_C = sw129Caps([
+  '元素种类相同，含量却{大不一样}',
+  '地壳中 O 最多，Si 第二，约占 27.7%',
+  '而人体中 Si 的含量{极少}',
+  'C 在地壳中约 0.02%，人体中约 18.5%',
+  `人体中 O、C、H、N 合计约占 {${SW129_CHON.toFixed(0)}%}`,
+  '这说明两者又具有{差异性}',
+]);
+const SW129_D = sw129Caps([
+  '按{含量}多少，细胞中的元素分为两类',
+  '大量元素：C、H、O、N、P、S、K、Ca、Mg 等',
+  '微量元素：Fe、Mn、Zn、Cu、B、Mo 等',
+  '其中 {C、H、O、N} 四种含量最多',
+  '微量元素含量少，却是生命活动{必需}的',
+  '例如 Fe 是血红蛋白的组成成分',
+]);
+const SW129_E = sw129Caps([
+  '同一份组织，可以按{鲜重}或{干重}统计',
+  `人体含水约 ${SW129_W0}%，鲜重中 O 约占 ${SW129_FRESH.O}%`,
+  '把水逐渐除去，只看{干物质}',
+  `干重中 C 约占 ${SW129_F(SW129_DRY.C)}%，变成{最多}`,
+  '原因：水中 O 占质量的 16/18，约 89%',
+  '所以鲜重中 {O} 最多，干重中 {C} 最多',
+], .6);
+const SW129_F2 = sw129Caps([
+  '细胞中的元素，大多以{化合物}的形式存在',
+  '无机化合物：{水}和{无机盐}',
+  '有机化合物：糖类、脂质、蛋白质、核酸',
+  '鲜重中{水}最多，约占 70%～90%',
+  '有机化合物中{蛋白质}最多，约占 7%～10%',
+  '干重中含量最多的化合物也是{蛋白质}',
+  ['怎样用颜色反应检测它们，另有一集专讲', .2],
+]);
+const SW129_G = sw129Caps([
+  '例：100 g 细胞样品，含水 80 g（示意数据）',
+  `水中的 O：80 g × 16/18 ≈ {${SW129_EX.mOtxt} g}`,
+  '只算水里的 O，就超过了鲜重的一半',
+  '所以鲜重中含量最多的元素一定是 {O}',
+  ['干物质 20 g，设其中蛋白质占 45%', .2],
+  `蛋白质 20 g × 45% = {${SW129_EX.prot} g}，占鲜重 9%`,
+  '正好落在 7%～10% 的范围里',
+]);
+const SW129_H = sw129Caps([
+  '错误一：细胞中有自然界没有的元素？',
+  '没有。细胞中的元素，自然界{都有}',
+  '错误二：微量元素含量少，可有可无？',
+  '含量少，但{必不可少}',
+  '错误三：Ca、Mg 是微量元素？',
+  '不对，Ca、Mg 是{大量元素}',
+  '错误四：细胞中含量最多的元素总是 C？',
+  '要看{鲜重}还是{干重}：鲜重中 O 最多',
+]);
+const SW129_I = sw129Caps([
+  '统一性：细胞中的元素，自然界都有',
+  '差异性：同种元素，含量差别很大',
+  '大量元素与微量元素：都必需',
+  '鲜重 O 最多，干重 C 最多',
+  '水含量最多；有机物中蛋白质最多',
+]);
+
+/* ---------- 本集 ---------- */
+const EPISODE = {
+  id: 'SWG129', title: '细胞中的元素和化合物', subtitle: '统一性、差异性与含量',
+  subject: '生物学', stage: '高中', grade: '高一·必修1', outline: 'SWG-2.1',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）必修1 概念1 · 1.1 细胞由多种多样的分子组成：说出细胞主要由 C、H、O、N、P、S 等元素构成，它们以碳链为骨架形成复杂的生物大分子（摘要，条目编号与措辞待核）',
+  music: { seed: 129 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '生活中的问题', dur: SW129_A.dur, caps: SW129_A.caps,
+      ev: [[SW129_A.at[0] + .3, 'pop', .5], [SW129_A.at[2] + .3, 'ding', .5], [SW129_A.at[4] + .2, 'chime', .5]],
+      draw(ctx, u, t) {
+        const A = SW129_A.at;
+        const a1 = seg(t, A[0], A[0] + .7);
+        if (a1 > 0) {
+          card(ctx, 90, 130, 860, 560, { title: '无机自然界', titleFill: C.brownL, alpha: a1 });
+          sw129Nature(ctx, 150, 250, { alpha: a1 });
+        }
+        const a2 = seg(t, A[0] + .8, A[0] + 1.5);
+        if (a2 > 0) {
+          card(ctx, 1010, 130, 820, 560, { title: '细胞（示意）', titleFill: C.greenL, alpha: a2 });
+          animalCell(ctx, 1420, 430, 460, 330, { alpha: a2 });
+        }
+        const a3 = seg(t, A[1], A[1] + .7);
+        if (a3 > 0) {
+          arrow(ctx, 860, 470, 1150, 470, { color: C.green, w: 6, head: 22, alpha: a3 });
+          label(ctx, '元素', 1000, 430, { size: 30, color: C.green, bold: true, alpha: a3 });
+        }
+        const a4 = seg(t, A[2], A[2] + .6);
+        if (a4 > 0) {
+          tag(ctx, '「生命元素」？', 1420, 640, { size: 34, color: C.red, alpha: a4 });
+        }
+        const a5 = seg(t, A[3], A[3] + .6);
+        if (a5 > 0) txt(ctx, '种类？含量？存在形式？', 960, 770, { size: 40, bold: true, color: C.ink, alpha: a5 });
+        const a6 = seg(t, A[4], A[4] + .6);
+        if (a6 > 0) tag(ctx, '细胞中的元素和化合物', 960, 860, { size: 40, color: C.green, alpha: a6 });
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '统一性', dur: SW129_B.dur, caps: SW129_B.caps,
+      ev: [[SW129_B.at[1] + .3, 'whoosh', .5], [SW129_B.at[4] + .2, 'ding', .5]],
+      draw(ctx, u, t) {
+        const A = SW129_B.at;
+        const a0 = seg(t, A[0], A[0] + .6);
+        card(ctx, 80, 110, 700, 600, { title: '无机自然界中的元素（部分）', titleFill: C.brownL, alpha: a0 });
+        const aC = seg(t, A[0] + .6, A[0] + 1.2);
+        ctx.save(); ctx.globalAlpha *= aC;
+        circle(ctx, 1400, 440, 330, { fill: C.greenL, color: C.green, w: 5 });
+        ctx.restore();
+        txt(ctx, '细胞中的元素（部分）', 1400, 820, { size: 30, bold: true, color: C.green, alpha: aC });
+        const natPos = i => [150 + (i % 6) * 112, 230 + Math.floor(i / 6) * 120];
+        const cellIdx = {}; SW129_CELLEL.forEach((s, j) => { cellIdx[s] = j; });
+        const cellPos = j => {
+          const row = j < 4 ? 0 : j < 9 ? 1 : j < 13 ? 2 : 3, inRow = [4, 5, 4, 2][row], col = j - [0, 4, 9, 13][row];
+          return [1400 + (col - (inRow - 1) / 2) * 112, 270 + row * 112];
+        };
+        SW129_NAT.forEach((s, i) => {
+          const isCell = cellIdx[s] != null;
+          let p = natPos(i), alpha = a0;
+          if (isCell) {
+            const k = seg(t, A[1] + .2 + cellIdx[s] * .14, A[1] + 1.2 + cellIdx[s] * .14);
+            p = lerp2(p, cellPos(cellIdx[s]), k);
+            if (k > 0 && k < 1) alpha = 1;
+            // 原位置留一个虚影：自然界里仍有这些元素
+            if (k > 0) {
+              const q = natPos(i);
+              rect(ctx, q[0] - 42, q[1] - 42, 84, 84, { color: C.brown, w: 3, r: 12, dash: [8, 6], alpha: a0 });
+              txt(ctx, s, q[0], q[1] + 2, { size: 36, color: C.sub, alpha: a0, font: 'serif' });
+            }
+            sw129Tile(ctx, s, p[0], p[1], { color: k >= 1 ? C.green : C.brown, alpha });
+          } else {
+            sw129Tile(ctx, s, p[0], p[1], { color: C.gray, fill: C.grayL, alpha: a0 });
+          }
+        });
+        const a3 = seg(t, A[2], A[2] + .6);
+        if (a3 > 0) {
+          txt(ctx, '虚线框：自然界里也有这种元素', 430, 760, { size: 28, color: C.brown, bold: true, alpha: a3 });
+        }
+        const a4 = seg(t, A[3], A[3] + .6);
+        if (a4 > 0) txt(ctx, '没有「细胞特有」的元素', 430, 820, { size: 34, bold: true, color: C.red, alpha: a4 });
+        const a5 = seg(t, A[4], A[4] + .6);
+        if (a5 > 0) fmlCard(ctx, '\\text{统一性：细胞中的元素，自然界都有}', 1400, 880, { size: 36, color: C.green, alpha: a5 });
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '差异性', dur: SW129_C.dur, caps: SW129_C.caps,
+      ev: [[SW129_C.at[1] + .3, 'pop', .5], [SW129_C.at[3] + .3, 'pop', .5], [SW129_C.at[5] + .2, 'ding', .5]],
+      draw(ctx, u, t) {
+        const A = SW129_C.at;
+        note(ctx, '参考近似值（质量分数）');
+        const a0 = seg(t, A[0], A[0] + .6);
+        const x0 = 340, px = 13.5, rowH = 160;
+        // 图例
+        if (a0 > 0) {
+          rect(ctx, 340, 128, 60, 34, { fill: C.brownL, color: C.brown, w: 3, r: 6, alpha: a0 });
+          txt(ctx, '地壳', 414, 145, { size: 30, bold: true, color: C.brown, align: 'left', alpha: a0 });
+          rect(ctx, 560, 128, 60, 34, { fill: C.blueL, color: C.blue, w: 3, r: 6, dash: [10, 6], alpha: a0 });
+          txt(ctx, '人体（虚线框）', 634, 145, { size: 30, bold: true, color: C.blue, align: 'left', alpha: a0 });
+          line(ctx, x0, 200, x0, 830, { color: C.axis, w: 4, alpha: a0 });
+        }
+        const showAt = [A[1], A[1], A[3], A[4]];
+        SW129_CRUST.forEach((d, i) => {
+          const a = seg(t, showAt[i], showAt[i] + .6) * a0; if (a <= 0) return;
+          const y = 260 + i * rowH;
+          txt(ctx, d.e, x0 - 40, y + 30, { size: 52, bold: true, color: C.ink, align: 'right', font: 'serif', alpha: a });
+          const kc = seg(t, showAt[i], showAt[i] + 1.2);
+          rect(ctx, x0, y - 12, Math.max(3, d.crust * px * kc), 44, { fill: C.brownL, color: C.brown, w: 3, r: 6, alpha: a });
+          txt(ctx, (d.crust < 1 ? d.crust : d.crust.toFixed(1)) + '%', x0 + Math.max(3, d.crust * px) + 16, y + 10, { size: 30, bold: true, color: C.brown, align: 'left', alpha: a * kc });
+          const tb = i === 1 ? A[2] : showAt[i] + .6;
+          const kb = seg(t, tb, tb + 1.2), ab = seg(t, tb, tb + .4) * a0;
+          if (ab > 0) {
+            rect(ctx, x0, y + 46, Math.max(3, d.body * px * kb), 44, { fill: C.blueL, color: C.blue, w: 3, r: 6, dash: [10, 6], alpha: ab });
+            txt(ctx, d.bodyTxt || (d.body + '%'), x0 + Math.max(3, d.body * px) + 16, y + 68, { size: 30, bold: true, color: C.blue, align: 'left', alpha: ab * kb });
+          }
+        });
+        const a4 = seg(t, A[4], A[4] + .6);
+        if (a4 > 0) {
+          card(ctx, 1380, 300, 450, 300, { title: '人体：O、C、H、N', titleFill: C.blueL, alpha: a4 });
+          txt(ctx, `${SW129_FRESH.O} + ${SW129_FRESH.C} + ${SW129_FRESH.H} + ${SW129_FRESH.N}`, 1605, 420, { size: 34, bold: true, color: C.ink, alpha: a4 });
+          txt(ctx, `= ${SW129_CHON.toFixed(1)}%`, 1605, 490, { size: 44, bold: true, color: C.blue, alpha: a4 });
+          txt(ctx, '（鲜重）', 1605, 556, { size: 28, color: C.sub, alpha: a4 });
+        }
+        const a5 = seg(t, A[5], A[5] + .6);
+        if (a5 > 0) fmlCard(ctx, '\\text{差异性：同种元素，含量相差很大}', 960, 875, { size: 38, color: C.orange, alpha: a5 });
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '大量元素和微量元素', dur: SW129_D.dur, caps: SW129_D.caps,
+      ev: [[SW129_D.at[1] + .3, 'pop', .5], [SW129_D.at[2] + .3, 'pop', .5], [SW129_D.at[3] + .2, 'ding', .5]],
+      draw(ctx, u, t) {
+        const A = SW129_D.at;
+        const a0 = seg(t, A[0], A[0] + .6);
+        // 上排：15 张卡片（打乱）
+        const order = SW129_NAT.filter(s => SW129_CELLEL.includes(s));
+        const topPos = i => [180 + i * 111, 190];
+        const majPos = j => [210 + (j % 5) * 140, 400 + Math.floor(j / 5) * 140];
+        const trPos = j => [1130 + (j % 3) * 140, 400 + Math.floor(j / 3) * 140];
+        const aM = seg(t, A[1], A[1] + .6), aT = seg(t, A[2], A[2] + .6);
+        if (aM > 0) {
+          card(ctx, 90, 290, 820, 420, { title: '大量元素', titleFill: C.blueL, color: C.blue, alpha: aM });
+        }
+        if (aT > 0) {
+          card(ctx, 1010, 290, 820, 420, { title: '微量元素', titleFill: C.orangeL, color: C.orange, alpha: aT });
+        }
+        order.forEach((s, i) => {
+          const jm = SW129_MAJOR.indexOf(s), jt = SW129_TRACE.indexOf(s);
+          let p = topPos(i), col = C.gray, k = 0;
+          if (jm >= 0) { k = seg(t, A[1] + .4 + jm * .15, A[1] + 1.2 + jm * .15); p = lerp2(p, majPos(jm), k); if (k > 0) col = C.blue; }
+          else { k = seg(t, A[2] + .4 + jt * .15, A[2] + 1.2 + jt * .15); p = lerp2(p, trPos(jt), k); if (k > 0) col = C.orange; }
+          sw129Tile(ctx, s, p[0], p[1], { color: col, alpha: a0 });
+        });
+        const a3 = seg(t, A[3], A[3] + .6);
+        if (a3 > 0) {
+          rect(ctx, 210 - 56, 400 - 56, 3 * 140 + 112, 112, { color: C.red, w: 5, r: 14, alpha: a3 });
+          rect(ctx, 210 + 3 * 140 - 56, 400 - 56, 112, 112, { color: C.red, w: 5, r: 14, alpha: a3 });
+          txt(ctx, 'C、H、O、N：含量最多', 500, 660, { size: 32, bold: true, color: C.red, alpha: a3 });
+        }
+        if (aT > 0) txt(ctx, '含量少', 1660, 400, { size: 30, bold: true, color: C.orange, alpha: aT });
+        const a4 = seg(t, A[4], A[4] + .6);
+        if (a4 > 0) txt(ctx, '但不可缺少', 1660, 450, { size: 30, bold: true, color: C.orange, alpha: a4 });
+        const a5 = seg(t, A[5], A[5] + .6);
+        if (a5 > 0) {
+          sw129Tile(ctx, 'Fe', 1130, 640, { color: C.red, alpha: a5, s: 72, size: 34 });
+          txt(ctx, '→ 血红蛋白的组成成分', 1190, 640, { size: 32, bold: true, color: C.ink, align: 'left', alpha: a5 });
+        }
+        const a6 = seg(t, A[0], A[0] + .6);
+        if (a6 > 0) rich(ctx, '分类依据：在细胞中的{含量}多少，不是重要性', 960, 790, { size: 34, bold: true, color: C.ink, hl: C.blue, align: 'center', alpha: a6 });
+        if (a0 > 0) txt(ctx, '「等」：只列出了常见的几种', 960, 865, { size: 28, color: C.sub, alpha: aT });
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '鲜重与干重', dur: SW129_E.dur, caps: SW129_E.caps,
+      ev: [[SW129_E.at[2] + .3, 'whoosh', .5], [SW129_E.at[3] + .3, 'ding', .5], [SW129_E.at[5] + .2, 'chime', .5]],
+      draw(ctx, u, t) {
+        const A = SW129_E.at;
+        note(ctx, '人体参考近似值');
+        const a0 = seg(t, A[0], A[0] + .6);
+        const kd = seg(t, A[2] + .3, A[2] + 4.0);
+        const w = lerp(SW129_W0, 0, kd);
+        const comp = sw129Comp(w);
+        // 顶部：100% 中水与干物质的比例条
+        const bx = 280, bw = 1100, by = 140;
+        if (a0 > 0) {
+          const wf = w / 100;
+          rect(ctx, bx, by, bw, 50, { color: C.gray, w: 3, r: 8, alpha: a0 });
+          if (wf > 0.005) rect(ctx, bx, by, bw * wf, 50, { fill: C.water, color: C.waterEdge, w: 3, r: 8, alpha: a0 });
+          rect(ctx, bx + bw * wf, by, bw * (1 - wf), 50, { fill: C.goldL, color: C.gold, w: 3, r: 8, alpha: a0 });
+          if (wf > .12) txt(ctx, `水 ${w.toFixed(0)}%`, bx + bw * wf / 2, by + 26, { size: 28, bold: true, color: C.blue, alpha: a0 });
+          txt(ctx, `干物质 ${(100 - w).toFixed(0)}%`, bx + bw * wf + bw * (1 - wf) / 2, by + 26, { size: 28, bold: true, color: C.gold, alpha: a0 });
+          const lab = kd <= 0 ? '鲜重' : kd >= 1 ? '干重' : '除水中…';
+          tag(ctx, lab, 160, by + 25, { size: 32, color: kd >= 1 ? C.gold : C.blue, alpha: a0 });
+        }
+        const a1 = seg(t, A[1], A[1] + .6);
+        if (a1 > 0) sw129Bars(ctx, comp, 400, 280, { pxPer: 12, gap: 115, h: 58, alpha: a1, xlabel: '各元素占「当前总质量」的百分比' });
+        const a4 = seg(t, A[4], A[4] + .6);
+        if (a4 > 0) {
+          card(ctx, 1440, 290, 400, 400, { title: '水 H₂O', titleFill: C.blueL, alpha: a4 });
+          fml(ctx, '\\frac{16}{18}\\approx 89\\%', 1640, 430, { size: 48, align: 'center', alpha: a4 });
+          txt(ctx, '水中 O 的质量分数', 1640, 520, { size: 28, color: C.red, bold: true, alpha: a4 });
+          txt(ctx, '水多 → O 多', 1640, 600, { size: 32, color: C.ink, bold: true, alpha: a4 });
+        }
+        const a5 = seg(t, A[5], A[5] + .6);
+        if (a5 > 0) fmlCard(ctx, '\\text{鲜重：O 最多　　干重：C 最多}', 960, 875, { size: 40, color: C.orange, alpha: a5 });
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '组成细胞的化合物', dur: SW129_F2.dur, caps: SW129_F2.caps,
+      ev: [[SW129_F2.at[1] + .3, 'pop', .5], [SW129_F2.at[2] + .3, 'pop', .5], [SW129_F2.at[4] + .3, 'ding', .5]],
+      draw(ctx, u, t) {
+        const A = SW129_F2.at;
+        note(ctx, '含量为鲜重中的大致范围');
+        const a0 = seg(t, A[0], A[0] + .6);
+        if (a0 > 0) tag(ctx, '化合物', 520, 160, { size: 40, color: C.ink, alpha: a0 });
+        const a1 = seg(t, A[1], A[1] + .6), a2 = seg(t, A[2], A[2] + .6);
+        if (a1 > 0) {
+          line(ctx, 520, 190, 250, 290, { color: C.gray, w: 4, alpha: a1 });
+          tag(ctx, '无机化合物', 250, 320, { size: 34, color: C.blue, alpha: a1 });
+          ['水', '无机盐'].forEach((s, i) => { line(ctx, 250, 348, 250, 410 + i * 90, { color: C.gray, w: 3, alpha: a1 }); tag(ctx, s, 250, 440 + i * 90, { size: 32, color: C.blue, alpha: a1 }); });
+        }
+        if (a2 > 0) {
+          line(ctx, 520, 190, 760, 290, { color: C.gray, w: 4, alpha: a2 });
+          tag(ctx, '有机化合物', 760, 320, { size: 34, color: C.green, alpha: a2 });
+          ['糖类', '脂质', '蛋白质', '核酸'].forEach((s, i) => { line(ctx, 760, 348, 760, 410 + i * 90, { color: C.gray, w: 3, alpha: a2 }); tag(ctx, s, 760, 440 + i * 90, { size: 32, color: C.green, alpha: a2 }); });
+        }
+        // 右：含量范围
+        const X0 = 1250, LEN = 560;
+        const rows = [
+          { n: '水', a: 70, b: 90, max: 100, t: A[3], col: C.blue, y: 230 },
+          { n: '蛋白质', a: 7, b: 10, max: 12, t: A[4], col: C.green, y: 420 },
+          { n: '脂质', a: 1, b: 2, max: 12, t: A[4] + .8, col: C.gold, y: 520 },
+          { n: '无机盐', a: 1, b: 1.5, max: 12, t: A[4] + 1.2, col: C.purple, y: 620 },
+          { n: '糖类和核酸', a: 1, b: 1.5, max: 12, t: A[4] + 1.6, col: C.brown, y: 720 },
+        ];
+        const aW = seg(t, A[3], A[3] + .6);
+        if (aW > 0) {
+          card(ctx, 1000, 120, 860, 180, { alpha: aW });
+          txt(ctx, '0', X0, 275, { size: 24, color: C.sub, alpha: aW }); txt(ctx, '100%', X0 + LEN, 275, { size: 24, color: C.sub, alpha: aW });
+        }
+        const aZ = seg(t, A[4], A[4] + .6);
+        if (aZ > 0) {
+          card(ctx, 1000, 320, 860, 470, { alpha: aZ });
+          txt(ctx, '其余（横轴放大：0～12%）', 1030, 355, { size: 26, color: C.sub, align: 'left', alpha: aZ });
+          txt(ctx, '0', X0, 770, { size: 24, color: C.sub, alpha: aZ }); txt(ctx, '12%', X0 + LEN, 770, { size: 24, color: C.sub, alpha: aZ });
+        }
+        rows.forEach(r => {
+          const a = seg(t, r.t, r.t + .6); if (a <= 0) return;
+          const P = v => X0 + LEN * v / r.max;
+          txt(ctx, r.n, X0 - 24, r.y - 14, { size: 30, bold: true, color: r.col, align: 'right', alpha: a });
+          txt(ctx, `${r.a}%～${r.b}%`, X0 - 24, r.y + 24, { size: 26, color: C.ink, align: 'right', alpha: a });
+          line(ctx, X0, r.y, X0 + LEN, r.y, { color: C.grid, w: 2, alpha: a });
+          rect(ctx, X0, r.y - 20, P(r.a) - X0, 40, { fill: bioLight(r.col), color: null, r: 4, alpha: a });
+          rect(ctx, P(r.a), r.y - 20, Math.max(6, P(r.b) - P(r.a)), 40, { fill: r.col, color: r.col, w: 2, r: 4, alpha: a });
+        });
+        const a5 = seg(t, A[5], A[5] + .6);
+        if (a5 > 0) tag(ctx, '干重中：蛋白质最多', 760, 820, { size: 32, color: C.green, alpha: a5 });
+        const a6 = seg(t, A[6], A[6] + .6);
+        if (a6 > 0) txt(ctx, '颜色反应检测 → 见「检测生物组织中的糖类、脂肪和蛋白质」', 1430, 850, { size: 26, color: C.sub, alpha: a6 });
+        if (aZ > 0) txt(ctx, '深色段：含量范围', 1860 - 20, 355, { size: 26, color: C.sub, align: 'right', alpha: aZ });
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '算一算', dur: SW129_G.dur, caps: SW129_G.caps,
+      ev: [[SW129_G.at[1] + .3, 'pop', .5], [SW129_G.at[3] + .2, 'ding', .5], [SW129_G.at[5] + .3, 'ding', .5]],
+      draw(ctx, u, t) {
+        const A = SW129_G.at;
+        note(ctx, '（示意数据）');
+        const a0 = seg(t, A[0], A[0] + .6);
+        // 10×10 方格：每格 1 g
+        const gx = 120, gy = 170, cs = 58;
+        const nO = SW129_EX.mO;   // 71.1 格
+        const kO = seg(t, A[1] + .3, A[1] + 2.0), kP = seg(t, A[5] + .2, A[5] + 1.6);
+        for (let i = 0; i < 100; i++) {
+          const r = Math.floor(i / 10), c = i % 10;
+          const x = gx + c * cs, y = gy + r * cs;
+          const isW = i < SW129_EX.water;
+          let fill = isW ? C.water : C.goldL, col = isW ? C.waterEdge : C.gold;
+          if (isW && i < Math.floor(nO * kO)) { fill = C.redL; col = C.red; }
+          if (!isW && i - SW129_EX.water < Math.round(SW129_EX.prot * kP)) { fill = C.purpleL; col = C.purple; }
+          rect(ctx, x + 3, y + 3, cs - 6, cs - 6, { fill, color: col, w: 2, r: 6, alpha: a0 });
+        }
+        // 第 72 格只有 0.1 g 是 O：画一小条
+        if (kO >= 1) rect(ctx, gx + 1 * cs + 3, gy + 7 * cs + 3, (cs - 6) * (nO - 71), cs - 6, { fill: C.red, color: null, alpha: a0 });
+        if (a0 > 0) {
+          txt(ctx, '每格 1 g，共 100 g', gx + 290, gy + 10 * cs + 36, { size: 28, color: C.sub, alpha: a0 });
+          const lx = gx + 10 * cs + 30;
+          rect(ctx, lx, 250, 36, 36, { fill: C.water, color: C.waterEdge, w: 2, r: 6, alpha: a0 }); txt(ctx, '水', lx + 50, 268, { size: 28, color: C.blue, bold: true, align: 'left', alpha: a0 });
+          rect(ctx, lx, 310, 36, 36, { fill: C.goldL, color: C.gold, w: 2, r: 6, alpha: a0 }); txt(ctx, '干物质', lx + 50, 328, { size: 28, color: C.gold, bold: true, align: 'left', alpha: a0 });
+          if (kO > 0) { rect(ctx, lx, 370, 36, 36, { fill: C.redL, color: C.red, w: 2, r: 6, alpha: kO }); txt(ctx, '水中的 O', lx + 50, 388, { size: 28, color: C.red, bold: true, align: 'left', alpha: kO }); }
+          if (kP > 0) { rect(ctx, lx, 430, 36, 36, { fill: C.purpleL, color: C.purple, w: 2, r: 6, alpha: kP }); txt(ctx, '蛋白质', lx + 50, 448, { size: 28, color: C.purple, bold: true, align: 'left', alpha: kP }); }
+        }
+        const X = 1000;
+        const a1 = seg(t, A[1], A[1] + .6);
+        if (a1 > 0) fml(ctx, `m_{\\rm{O}}=80\\,\\rm{g}\\times \\frac{16}{18}\\approx ${SW129_EX.mOtxt}\\,\\rm{g}`, X + 30, 260, { size: 46, alpha: a1 });
+        const a2 = seg(t, A[2], A[2] + .6);
+        if (a2 > 0) txt(ctx, `${SW129_EX.mOtxt} g > 50 g（鲜重的一半）`, X + 30, 370, { size: 34, bold: true, color: C.ink, align: 'left', alpha: a2 });
+        const a3 = seg(t, A[3], A[3] + .6);
+        if (a3 > 0) tag(ctx, '鲜重中含量最多的元素：O', X + 30, 450, { size: 32, color: C.red, align: 'left', alpha: a3 });
+        const a4 = seg(t, A[4], A[4] + .6);
+        if (a4 > 0) txt(ctx, '干物质 100 g − 80 g = 20 g', X + 30, 560, { size: 34, bold: true, color: C.gold, align: 'left', alpha: a4 });
+        const a5 = seg(t, A[5], A[5] + .6);
+        if (a5 > 0) fml(ctx, `m_{\\text{蛋白质}}=20\\,\\rm{g}\\times 45\\%=${SW129_EX.prot}\\,\\rm{g}`, X + 30, 660, { size: 46, alpha: a5 });
+        const a6 = seg(t, A[6], A[6] + .6);
+        if (a6 > 0) txt(ctx, `${SW129_EX.prot} g ÷ 100 g = ${SW129_EX.protPct}%，在 7%～10% 内`, X + 30, 770, { size: 34, bold: true, color: C.purple, align: 'left', alpha: a6 });
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: SW129_H.dur, caps: SW129_H.caps,
+      ev: [[SW129_H.at[1] + .2, 'ding', .4], [SW129_H.at[3] + .2, 'ding', .4], [SW129_H.at[5] + .2, 'ding', .4], [SW129_H.at[7] + .2, 'ding', .4]],
+      draw(ctx, u, t) {
+        const A = SW129_H.at;
+        const rows = [
+          ['细胞中有自然界没有的元素', '没有：细胞中的元素，自然界都有（统一性）'],
+          ['微量元素含量少，可有可无', '含量少，但生命活动必不可少'],
+          ['Ca、Mg 是微量元素', 'Ca、Mg 是大量元素'],
+          ['细胞中含量最多的元素总是 C', '鲜重中 O 最多；干重中 C 最多'],
+        ];
+        rows.forEach(([bad, good], i) => {
+          const a = seg(t, A[2 * i], A[2 * i] + .5); if (a <= 0) return;
+          const y = 150 + i * 190;
+          card(ctx, 90, y - 10, 1740, 170, { alpha: a });
+          okMark(ctx, 170, y + 40, false, { r: 24, alpha: a });
+          txt(ctx, bad + '？', 230, y + 40, { size: 36, bold: true, color: C.red, align: 'left', alpha: a });
+          const b = seg(t, A[2 * i + 1], A[2 * i + 1] + .5);
+          if (b > 0) {
+            okMark(ctx, 170, y + 110, true, { r: 24, alpha: b });
+            txt(ctx, good, 230, y + 110, { size: 36, bold: true, color: C.green, align: 'left', alpha: b });
+          }
+        });
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: SW129_I.dur, caps: SW129_I.caps,
+      ev: [[SW129_I.at[0] + .2, 'chime', .5]],
+      draw(ctx, u, t) {
+        const A = SW129_I.at;
+        const items = [
+          ['统一性', '组成细胞的元素，在无机自然界中都能找到', C.green],
+          ['差异性', '同种元素，在细胞与自然界中含量相差很大', C.orange],
+          ['两类元素', '大量元素、微量元素按含量分，都是必需的', C.blue],
+          ['鲜重与干重', '鲜重中 O 最多，干重中 C 最多', C.red],
+          ['化合物', '水含量最多；蛋白质是含量最多的有机物', C.purple],
+        ];
+        items.forEach(([k, s, col], i) => {
+          const a = seg(t, A[i], A[i] + .5); if (a <= 0) return;
+          const y = 180 + i * 140;
+          tag(ctx, k, 330, y, { size: 36, color: col, alpha: a });
+          txt(ctx, s, 520, y, { size: 40, bold: true, color: C.ink, align: 'left', alpha: a });
+        });
+      },
+    },
+  ],
+
+  /* ---------- 沙盒 ---------- */
+  sandbox: {
+    title: '含水量与元素占比', hint: '拖动「含水量」，看鲜重中 O、C、H、N 的占比怎样变化（干物质成分按人体参考值固定）',
+    controls: [
+      { key: 'w', label: '含水量（%）', min: 0, max: 90, step: 1, value: SW129_W0 },
+      { key: 'num', label: '显示数值', type: 'toggle', value: true },
+    ],
+    buttons: [
+      { label: '干重（含水 0%）', action(P, S) { P.w = 0; return S; } },
+      { label: `人体整体（约 ${SW129_W0}%）`, action(P, S) { P.w = SW129_W0; return S; } },
+      { label: '含水很多（85%）', action(P, S) { P.w = 85; return S; } },
+    ],
+    init(P) { return {}; },
+    update(P, S, dt) { },
+    draw(ctx, P, S) {
+      const w = +P.w, comp = sw129Comp(w);
+      note(ctx, '参考近似值');
+      // 顶部比例条
+      const bx = 280, bw = 1100, by = 120, wf = w / 100;
+      rect(ctx, bx, by, bw, 56, { color: C.gray, w: 3, r: 8 });
+      if (wf > .005) rect(ctx, bx, by, bw * wf, 56, { fill: C.water, color: C.waterEdge, w: 3, r: 8 });
+      if (wf < .995) rect(ctx, bx + bw * wf, by, bw * (1 - wf), 56, { fill: C.goldL, color: C.gold, w: 3, r: 8 });
+      if (wf > .12) txt(ctx, `水 ${w}%`, bx + bw * wf / 2, by + 29, { size: 28, bold: true, color: C.blue });
+      if (wf < .82) txt(ctx, `干物质 ${100 - w}%`, bx + bw * wf + bw * (1 - wf) / 2, by + 29, { size: 28, bold: true, color: C.gold });
+      tag(ctx, w === 0 ? '干重' : '鲜重', 160, by + 28, { size: 32, color: w === 0 ? C.gold : C.blue });
+      if (P.num) sw129Bars(ctx, comp, 400, 270, { pxPer: 9, gap: 115, h: 58 });
+      else {
+        const best = SW129_KEYS.slice(0, 4).reduce((b, k) => comp[k] > comp[b] ? k : b, 'O');
+        SW129_KEYS.forEach((k, i) => {
+          const y = 270 + i * 115, col = SW129_COL[k];
+          txt(ctx, SW129_NAME[k], 376, y, { size: k === 'X' ? 30 : 44, bold: true, color: col, align: 'right', font: k === 'X' ? 'sans' : 'serif' });
+          rect(ctx, 400, y - 29, Math.max(2, comp[k] * 9), 58, { fill: bioLight(col === C.ink ? C.gray : col), color: col, w: 3, r: 6 });
+          if (k === best) tag(ctx, '最多', 400 + comp[k] * 9 + 90, y, { size: 28, color: C.orange });
+        });
+      }
+      const X = 1440;
+      card(ctx, X, 260, 410, 470, { title: '怎么算的', titleFill: C.grayL });
+      lines(ctx, ['干物质成分固定：', `C ${SW129_F(SW129_DRY.C)}%  O ${SW129_F(SW129_DRY.O)}%`, `N ${SW129_F(SW129_DRY.N)}%  H ${SW129_F(SW129_DRY.H)}%`, '水：O 占 16/18', '　　H 占 2/18'], X + 24, 360, { size: 28, color: C.ink, lh: 52, align: 'left' });
+      txt(ctx, `含水约 ${SW129_CROSS.toFixed(0)}% 时 O 与 C 相当`, X + 24, 680, { size: 26, color: C.orange, bold: true, align: 'left' });
+      txt(ctx, '简化：假设不同含水量时，干物质的元素组成不变（示意）', 960, 860, { size: 26, color: C.sub });
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

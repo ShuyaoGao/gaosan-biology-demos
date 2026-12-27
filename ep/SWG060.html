@@ -1,0 +1,634 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>自然选择与适应的形成 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG060 自然选择与适应的形成（高中生物学 · 必修2《遗传与进化》）
+ * 结构：问题引入（适应的例子）→ 适应的普遍性和相对性 → 拉马克的解释（用进废退、获得性遗传）
+ *       → 达尔文的解释（过度繁殖、遗传变异、生存斗争、适者生存，长颈鹿）→ 群体中性状频率的变化（模拟）
+ *       → 两种解释对比 → 规范表述（适应的来源、必要条件；达尔文学说的局限）→ 检验：细菌耐药性（衔接 SWG056）
+ *       → 常见错误 → 小结
+ * 数字（全部真模拟）：
+ *   颈长模型 swgNeckSim（种子 60，第一次使用，没有挑选）：400 只，颈长为相对值，起始 N(100, 8)；
+ *   存活概率 w(L) = 0.1 + 0.8/(1+e^(−(L−104)/4))；幸存者随机配对，子代 = 双亲平均 + N(0, 5.5)。
+ *   「长颈」= 颈长 ≥ 108。结果在顶部常量里，画面与字幕都从这里取。
+ *   细菌耐药性：沿用 SWG056 的 abxSelSim（种子 56，同一套数字）。 */
+
+/* ---------- 预计算 ---------- */
+const SW60_SIM = swgNeckSim({ seed: 60, gens: 8 });
+const SW60_F = SW60_SIM.map(g => g.fLong);                  // 各代长颈个体比例
+const SW60_N = 400, SW60_THR = 108, SW60_EDGES = SW60_SIM[0].edges;
+const sw60Pct = v => fmtFixed(v * 100, 1) + '%';
+const SW60_F0 = sw60Pct(SW60_F[0]), SW60_F8 = sw60Pct(SW60_F[8]);
+const SW60_SURV0 = SW60_SIM[0].surv;
+const SW60_M0 = fmtFixed(SW60_SIM[0].mean, 1), SW60_M8 = fmtFixed(SW60_SIM[8].mean, 1);
+const SW60_ABX = abxSelSim({ seed: 56, gens: 5 });          // 与 SWG056 相同
+const SW60_R1 = sw60Pct(SW60_ABX[0].fR), SW60_R5 = sw60Pct(SW60_ABX[4].fR);
+
+/* 第 4 段：六只长颈鹿（颈长 / 腿长）；颈长 > 0.9 的抬头能够到旱季剩下的叶子 */
+const SW60_GX = [230, 480, 730, 980, 1230, 1480];
+const SW60_NECK = [0.95, 0.55, 1.25, 0.7, 1.1, 0.62];
+const SW60_GROUND = 830, SW60_GS = 120, SW60_CUT = 560;
+const SW60_REACH = SW60_NECK.map((nk, i) => swgGiraffePts(SW60_GX[i], SW60_GROUND, SW60_GS, { neck: nk, lift: 1 }).mouth[1] < SW60_CUT - 6);
+const sw60NeckWord = nk => nk >= 1.1 ? '长' : nk >= .9 ? '较长' : nk >= .65 ? '较短' : '短';
+
+/* ---------- 本集小工具 ---------- */
+// 颈长分布直方图（个数 / 400）：左边界 ≥ 108 的组为「长颈」：橙色 + 斜线；ghost 时只画浅灰轮廓
+function sw60Hist(ctx, x, y, w, h, counts, o = {}) {
+  const ed = SW60_EDGES, mx = o.max || .25, N = o.n || SW60_N, k = o.k == null ? 1 : o.k;
+  const X = v => x + (v - ed[0]) / (ed[ed.length - 1] - ed[0]) * w, Y = f => y + h - f / mx * h;
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  if (o.axes !== false) {
+    for (let f = .05; f <= mx + 1e-9; f += .05) { line(ctx, x, Y(f), x + w, Y(f), { color: C.grid, w: 2 }); txt(ctx, Math.round(f * 100) + '%', x - 12, Y(f), { size: 24, color: C.sub, align: 'right', font: 'math' }); }
+  }
+  for (let i = 0; i < counts.length; i++) {
+    const bh = Math.min(counts[i] / N, mx) / mx * h * k; if (bh <= .5) continue;
+    const bx = X(ed[i]) + 2, bw = X(ed[i + 1]) - X(ed[i]) - 4, lng = ed[i] >= SW60_THR - 1e-9;
+    if (o.ghost) { rect(ctx, bx, y + h - bh, bw, bh, { color: C.gray, w: 2.5, dash: [8, 6] }); continue; }
+    rect(ctx, bx, y + h - bh, bw, bh, { fill: lng ? C.orangeL : C.blueL, color: lng ? C.orange : C.blue, w: 2.5 });
+    if (lng) { ctx.save(); ctx.beginPath(); ctx.rect(bx, y + h - bh, bw, bh); hatchPath(ctx, C.orange, 12, 2.5); ctx.restore(); }
+  }
+  if (o.axes !== false) {
+    line(ctx, x, y + h, x + w + 10, y + h, { color: C.axis, w: 3 });
+    line(ctx, x, y + h, x, y - 10, { color: C.axis, w: 3 });
+    for (let i = 0; i < ed.length; i += 2) { line(ctx, X(ed[i]), y + h, X(ed[i]), y + h + 8, { color: C.axis, w: 3 }); txt(ctx, String(ed[i]), X(ed[i]), y + h + 28, { size: 24, color: C.sub, font: 'math' }); }
+    txt(ctx, '颈长（相对值）→', x + w, y + h + 66, { size: 26, color: C.sub, align: 'right' });
+    txt(ctx, '所占比例', x + 8, y - 30, { size: 26, color: C.sub, align: 'left' });
+  }
+  ctx.restore();
+  return { X, Y };
+}
+// 对错记号
+function sw60Mark(ctx, x, y, ok, o = {}) {
+  const r = o.r || 30, col = ok ? C.green : C.red;
+  circle(ctx, x, y, r, { color: col, w: 5, alpha: o.alpha });
+  if (ok) poly(ctx, [[x - r * .45, y + r * .02], [x - r * .1, y + r * .38], [x + r * .5, y - r * .35]], { color: col, w: 6, alpha: o.alpha });
+  else { line(ctx, x - r * .4, y - r * .4, x + r * .4, y + r * .4, { color: col, w: 6, alpha: o.alpha }); line(ctx, x + r * .4, y - r * .4, x - r * .4, y + r * .4, { color: col, w: 6, alpha: o.alpha }); }
+}
+// 仙人掌（示意）：x,y 地面中点，h 高
+function sw60Cactus(ctx, x, y, h, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  const w = h * .22;
+  rect(ctx, x - w / 2, y - h, w, h, { fill: C.greenL, color: C.green, w: 4, r: w / 2 });
+  rect(ctx, x - w * 1.9, y - h * .62, w * .7, h * .36, { fill: C.greenL, color: C.green, w: 4, r: w * .35 });
+  rect(ctx, x - w * 1.9, y - h * .34, w * 1.5, w * .6, { fill: C.greenL, color: C.green, w: 4, r: w * .3 });
+  rect(ctx, x + w * 1.2, y - h * .8, w * .7, h * .4, { fill: C.greenL, color: C.green, w: 4, r: w * .35 });
+  rect(ctx, x + w * .4, y - h * .48, w * 1.5, w * .6, { fill: C.greenL, color: C.green, w: 4, r: w * .3 });
+  const r = rng(9);
+  for (let i = 0; i < 16; i++) { const yy = y - h * (.12 + r() * .8), sx = r() < .5 ? -1 : 1; line(ctx, x + sx * w / 2, yy, x + sx * (w / 2 + 14), yy - 8, { color: C.green, w: 3 }); }
+  line(ctx, x - h * .7, y, x + h * .7, y, { color: C.brown, w: 4 });
+  ctx.restore();
+}
+// 一簇高处的叶子
+function sw60Leaves(ctx, x, y, o = {}) {
+  const r = rng(o.seed || 4);
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  line(ctx, x - 120, y - 30, x + 120, y + 10, { color: C.brown, w: 5 });
+  for (let i = 0; i < 12; i++) circle(ctx, x - 110 + r() * 220, y - 40 + r() * 70, 16 + r() * 5, { fill: C.greenL, color: C.green, w: 3 });
+  ctx.restore();
+}
+// 第 5 段：某时刻显示的颈长分布（可在两代之间插值）
+function sw60GenCounts(gf) {
+  const g0 = Math.floor(gf), g1 = Math.min(8, g0 + 1), k = gf - g0;
+  return SW60_SIM[g0].hist.map((c, i) => lerp(c, SW60_SIM[g1].hist[i], k));
+}
+
+/* ---------- 沙盒用：逐代推进 ---------- */
+function sw60SbOpts(P) { return { h: P.h, sel: P.env !== 'wet', herit: !!P.herit }; }
+function sw60SbInit() {
+  const r = rng(600), L = Array.from({ length: SW60_N }, () => 100 + r.normal() * 8);
+  return { L, hist: [swgNeckStats(L).fLong], means: [swgNeckStats(L).mean], n: 0, lastSurv: null };
+}
+function sw60SbStep(P, S) {
+  const st = swgNeckStep(S.L, rng(6000 + S.n * 7 + Math.round(P.h)), sw60SbOpts(P));
+  const L = st.next, s = swgNeckStats(L);
+  return { L, hist: S.hist.concat([s.fLong]), means: S.means.concat([s.mean]), n: S.n + 1, lastSurv: st.surv.length };
+}
+
+const EPISODE = {
+  id: 'SWG060', title: '自然选择与适应的形成', subtitle: '拉马克与达尔文的解释',
+  subject: '生物学', stage: '高中', grade: '高一·必修2', outline: 'SWG-12.2',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）·必修 2 遗传与进化 4.2 适应是自然选择的结果：举例说明种群内的可遗传变异将赋予某些个体在特定环境中的生存和繁殖优势；阐明具有优势性状的个体在种群中所占比例将会增加；说明自然选择促进生物更好地适应特定的生存环境（逐字原文待核）',
+  music: { seed: 60 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 22,
+      caps: [
+        [0.6, 4.6, '仙人掌的叶变成了刺，能减少水分散失'],
+        [4.8, 8.8, '鱼的身体呈{流线型}，适于在水中游动'],
+        [9.0, 13.2, '雪兔冬天换上白毛，在雪地里不显眼'],
+        [13.4, 17.6, '生物的形态结构，适合在一定环境中生存'],
+        [17.8, 21.6, '这就是{适应}。适应是怎样形成的？'],
+      ],
+      ev: [[1.0, 'pop'], [5.2, 'pop'], [9.4, 'pop'], [18.0, 'chime']],
+      draw(ctx, u, t) {
+        const xs = [330, 960, 1590], top = 170, cw = 500, ch = 520;
+        const ks = [seg(t, .6, 1.4), seg(t, 4.8, 5.6), seg(t, 9.0, 9.8)];
+        const names = ['仙人掌：叶变成刺', '鱼：流线型身体', '雪兔：冬季白毛'];
+        xs.forEach((cx, i) => {
+          if (ks[i] <= 0) return;
+          card(ctx, cx - cw / 2, top, cw, ch, { alpha: ks[i] });
+          ctx.save(); ctx.globalAlpha *= ks[i];
+          if (i === 0) sw60Cactus(ctx, cx, top + ch - 110, 300);
+          if (i === 1) {
+            rect(ctx, cx - cw / 2 + 20, top + 60, cw - 40, ch - 180, { fill: C.water, color: null, r: 12 });
+            organism(ctx, 'fish', cx + 20 * Math.sin(t * 1.5), top + 220, 260);
+            arrow(ctx, cx - 190, top + 330, cx - 70, top + 330, { color: C.blue, w: 4 });
+            txt(ctx, '水流', cx - 130, top + 300, { size: 26, color: C.blue });
+          }
+          if (i === 2) {
+            rect(ctx, cx - cw / 2 + 20, top + 230, cw - 40, ch - 350, { fill: '#FFFFFF', color: C.gray, w: 3, r: 12, dash: [10, 8] });
+            txt(ctx, '雪地', cx + 170, top + 370, { size: 26, color: C.sub });
+            swgHare(ctx, cx - 20, top + 280, 240, { coat: 'white' });
+          }
+          txt(ctx, names[i], cx, top + ch - 50, { size: 32, bold: true, color: [C.green, C.blue, C.gray][i] });
+          ctx.restore();
+        });
+        if (t > 13.4 && t < 17.8) { const a = vis(t, 13.4, 17.8); hlBox(ctx, 70, top - 20, 1780, ch + 40, { color: C.green, alpha: a }); }
+        if (t > 17.8) { const a = seg(t, 17.8, 18.6); label(ctx, '适应是怎样形成的？', 960, 120, { size: 44, bold: true, color: C.purple, alpha: a }); }
+        note(ctx, '（示意）');
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '适应的普遍性和相对性', dur: 30,
+      caps: [
+        [0.6, 5.0, '适应有两层意思：结构适合完成一定功能'],
+        [5.2, 9.6, '结构和功能又适合在一定环境中生存繁殖'],
+        [9.8, 13.8, '适应在生物界{普遍}存在'],
+        [14.0, 18.4, '可要是今年雪化得早，地面已是褐色'],
+        [18.6, 22.0, '白色的雪兔反而{格外显眼}'],
+        [22.2, 26.0, '适应只是{相对}的，不是绝对的'],
+        [26.2, 29.6, '原因：环境在变，而性状由遗传决定'],
+      ],
+      ev: [[0.8, 'pop'], [14.2, 'whoosh', .5], [18.8, 'tick'], [22.4, 'ding']],
+      draw(ctx, u, t) {
+        // 左：适应的两层含义（以仙人掌为例）
+        const X0 = 90, Y0 = 150;
+        card(ctx, X0, Y0, 780, 640, { title: '适应的两层含义', titleFill: C.greenL, alpha: seg(t, .4, 1.2) });
+        const rows = [
+          ['结构', '叶变成刺', C.green, .6],
+          ['功能', '减少水分散失', C.blue, .6],
+          ['环境', '干旱的荒漠', C.brown, 5.2],
+        ];
+        rows.forEach((r, i) => {
+          const a = seg(t, r[3] + i * .6, r[3] + .6 + i * .6); if (a <= 0) return;
+          const y = Y0 + 140 + i * 150;
+          tag(ctx, r[0], X0 + 110, y, { color: r[2], size: 32, alpha: a });
+          txt(ctx, r[1], X0 + 210, y, { size: 36, bold: true, align: 'left', alpha: a });
+          if (i > 0) arrow(ctx, X0 + 110, y - 110, X0 + 110, y - 40, { color: C.gray, w: 4, alpha: a });
+        });
+        if (t > 1.8) { const a = seg(t, 1.8, 2.6) * (1 - seg(t, 5.2, 5.8)); if (a > 0) txt(ctx, '①结构与功能相适应', X0 + 390, Y0 + 560, { size: 30, color: C.green, bold: true, alpha: a }); }
+        if (t > 6.4) txt(ctx, '②结构、功能与环境相适应', X0 + 390, Y0 + 560, { size: 30, color: C.brown, bold: true, alpha: seg(t, 6.4, 7.2) });
+        if (t > 9.8) tag(ctx, '普遍性', X0 + 640, Y0 + 28, { color: C.green, size: 28, alpha: seg(t, 9.8, 10.6) });
+        // 右：雪兔与地面
+        const RX = 1000, RY = 200, RW = 840, RH = 520;
+        const melt = seg(t, 14.2, 16.4);
+        ctx.save(); ctx.globalAlpha *= seg(t, .4, 1.2);
+        rect(ctx, RX, RY, RW, RH, { fill: '#FFFFFF', color: C.gray, w: 3, r: 14 });
+        ctx.save(); ctx.beginPath(); ctx.rect(RX, RY, RW, RH); ctx.clip();
+        rect(ctx, RX, RY + RH * (1 - melt), RW, RH * melt, { fill: C.brownL, color: null });
+        const r = rng(21);
+        for (let i = 0; i < 28; i++) { const px = RX + 30 + r() * (RW - 60), py = RY + 30 + r() * (RH - 60); if (py > RY + RH * (1 - melt)) { line(ctx, px - 10, py, px - 4, py - 16, { color: C.brown, w: 3 }); line(ctx, px + 6, py, px + 2, py - 14, { color: C.brown, w: 3 }); } }
+        ctx.restore();
+        swgHare(ctx, RX + RW / 2, RY + RH / 2 + 40, 280, { coat: 'white' });
+        txt(ctx, melt > .5 ? '雪已融化的地面' : '雪地', RX + RW - 24, RY + 36, { size: 28, color: C.sub, align: 'right' });
+        ctx.restore();
+        if (t > 18.6 && t < 26.2) { const a = vis(t, 18.6, 26.2); hlBox(ctx, RX + RW / 2 - 200, RY + RH / 2 - 150, 400, 300, { color: C.red, alpha: a, w: 4 + 2 * pulse(t, 18.6, 22, 1) }); label(ctx, '易被天敌发现', RX + RW / 2, RY + RH / 2 + 190, { size: 32, bold: true, color: C.red, alpha: a }); }
+        if (t > 22.2) { const a = seg(t, 22.2, 23); tag(ctx, '相对性', RX + 120, RY + 40, { color: C.red, size: 28, alpha: a }); }
+        if (t > 26.2) {
+          const a = seg(t, 26.2, 27);
+          label(ctx, '遗传的稳定性  ↔  环境的不断变化', RX + RW / 2, RY + RH + 80, { size: 34, bold: true, color: C.purple, alpha: a });
+        }
+        note(ctx, '（示意）');
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '拉马克的解释', dur: 30,
+      caps: [
+        [0.6, 4.8, '19 世纪初，{拉马克}提出了进化学说'],
+        [5.0, 9.4, '他认为：长颈鹿的祖先颈子并不长'],
+        [9.6, 14.0, '为了吃到高处的叶子，经常伸长脖子'],
+        [14.2, 18.6, '常用的器官发达，不用的退化：{用进废退}'],
+        [18.8, 23.4, '这样获得的性状传给后代：{获得性遗传}'],
+        [23.6, 27.0, '一代代积累，颈就越来越长'],
+        [27.2, 29.6, '这样解释对吗？再看达尔文'],
+      ],
+      ev: [[0.8, 'pop'], [14.4, 'tick'], [19.0, 'whoosh', .5], [23.8, 'whoosh', .5]],
+      draw(ctx, u, t) {
+        const G = 800, S = 120, xs = [290, 830, 1370];
+        // 每一代：出生时的颈长 → 伸长后的颈长
+        const gens = [
+          { t0: 5.0, n0: .5, n1: .75, s0: 9.6, s1: 14.0 },
+          { t0: 18.8, n0: .75, n1: 1.0, s0: 20.0, s1: 23.2 },
+          { t0: 23.6, n0: 1.0, n1: 1.2, s0: 24.6, s1: 27.0 },
+        ];
+        gens.forEach((g, i) => {
+          const a = seg(t, g.t0, g.t0 + .8); if (a <= 0) return;
+          const k = seg(t, g.s0, g.s1);
+          sw60Leaves(ctx, xs[i] + 170, 250, { seed: 4 + i, alpha: a });
+          swgGiraffe(ctx, xs[i], G, S, { neck: lerp(g.n0, g.n1, k), lift: Math.min(k * 1.5, 1) * (t < 27.2 || i === 2 ? 1 : .6), seed: 7 + i, alpha: a });
+          txt(ctx, `第 ${i + 1} 代`, xs[i], G + 50, { size: 30, bold: true, alpha: a });
+          if (k > 0 && k < 1) arrow(ctx, xs[i] + 210, 640, xs[i] + 210, 520, { color: C.orange, w: 5, alpha: a });
+        });
+        line(ctx, 80, G, 1840, G, { color: C.brown, w: 4, alpha: seg(t, 5, 5.8) });
+        if (t > 14.2) { const a = seg(t, 14.2, 15); tag(ctx, '用进废退', xs[0], 160, { color: C.orange, size: 32, alpha: a }); }
+        [1, 2].forEach(i => {
+          const g = gens[i]; if (t < g.t0) return;
+          const a = seg(t, g.t0, g.t0 + .8);
+          arrow(ctx, xs[i] - 330, 470, xs[i] - 200, 470, { color: C.purple, w: 5, alpha: a });
+          if (i === 1) tag(ctx, '获得性遗传', xs[1] - 265, 410, { color: C.purple, size: 30, alpha: a });
+        });
+        if (t < 5) title(ctx, '拉马克的进化学说', 960, 450, { size: 60, alpha: vis(t, .6, 5) });
+        note(ctx, '（拉马克的观点，示意）');
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '达尔文的解释', dur: 39,
+      caps: [
+        [0.6, 4.8, '{达尔文}用自然选择来解释'],
+        [5.0, 9.6, '① {过度繁殖}：后代数量远多于能活下来的'],
+        [9.8, 14.4, '② {遗传变异}：后代颈长各不相同，可遗传'],
+        [14.6, 19.2, '有的颈长一些，有的短一些，变异{不定向}'],
+        [19.4, 24.0, '③ {生存斗争}：旱季低处的叶子被吃光'],
+        [24.2, 28.8, '颈长的能吃到高处的叶，更易活下来'],
+        [29.0, 33.6, '④ {适者生存}：它们留下更多后代'],
+        [33.8, 38.6, '颈短、吃不到叶的，逐渐被{淘汰}'],
+      ],
+      ev: [[5.2, 'pop'], [10.0, 'pop'], [19.6, 'whoosh', .6], [29.2, 'ding'], [34.0, 'thud', .5]],
+      draw(ctx, u, t) {
+        const G = SW60_GROUND, S = SW60_GS;
+        const cut = t < 19.6 ? null : lerp(G + 20, SW60_CUT, seg(t, 19.6, 21.6));
+        // 背景的树
+        [330, 780, 1230, 1680].forEach((x, i) => swgBrowseTree(ctx, x, G, 520, { w: 470, seed: 30 + i, cut, n: 42, alpha: seg(t, .3, 1) }));
+        line(ctx, 40, G, 1880, G, { color: C.brown, w: 4 });
+        // 长颈鹿
+        const lift = t < 24.2 ? .25 : lerp(.25, 1, seg(t, 24.2, 25.6));
+        SW60_NECK.forEach((nk, i) => {
+          const a0 = seg(t, .6 + i * .2, 1.2 + i * .2);
+          const out = !SW60_REACH[i] && t > 33.8 ? seg(t, 33.8, 35) : 0;
+          swgGiraffe(ctx, SW60_GX[i], G, S, { neck: nk, lift, seed: 11 + i, alpha: a0 * (1 - .7 * out), fill: out > .5 ? C.grayL : undefined, color: out > .5 ? C.gray : undefined });
+          if (t > 9.8 && t < 29) { const a = vis(t, 9.8, 29); tag(ctx, '颈' + sw60NeckWord(nk), SW60_GX[i], G + 44, { color: nk > .9 ? C.orange : C.blue, size: 28, alpha: a }); }
+          if (t > 29) {
+            const ok = SW60_REACH[i], a = ok ? seg(t, 29, 29.8) : seg(t, 33.8, 34.6);
+            if (a > 0) tag(ctx, ok ? '后代多' : '被淘汰', SW60_GX[i], G + 44, { color: ok ? C.green : C.red, size: 28, alpha: a });
+          }
+          if (t > 24.8 && t < 33.6) {
+            const p = swgGiraffePts(SW60_GX[i], G, S, { neck: nk, lift });
+            if (seg(t, 25.6, 26.2) > 0) { const a = vis(t, 25.6, 33.6); circle(ctx, SW60_GX[i] - 10, G - 210, 30, { fill: '#FFFFFF', color: null, alpha: a }); sw60Mark(ctx, SW60_GX[i] - 10, G - 210, SW60_REACH[i], { r: 26, alpha: a }); }
+          }
+        });
+        // 可取食高度
+        if (cut != null) {
+          const a = seg(t, 21, 21.8);
+          line(ctx, 40, SW60_CUT, 1880, SW60_CUT, { color: C.red, w: 3, dash: [14, 10], alpha: a });
+          label(ctx, '旱季：低处的叶已被吃光', 1880, SW60_CUT - 32, { size: 28, color: C.red, bold: true, align: 'right', alpha: a });
+        }
+        // 四个要点
+        const keys = [['① 过度繁殖', 5.0], ['② 遗传变异', 9.8], ['③ 生存斗争', 19.4], ['④ 适者生存', 29.0]];
+        keys.forEach((k, i) => { const a = seg(t, k[1], k[1] + .8); if (a > 0) tag(ctx, k[0], 300 + i * 440, 130, { color: [C.blue, C.purple, C.orange, C.green][i], size: 32, alpha: a }); });
+        if (t > 5 && t < 9.8) { const a = vis(t, 5, 9.8); label(ctx, `模型中：每代出生 ${SW60_N} 只，只有约 ${SW60_SURV0} 只活到繁殖`, 960, 210, { size: 30, color: C.blue, alpha: a }); }
+        note(ctx, '（示意）');
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '群体中性状频率的变化', dur: 42,
+      caps: [
+        [0.6, 5.0, `用模型模拟：一个种群 ${SW60_N} 只，看颈长分布`],
+        [5.2, 9.6, `起初，颈长 ≥${SW60_THR} 的「长颈」只占 {${SW60_F0}}`],
+        [9.8, 14.4, '旱季：颈越长，活下来的机会越大'],
+        [14.6, 19.0, `第 0 代 ${SW60_N} 只中，只有 {${SW60_SURV0}} 只活到繁殖`],
+        [19.2, 23.8, '幸存者繁殖，子代的颈长与亲代相近'],
+        [24.0, 28.6, '一代一代重复，分布不断{向右移}'],
+        [28.8, 33.4, `第 8 代，长颈个体已占 {${SW60_F8}}`],
+        [33.6, 37.8, '每只长颈鹿的颈并没有被「拉长」'],
+        [38.0, 41.6, '变的是长颈个体在群体中的{比例}'],
+      ],
+      ev: [[5.4, 'tick'], [14.8, 'thud', .5], [19.6, 'pop'], [24.2, 'whoosh', .5], [29.0, 'ding']],
+      draw(ctx, u, t) {
+        const HX = 170, HY = 230, HW = 800, HH = 470;
+        // 当前显示的代（可小数）
+        let gf = 0;
+        if (t > 19.6) gf = Math.min(1, segL(t, 19.6, 21.6));
+        if (t > 24.0) gf = 1 + 7 * segL(t, 24.0, 28.4);
+        let counts = sw60GenCounts(gf);
+        const surv = SW60_SIM[0].survHist;
+        if (t > 14.6 && t < 21.6) {
+          const ks = seg(t, 14.8, 16), kg = segL(t, 19.6, 21.6);
+          sw60Hist(ctx, HX, HY, HW, HH, SW60_SIM[0].hist, { ghost: true, axes: false, alpha: 1 - kg });
+          counts = SW60_SIM[0].hist.map((c, i) => t < 19.6 ? lerp(c, surv[i], ks) : lerp(surv[i], SW60_SIM[1].hist[i], kg));
+        }
+        const hs = sw60Hist(ctx, HX, HY, HW, HH, counts, { k: seg(t, .6, 2.2) });
+        // 长颈界线
+        if (t > 5.2) {
+          const a = seg(t, 5.2, 6), lx = hs.X(SW60_THR);
+          line(ctx, lx, HY - 10, lx, HY + HH, { color: C.orange, w: 3, dash: [10, 8], alpha: a });
+          label(ctx, `长颈 ≥${SW60_THR}`, lx + 12, HY - 6, { size: 28, color: C.orange, bold: true, align: 'left', alpha: a });
+        }
+        // 存活概率曲线
+        if (t > 9.8 && t < 24) {
+          const a = vis(t, 9.8, 24), pts = [];
+          for (let v = 76; v <= 136; v += 1) pts.push([hs.X(v), HY + HH - swgNeckSurvP(v) * HH]);
+          ctx.save(); ctx.globalAlpha *= a;
+          polyPart(ctx, pts, seg(t, 9.8, 11.4), { color: C.purple, w: 5, dash: [16, 10] });
+          label(ctx, '存活机会', hs.X(126), HY + HH - swgNeckSurvP(126) * HH - 34, { size: 28, color: C.purple, bold: true });
+          ctx.restore();
+        }
+        // 当前代的读数
+        const gi = Math.round(gf), fl = t > 14.6 && t < 19.6 ? null : SW60_F[gi];
+        const head = t > 14.6 && t < 19.6 ? `第 0 代的幸存者：${SW60_SURV0} 只` : `第 ${gi} 代（${SW60_N} 只）`;
+        txt(ctx, head, HX + HW / 2, 150, { size: 34, bold: true, alpha: seg(t, .6, 1.4) });
+        if (fl != null && t > 5.2) label(ctx, `长颈比例 ${sw60Pct(fl)}`, HX + HW - 10, HY + 40, { size: 30, color: C.orange, bold: true, align: 'right' });
+        // 右：长颈比例随世代变化
+        const ax = axes({ x: 1150, y: 230, w: 640, h: 470, xr: [0, 8], yr: [0, 100], xstep: 1, ystep: 20, xlabel: '代', ylabel: '长颈个体比例（%）', numSize: 24 });
+        if (t > 5.2) {
+          ax.draw(ctx, { k: seg(t, 5.2, 6.4) });
+          const last = Math.floor(gf + 1e-6), pts = [];
+          for (let g = 0; g <= last; g++) pts.push(ax.P([g, SW60_F[g] * 100]));
+          if (gf > last && last < 8) pts.push(ax.P([gf, lerp(SW60_F[last], SW60_F[last + 1], gf - last) * 100]));
+          if (pts.length > 1) polyPart(ctx, pts, 1, { color: C.orange, w: 5 });
+          pts.forEach((p, i) => { if (i <= last) dot(ctx, p[0], p[1], 8, { fill: C.orange }); });
+        }
+        if (t > 28.8) { const p = ax.P([8, SW60_F[8] * 100]); label(ctx, SW60_F8, p[0] - 20, p[1] - 40, { size: 30, bold: true, color: C.orange, align: 'right', alpha: seg(t, 28.8, 29.6) }); }
+        if (t > 33.6) {
+          const a = seg(t, 33.6, 34.4);
+          label(ctx, `平均颈长：${SW60_M0} → ${SW60_M8}（群体统计）`, 1470, 820, { size: 30, color: C.ink, alpha: a });
+        }
+        if (t > 38) hlBox(ctx, 1110, 190, 740, 560, { color: C.orange, alpha: seg(t, 38, 38.8) });
+        note(ctx, '模型示意 · 种子 60');
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '两种解释的对比', dur: 29,
+      caps: [
+        [0.6, 5.0, '对比两种解释：变异是先有，还是后有？'],
+        [5.2, 9.8, '拉马克：环境使个体{定向}改变，再遗传'],
+        [10.0, 14.6, '达尔文：变异{先存在}，环境只起选择作用'],
+        [14.8, 19.4, '后天练出来的性状，一般{不能}遗传给后代'],
+        [19.6, 24.2, '拉马克学说缺乏证据，但首次系统论述进化'],
+        [24.4, 28.6, '否定了{神创论}和{物种不变论}，意义重大'],
+      ],
+      ev: [[0.8, 'pop'], [5.4, 'tick'], [10.2, 'tick'], [19.8, 'ding']],
+      draw(ctx, u, t) {
+        const rows = [
+          ['', '拉马克', '达尔文'],
+          ['变异的来源', '环境引起，用进废退', '本来就有，不定向'],
+          ['环境的作用', '使个体发生定向改变', '对变异进行定向选择'],
+          ['怎样传给后代', '获得性遗传', '可遗传的变异'],
+          ['什么在改变', '每个个体自己在变', '有利性状所占比例在变'],
+        ];
+        const x = 300, y = 150, cw = [300, 510, 510], rh = 92;
+        table(ctx, x, y, rows, { colW: cw, rowH: rh, size: 32, k: seg(t, .6, 3.6) });
+        // 列强调
+        if (t > 5.2 && t < 10) hlBox(ctx, x + cw[0], y, cw[1], rh * 5, { color: C.purple, alpha: vis(t, 5.2, 10) });
+        if (t > 10 && t < 14.8) hlBox(ctx, x + cw[0] + cw[1], y, cw[2], rh * 5, { color: C.green, alpha: vis(t, 10, 14.8) });
+        if (t > 14.8 && t < 19.6) {
+          const a = vis(t, 14.8, 19.6);
+          hlBox(ctx, x + cw[0], y + rh * 3, cw[1], rh, { color: C.red, alpha: a });
+          sw60Mark(ctx, x + cw[0] + cw[1] - 50, y + rh * 3.5, false, { r: 26, alpha: a });
+          label(ctx, '如：练出的肌肉不会传给子女', x + cw[0] + cw[1] / 2, y + rh * 5 + 60, { size: 30, color: C.red, alpha: a });
+        }
+        if (t > 19.6) {
+          const a = seg(t, 19.6, 20.4);
+          card(ctx, 300, 690, 1320, 170, { title: '拉马克学说的历史意义', titleFill: C.purpleL, alpha: a });
+          txt(ctx, '第一个系统的进化学说：反对神创论和物种不变论', 960, 808, { size: 34, bold: true, color: C.purple, alpha: seg(t, 24.4, 25.2) });
+        }
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '适应是自然选择的结果', dur: 31,
+      caps: [
+        [0.6, 4.8, '适应的来源：{可遗传的变异}'],
+        [5.0, 9.6, '必要条件之一：群体中出现可遗传的有利变异'],
+        [9.8, 13.8, '之二：环境的{定向选择}'],
+        [14.0, 17.8, '所以说，{适应是自然选择的结果}'],
+        [18.0, 22.6, '局限：达尔文未能阐明遗传和变异的本质'],
+        [22.8, 27.0, '对进化的解释也局限于{个体水平}'],
+        [27.2, 30.6, '后面会从种群{基因频率}继续深入'],
+      ],
+      ev: [[0.8, 'pop'], [10.0, 'pop'], [14.2, 'success'], [18.2, 'tick']],
+      draw(ctx, u, t) {
+        const bx = 180, bw = 560;
+        const k1 = seg(t, .6, 1.4), k2 = seg(t, 9.8, 10.6), k3 = seg(t, 14.0, 14.8);
+        rect(ctx, bx, 170, bw, 130, { fill: C.blueL, color: C.blue, w: 4, r: 16, alpha: k1 });
+        txt(ctx, '可遗传的有利变异', bx + bw / 2, 235, { size: 38, bold: true, color: C.blue, alpha: k1 });
+        if (t > .6) tag(ctx, '来源', bx + 40, 170, { color: C.blue, size: 26, alpha: k1 });
+        if (t > 5) txt(ctx, '（群体中先出现）', bx + bw / 2, 330, { size: 28, color: C.sub, alpha: seg(t, 5, 5.8) });
+        txt(ctx, '+', bx + bw / 2, 380, { size: 56, bold: true, alpha: k2 });
+        rect(ctx, bx, 420, bw, 130, { fill: C.orangeL, color: C.orange, w: 4, r: 16, alpha: k2 });
+        txt(ctx, '环境的定向选择', bx + bw / 2, 485, { size: 38, bold: true, color: C.orange, alpha: k2 });
+        if (k3 > 0) {
+          arrow(ctx, bx + bw + 30, 360, bx + bw + 30 + 270 * k3, 360, { color: C.green, w: 6, head: 26 });
+          txt(ctx, '经过许多代', bx + bw + 165, 320, { size: 28, color: C.green, alpha: k3 });
+          rect(ctx, 1080, 280, 300, 160, { fill: C.greenL, color: C.green, w: 5, r: 16, alpha: k3 });
+          txt(ctx, '适应', 1230, 360, { size: 52, bold: true, color: C.green, alpha: k3 });
+          label(ctx, '适应是自然选择的结果', 1600, 360, { size: 34, bold: true, color: C.green, alpha: seg(t, 14.6, 15.4) });
+        }
+        if (t > 18) {
+          const a = seg(t, 18, 18.8);
+          card(ctx, 180, 610, 1560, 250, { title: '达尔文自然选择学说的局限', titleFill: C.grayL, alpha: a });
+          txt(ctx, '· 对遗传和变异的本质，未能作出科学的解释', 220, 710, { size: 32, align: 'left', alpha: a });
+          txt(ctx, '· 对生物进化的解释局限于个体水平', 220, 770, { size: 32, align: 'left', alpha: seg(t, 22.8, 23.6) });
+          if (t > 27.2) tag(ctx, '→ 种群基因频率的变化', 1440, 770, { color: C.purple, size: 30, alpha: seg(t, 27.2, 28) });
+        }
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '检验：细菌的耐药性', dur: 24,
+      caps: [
+        [0.6, 4.6, '用同样的思路，看细菌的{耐药性}'],
+        [4.8, 9.2, '用药前，细菌中就有耐药性强弱不同的个体'],
+        [9.4, 13.8, '抗生素抑制不耐药的，耐药的活下来繁殖'],
+        [14.0, 18.6, `连续几代，耐药菌比例从 ${SW60_R1} 升到 {${SW60_R5}}`],
+        [18.8, 23.6, '这正是前面「抗生素选择」实验的道理'],
+      ],
+      ev: [[1.0, 'pop'], [9.6, 'whoosh', .5], [14.2, 'ding']],
+      draw(ctx, u, t) {
+        const panels = [[180, SW60_ABX[0], '第 1 代', 4.8], [1060, SW60_ABX[4], '第 5 代', 14.0]];
+        panels.forEach(([x, g, name, t0]) => {
+          const a = seg(t, t0, t0 + .8); if (a <= 0) return;
+          abxHist(ctx, x, 290, 640, 400, g.hist, g.edges, { max: .5, k: seg(t, t0, t0 + 1.4), alpha: a, size: 26 });
+          txt(ctx, `${name}：耐药菌 ${sw60Pct(g.fR)}`, x + 320, 220, { size: 34, bold: true, alpha: a, color: C.ink });
+        });
+        organism(ctx, 'bacteria', 960, 150, 110, { alpha: seg(t, .6, 1.4) });
+        if (t > 9.4) { const a = seg(t, 9.4, 10.4); arrow(ctx, 860, 480, 1020, 480, { color: C.purple, w: 6, alpha: a }); label(ctx, '抗生素选择', 940, 430, { size: 30, bold: true, color: C.purple, alpha: a }); }
+        if (t > 18.8) { const a = seg(t, 18.8, 19.6); label(ctx, '变异在前，选择在后：抗生素没有“制造”耐药菌', 960, 800, { size: 34, bold: true, color: C.orange, alpha: a }); }
+        note(ctx, '数据同「抗生素对细菌的选择作用」一集 · 示意');
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 30,
+      caps: [
+        [0.6, 4.8, '错误一：为了吃到高处的叶，颈就长长了'],
+        [5.0, 9.6, '不对！变异是{不定向}的，不由需要决定'],
+        [9.8, 14.2, '长颈的变异原本就有，环境只是{选择}'],
+        [14.4, 19.0, '错误二：自然选择让每个个体都变了'],
+        [19.2, 23.8, '不对！个体的颈长并不因选择而改变'],
+        [24.0, 29.4, '改变的是有利性状在{群体}中所占的比例'],
+      ],
+      ev: [[0.8, 'pop'], [5.2, 'thud', .5], [10.0, 'tick'], [14.6, 'pop'], [19.4, 'thud', .5], [24.2, 'ding']],
+      draw(ctx, u, t) {
+        if (t < 14.4) {
+          const al = vis(t, 0, 14.4);
+          ctx.save(); ctx.globalAlpha *= al;
+          tag(ctx, '错误一', 160, 130, { color: C.red, size: 32 });
+          swgGiraffe(ctx, 360, 800, 120, { neck: .7, lift: .8, seed: 21 });
+          bubble(ctx, '想吃高处的叶，\n颈就会长长', 470, 250, 420, 420, { size: 32 });
+          if (t > 5) sw60Mark(ctx, 700, 250, false, { r: 40, alpha: seg(t, 5, 5.6) });
+          if (t > 9.8) {
+            const a = seg(t, 9.8, 10.6);
+            const xs = [1000, 1180, 1360, 1540, 1720], nk = [.6, 1.15, .8, .95, .55];
+            line(ctx, 900, 800, 1860, 800, { color: C.brown, w: 4, alpha: a });
+            line(ctx, 900, 590, 1860, 590, { color: C.red, w: 3, dash: [12, 10], alpha: a });
+            txt(ctx, '可取食的高度', 1860, 560, { size: 26, color: C.red, align: 'right', alpha: a });
+            xs.forEach((x, i) => {
+              const p = swgGiraffe(ctx, x, 800, 80, { neck: nk[i] * 1.5, lift: 1, seed: 40 + i, alpha: a });
+              sw60Mark(ctx, x, 850, p.mouth[1] < 590, { r: 20, alpha: seg(t, 11, 11.8) });
+            });
+            txt(ctx, '颈长不同的个体本来就有', 1380, 200, { size: 34, bold: true, color: C.purple, alpha: a });
+          }
+          ctx.restore();
+        } else {
+          const al = seg(t, 14.4, 15.2);
+          ctx.save(); ctx.globalAlpha *= al;
+          tag(ctx, '错误二', 160, 130, { color: C.red, size: 32 });
+          // 左：个体一生颈长基本不变
+          card(ctx, 100, 200, 760, 620, { title: '个体：同一只长颈鹿' });
+          swgGiraffe(ctx, 290, 740, 85, { neck: .8, seed: 50 });
+          swgGiraffe(ctx, 640, 740, 95, { neck: .8, seed: 50 });
+          arrow(ctx, 410, 560, 500, 560, { color: C.gray, w: 4 });
+          txt(ctx, '幼年', 290, 785, { size: 28, color: C.sub }); txt(ctx, '成年', 640, 785, { size: 28, color: C.sub });
+          if (t > 19.2) label(ctx, '不会因为被选择而变长', 480, 300, { size: 32, bold: true, color: C.red, alpha: seg(t, 19.2, 20) });
+          // 右：群体中长颈比例
+          card(ctx, 1000, 200, 820, 620, { title: '群体：长颈个体所占比例' });
+          if (t > 15.5) {
+            const a = seg(t, 15.5, 17);
+            if (t > 24) hlBox(ctx, 1030, 270, 760, 530, { color: C.orange, alpha: seg(t, 24, 24.8) });
+            [[0, SW60_F[0]], [8, SW60_F[8]]].forEach(([g, f], i) => {
+              const bx = 1180 + i * 300, base = 760, bh = 420 * f * a;
+              rect(ctx, bx, base - 420, 140, 420, { color: C.gray, w: 2.5, dash: [8, 6] });
+              rect(ctx, bx, base - bh, 140, bh, { fill: C.orangeL, color: C.orange, w: 3 });
+              txt(ctx, `第 ${g} 代`, bx + 70, base + 30, { size: 28, color: C.sub });
+              if (a > .9) txt(ctx, sw60Pct(f), bx + 70, base - bh - 26, { size: 32, bold: true, color: C.orange });
+            });
+          }
+          ctx.restore();
+        }
+        note(ctx, '（示意）');
+      },
+    },
+    /* 10 ----------------------------------------------------------- */
+    {
+      name: '小结', dur: 20,
+      caps: [
+        [0.6, 4.8, '适应普遍存在，但只是{相对}的'],
+        [5.0, 9.4, '拉马克：用进废退、获得性遗传'],
+        [9.6, 14.0, '达尔文：过度繁殖、生存斗争、遗传变异、适者生存'],
+        [14.2, 19.4, '适应是可遗传变异加{自然选择}的结果'],
+      ],
+      ev: [[0.8, 'chime']],
+      draw(ctx, u, t) {
+        title(ctx, '自然选择与适应的形成', 960, 170, { size: 60, alpha: seg(t, .3, 1) });
+        const items = [
+          ['适应：普遍性 + 相对性', C.green, .6],
+          ['拉马克：用进废退、获得性遗传（缺乏证据）', C.purple, 5.0],
+          ['达尔文：过度繁殖、生存斗争、遗传变异、适者生存', C.orange, 9.6],
+          ['适应的来源是可遗传的变异，适应是自然选择的结果', C.blue, 14.2],
+        ];
+        items.forEach((it, i) => {
+          const a = seg(t, it[2], it[2] + .8); if (a <= 0) return;
+          const y = 330 + i * 120;
+          circle(ctx, 250, y, 28, { fill: it[1], color: null, alpha: a });
+          txt(ctx, String(i + 1), 250, y + 1, { size: 30, bold: true, color: '#FFFFFF', alpha: a });
+          txt(ctx, it[0], 300, y, { size: 40, align: 'left', bold: true, alpha: a });
+        });
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: '颈长性状的自然选择模拟', hint: '选环境、调叶子高度，逐代推进，看长颈个体比例怎么变；关掉「可遗传」再试',
+    controls: [
+      { key: 'env', label: '环境', type: 'select', options: [['dry', '旱季：高处才有叶'], ['wet', '雨季：处处有叶']], value: 'dry' },
+      { key: 'h', label: '叶子高度（所需颈长）', min: 92, max: 116, step: 2, value: 104, hidden: P => P.env === 'wet' },
+      { key: 'herit', label: '变异可遗传', type: 'toggle', value: true },
+    ],
+    buttons: [
+      { label: '下一代', action(P, S) { return sw60SbStep(P, S); } },
+      { label: '连跑 5 代', action(P, S) { let s = S; for (let i = 0; i < 5; i++) s = sw60SbStep(P, s); return s; } },
+      { label: '重新开始', action() { return sw60SbInit(); } },
+    ],
+    init() { return sw60SbInit(); },
+    draw(ctx, P, S) {
+      const st = swgNeckStats(S.L), o = sw60SbOpts(P);
+      const HX = 150, HY = 200, HW = 780, HH = 500;
+      const hs = sw60Hist(ctx, HX, HY, HW, HH, st.hist, { max: .3 });
+      const lx = hs.X(SW60_THR);
+      line(ctx, lx, HY - 10, lx, HY + HH, { color: C.orange, w: 3, dash: [10, 8] });
+      label(ctx, `长颈 ≥${SW60_THR}`, lx + 10, HY - 10, { size: 26, color: C.orange, bold: true, align: 'left' });
+      const pts = [];
+      for (let v = 76; v <= 136; v += 1) pts.push([hs.X(v), HY + HH - swgNeckSurvP(v, o) * HH]);
+      poly(ctx, pts, { color: C.purple, w: 4, dash: [16, 10] });
+      label(ctx, '存活机会', hs.X(130), HY + HH - swgNeckSurvP(130, o) * HH - 30, { size: 26, color: C.purple, bold: true });
+      txt(ctx, `第 ${S.n} 代（${SW60_N} 只）`, HX + HW / 2, 120, { size: 34, bold: true });
+      // 右：长颈比例曲线
+      const n = S.hist.length - 1, xmax = Math.max(10, Math.ceil(n / 5) * 5);
+      const ax = axes({ x: 1140, y: 200, w: 660, h: 400, xr: [0, xmax], yr: [0, 100], xstep: xmax > 20 ? 5 : xmax > 10 ? 2 : 1, ystep: 20, xlabel: '代', ylabel: '长颈个体比例（%）', numSize: 24 });
+      ax.draw(ctx);
+      const lp = S.hist.map((f, g) => ax.P([g, f * 100]));
+      if (lp.length > 1) poly(ctx, lp, { color: C.orange, w: 4 });
+      lp.forEach(p => dot(ctx, p[0], p[1], 6, { fill: C.orange }));
+      card(ctx, 1140, 700, 660, 170, {});
+      txt(ctx, `长颈比例 ${sw60Pct(st.fLong)}`, 1170, 745, { size: 32, bold: true, align: 'left', color: C.orange });
+      txt(ctx, `平均颈长 ${fmtFixed(st.mean, 1)}`, 1170, 800, { size: 30, align: 'left' });
+      if (S.lastSurv != null) txt(ctx, `上一代幸存 ${S.lastSurv} 只`, 1520, 800, { size: 28, align: 'left', color: C.sub });
+      if (!P.herit) txt(ctx, '变异不遗传：子代颈长与亲代无关', 1170, 850, { size: 28, align: 'left', color: C.red, bold: true });
+      else if (P.env === 'wet') txt(ctx, '处处有叶：颈长不影响存活', 1170, 850, { size: 28, align: 'left', color: C.blue, bold: true });
+      note(ctx, '模型示意：颈长为相对值');
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

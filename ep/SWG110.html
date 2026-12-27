@@ -1,0 +1,535 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>研究土壤中小动物类群的丰富度 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG110 研究土壤中小动物类群的丰富度（高中生物学 · 选择性必修 2）
+ * 结构：问题引入（为何不用样方法、标记重捕法）→ 取样器取样 → 诱虫器（趋暗、趋湿、避高温）→ 吸虫器与观察记录
+ *       → 两种统计方法（记名计算法、目测估计法）→ 两地比较（随机模拟真抽样）→ 常见错误 → 小结
+ * 数字：
+ *   第 6 段：每个土样里各类群的个体数 ~ 泊松分布（Knuth 法，rng(110)，第一次用的种子，未挑选）。
+ *     每样平均个体数（示意参数）：林下落叶层 SWG110_LAM.A，草坪 SWG110_LAM.B；每地 3 个土样。
+ *     结果：林下 9 个类群（甲虫幼虫这次没采到），草坪 7 个类群；林下 3 个样各自 8、8、7 个类群。
+ *   目测估计法的多度等级由「3 个样合计的真实个数」按本集自定的示意标准换算（SWG110_GRADE），画面只显示等级。 */
+
+const SWG110_LAM = {
+  A: [2.2, 3.0, 0.8, 1.2, 0.5, 1.0, 0.7, 5, 14, 18],     // 林下落叶层
+  B: [1.6, 0.15, 0.05, 0.05, 0.05, 0.4, 0.6, 4, 4, 5],    // 草坪
+  C: [0.4, 0.05, 0, 0, 0, 0.1, 0.1, 2, 1, 1.5],           // 踩实的路边（沙盒用）
+};
+const SWG110_SITE_NAME = { A: '林下落叶层', B: '草坪', C: '踩实的路边' };
+const SWG110_GRADE = [[50, '非常多'], [30, '多'], [15, '较多'], [8, '较少'], [3, '少'], [1, '很少']];
+function swg110Grade(n) { for (const [m, g] of SWG110_GRADE) if (n >= m) return g; return '无'; }
+function swg110Pois(r, l) { if (l <= 0) return 0; const L = Math.exp(-l); let p = 1, k = 0; do { k++; p *= r(); } while (p > L); return k - 1; }
+function swg110Samples(r, lam, n) { const out = []; for (let i = 0; i < n; i++) out.push(lam.map(l => swg110Pois(r, l))); return out; }
+const swg110Sum = (ss, n = ss.length) => SWG110_KEYS.map((_, i) => ss.slice(0, n).reduce((a, s) => a + s[i], 0));
+const swg110Rich = v => v.filter(x => x > 0).length;
+
+const SWG110_SIM = (() => {
+  const r = rng(110);
+  const A = swg110Samples(r, SWG110_LAM.A, 3), B = swg110Samples(r, SWG110_LAM.B, 3);
+  const tA = swg110Sum(A), tB = swg110Sum(B);
+  return { A, B, tA, tB, rA: swg110Rich(tA), rB: swg110Rich(tB), perA: A.map(swg110Rich), perB: B.map(swg110Rich) };
+})();
+const SWG110_CELL = (tot, i) => SWG110_TAXA[SWG110_KEYS[i]].method === 'count' ? String(tot[i]) : swg110Grade(tot[i]);
+const SWG110_MISS = SWG110_KEYS.findIndex((k, i) => SWG110_SIM.tA[i] === 0);   // 林下没采到的类群
+const SWG110_NA = SWG110_SIM.tA.slice(0, 7).reduce((a, b) => a + b, 0), SWG110_NB = SWG110_SIM.tB.slice(0, 7).reduce((a, b) => a + b, 0);
+
+/* 第 3 段诱虫器：小动物 [类群, u, d0, 开始秒] */
+const SWG110_RUN = [['springtail', -.5, .2, 22.6], ['mite', .3, .1, 23.2], ['earthworm', .1, .6, 23.8], ['woodlouse', -.2, .45, 24.4], ['mite', .65, .35, 25.0], ['ant', -.7, .5, 25.6], ['springtail', .45, .7, 26.2], ['centipede', -.05, .25, 26.8]];
+const SWG110_RUN_S = { springtail: 34, mite: 28, earthworm: 70, woodlouse: 40, ant: 34, centipede: 60 };
+
+/* 第 7 段：甲、乙两处（原创示例） */
+const SWG110_DISH = (() => {
+  const r = rng(7110), a = [], b = [];
+  while (a.length < 60) { const p = [(r() * 2 - 1), (r() * 2 - 1)]; if (p[0] ** 2 + p[1] ** 2 < .82) a.push([p[0], p[1], r() * 6.28]); }
+  const kinds = ['earthworm', 'earthworm', 'woodlouse', 'woodlouse', 'woodlouse', 'centipede', 'spider', 'spider', 'ant', 'ant', 'ant', 'ant'];
+  const pos = [[-.55, -.4], [.15, .55], [-.1, -.55], [.5, -.35], [-.6, .25], [.45, .2], [-.2, .05], [.25, -.05], [-.35, .55], [.62, .55], [-.05, .35], [.1, -.32]];
+  kinds.forEach((k, i) => b.push([k, pos[i][0], pos[i][1], (r() - .5) * 1.2]));
+  return { a, b };
+})();
+
+/* 小场景：林下 / 草坪的地面条带，3 个取样孔 */
+function swg110Site(ctx, x, y, w, kind, o = {}) {
+  swg110Ground(ctx, x, y, w, o.h || 110, { litter: kind === 'A' ? 1 : 0, grass: kind === 'B' ? 1 : 0, seed: kind === 'A' ? 5 : 9, t: o.t, alpha: o.alpha });
+  if (kind === 'A') { ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha; organism(ctx, 'tree', x + 70, y - 90, 150); organism(ctx, 'tree', x + w - 60, y - 80, 130); ctx.restore(); }
+}
+
+const EPISODE = {
+  id: 'SWG110', title: '研究土壤中小动物类群的丰富度', subtitle: '取样器取样 · 诱虫器 · 记名计算与目测估计',
+  subject: '生物学', stage: '高中', grade: '高二·选择性必修2', outline: 'SWG-E25',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）选择性必修 2「生物与环境」种群与群落：教学提示中的探究活动「研究土壤中小动物类群的丰富度」（条目原文待核）',
+  music: { seed: 110 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 22,
+      caps: [
+        [0.6, 4.4, '一把林下的泥土里，藏着哪些小动物？'],
+        [4.6, 8.8, '蚯蚓、鼠妇、蜈蚣、跳虫、螨……'],
+        [9.0, 13.4, '它们活动能力强，身体又很微小'],
+        [13.6, 17.8, '不适合用{样方法}或{标记重捕法}调查'],
+        [18.0, 21.6, '常用{取样器取样}的方法来采集、调查'],
+      ],
+      ev: [[4.8, 'pop'], [13.8, 'tick'], [18.2, 'ding']],
+      draw(ctx, u, t) {
+        const a0 = seg(t, .3, 1.2);
+        swg110Ground(ctx, 90, 380, 900, 440, { litter: 1, seed: 3, alpha: a0 });
+        organism(ctx, 'tree', 200, 260, 190, { alpha: a0 });
+        const list = [['earthworm', 260, 500, 130], ['woodlouse', 520, 480, 70], ['centipede', 790, 500, 140], ['springtail', 290, 690, 60], ['mite', 540, 700, 48], ['ant', 790, 690, 64]];
+        list.forEach(([k, x, y, s], i) => {
+          const a = seg(t, 4.6 + i * .6, 5.2 + i * .6); if (a <= 0) return;
+          swg110Animal(ctx, k, x, y, s, { t, alpha: a, label: true });
+        });
+        if (t > 9 && t < 13.6) {
+          const a = vis(t, 9, 13.6);
+          txt(ctx, '活动能力强', 1380, 360, { size: 44, bold: true, color: C.orange, alpha: a });
+          txt(ctx, '身体微小', 1380, 460, { size: 44, bold: true, color: C.purple, alpha: a });
+          curveArrow(ctx, [1230, 360], [1100, 320], [960, 470], { color: C.orange, w: 4, alpha: a });
+        }
+        const X = 1120;
+        if (t > 13.6) {
+          const a = seg(t, 13.6, 14.4);
+          tag(ctx, '样方法', X, 260, { color: C.gray, size: 34, alpha: a, align: 'left' });
+          crossMark(ctx, X + 300, 260, 40, { alpha: a });
+          txt(ctx, '小动物会爬走', X + 350, 262, { size: 30, color: C.sub, align: 'left', alpha: a });
+          const b = seg(t, 14.6, 15.4);
+          tag(ctx, '标记重捕法', X, 380, { color: C.gray, size: 34, alpha: b, align: 'left' });
+          crossMark(ctx, X + 300, 380, 40, { alpha: b });
+          txt(ctx, '太小，难做标记', X + 350, 382, { size: 30, color: C.sub, align: 'left', alpha: b });
+        }
+        if (t > 18) {
+          const a = seg(t, 18, 18.8);
+          tag(ctx, '取样器取样法', X, 540, { color: C.green, size: 40, alpha: a, align: 'left' });
+          checkMark(ctx, X + 340, 540, 46, { k: seg(t, 18.4, 19.2) });
+        }
+        schematic(ctx);
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '取样器取样', dur: 29,
+      caps: [
+        [0.6, 4.6, '先选好取样地点，比如{林下落叶多}的地方'],
+        [4.8, 9.2, '把取样器旋转着压入土中，到一定深度'],
+        [9.4, 13.6, '连同里面的土一起取出来'],
+        [13.8, 18.0, '土样倒进塑料袋，标明{地点和时间}'],
+        [18.2, 22.6, '每个地点多取几个样，减少偶然误差'],
+        [22.8, 27.6, '还可以比较{不同地点}或{不同时间}的土样'],
+      ],
+      ev: [[5, 'whoosh', .5], [9.6, 'pop'], [14, 'swish', .5], [18.4, 'tick']],
+      draw(ctx, u, t) {
+        const GY = 560;
+        swg110Ground(ctx, 80, GY, 920, 300, { litter: 1, seed: 4, alpha: seg(t, .3, 1.2) });
+        organism(ctx, 'tree', 190, 440, 220, { alpha: seg(t, .3, 1.2) });
+        organism(ctx, 'tree', 900, 450, 190, { alpha: seg(t, .3, 1.2) });
+        const holes = [[400, 1], [580, 0], [760, 2]];
+        // 已取过的孔
+        if (t > 18.2) holes.forEach(([hx, idx], i) => {
+          const a = seg(t, 18.4 + i * .6, 19 + i * .6); if (a <= 0) return;
+          rect(ctx, hx - 41, GY, 82, 160, { fill: '#FFFFFF', color: C.brown, w: 3, alpha: a });
+          txt(ctx, '样 ' + (i + 1), hx, GY + 200, { size: 30, bold: true, color: C.brown, alpha: a });
+        });
+        if (t < 18.2) {
+          const dep = 160 * segL(t, 4.8, 8.6), lift = 330 * seg(t, 9.6, 12.4);
+          const a = Math.min(seg(t, 4.6, 5.2), 1 - seg(t, 17.2, 18));
+          if (lift > 0) rect(ctx, 539, GY, 82, 160, { fill: '#FFFFFF', color: C.brown, w: 3, alpha: a });
+          ctx.save(); ctx.globalAlpha *= a;
+          const g = swg110Corer(ctx, 580, GY, { depth: dep, lift, core: lift > 0 ? 160 : 0 });
+          if (t > 4.8 && t < 9.2) arcArrow(ctx, 580, g.top - 60, 110, deg(200), deg(340), { color: C.orange, w: 5 });
+          if (t > 4.8) label(ctx, '取样器', 720, g.top - 20, { size: 30, bold: true, align: 'left' });
+          ctx.restore();
+        }
+        // 塑料袋
+        if (t > 13.8) {
+          const a = seg(t, 13.8, 14.6);
+          ctx.save(); ctx.globalAlpha *= a;
+          ctx.beginPath(); ctx.ellipse(1300, 640, 120, 70, 0, 0, Math.PI * 2); ctx.fillStyle = C.brownL; ctx.fill();
+          const r = rng(12); for (let i = 0; i < 30; i++) circle(ctx, 1200 + r() * 200, 600 + r() * 80, 3, { fill: C.brown, color: null, alpha: .6 });
+          sw92Bag(ctx, 1150, 400, 300, 340);
+          ctx.restore();
+          const b = seg(t, 15.2, 16);
+          rect(ctx, 1480, 420, 330, 150, { fill: '#FFFFFF', color: C.ink, w: 3, alpha: b, r: 8 });
+          lines(ctx, ['地点：林下 · 样 1', '时间：上午 9 时'], 1500, 470, { size: 30, align: 'left', alpha: b, lh: 52 });
+          line(ctx, 1480, 495, 1450, 520, { color: C.gray, w: 3, alpha: b });
+        }
+        if (t > 22.8) {
+          const a = seg(t, 22.8, 23.6);
+          tag(ctx, '不同地点：林下 / 草坪', 1640, 680, { color: C.blue, size: 32, alpha: a });
+          tag(ctx, '不同时间：白天 / 夜晚', 1640, 780, { color: C.purple, size: 32, alpha: seg(t, 24.6, 25.4) });
+        }
+        schematic(ctx);
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '诱虫器', dur: 40,
+      caps: [
+        [0.6, 4.6, '土样里的小动物，怎样把它们分离出来？'],
+        [4.8, 9.2, '用{诱虫器}：土样放在漏斗里的金属筛网上'],
+        [9.4, 13.4, '上方打开电灯，下面接着收集瓶'],
+        [13.6, 18.2, '电灯发光又发热，土样上层又亮、又热、又干'],
+        [18.4, 22.4, '土壤小动物有{趋暗、趋湿、避高温}的习性'],
+        [22.6, 27.4, '于是往下钻，穿过筛网，落进收集瓶'],
+        [27.6, 32.4, '瓶里是体积分数为 {70%} 的酒精溶液'],
+        [32.6, 37.4, '酒精能把小动物杀死并保存，方便观察'],
+      ],
+      ev: [[9.6, 'click'], [18.6, 'ding'], [23, 'swish', .4], [27.8, 'tick']],
+      draw(ctx, u, t) {
+        const on = seg(t, 9.6, 10.6);
+        const g = swg110Funnel(ctx, 620, 340, { on, t, labels: true, liquidName: t > 27.6 ? '70% 酒精' : '酒精溶液',
+          labelK: { soil: seg(t, 5, 5.8), mesh: seg(t, 6.4, 7.2), funnel: seg(t, 7.8, 8.6), lamp: seg(t, 9.6, 10.4), jar: seg(t, 11, 11.8) },
+          hl: t > 27.6 && t < 32.6 ? 'jar' : null, alpha: seg(t, .3, 1.2) });
+        // 小动物
+        SWG110_RUN.forEach(([k, uu, d0, t0], i) => {
+          const kk = segL(t, t0, t0 + 4.2);
+          const [x, y, ang] = swg110FunnelPath(g, uu, d0, kk);
+          const s = SWG110_RUN_S[k] * (kk > .78 ? .75 : 1);
+          swg110Animal(ctx, k, x, y, s, { rot: ang, t: kk > 0 && kk < 1 ? t : 0, alpha: seg(t, .6, 1.4) });
+        });
+        // 上下对比
+        if (t > 13.6) {
+          const a = seg(t, 13.6, 14.4);
+          const X = 230;
+          txt(ctx, '上层', X, g.soilTop + 6, { size: 30, bold: true, color: C.red, alpha: a });
+          txt(ctx, '亮·热·干', X, g.soilTop + 46, { size: 30, color: C.red, alpha: a });
+          txt(ctx, '下面', X, g.stemTop - 50, { size: 30, bold: true, color: C.blue, alpha: a });
+          txt(ctx, '暗·凉·湿', X, g.stemTop - 10, { size: 30, color: C.blue, alpha: a });
+          arrow(ctx, X, g.soilTop + 76, X, g.stemTop - 90, { color: C.ink, w: 5, alpha: seg(t, 22.6, 23.4) });
+        }
+        const X2 = 1330;
+        if (t > 18.4) {
+          card(ctx, X2, 180, 500, 330, { title: '土壤小动物的习性', alpha: seg(t, 18.4, 19) });
+          ['趋暗', '趋湿', '避高温'].forEach((s, i) => tag(ctx, s, X2 + 250, 300 + i * 70, { color: [C.purple, C.blue, C.red][i], size: 34, alpha: seg(t, 18.8 + i * .6, 19.4 + i * .6) }));
+        }
+        if (t > 27.6) {
+          const a = seg(t, 27.6, 28.4);
+          card(ctx, X2, 570, 500, 250, { title: '收集瓶', alpha: a });
+          lines(ctx, ['体积分数为 70% 的', '酒精溶液'], X2 + 250, 680, { size: 32, alpha: a });
+          if (t > 32.6) txt(ctx, '杀死并保存小动物', X2 + 250, 780, { size: 30, bold: true, color: C.green, alpha: seg(t, 32.6, 33.4) });
+        }
+        schematic(ctx);
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '吸虫器与观察', dur: 30,
+      caps: [
+        [0.6, 4.8, '体型很小的动物，可以用{吸虫器}采集'],
+        [5.0, 9.4, '吸气时，小动物从进虫管进入试管'],
+        [9.6, 13.8, '吸气管口包着{纱布}，防止小动物被吸走'],
+        [14.0, 18.6, '采到的小动物，用放大镜或实体镜观察'],
+        [18.8, 23.4, '借助图鉴识别，按类群分开记录'],
+        [23.6, 28.4, '认不出的也不能丢，先记下它的特征'],
+      ],
+      ev: [[5.2, 'swish', .5], [9.8, 'pop'], [14.2, 'tick'], [23.8, 'tick']],
+      draw(ctx, u, t) {
+        const A0 = 560, AY = 300;
+        const g = swg110Aspirator(ctx, A0, AY, { labels: true, hl: t > 9.6 && t < 13.8 ? 'gauze' : null, alpha: seg(t, .3, 1.2) });
+        // 地面
+        line(ctx, 120, g.inTip[1] + 26, 460, g.inTip[1] + 26, { color: C.brown, w: 4, alpha: seg(t, .3, 1.2) });
+        const bugs = [['springtail', 0, 5.2], ['mite', 40, 6.4], ['springtail', -40, 7.6]];
+        bugs.forEach(([k, dx, t0], i) => {
+          const kk = segL(t, t0, t0 + 2.4);
+          let p;
+          if (kk <= 0) p = [g.inTip[0] + dx - 10, g.inTip[1] + 10];
+          else { p = swg110AspPath(g, kk, AY + 300 - 40 - i * 4); if (kk === 1) p = [A0 - 22 + i * 18, AY + 300 - 44 - (i % 2) * 8]; }
+          swg110Animal(ctx, k, p[0], p[1], kk > 0 && kk < 1 ? 20 : 30, { t, rot: kk >= 1 ? i : 0 });
+        });
+        if (t > 5 && t < 13.8) {
+          const a = vis(t, 5, 13.8);
+          // 吸气方向
+          arrow(ctx, A0 + 120, AY - 80, A0 + 200, AY - 130, { color: C.blue, w: 5, alpha: a });
+          txt(ctx, '空气', A0 + 90, AY - 130, { size: 30, color: C.blue, bold: true, alpha: a });
+        }
+        // 右侧：放大镜 + 记录表
+        if (t > 14) {
+          const a = seg(t, 14, 14.8);
+          magnifierIcon(ctx, 1150, 300, 130, { alpha: a, inside: c2 => { rect(c2, 1000, 150, 300, 300, { fill: C.grayL, color: null }); swg110Animal(c2, 'springtail', 1150, 300, 170, { t }); } });
+          txt(ctx, '跳虫（放大）', 1150, 480, { size: 30, bold: true, alpha: a });
+        }
+        if (t > 18.8) {
+          const rows = [['类群', '个数', '备注'], ['跳虫', '12', '有弹器'], ['螨', '18', '足 4 对'], ['鼠妇', '3', '']];
+          if (t > 23.6) rows.push(['未知 1', '1', '白色细长，多足']);
+          table(ctx, 1080, 560, rows, { colW: [170, 110, 260], rowH: 56, size: 28, head: true, k: seg(t, 18.8, 20.4) * 4 / rows.length + (t > 23.6 ? seg(t, 23.6, 24.4) / rows.length : 0), hlRow: t > 23.6 ? 4 : null });
+        }
+        note(ctx, '（示意）');
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '两种统计方法', dur: 35,
+      caps: [
+        [0.6, 4.6, '本实验统计的是小动物{类群}的丰富度'],
+        [4.8, 9.0, '统计的方法，通常有两种'],
+        [9.2, 13.8, '{记名计算法}：直接数出各种群的个体数'],
+        [14.0, 18.6, '一般用于个体较大、种群数量有限的'],
+        [18.8, 23.4, '{目测估计法}：按预先确定的{多度等级}估计'],
+        [23.6, 28.6, '等级如：非常多、多、较多、较少、少、很少'],
+        [28.8, 33.8, '个体小、数量多的类群，常用目测估计'],
+      ],
+      ev: [[9.4, 'pop'], [11, 'tick'], [19, 'pop'], [24, 'tick']],
+      draw(ctx, u, t) {
+        if (t < 9.2) {
+          const a = Math.min(seg(t, .5, 1.3), 1 - seg(t, 8.6, 9.2));
+          title(ctx, '丰富度：一共有多少个类群', 960, 300, { size: 60, alpha: a, color: C.blue });
+          txt(ctx, '（不是一共有多少只）', 960, 400, { size: 36, color: C.sub, alpha: a });
+          if (t > 4.8) { const b = Math.min(seg(t, 4.8, 5.6), 1 - seg(t, 8.6, 9.2)); tag(ctx, '记名计算法', 700, 580, { color: C.green, size: 40, alpha: b }); tag(ctx, '目测估计法', 1220, 580, { color: C.purple, size: 40, alpha: b }); }
+          return;
+        }
+        // 左卡：记名计算法
+        const a1 = seg(t, 9.2, 10);
+        card(ctx, 100, 120, 820, 760, { title: '记名计算法', titleFill: C.greenL, alpha: a1 });
+        const worms = [[230, 300, .3], [420, 270, -.2], [620, 310, .1], [300, 420, -.1], [520, 430, .25]];
+        worms.forEach(([x, y, r], i) => {
+          swg110Animal(ctx, 'earthworm', x, y, 150, { rot: r, alpha: a1 });
+          const n = seg(t, 10.4 + i * .5, 10.8 + i * .5);
+          if (n > 0) { circle(ctx, x - 70, y - 30, 22, { fill: C.green, color: null, alpha: n }); txt(ctx, String(i + 1), x - 70, y - 29, { size: 28, bold: true, color: '#FFFFFF', alpha: n }); }
+        });
+        [[760, 290], [760, 420]].forEach(([x, y], i) => {
+          swg110Animal(ctx, 'centipede', x, y, 150, { alpha: a1, dir: -1 });
+          const n = seg(t, 13 + i * .5, 13.4 + i * .5);
+          if (n > 0) { circle(ctx, x + 80, y - 34, 22, { fill: C.orange, color: null, alpha: n }); txt(ctx, String(i + 1), x + 80, y - 33, { size: 28, bold: true, color: '#FFFFFF', alpha: n }); }
+        });
+        if (t > 11) table(ctx, 230, 540, [['类群', '个体数'], ['蚯蚓', '5'], ['蜈蚣', t > 13.8 ? '2' : '']], { colW: [220, 220], rowH: 60, size: 30, head: true, k: seg(t, 11, 12.2) });
+        if (t > 14) lines(ctx, ['个体较大', '数量有限'], 160, 805, { size: 30, align: 'left', alpha: seg(t, 14, 14.8), color: C.green });
+        if (t > 14) txt(ctx, '→ 一个个数清', 340, 805, { size: 30, bold: true, align: 'left', alpha: seg(t, 14, 14.8), color: C.green });
+        // 右卡：目测估计法
+        if (t > 18.8) {
+          const a2 = seg(t, 18.8, 19.6);
+          card(ctx, 1000, 120, 820, 760, { title: '目测估计法', titleFill: C.purpleL, alpha: a2 });
+          ctx.save(); ctx.globalAlpha *= a2;
+          ctx.beginPath(); ctx.ellipse(1410, 380, 300, 170, 0, 0, Math.PI * 2); ctx.fillStyle = C.grayL; ctx.fill(); ctx.strokeStyle = C.gray; ctx.lineWidth = 4; ctx.stroke();
+          const r = rng(55);
+          for (let i = 0; i < 46; i++) { let x, y; do { x = r() * 2 - 1; y = r() * 2 - 1; } while (x * x + y * y > .8); swg110Animal(ctx, i % 3 ? 'mite' : 'springtail', 1410 + x * 270, 380 + y * 145, 30, { rot: r() * 6.28 }); }
+          ctx.restore();
+          const gr = ['非常多', '多', '较多', '较少', '少', '很少'];
+          const ka = seg(t, 23.6, 25.6);
+          gr.forEach((s, i) => {
+            const b = clamp(ka * 6 - i); if (b <= 0) return;
+            const x = 1040 + i * 125;
+            rect(ctx, x, 620, 115, 70, { fill: i === 1 && t > 28.8 ? C.purpleL : '#FFFFFF', color: C.purple, w: 3, r: 10, alpha: b });
+            txt(ctx, s, x + 57, 656, { size: 28, bold: true, color: C.purple, alpha: b });
+          });
+          if (t > 28.8) {
+            const b = seg(t, 28.8, 29.6);
+            arrow(ctx, 1222, 760, 1222, 700, { color: C.purple, w: 5, alpha: b });
+            txt(ctx, '估计：这一盘的螨「多」', 1420, 800, { size: 30, bold: true, color: C.purple, alpha: b });
+          }
+        }
+        note(ctx, '（示意）');
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '两地比较', dur: 50,
+      caps: [
+        [0.6, 5.0, '林下和草坪，各取 {3} 个土样来比较'],
+        [5.2, 9.6, '下面是计算机{随机模拟}取样的一次结果'],
+        [9.8, 14.4, '林下：大的类群记个数，小的估等级'],
+        [14.6, 19.2, `林下这次共找到 {${SWG110_SIM.rA}} 个类群`],
+        [19.4, 24.0, `草坪同样统计，共 {${SWG110_SIM.rB}} 个类群`],
+        [24.2, 29.0, '林下落叶多，食物和隐蔽处多，丰富度较高'],
+        [29.2, 34.0, `注意：林下单看第 1 个样，只有 ${SWG110_SIM.perA[0]} 个类群`],
+        [34.2, 38.8, `3 个样合起来，才找到 ${SWG110_SIM.rA} 个`],
+        [39.0, 43.8, `${SWG110_TAXA[SWG110_KEYS[SWG110_MISS]].name}这次一只也没采到`],
+        [44.0, 49.0, '样本越多，结果越接近真实情况'],
+      ],
+      ev: [[1, 'pop'], [10, 'tick'], [14.8, 'ding'], [19.6, 'ding'], [29.4, 'tick'], [39.2, 'tick']],
+      draw(ctx, u, t) {
+        const S = SWG110_SIM;
+        // 左：两处地面
+        const L0 = 90, LW = 640;
+        [['A', 300], ['B', 650]].forEach(([k, y], si) => {
+          const a = seg(t, .6 + si * .6, 1.4 + si * .6);
+          txt(ctx, SWG110_SITE_NAME[k], L0 + (k === 'A' ? 170 : 0), y - (k === 'A' ? 150 : 90), { size: 34, bold: true, align: 'left', color: k === 'A' ? C.green : C.blue, alpha: a });
+          swg110Site(ctx, L0, y, LW, k, { t, alpha: a });
+          const per = k === 'A' ? S.perA : S.perB, tR = k === 'A' ? 9.8 : 19.4;
+          [0, 1, 2].forEach(i => {
+            const hx = L0 + 140 + i * 190;
+            rect(ctx, hx - 32, y, 64, 80, { fill: '#FFFFFF', color: C.brown, w: 3, alpha: a });
+            txt(ctx, '样 ' + (i + 1), hx, y + 40, { size: 28, bold: true, color: C.brown, alpha: a });
+            if (t > tR) {
+              const b = seg(t, tR + i * .4, tR + .6 + i * .4);
+              const hl = k === 'A' && i === 0 && t > 29.2 && t < 34.2;
+              label(ctx, per[i] + ' 类', hx, y + 140, { size: 30, bold: true, color: hl ? C.orange : C.ink, border: hl ? C.orange : null, alpha: b });
+            }
+          });
+        });
+        // 右：统计表
+        const X = 820, Y = 120;
+        const rows = [['类群', '统计方法', '林下', '草坪']];
+        SWG110_KEYS.forEach((k, i) => {
+          const tx = SWG110_TAXA[k];
+          rows.push([tx.name, tx.method === 'count' ? '记名计算' : '目测估计', t > 9.8 + i * .4 ? SWG110_CELL(S.tA, i) : '', t > 19.4 + i * .4 ? SWG110_CELL(S.tB, i) : '']);
+        });
+        rows.push(['类群数', '', t > 14.6 ? String(S.rA) : '', t > 19.4 + 4.2 ? String(S.rB) : '']);
+        const tk = seg(t, 5.2, 7.2);
+        if (tk > 0) table(ctx, X, Y, rows, { colW: [230, 210, 190, 190], rowH: 58, size: 30, head: true, k: tk, hlRow: t > 14.6 ? rows.length - 1 : null });
+        if (t > 14.6 && t < 19.4) hlBox(ctx, X + 440, Y + 58 * 11, 190, 58, { color: C.green, w: 5 });
+        if (t > 39 && t < 44) hlBox(ctx, X, Y + 58 * (SWG110_MISS + 1), 630, 58, { color: C.orange, w: 5 });
+        if (t > 24.2 && t < 29.2) {
+          const a = vis(t, 24.2, 29.2);
+          label(ctx, `林下 ${S.rA} 类 > 草坪 ${S.rB} 类`, X + 410, Y + 58 * 12 + 60, { size: 34, bold: true, color: C.green, border: C.green, alpha: a });
+        }
+        if (t > 44) label(ctx, '多取样，结论更可靠', X + 410, Y + 58 * 12 + 60, { size: 34, bold: true, color: C.blue, border: C.blue, alpha: seg(t, 44, 44.8) });
+        note(ctx, '（随机模拟，示意）');
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 32,
+      caps: [
+        [0.6, 4.8, '错误一：把个体总数当成丰富度'],
+        [5.0, 9.6, '甲处 60 只，全是跳虫：只有 {1} 个类群'],
+        [9.8, 14.4, '乙处只有 12 只，却分属 {5} 个类群'],
+        [14.6, 18.8, '比的是{类群数}，乙处的丰富度更高'],
+        [19.0, 23.4, '错误二：诱虫器放了土样，却不开电灯'],
+        [23.6, 27.8, '没有光和热，小动物不会往下钻'],
+        [28.0, 31.4, '收集瓶里几乎什么也采不到'],
+      ],
+      ev: [[0.8, 'pop'], [5.2, 'tick'], [10, 'tick'], [14.8, 'ding'], [19.2, 'pop'], [28.2, 'thud', .5]],
+      draw(ctx, u, t) {
+        if (t < 19) {
+          const al = 1 - seg(t, 18.4, 19);
+          ctx.save(); ctx.globalAlpha *= al;
+          tag(ctx, '错误一', 160, 130, { color: C.red, size: 32 });
+          const dish = (cx, a) => { ctx.beginPath(); ctx.ellipse(cx, 450, 330, 230, 0, 0, Math.PI * 2); ctx.fillStyle = C.grayL; ctx.fill(); ctx.strokeStyle = C.gray; ctx.lineWidth = 4; ctx.stroke(); };
+          const a1 = seg(t, 5, 5.8), a2 = seg(t, 9.8, 10.6);
+          if (a1 > 0) {
+            ctx.save(); ctx.globalAlpha *= a1; dish(520);
+            SWG110_DISH.a.forEach(([x, y, r]) => swg110Animal(ctx, 'springtail', 520 + x * 300, 450 + y * 205, 36, { rot: r }));
+            txt(ctx, '甲：60 只，1 个类群', 520, 740, { size: 36, bold: true });
+            ctx.restore();
+          }
+          if (a2 > 0) {
+            ctx.save(); ctx.globalAlpha *= a2; dish(1400);
+            SWG110_DISH.b.forEach(([k, x, y, r]) => swg110Animal(ctx, k, 1400 + x * 300, 450 + y * 205, k === 'earthworm' ? 110 : k === 'centipede' ? 100 : 56, { rot: r }));
+            txt(ctx, '乙：12 只，5 个类群', 1400, 740, { size: 36, bold: true });
+            ctx.restore();
+          }
+          if (t > 14.6) {
+            const b = seg(t, 14.6, 15.4);
+            tag(ctx, '丰富度：乙 > 甲', 960, 840, { color: C.green, size: 38, alpha: b });
+            hlBox(ctx, 1060, 210, 680, 580, { color: C.green, w: 5, alpha: b });
+          }
+          if (t > 0.6 && t < 5) txt(ctx, '只数多 ≠ 类群多', 960, 450, { size: 56, bold: true, color: C.red, alpha: vis(t, .6, 5) });
+          ctx.restore();
+          return;
+        }
+        const a = seg(t, 19, 19.8);
+        tag(ctx, '错误二', 160, 130, { color: C.red, size: 32, alpha: a });
+        const cmp = (x, on, k, name, ok) => {
+          const g = swg110Funnel(ctx, x, 280, { w: 260, ch: 190, stem: 70, meshD: 70, lampGap: 100, jw: 160, jh: 140, on, t, alpha: a });
+          [['springtail', -.5, .3], ['mite', .4, .2], ['woodlouse', 0, .6], ['ant', .6, .7]].forEach(([kk, uu, d0], i) => {
+            const kp = on ? clamp(k * 1.4 - i * .12) : 0;
+            const p = swg110FunnelPath(g, uu, d0, kp);
+            swg110Animal(ctx, kk, p[0], p[1], 34, { rot: p[2], alpha: a, t: kp > 0 && kp < 1 ? t : 0 });
+          });
+          txt(ctx, name, x, 790, { size: 34, bold: true, alpha: a });
+          if (t > 28) { const b = seg(t, 28, 28.8); if (ok) checkMark(ctx, x + 170, g.liquidY + 30, 46, { k: b }); else crossMark(ctx, x + 170, g.liquidY + 30, 46, { alpha: b }); }
+        };
+        cmp(560, 0, 0, '不开灯', false);
+        cmp(1300, 1, segL(t, 23.6, 28), '开灯', true);
+        note(ctx, '（示意）');
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 20,
+      caps: [
+        [0.6, 4.6, '土壤小动物：用{取样器取样}的方法调查'],
+        [4.8, 9.0, '诱虫器利用{趋暗、趋湿、避高温}的习性'],
+        [9.2, 13.4, '小个体用吸虫器，纱布防止把它们吸走'],
+        [13.6, 18.6, '统计：{记名计算法}和{目测估计法}'],
+      ],
+      ev: [[0.8, 'chime']],
+      draw(ctx, u, t) {
+        title(ctx, '研究土壤中小动物类群的丰富度', 960, 170, { size: 56, alpha: seg(t, .3, 1.1), color: C.blue });
+        const items = [['取样器取样法（多取样、可比较不同地点）', C.green, .6], ['诱虫器：趋暗、趋湿、避高温', C.orange, 4.8], ['吸虫器：小个体，纱布挡住', C.purple, 9.2], ['记名计算法 / 目测估计法', C.blue, 13.6]];
+        items.forEach(([s, col, t0], i) => {
+          const a = seg(t, t0, t0 + .8); if (a <= 0) return;
+          const y = 340 + i * 120;
+          circle(ctx, 420, y, 28, { fill: col, color: null, alpha: a });
+          txt(ctx, String(i + 1), 420, y + 1, { size: 30, bold: true, color: '#FFFFFF', alpha: a });
+          txt(ctx, s, 475, y, { size: 42, bold: true, align: 'left', alpha: a });
+        });
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: '土样取样模拟', hint: '选地点、改取样数，点「重新取样」看丰富度怎样随取样数变化（随机模拟，参数为示意）',
+    controls: [
+      { key: 'site', label: '看哪一处', type: 'select', options: [['A', '林下落叶层'], ['B', '草坪'], ['C', '踩实的路边']], value: 'A' },
+      { key: 'n', label: '取样数', min: 1, max: 10, step: 1, value: 3, fmt: v => String(Math.round(v)) },
+    ],
+    buttons: [{ label: '重新取样', action(P, S) { S.seed += 1; S.data = null; return S; } }],
+    init(P) { return { seed: 110, data: null }; },
+    draw(ctx, P, S) {
+      if (!S.data) {
+        const d = {};
+        ['A', 'B', 'C'].forEach((k, i) => { d[k] = swg110Samples(rng(S.seed * 31 + i * 7), SWG110_LAM[k], 10); });
+        S.data = d;
+      }
+      const n = Math.round(P.n), site = String(P.site);
+      const tot = swg110Sum(S.data[site], n);
+      // 左：统计表
+      const rows = [['类群', '方法', SWG110_SITE_NAME[site]]];
+      SWG110_KEYS.forEach((k, i) => rows.push([SWG110_TAXA[k].name, SWG110_TAXA[k].method === 'count' ? '记名' : '目测', SWG110_TAXA[k].method === 'count' ? String(tot[i]) : (tot[i] ? swg110Grade(Math.max(1, Math.round(tot[i] * 3 / n))) : '无')]));
+      rows.push(['类群数', '', String(swg110Rich(tot))]);
+      table(ctx, 90, 110, rows, { colW: [220, 130, 260], rowH: 58, size: 30, head: true, hlRow: rows.length - 1 });
+      // 右：丰富度随取样数（三处）
+      const ax = axes({ x: 860, y: 150, w: 900, h: 560, xr: [0, 10], yr: [0, 10], xstep: 1, ystep: 2, grid: true, xlabel: '取样数', ylabel: '类群数' });
+      ax.draw(ctx);
+      const cols = { A: C.green, B: C.blue, C: C.brown }, dash = { A: [], B: [16, 10], C: [4, 8] };
+      ['A', 'B', 'C'].forEach(k => {
+        const pts = []; for (let m = 1; m <= n; m++) pts.push(ax.P([m, swg110Rich(swg110Sum(S.data[k], m))]));
+        poly(ctx, pts, { color: cols[k], w: k === site ? 6 : 4, dash: dash[k] });
+        pts.forEach(p => circle(ctx, p[0], p[1], k === site ? 9 : 6, { fill: cols[k], color: null }));
+      });
+      ['A', 'B', 'C'].forEach((k, i) => {
+        const y = 790 + i * 0; const x = 880 + i * 300;
+        line(ctx, x, 800, x + 60, 800, { color: cols[k], w: 5, dash: dash[k] });
+        txt(ctx, SWG110_SITE_NAME[k], x + 72, 801, { size: 28, align: 'left', bold: k === site, color: C.ink });
+      });
+      readout(ctx, '种子', String(S.seed), 1600, 860, { size: 28 });
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

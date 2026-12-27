@@ -1,0 +1,734 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>酵母菌的纯培养 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG065 酵母菌的纯培养（探究·实践）：配制培养基、灭菌、倒平板、接种、培养观察（高中生物学 · 选择性必修3）
+ * 与 SWG044《微生物的纯培养》衔接：那一集讲培养基成分、消毒与灭菌、平板划线法的原理；本集把整个实验串起来，
+ * 重点是「倒平板」的操作与理由、未接种平板的对照作用、结果观察。平板划线只回顾一句（详见 SWG044）。
+ * 只讲教材原理层面：不给培养基配方用量、灭菌温度时间等参数；温度只出现教材里的「50 ℃左右」（倒平板）和「约 28 ℃」（酿酒酵母最适生长温度）。
+ * 划线结果用 90-SWG044 的 pcuStreakSim（示意模型，pA:1 = 只有酵母菌一种）。杂菌菌落用 90-SWC024 的 mbcPlateSim（示意）。 */
+
+/* ---------------- 预计算 ---------------- */
+const YPC65_SIM = pcuStreakSim({ n: 4, seed: 11, pA: 1 });                 // 接种的平板：只有酵母菌
+const YPC65_SINGLE = YPC65_SIM.singles.reduce((a, b) => a + b, 0);
+const YPC65_PICK = YPC65_SIM.cols.find(c => c.zone === 4 && c.single) || YPC65_SIM.cols.find(c => c.single);
+// 杂菌菌落（示意）：培养基被污染时，接种和未接种的平板上都会长出
+const YPC65_CONTAM = mbcPlateSim(6501, [
+  { tag: 'c', n: 6, type: 'bact', d0: [.6, 1.1], rough: .6 },
+  { tag: 'c', n: 2, type: 'mold', d0: [.8, 1.2] },
+], { rF: [.1, .13], rB: [.03, .045] });
+const YPC65_CONTAM2 = mbcPlateSim(6502, [
+  { tag: 'c', n: 5, type: 'bact', d0: [.6, 1.1], rough: .6 },
+  { tag: 'c', n: 1, type: 'mold', d0: [.8, 1.2] },
+], { rF: [.1, .13], rB: [.03, .045] });
+
+/* 第 4 段：倒平板的场景布局 */
+const YPC65_TABLE = 800, YPC65_LAMP = 640, YPC65_DISH = 1000, YPC65_FX = 1450;
+const YPC65_FH = 260, YPC65_FW = 220;
+// 锥形瓶瓶口的位置与倾角关键帧：[t, x, y, ang]
+const YPC65_FK = [
+  [0, YPC65_FX, YPC65_TABLE - YPC65_FH, 0], [16.6, YPC65_FX, YPC65_TABLE - YPC65_FH, 0],
+  [18.6, 1250, 520, 40], [20.0, 760, 610, 62], [21.2, 610, 612, 62], [22.2, 700, 612, 62],
+  [24.4, 1210, 600, 70], [28.8, 1210, 600, 70], [29.8, 1168, 692, 112], [32.0, 1168, 692, 112],
+  [33.2, YPC65_FX, YPC65_TABLE - YPC65_FH, 0],
+];
+function ypc65Flask(t) {
+  let i = 0; while (i < YPC65_FK.length - 2 && t >= YPC65_FK[i + 1][0]) i++;
+  const a = YPC65_FK[i], b = YPC65_FK[i + 1], k = easeIO(clamp((t - a[0]) / (b[0] - a[0])));
+  return { x: lerp(a[1], b[1], k), y: lerp(a[2], b[2], k), ang: lerp(a[3], b[3], k) };
+}
+// 锥形瓶里培养基的液面（屏幕 y）：直立时按体积定高度；倾倒时液面在瓶口附近（示意）
+function ypc65Surf(F, pour) {
+  const a = -deg(F.ang), s = Math.sin(a), c = Math.cos(a), h = YPC65_FH, hw = YPC65_FW / 2;
+  // 瓶底两角的屏幕 y，取较低者
+  const by = (u) => F.y + c * h + Math.sin(a) * u;
+  const low = Math.max(by(-hw), by(hw));
+  const still = low - 78 * (1 - pour * .5);
+  if (F.ang < 90) return Math.max(still, F.y + 30);
+  return F.y - 10;
+}
+
+/* 小工具 */
+function ypc65Cross(ctx, x, y, s, o = {}) {
+  line(ctx, x - s, y - s, x + s, y + s, { color: o.color || C.red, w: o.w || 6, alpha: o.alpha });
+  line(ctx, x - s, y + s, x + s, y - s, { color: o.color || C.red, w: o.w || 6, alpha: o.alpha });
+}
+function ypc65Check(ctx, x, y, s, o = {}) { poly(ctx, [[x - s, y], [x - s * .3, y + s * .7], [x + s, y - s * .8]], { color: o.color || C.green, w: o.w || 6, alpha: o.alpha }); }
+// 俯视平板上叠加杂菌菌落（day 天后，示意）
+function ypc65Contam(ctx, x, y, R, cols, day, o = {}) {
+  const inner = R - 12;
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  ctx.beginPath(); ctx.arc(x, y, inner - 2, 0, 6.283); ctx.clip();
+  cols.forEach(c => mbcColony(ctx, x + c.x * inner, y + c.y * inner, mbcColonyR(c, day) * inner, c.kind, { color: c.type === 'mold' ? C.green : C.purple, seed: c.seed }));
+  ctx.restore();
+}
+// 热气（示意）：几条向上的波浪线
+function ypc65Heat(ctx, x, y, o = {}) {
+  const n = o.n || 3, hh = o.h || 70, t = o.t || 0;
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  for (let i = 0; i < n; i++) {
+    const x0 = x + (i - (n - 1) / 2) * 30, pts = [];
+    for (let j = 0; j <= 16; j++) { const q = j / 16; pts.push([x0 + Math.sin(q * 9 + t * 4 + i) * 7, y - q * hh]); }
+    poly(ctx, pts, { color: o.color || C.red, w: 4 });
+  }
+  ctx.restore();
+}
+// 干热灭菌箱（简笔，示意）
+function ypc65Oven(ctx, x, y, o = {}) {
+  const w = o.w || 300, h = o.h || 300, x0 = x - w / 2, y0 = y - h;
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  rect(ctx, x0, y0, w, h, { fill: C.grayL, color: C.ink, w: 5, r: 14 });
+  rect(ctx, x0 + 26, y0 + 26, w - 52, h - 52, { fill: '#FFFFFF', color: C.ink, w: 4, r: 8 });
+  // 一摞培养皿
+  for (let i = 0; i < 4; i++) {
+    const yy = y - 46 - i * 30;
+    rect(ctx, x - 70, yy - 22, 140, 22, { fill: '#FFFFFF', color: C.gray, w: 3, r: 4 });
+  }
+  line(ctx, x0 + 40, y - 40, x0 + w - 40, y - 40, { color: C.gray, w: 3 });
+  ctx.restore();
+}
+
+/* 沙盒：模拟缓存 */
+let YPC65_SB_KEY = '', YPC65_SB = null;
+function ypc65SbState(P, seed) {
+  const key = [P.temp, P.flame, P.mouth, P.sterile, P.invert, seed].join('|');
+  if (key === YPC65_SB_KEY) return YPC65_SB;
+  YPC65_SB_KEY = key;
+  // 杂菌落入的期望个数（示意模型，每个平板）：没灭菌 6；不在火焰旁 2；瓶口没过火焰 1.5；没倒置 2（培养基太烫时水珠多，记 4）
+  let lam = 0;
+  if (!P.sterile) lam += 6;
+  if (!P.flame) lam += 2;
+  if (!P.mouth) lam += 1.5;
+  if (!P.invert) lam += P.temp === 'hot' ? 4 : 2;
+  const r = rng(6590 + seed * 7);
+  const n1 = lam > 0 ? mbcPoisson(r, lam) : 0, n2 = lam > 0 ? mbcPoisson(r, lam) : 0;
+  const mk = (n, sd) => {
+    if (n <= 0) return [];
+    const nm = Math.round(n * .25), nb = n - nm, g = [];
+    if (nb > 0) g.push({ tag: 'c', n: nb, type: 'bact', d0: [.6, 1.1], rough: .6 });
+    if (nm > 0) g.push({ tag: 'c', n: nm, type: 'mold', d0: [.8, 1.2] });
+    return mbcPlateSim(sd, g, { rF: [.09, .12], rB: [.03, .045] });
+  };
+  YPC65_SB = {
+    lam, sim: pcuStreakSim({ n: 4, seed: 30 + seed, pA: 1 }),
+    c1: mk(n1, 6600 + seed), c2: mk(n2, 6700 + seed),
+  };
+  return YPC65_SB;
+}
+
+const EPISODE = {
+  id: 'SWG065', title: '酵母菌的纯培养', subtitle: '配制培养基、灭菌、倒平板、接种与培养观察',
+  subject: '生物学', stage: '高中', grade: '高二·选择性必修3', outline: 'SWG-E28',
+  std: '《普通高中生物学课程标准（2017 年版 2025 年修订）》选择性必修 3 概念 3 发酵工程 · 3.1：获得纯净的微生物培养物是发酵工程的基础——阐明在发酵工程中灭菌和无菌操作的重要性；概述平板划线法是实验室中进行微生物分离和纯化的常用方法；教学提示中的探究·实践活动「酵母菌的纯培养」（按通行表述摘要，修订版原文措辞待核）',
+  music: { seed: 65 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '从原理到动手', dur: 22,
+      caps: [
+        [0.6, 4.6, '上一集讲了纯培养的原理和平板划线法'],
+        [4.8, 9.0, '这一集动手：得到一皿{酵母菌}纯培养物'],
+        [9.2, 13.4, '整个实验分五步，一步一步来'],
+        [13.6, 18.2, '配制培养基 → 灭菌 → 倒平板 → 接种 → 培养'],
+        [18.4, 21.6, '最后观察结果，挑出单菌落'],
+      ],
+      ev: [[1.0, 'pop'], [5.0, 'ding', .6], [9.4, 'whoosh', .4], [13.8, 'tick'], [18.6, 'chime', .6]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        // 开头：一个出芽的酵母菌 + 纯培养物平板
+        const a0 = seg(t, .3, 1.2) * (1 - seg(t, 8.6, 9.4));
+        if (a0 > 0) {
+          ctx.save(); ctx.globalAlpha *= a0;
+          pcuMicrobe(ctx, 560, 440, { kind: 'yeast', bud: true, s: 4 });
+          txt(ctx, '酵母菌（出芽，示意）', 560, 640, { size: 32, bold: true, color: C.blue });
+          ctx.restore();
+          const a1 = seg(t, 4.8, 5.8) * a0;
+          if (a1 > 0) {
+            arrow(ctx, 760, 440, 960, 440, { color: C.ink, w: 5, alpha: a1 });
+            pcuStreakPlate(ctx, 1300, 440, 250, YPC65_SIM, { day: 2.2, traceAlpha: .3, alpha: a1 });
+            txt(ctx, '酵母菌的纯培养物', 1300, 740, { size: 32, bold: true, color: C.green, alpha: a1 });
+          }
+        }
+        if (t > 9.2) {
+          const X = [220, 590, 960, 1330, 1700], names = ['配制培养基', '灭菌', '倒平板', '接种', '培养'];
+          const yI = 480, yT = 590;
+          X.forEach((x, i) => {
+            const a = stagger(t, 9.4, i, .5, .5); if (a <= 0) return;
+            ctx.save(); ctx.globalAlpha *= a;
+            if (i === 0) { ypcPourFlask(ctx, x, yI - 200, { w: 170, h: 200, surf: yI - 70, plug: true }); }
+            else if (i === 1) mbcAutoclave(ctx, x, yI, { w: 180, h: 170, on: .6, t, label: '' });
+            else if (i === 2) {
+              mbcDishSide(ctx, x - 40, yI, { w: 220, h: 50, medium: .45, lift: .5, liftDx: -30 });
+              ypcPourFlask(ctx, x + 50, yI - 70, { w: 110, h: 130, ang: 112, surf: yI - 76 });
+              ypcStream(ctx, [x + 50, yI - 70], [x + 40, yI - 26], { w: 9, sag: 6 });
+            }
+            else if (i === 3) pcuStreakPlate(ctx, x, yI - 110, 110, YPC65_SIM, { trace: 4, nums: false });
+            else mbcIncubator(ctx, x, yI, { w: 230, h: 260, temp: '恒温', unit: '', dishes: [2, 1] });
+            const col = i === 2 ? C.orange : C.green, fl = i === 2 ? C.orangeL : C.greenL;
+            tag(ctx, `${i + 1} ${names[i]}`, x, yT, { size: 32, color: col, fill: fl });
+            ctx.restore();
+            if (i < 4) arrow(ctx, x + 130, yT, X[i + 1] - 130 + (i === 0 ? 40 : 0), yT, { color: C.gray, w: 4, alpha: stagger(t, 9.6, i, .5, .5) });
+          });
+          if (t > 13.6) {
+            const a = seg(t, 13.6, 14.4);
+            hlBox(ctx, 960 - 150, 250, 300, 400, { color: C.orange, w: 5, alpha: a });
+            txt(ctx, '本集重点', 960, 214, { size: 32, bold: true, color: C.orange, alpha: a });
+            txt(ctx, '（上一集详讲）', 1330, 650, { size: 28, color: C.sub, alpha: a });
+          }
+          if (t > 18.4) {
+            const a = seg(t, 18.4, 19.2);
+            arrow(ctx, 1700, 640, 1700, 730, { color: C.gray, w: 4, alpha: a });
+            tag(ctx, '观察结果 → 挑取单菌落 → 纯培养物', 1240, 790, { size: 32, color: C.blue, fill: C.blueL, alpha: a });
+          }
+        }
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '1 配制培养基', dur: 30,
+      caps: [
+        [0.6, 4.8, '培养酵母菌，常用{马铃薯琼脂培养基}'],
+        [5.0, 9.6, '马铃薯浸出液：提供碳源、氮源、无机盐等'],
+        [9.8, 14.0, '葡萄糖：主要提供{碳源}，也是能源'],
+        [14.2, 18.6, '{琼脂}：凝固剂，使培养基成为固体'],
+        [18.8, 23.2, '只有在固体表面，才能长出分开的菌落'],
+        [23.4, 28.6, '配好后装进锥形瓶，用棉塞封好瓶口'],
+      ],
+      ev: [[1.0, 'pop'], [5.2, 'tick'], [10.0, 'tick'], [14.4, 'tick'], [18.8, 'ding', .5], [23.6, 'bubble', .5]],
+      draw(ctx, u, t) {
+        note(ctx, '（示意，不写用量）');
+        const items = [
+          { t0: 5.0, name: '马铃薯浸出液', sub: ['碳源、氮源、', '无机盐等'], col: C.brown, fl: C.brownL },
+          { t0: 9.8, name: '葡萄糖', sub: ['碳源', '（也是能源）'], col: C.blue, fl: C.blueL },
+          { t0: 14.2, name: '琼脂', sub: ['凝固剂'], col: C.gold, fl: C.goldL },
+          { t0: 14.2, name: '水', sub: ['溶解各成分'], col: C.teal, fl: C.tealL },
+        ];
+        const a0 = seg(t, .4, 1.2);
+        txt(ctx, '马铃薯琼脂培养基', 600, 150, { size: 44, bold: true, color: C.ink, alpha: a0 });
+        items.forEach((it, i) => {
+          const a = seg(t, it.t0 + (i === 3 ? .6 : 0), it.t0 + .8 + (i === 3 ? .6 : 0)); if (a <= 0) return;
+          const x = 120 + (i % 2) * 500, y = 230 + Math.floor(i / 2) * 260;
+          ctx.save(); ctx.globalAlpha *= a;
+          rect(ctx, x, y, 460, 220, { fill: it.fl, color: it.col, w: 4, r: 18 });
+          // 小图标
+          const ix = x + 80, iy = y + 110;
+          if (i === 0) {
+            ctx.beginPath(); ctx.ellipse(ix, iy, 52, 38, -.3, 0, 6.283); ctx.fillStyle = C.brownL; ctx.fill(); ctx.strokeStyle = C.brown; ctx.lineWidth = 4; ctx.stroke();
+            [[-18, -8], [14, 10], [20, -16]].forEach(([dx, dy]) => dot(ctx, ix + dx, iy + dy, 4, { color: C.brown }));
+          } else if (i === 1) {
+            for (let k = 0; k < 6; k++) { const px = ix - 36 + (k % 3) * 34, py = iy - 4 + Math.floor(k / 3) * 30 - (k % 2) * 8; rect(ctx, px - 11, py - 11, 22, 22, { fill: '#FFFFFF', color: C.blue, w: 3, r: 4 }); }
+          } else if (i === 2) {
+            for (let k = 0; k < 3; k++) rect(ctx, ix - 44 + k * 32, iy - 46, 22, 92, { fill: '#FFFFFF', color: C.gold, w: 3, r: 6 });
+          } else {
+            ctx.beginPath(); ctx.moveTo(ix, iy - 50); ctx.quadraticCurveTo(ix + 40, iy, ix + 30, iy + 22); ctx.arc(ix, iy + 22, 30, 0, Math.PI); ctx.quadraticCurveTo(ix - 40, iy, ix, iy - 50);
+            ctx.fillStyle = C.tealL; ctx.fill(); ctx.strokeStyle = C.teal; ctx.lineWidth = 4; ctx.stroke();
+          }
+          txt(ctx, it.name, x + 170, y + 62, { size: 34, bold: true, color: it.col, align: 'left' });
+          lines(ctx, it.sub, x + 170, y + 120, { size: 30, color: C.ink, lh: 42, align: 'left' });
+          ctx.restore();
+        });
+        // 液体 → 固体
+        if (t > 18.8) {
+          const a = seg(t, 18.8, 19.6);
+          ctx.save(); ctx.globalAlpha *= a;
+          mbcDishSide(ctx, 300, 860, { w: 260, h: 56, medium: .5, liquid: true, t, lid: false });
+          txt(ctx, '液体', 300, 760, { size: 30, color: C.sub });
+          arrow(ctx, 470, 830, 600, 830, { color: C.gold, w: 5 });
+          txt(ctx, '加琼脂', 535, 790, { size: 28, color: C.gold, bold: true });
+          mbcDishSide(ctx, 770, 860, { w: 260, h: 56, medium: .5, lid: false });
+          txt(ctx, '固体', 770, 760, { size: 30, bold: true, color: C.ink });
+          ctx.restore();
+        }
+        // 锥形瓶
+        const af = seg(t, 23.4, 24.4);
+        if (af > 0) {
+          const plugK = seg(t, 25.4, 26.6);
+          ctx.save(); ctx.globalAlpha *= af;
+          const F = ypcPourFlask(ctx, 1500, 860 - 380, { w: 320, h: 380, surf: 860 - 140 });
+          if (plugK > 0) ypcCotton(ctx, 1500, lerp(330, 860 - 380 + 26, plugK), { w: 110, h: 80 });
+          txt(ctx, '马铃薯琼脂培养基', 1500, 760, { size: 30, bold: true, color: C.gold });
+          label(ctx, '棉塞', 1640, 420, { size: 30, bold: true, color: C.gray, alpha: plugK });
+          txt(ctx, '（加热溶化后呈液体）', 1500, 900, { size: 28, color: C.sub });
+          ctx.restore();
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '2 灭菌', dur: 24,
+      caps: [
+        [0.6, 4.6, '第二步：{灭菌}，杀死所有微生物'],
+        [4.8, 9.4, '培养基：{湿热灭菌}，用高压蒸汽灭菌锅'],
+        [9.6, 13.8, '培养皿等玻璃器皿：可用{干热灭菌}'],
+        [14.0, 18.2, '接种环：在酒精灯火焰上{灼烧灭菌}'],
+        [18.4, 23.2, '灭菌后的培养基，先让它冷却一些'],
+      ],
+      ev: [[1.0, 'pop'], [5.0, 'whoosh', .4], [9.8, 'tick'], [14.2, 'zap', .5], [18.6, 'ding', .5]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const a1 = seg(t, 4.8, 5.6), a2 = seg(t, 9.6, 10.4), a3 = seg(t, 14.0, 14.8);
+        title(ctx, '灭菌：杀死物体内外所有微生物（含芽孢和孢子）', 960, 130, { size: 40, alpha: seg(t, .6, 1.4) });
+        // 培养基：高压蒸汽灭菌锅
+        mbcAutoclave(ctx, 380, 720, { w: 300, h: 300, on: 1, t, label: '灭菌锅', alpha: a1 });
+        txt(ctx, '培养基', 380, 260, { size: 34, bold: true, alpha: a1 });
+        tag(ctx, '湿热灭菌', 380, 800, { size: 32, color: C.red, fill: C.redL, alpha: a1 });
+        // 培养皿：干热灭菌
+        ypc65Oven(ctx, 960, 720, { w: 300, h: 330, alpha: a2 });
+        txt(ctx, '培养皿等玻璃器皿', 960, 260, { size: 34, bold: true, alpha: a2 });
+        tag(ctx, '干热灭菌', 960, 800, { size: 32, color: C.red, fill: C.redL, alpha: a2 });
+        // 接种环：灼烧灭菌
+        if (a3 > 0) {
+          const lp = alcoholLamp(ctx, 1540, 720, { t, w: 150, flame: 110, alpha: a3 });
+          pcuLoop(ctx, lp.outer[0], lp.outer[1], { heat: seg(t, 14.6, 16.4), alpha: a3 });
+          txt(ctx, '接种环', 1540, 260, { size: 34, bold: true, alpha: a3 });
+          tag(ctx, '灼烧灭菌', 1540, 800, { size: 32, color: C.red, fill: C.redL, alpha: a3 });
+        }
+        if (t > 18.4) {
+          const a = seg(t, 18.4, 19.2);
+          hlBox(ctx, 210, 300, 340, 540, { color: C.blue, w: 5, alpha: a });
+          label(ctx, '取出，冷却一些 → 倒平板', 380, 880, { size: 30, bold: true, color: C.blue, alpha: a });
+        }
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '3 倒平板', dur: 62,
+      caps: [
+        [0.6, 4.8, '第三步：{倒平板}，把培养基倒进培养皿'],
+        [5.0, 9.6, '等培养基冷却到 {50 ℃左右} 再倒'],
+        [9.8, 14.4, '在酒精灯{火焰旁}操作，防止杂菌落入'],
+        [14.6, 18.6, '拔出锥形瓶的棉塞'],
+        [18.8, 23.6, '瓶口迅速通过火焰，杀死瓶口的微生物'],
+        [23.8, 28.6, '皿盖打开一条稍大于瓶口的缝'],
+        [28.8, 33.0, '倒入培养基，立即盖上皿盖'],
+        [33.2, 37.6, '静置，等培养基冷却{凝固}'],
+        [37.8, 42.4, '凝固后，把平板{倒过来}放置'],
+        [42.6, 46.6, '为什么要冷却到 50 ℃左右再倒？'],
+        [46.8, 51.4, '太烫会烫手；太凉，培养基已开始凝固'],
+        [51.6, 56.2, '倒置：防止皿盖上的水珠落入培养基'],
+        [56.4, 61.2, '水珠可能带着杂菌，造成污染'],
+      ],
+      ev: [[1.0, 'pop'], [10.0, 'tick'], [15.0, 'pop', .5], [19.6, 'zap', .4], [24.2, 'swish', .4], [29.6, 'bubble', .6], [38.4, 'whoosh', .5], [42.8, 'ding', .5], [52.0, 'ding', .5]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const A = 1 - seg(t, 42.2, 42.8);
+        if (A > 0) {
+          ctx.save(); ctx.globalAlpha *= A * seg(t, .3, 1.2);
+          line(ctx, 200, YPC65_TABLE, 1760, YPC65_TABLE, { color: C.gray, w: 3 });
+          const lp = alcoholLamp(ctx, YPC65_LAMP, YPC65_TABLE, { t, w: 150, flame: 110 });
+          // 火焰旁无菌区
+          if (t > 9.8) {
+            const a = seg(t, 9.8, 10.6);
+            circle(ctx, lp.wick[0] + 120, lp.wick[1] - 40, 330, { color: C.green, w: 4, dash: [16, 10], alpha: a * (1 - .6 * seg(t, 14.4, 15)) });
+            label(ctx, '火焰旁：无菌区（示意）', 420, 230, { size: 30, bold: true, color: C.green, alpha: a });
+          }
+          // 培养皿
+          const lift = seg(t, 23.8, 25.0) * (1 - seg(t, 32.0, 32.8));
+          const m = seg(t, 29.6, 32.0, x => x) * .45, liquid = t < 35.0;
+          const flip = seg(t, 38.2, 40.4), cy = 761;
+          ctx.save();
+          ctx.translate(YPC65_DISH, cy - Math.sin(Math.PI * flip) * 150); ctx.rotate(Math.PI * flip); ctx.translate(-YPC65_DISH, -cy);
+          const d = mbcDishSide(ctx, YPC65_DISH, YPC65_TABLE, { w: 380, h: 70, medium: m > .002 ? m : 0, liquid, t, lift: lift * .7, liftDx: -50 * lift });
+          if (t > 34.0) ypcLidDrops(ctx, d.x0 + 4, d.x1 - 4, d.top - 6, { n: 9, r: 7, k: seg(t, 34.0, 36.6), seed: 651 });
+          ctx.restore();
+          if (t > 35.0 && t < 38.0) label(ctx, '凝固', YPC65_DISH, 650, { size: 30, bold: true, color: C.gold, alpha: vis(t, 35.0, 38.0) });
+          if (t > 35.6 && t < 38.2) label(ctx, '皿盖内的小水珠', YPC65_DISH + 300, 690, { size: 28, color: C.blue, alpha: vis(t, 35.6, 38.2) });
+          if (t > 40.4) {
+            const a = seg(t, 40.4, 41.0);
+            txt(ctx, '倒置的平板', YPC65_DISH, 650, { size: 32, bold: true, alpha: a });
+            txt(ctx, '（皿底朝上，皿盖在下）', YPC65_DISH, 860, { size: 28, color: C.sub, alpha: a });
+          }
+          // 锥形瓶
+          const F = ypc65Flask(t), pourK = seg(t, 29.8, 32.0);
+          const fa = 1 - seg(t, 33.2, 34.0);
+          if (fa > 0) {
+            ctx.save(); ctx.globalAlpha *= fa;
+            if (t > 29.8 && t < 32.0) ypcStream(ctx, [F.x, F.y + 4], [F.x - 22, YPC65_TABLE - 30], { w: 14, sag: 8, k: seg(t, 29.8, 30.2) * (1 - seg(t, 31.6, 32.0)) });
+            ypcPourFlask(ctx, F.x, F.y, { w: YPC65_FW, h: YPC65_FH, ang: F.ang, surf: ypc65Surf(F, pourK), plug: t < 14.6 });
+            ctx.restore();
+          }
+          // 棉塞：拔出后放在桌上
+          if (t >= 14.6) {
+            const k = seg(t, 14.6, 16.4);
+            const p0 = [YPC65_FX, YPC65_TABLE - YPC65_FH + 22], p1 = [1660, YPC65_TABLE];
+            const px = lerp(p0[0], p1[0], k), py = lerp(p0[1], p1[1], k) - Math.sin(k * Math.PI) * 120;
+            ypcCotton(ctx, px, py, { w: 76, h: 60 });
+          }
+          // 50 ℃左右
+          if (t > 5.0 && t < 14.6) {
+            const a = vis(t, 5.0, 14.6);
+            label(ctx, '冷却到 50 ℃左右', YPC65_FX, 450, { size: 32, bold: true, color: C.orange, alpha: a });
+            txt(ctx, '（仍是液体）', YPC65_FX, 500, { size: 28, color: C.sub, alpha: a });
+          }
+          // 瓶口过火焰
+          if (t > 19.6 && t < 23.8) label(ctx, '瓶口过火焰', 640, 470, { size: 30, bold: true, color: C.red, alpha: vis(t, 19.6, 23.8) });
+          // 一条缝
+          if (t > 24.6 && t < 33.0) {
+            const a = vis(t, 24.6, 33.0);
+            label(ctx, '一条缝（稍大于瓶口）', 820, 560, { size: 30, bold: true, color: C.orange, alpha: a });
+          }
+          if (t > 29.0 && t < 33.2) label(ctx, '立即盖上皿盖', YPC65_DISH - 250, 870, { size: 30, bold: true, color: C.blue, alpha: vis(t, 31.8, 33.2) });
+          ctx.restore();
+        }
+        // 为什么 50 ℃左右
+        if (t > 42.6 && t < 51.8) {
+          const a = vis(t, 42.8, 51.8);
+          const cards = [
+            { x: 330, head: '刚灭菌：很烫', col: C.red, fl: C.redL, lines: ['烫手，不便操作'], ok: false },
+            { x: 960, head: '50 ℃左右', col: C.green, fl: C.greenL, lines: ['仍是液体', '便于倾倒'], ok: true },
+            { x: 1590, head: '放得太凉', col: C.blue, fl: C.blueL, lines: ['已开始凝固', '倒不匀'], ok: false },
+          ];
+          cards.forEach((c, i) => {
+            const b = a * stagger(t, i === 1 ? 43.0 : 46.8, i === 1 ? 0 : (i === 0 ? 0 : 1), 1.4, .6);
+            if (b <= 0) return;
+            ctx.save(); ctx.globalAlpha *= b;
+            rect(ctx, c.x - 270, 200, 540, 620, { fill: '#FFFFFF', color: c.col, w: 5, r: 20 });
+            rect(ctx, c.x - 270, 200, 540, 80, { fill: c.fl, color: null, r: 20 });
+            txt(ctx, c.head, c.x, 242, { size: 36, bold: true, color: c.col });
+            ypcPourFlask(ctx, c.x, 380, { w: 170, h: 200, surf: 500 });
+            if (i === 0) ypc65Heat(ctx, c.x, 350, { t, color: C.red, h: 60 });
+            if (i === 2) { // 液面上的凝块（示意）
+              ctx.save(); ctx.beginPath(); ctx.rect(c.x - 100, 496, 200, 40); ctx.clip();
+              for (let k = 0; k < 5; k++) { ctx.beginPath(); ctx.ellipse(c.x - 50 + k * 25, 502, 14, 8, 0, 0, 6.283); ctx.fillStyle = C.gold; ctx.fill(); }
+              ctx.restore();
+            }
+            lines(ctx, c.lines, c.x, 670, { size: 32, lh: 48, color: C.ink });
+            if (c.ok) ypc65Check(ctx, c.x + 190, 242, 18); else ypc65Cross(ctx, c.x + 200, 242, 16);
+            ctx.restore();
+          });
+        }
+        // 倒置 vs 不倒置
+        if (t > 51.6) {
+          const a = seg(t, 51.6, 52.4);
+          ctx.save(); ctx.globalAlpha *= a;
+          line(ctx, 200, 700, 1760, 700, { color: C.gray, w: 3 });
+          // 左：不倒置，水珠落下
+          const L = mbcDishSide(ctx, 560, 700, { w: 340, h: 64, medium: .45 });
+          const fall = seg(t, 52.6, 54.2);
+          const ds = ypcLidDrops(ctx, L.x0 + 4, L.x1 - 4, L.top - 6, { n: 9, r: 7, seed: 652, fall, fallTo: L.mediumY, fallN: 3 });
+          if (t > 56.4) ds.filter(p => p[1] > L.top + 20).forEach((p, i) => { for (let k = 0; k < 3; k++) dot(ctx, p[0] - 10 + k * 10, L.mediumY - 4, 4, { color: C.purple, alpha: seg(t, 56.4, 57.2) }); });
+          txt(ctx, '不倒置', 560, 800, { size: 34, bold: true, color: C.red });
+          ypc65Cross(ctx, 560 - 90, 800, 14);
+          if (t > 56.4) label(ctx, '水珠落入：可能带入杂菌', 560, 560, { size: 30, bold: true, color: C.purple, alpha: seg(t, 56.4, 57.2) });
+          // 右：倒置，水珠留在皿盖上
+          ctx.save(); ctx.translate(1360, 664); ctx.rotate(Math.PI); ctx.translate(-1360, -664);
+          const R2 = mbcDishSide(ctx, 1360, 700, { w: 340, h: 64, medium: .45 });
+          ypcLidDrops(ctx, R2.x0 + 4, R2.x1 - 4, R2.top - 6, { n: 9, r: 7, seed: 652 });
+          ctx.restore();
+          txt(ctx, '倒置', 1360, 800, { size: 34, bold: true, color: C.green });
+          ypc65Check(ctx, 1360 - 70, 800, 16);
+          label(ctx, '水珠留在皿盖上', 1360, 560, { size: 30, bold: true, color: C.blue });
+          ctx.restore();
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '4 接种  5 培养', dur: 39,
+      caps: [
+        [0.6, 4.8, '第四步：接种，用{平板划线法}分离'],
+        [5.0, 9.6, '每次划线前灼烧接种环，从上次末端划起'],
+        [9.8, 14.2, '具体操作和原理，上一集已经详细讲过'],
+        [14.4, 19.0, '第五步：培养。再取一个{未接种}的平板'],
+        [19.2, 23.8, '两个平板一起倒置，放进恒温培养箱'],
+        [24.0, 28.6, '酿酒酵母的最适生长温度约为 {28 ℃}'],
+        [28.8, 33.4, '未接种的平板，起{对照}作用'],
+        [33.6, 38.4, '检验培养基灭菌是否合格、有没有被污染'],
+      ],
+      ev: [[1.0, 'pop'], [5.2, 'swish', .4], [14.6, 'pop'], [19.4, 'whoosh', .4], [24.2, 'tick'], [29.0, 'ding', .6]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const A = 1 - seg(t, 13.8, 14.4);
+        if (A > 0) {
+          ctx.save(); ctx.globalAlpha *= A * seg(t, .3, 1.2);
+          const tr = seg(t, 5.0, 9.6, x => x) * 4;
+          pcuStreakPlate(ctx, 620, 480, 320, YPC65_SIM, { trace: tr, loop: t > 5.0 && t < 9.7 });
+          txt(ctx, '平板划线（俯视）', 620, 850, { size: 30, color: C.sub });
+          card(ctx, 1080, 240, 700, 420, { title: '平板划线法要点' });
+          const pts = ['每次划线前，灼烧接种环', '冷却后再划，从上一区末端开始', '最后一区不与第 1 区相连', '划完再灼烧一次接种环'];
+          pts.forEach((s, i) => { const a = stagger(t, 5.2, i, .9, .5); txt(ctx, `${i + 1}. ${s}`, 1110, 350 + i * 76, { size: 30, align: 'left', alpha: a }); });
+          if (t > 9.8) tag(ctx, '详见上一集「微生物的纯培养」', 1430, 730, { size: 30, color: C.blue, fill: C.blueL, alpha: seg(t, 9.8, 10.6) });
+          ctx.restore();
+        }
+        if (t > 14.4) {
+          const a = seg(t, 14.4, 15.2);
+          line(ctx, 160, 760, 1000, 760, { color: C.gray, w: 3, alpha: a });
+          // 两个平板（侧视），19.2 起倒置
+          const fl = seg(t, 19.4, 20.8);
+          [[360, '接种的平板', C.ink, true], [780, '未接种的平板', C.blue, false]].forEach(([x, nm, col, inoc], i) => {
+            const b = i === 0 ? a : seg(t, 15.0, 15.8);
+            if (b <= 0) return;
+            ctx.save(); ctx.globalAlpha *= b;
+            const cy = 726;
+            ctx.save(); ctx.translate(x, cy); ctx.rotate(Math.PI * fl); ctx.translate(-x, -cy);
+            const d = mbcDishSide(ctx, x, 760, { w: 300, h: 60, medium: .45, dots: inoc ? 12 : 0, dotsX: [x - 120, x + 120], seed: 653 });
+            ctx.restore();
+            txt(ctx, nm, x, 830, { size: 32, bold: true, color: col });
+            ctx.restore();
+          });
+          if (t > 15.0) label(ctx, '（表面的菌：示意）', 360, 620, { size: 28, color: C.blue, alpha: seg(t, 15.0, 15.8) * (1 - seg(t, 19.2, 19.6)) });
+          if (t > 19.2) {
+            const b = seg(t, 20.6, 21.4);
+            txt(ctx, '两个都倒置', 360, 620, { size: 32, bold: true, color: C.green, alpha: seg(t, 20.6, 21.2) });
+            arrow(ctx, 1040, 640, 1200, 640, { color: C.ink, w: 5, alpha: b });
+            const temp = t > 24.0 ? '28' : '恒温', unit = t > 24.0 ? '℃' : '';
+            mbcIncubator(ctx, 1480, 860, { w: 440, h: 560, temp, unit, dishes: [2, 0], alpha: b });
+            txt(ctx, '恒温培养箱', 1480, 260, { size: 34, bold: true, alpha: b });
+            if (t > 24.0) label(ctx, '约 28 ℃（酿酒酵母最适生长温度）', 1480, 200, { size: 28, color: C.red, bold: true, alpha: seg(t, 24.0, 24.8) });
+          }
+          if (t > 28.8) {
+            const b = seg(t, 28.8, 29.6);
+            tag(ctx, '对照', 780, 520, { size: 36, color: C.blue, fill: C.blueL, alpha: b });
+            hlBox(ctx, 610, 470, 340, 400, { color: C.blue, w: 5, alpha: b });
+          }
+          if (t > 33.6) {
+            const b = seg(t, 33.6, 34.4);
+            lines(ctx, ['没长菌落 → 培养基合格', '长了菌落 → 培养基被污染'], 1000, 340, { size: 30, lh: 50, color: C.blue, align: 'left', alpha: b });
+          }
+        }
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '观察结果', dur: 34,
+      caps: [
+        [0.6, 4.6, '培养一段时间后，取出平板观察'],
+        [4.8, 9.2, '先看未接种的平板：没有菌落'],
+        [9.4, 13.8, '说明培养基灭菌合格，没有被污染'],
+        [14.0, 18.4, '再看接种的平板：划线的最后几区'],
+        [18.6, 23.0, '出现一个个分开的{单菌落}'],
+        [23.2, 28.0, '酵母菌菌落多为乳白色，表面光滑湿润'],
+        [28.2, 33.2, '挑取单菌落，就得到酵母菌的{纯培养物}'],
+      ],
+      ev: [[1.0, 'pop'], [5.0, 'tick'], [9.6, 'ding', .5], [14.2, 'tick'], [18.8, 'ding'], [28.4, 'chime', .6]],
+      draw(ctx, u, t) {
+        note(ctx, '（菌落为示意模型）');
+        const a0 = seg(t, .4, 1.2);
+        // 左：未接种的平板
+        mbcPlate(ctx, 380, 450, 240, { cols: [], day: 2, alpha: a0 });
+        txt(ctx, '未接种的平板', 380, 740, { size: 32, bold: true, color: C.blue, alpha: a0 });
+        if (t > 4.8) {
+          const a = seg(t, 4.8, 5.6);
+          label(ctx, '没有菌落', 380, 450, { size: 32, bold: true, color: C.green, alpha: a });
+        }
+        if (t > 9.4) {
+          const a = seg(t, 9.4, 10.2);
+          ypc65Check(ctx, 380 - 150, 810, 18, { alpha: a });
+          txt(ctx, '培养基合格', 380 + 10, 810, { size: 32, bold: true, color: C.green, alpha: a });
+        }
+        // 中：接种的平板
+        const a1 = seg(t, 14.0, 14.8);
+        const pl = pcuStreakPlate(ctx, 1000, 450, 290, YPC65_SIM, { day: seg(t, .4, 4.0) * 2.2, traceAlpha: .3, alpha: Math.max(a0 * .35, a1), hlSingle: t > 18.6, hlZone: t > 14.0 && t < 18.6 ? 4 : 0 });
+        txt(ctx, '接种的平板', 1000, 790, { size: 32, bold: true, alpha: Math.max(a0 * .35, a1) });
+        if (t > 18.6) txt(ctx, `单菌落 ${YPC65_SINGLE} 个（绿圈）`, 1000, 845, { size: 30, bold: true, color: C.green, alpha: seg(t, 18.6, 19.4) });
+        // 右：放大一个单菌落
+        if (t > 23.2 && YPC65_PICK) {
+          const a = seg(t, 23.2, 24.0), p = pl.S([YPC65_PICK.x, YPC65_PICK.y]);
+          const zx = 1620, zy = 380, zr = 150;
+          line(ctx, p[0], p[1], zx - zr, zy, { color: C.gray, w: 3, dash: [10, 8], alpha: a });
+          circle(ctx, p[0], p[1], 20, { color: C.orange, w: 4, alpha: a });
+          circle(ctx, zx, zy, zr, { fill: C.goldL, color: C.gray, w: 4, alpha: a });
+          mbcColony(ctx, zx, zy, 95, 'smooth', { color: C.blue, seed: 7, alpha: a });
+          txt(ctx, '单菌落（放大，示意）', zx, zy + zr + 40, { size: 28, color: C.sub, alpha: a });
+          lines(ctx, ['多为乳白色', '表面光滑、湿润'], zx, zy + zr + 100, { size: 30, lh: 44, color: C.ink, alpha: seg(t, 24.0, 24.8) });
+        }
+        if (t > 28.2 && YPC65_PICK) {
+          const p = pl.S([YPC65_PICK.x, YPC65_PICK.y]), k = seg(t, 28.4, 30.0);
+          pcuLoop(ctx, lerp(1450, p[0], k), lerp(250, p[1], k), { r: 10, wire: 110, handle: 150, ang: 40, film: k > .95 });
+          if (t > 30.4) tag(ctx, '挑取 → 纯培养物', 1620, 860, { size: 32, color: C.green, fill: C.greenL, alpha: seg(t, 30.4, 31.2) });
+        }
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 34,
+      caps: [
+        [0.6, 4.8, '常见错误一：培养基刚灭菌、还很烫就倒'],
+        [5.0, 9.4, '烫手，皿盖上也会凝结更多的水珠'],
+        [9.6, 14.0, '常见错误二：平板凝固后没有倒置'],
+        [14.2, 18.6, '水珠落到培养基上，可能造成污染'],
+        [18.8, 23.4, '常见错误三：未接种的平板也长出菌落'],
+        [23.6, 28.2, '说明培养基被污染，这次结果不可信'],
+        [28.4, 33.2, '要找出原因，重新制备培养基再做'],
+      ],
+      ev: [[1.0, 'pop'], [5.2, 'thud', .4], [9.8, 'pop'], [14.4, 'thud', .5], [19.0, 'pop'], [23.8, 'thud', .5]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const mode = t < 9.6 ? 1 : t < 18.8 ? 2 : 3, ts = [0, 9.6, 18.8][mode - 1], te = [9.6, 18.8, 99][mode - 1];
+        const a = seg(t, ts + .3, ts + 1.1) * (1 - seg(t, te - .6, te));
+        ctx.save(); ctx.globalAlpha *= a;
+        if (mode === 1) {
+          line(ctx, 200, 700, 1760, 700, { color: C.gray, w: 3 });
+          const L = mbcDishSide(ctx, 560, 700, { w: 340, h: 64, medium: .45 });
+          ypcLidDrops(ctx, L.x0 + 4, L.x1 - 4, L.top - 6, { n: 5, r: 6, seed: 654, k: seg(t, 1.0, 3.0) });
+          txt(ctx, '50 ℃左右再倒', 560, 800, { size: 34, bold: true, color: C.green });
+          const R = mbcDishSide(ctx, 1360, 700, { w: 340, h: 64, medium: .45 });
+          ypcLidDrops(ctx, R.x0 + 4, R.x1 - 4, R.top - 6, { n: 14, r: 8, seed: 655, k: seg(t, 1.0, 3.0) });
+          ypc65Heat(ctx, 1360, 590, { t, n: 3, h: 70 });
+          txt(ctx, '刚灭菌就倒', 1360, 800, { size: 34, bold: true, color: C.red });
+          ypc65Cross(ctx, 1360 - 120, 800, 14);
+          if (t > 5.0) label(ctx, '水珠更多（示意）', 1360, 460, { size: 30, bold: true, color: C.blue, alpha: seg(t, 5.0, 5.8) });
+        } else if (mode === 2) {
+          line(ctx, 200, 700, 1000, 700, { color: C.gray, w: 3 });
+          const L = mbcDishSide(ctx, 560, 700, { w: 340, h: 64, medium: .45 });
+          const ds = ypcLidDrops(ctx, L.x0 + 4, L.x1 - 4, L.top - 6, { n: 9, r: 7, seed: 652, fall: seg(t, 12.0, 13.6), fallTo: L.mediumY, fallN: 3 });
+          if (t > 13.6) ds.filter(p => p[1] > L.top + 20).forEach(p => { for (let k = 0; k < 3; k++) dot(ctx, p[0] - 10 + k * 10, L.mediumY - 4, 4, { color: C.purple }); });
+          txt(ctx, '平板正放培养', 560, 800, { size: 34, bold: true, color: C.red });
+          ypc65Cross(ctx, 560 - 140, 800, 14);
+          if (t > 14.2) {
+            const b = seg(t, 14.2, 15.0);
+            arrow(ctx, 860, 560, 1080, 520, { color: C.ink, w: 5, alpha: b });
+            mbcPlate(ctx, 1380, 470, 250, { cols: YPC65_CONTAM2, day: 1.2 + seg(t, 15.0, 17.5) * .8, alpha: b });
+            txt(ctx, '培养后：杂菌菌落（示意）', 1380, 770, { size: 30, bold: true, color: C.purple, alpha: b });
+          }
+        } else {
+          pcuStreakPlate(ctx, 520, 440, 260, YPC65_SIM, { day: 2.2, traceAlpha: .3 });
+          ypc65Contam(ctx, 520, 440, 260, YPC65_CONTAM, 2.0, { alpha: seg(t, 19.6, 20.6) });
+          txt(ctx, '接种的平板', 520, 750, { size: 32, bold: true });
+          mbcPlate(ctx, 1240, 440, 260, { cols: YPC65_CONTAM2, day: 2.0 });
+          hlBox(ctx, 1240 - 290, 150, 580, 640, { color: C.red, w: 5 });
+          txt(ctx, '未接种的平板也长了菌落', 1240, 750, { size: 32, bold: true, color: C.red });
+          ypc65Cross(ctx, 1240 + 230, 190, 16);
+          if (t > 23.6) {
+            const b = seg(t, 23.6, 24.4);
+            lines(ctx, ['培养基被污染', '结果不可信'], 1680, 360, { size: 32, lh: 52, color: C.red, alpha: b });
+          }
+          if (t > 28.4) {
+            const b = seg(t, 28.4, 29.2);
+            lines(ctx, ['查原因：', '灭菌是否彻底？', '是否在火焰旁操作？', '→ 重新制备再做'], 1680, 580, { size: 28, lh: 44, color: C.ink, alpha: b });
+          }
+          txt(ctx, '紫边、绿心：杂菌菌落（示意）', 520, 820, { size: 28, color: C.purple, alpha: seg(t, 19.6, 20.6) });
+        }
+        ctx.restore();
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 20,
+      caps: [
+        [0.6, 4.8, '小结：配制培养基 → 灭菌 → 倒平板'],
+        [5.0, 9.4, '倒平板：冷却到 50 ℃左右，在火焰旁操作'],
+        [9.6, 14.0, '平板凝固后倒置，防止水珠落入培养基'],
+        [14.2, 19.2, '接种后与未接种的平板一起培养，作对照'],
+      ],
+      ev: [[1.0, 'pop'], [5.2, 'tick'], [9.8, 'tick'], [14.4, 'chime']],
+      draw(ctx, u, t) {
+        const items = [
+          ['配制', '马铃薯琼脂培养基（琼脂作凝固剂）', C.gold, C.goldL, .6],
+          ['灭菌', '培养基湿热灭菌；培养皿干热灭菌；接种环灼烧', C.red, C.redL, 1.6],
+          ['倒平板', '冷却到 50 ℃左右；火焰旁；瓶口过火焰；开缝倒入', C.orange, C.orangeL, 5.0],
+          ['倒置', '凝固后倒置，防止皿盖上的水珠落入培养基', C.blue, C.blueL, 9.6],
+          ['培养', '划线接种后，与未接种的平板一起倒置培养', C.green, C.greenL, 14.2],
+        ];
+        items.forEach(([h, s, col, fl, t0], i) => {
+          const a = seg(t, t0, t0 + .7); if (a <= 0) return;
+          const y = 120 + i * 150;
+          ctx.save(); ctx.globalAlpha *= a;
+          rect(ctx, 90, y, 1130, 120, { fill: fl, color: col, w: 4, r: 16 });
+          txt(ctx, h, 120, y + 60, { size: 36, bold: true, color: col, align: 'left' });
+          txt(ctx, s, 300, y + 60, { size: 30, align: 'left', maxW: 900 });
+          ctx.restore();
+        });
+        const b = seg(t, 14.2, 15.0);
+        pcuStreakPlate(ctx, 1560, 360, 200, YPC65_SIM, { day: 2.2, traceAlpha: .3, alpha: b, hlSingle: true, nums: false });
+        mbcPlate(ctx, 1560, 740, 130, { cols: [], alpha: b });
+        txt(ctx, '对照：无菌落', 1560, 896, { size: 28, bold: true, color: C.blue, alpha: b });
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: '倒平板与培养：哪一步会带来杂菌？', hint: '勾选或取消各项操作，拖动「培养天数」或点「从第 0 天培养」，比较接种的平板和未接种的平板（数字为示意模型）',
+    controls: [
+      { key: 'temp', label: '倒平板时培养基', type: 'select', options: [['ok', '冷却到 50 ℃左右'], ['hot', '刚灭菌，很烫'], ['cold', '放得太凉']], value: 'ok' },
+      { key: 'sterile', label: '培养基已灭菌', type: 'toggle', value: true },
+      { key: 'flame', label: '在火焰旁操作', type: 'toggle', value: true },
+      { key: 'mouth', label: '瓶口通过火焰', type: 'toggle', value: true },
+      { key: 'invert', label: '平板倒置培养', type: 'toggle', value: true },
+      { key: 'day', label: '培养天数', min: 0, max: 3, step: 0.1, value: 2 },
+    ],
+    buttons: [
+      { label: '从第 0 天培养', action(P, S) { P.day = 0; S.play = true; return S; } },
+      { label: '换一批平板', action(P, S) { S.seed += 1; return S; } },
+      { label: '全部正确操作', action(P, S) { P.temp = 'ok'; P.sterile = true; P.flame = true; P.mouth = true; P.invert = true; return S; } },
+    ],
+    init(P) { return { seed: 1, play: false }; },
+    update(P, S, dt) { if (S.play) { P.day = Math.min(3, P.day + dt * .8); if (P.day >= 3) S.play = false; } },
+    draw(ctx, P, S) {
+      const st = ypc65SbState(P, S.seed), cold = P.temp === 'cold';
+      const R = 250;
+      // 左：接种的平板
+      pcuStreakPlate(ctx, 380, 400, R, st.sim, { day: P.day, traceAlpha: P.day > 0 ? .3 : 1, nums: false });
+      if (cold) { // 表面不平（示意）：几块凝块
+        const r = rng(66);
+        for (let k = 0; k < 7; k++) { const aa = r() * 6.28, q = Math.sqrt(r()) * (R - 50); ctx.beginPath(); ctx.ellipse(380 + Math.cos(aa) * q, 400 + Math.sin(aa) * q, 30, 16, aa, 0, 6.283); ctx.strokeStyle = C.gold; ctx.lineWidth = 3; ctx.stroke(); }
+      }
+      ypc65Contam(ctx, 380, 400, R, st.c1, P.day);
+      txt(ctx, '接种的平板', 380, 690, { size: 30, bold: true });
+      // 中：未接种的平板
+      mbcPlate(ctx, 960, 400, R, { cols: st.c2, day: P.day });
+      if (cold) { const r = rng(67); for (let k = 0; k < 7; k++) { const aa = r() * 6.28, q = Math.sqrt(r()) * (R - 50); ctx.beginPath(); ctx.ellipse(960 + Math.cos(aa) * q, 400 + Math.sin(aa) * q, 30, 16, aa, 0, 6.283); ctx.strokeStyle = C.gold; ctx.lineWidth = 3; ctx.stroke(); } }
+      txt(ctx, '未接种的平板（对照）', 960, 690, { size: 30, bold: true, color: C.blue });
+      const nC1 = st.c1.filter(c => mbcColonyR(c, P.day) > 0).length, nC2 = st.c2.filter(c => mbcColonyR(c, P.day) > 0).length;
+      const nS = P.day > .55 ? st.sim.cols.filter(c => c.single && mbcColonyR(c, P.day) > 0).length : 0;
+      // 右：读数与结论
+      const X = 1300;
+      readout(ctx, '培养', `${P.day.toFixed(1)} 天`, X, 130, { size: 30, minW: 250 });
+      table(ctx, X, 190, [['', '接种', '对照'], ['杂菌菌落', String(nC1), String(nC2)], ['酵母单菌落', String(nS), '—']], { colW: [200, 150, 150], rowH: 58, head: true, size: 28 });
+      let msg, col;
+      if (P.day < .6) { msg = ['还没长出肉眼可见的菌落']; col = C.sub; }
+      else if (nC2 > 0) { msg = ['对照也长了菌落：', '培养基被污染，结果不可信']; col = C.red; }
+      else if (nC1 > 0) { msg = ['对照无菌落，但接种平板有杂菌：', '可能是接种等操作时污染'];  col = C.orange; }
+      else { msg = ['对照无菌落：培养基合格', '接种平板只有酵母菌菌落']; col = C.green; }
+      lines(ctx, msg, X, 430, { size: 28, lh: 42, color: col, align: 'left', bold: true });
+      const tips = [];
+      if (P.temp === 'hot') tips.push('很烫：烫手，皿盖上水珠更多');
+      if (cold) tips.push('太凉：已开始凝固，表面不平（示意）');
+      if (!P.sterile) tips.push('未灭菌：残存的微生物长成杂菌');
+      if (!P.flame) tips.push('不在火焰旁：空气中的杂菌落入');
+      if (!P.mouth) tips.push('瓶口没过火焰：瓶口的微生物带入');
+      if (!P.invert) tips.push('没倒置：水珠落下，可能带入杂菌');
+      if (!tips.length) tips.push('各项操作都正确');
+      lines(ctx, tips.slice(0, 4), X, 560, { size: 26, lh: 38, color: C.ink, align: 'left' });
+      txt(ctx, `模型：每皿杂菌期望 ${st.lam.toFixed(1)} 个，泊松抽样（示意）`, X, 760, { size: 24, color: C.sub, align: 'left' });
+      txt(ctx, '紫边、绿心：杂菌菌落；蓝边白色：酵母菌菌落', 380, 760, { size: 24, color: C.sub, align: 'left' });
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

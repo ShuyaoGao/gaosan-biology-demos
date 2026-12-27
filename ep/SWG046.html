@@ -1,0 +1,678 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>植物组织培养 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG046 植物组织培养（高中生物学 · 选择性必修 3《生物技术与工程》）
+ * 结构：问题引入（一株珍稀花卉）→ 细胞的全能性 → 组织培养的过程（外植体→脱分化→愈伤组织→再分化→试管苗）
+ *       → 生长素与细胞分裂素的比例 → 规范表述（定义 + 流程逐项出现）→ 用一用（只长根不长芽怎么办）→ 常见错误 → 小结
+ * 图库：90-SWG046.js（培养瓶、外植体、愈伤组织、芽、根、细胞形态变化、比值轴）。
+ * 只讲原理层面的流程；比值的分界、激素「用量」都是相对值示意，不给任何实际配方或浓度。 */
+
+/* ---------- 共用小部件（本集用） ---------- */
+// 一株开花的植物（示意）：(x,y) 为地面处茎基部，s 为株高。返回叶片、根的锚点
+function sw46Plant(ctx, x, y, s, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  line(ctx, x - s * 0.45, y, x + s * 0.45, y, { color: C.brown, w: 4 });
+  ptcRoots(ctx, x, y, s * 0.42, { n: 5, seed: 4, spread: 1.6 });
+  ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo(x - s * 0.05, y - s * 0.5, x, y - s * 0.86);
+  ctx.strokeStyle = C.green; ctx.lineWidth = 7; ctx.lineCap = 'round'; ctx.stroke();
+  const leaves = [[0.28, -1], [0.45, 1], [0.62, -1]];
+  const anchors = [];
+  leaves.forEach(([f, d]) => {
+    const bx = x - s * 0.02, by = y - s * f, L = s * 0.3;
+    ctx.save(); ctx.translate(bx, by); ctx.rotate(d * 1.0);
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(L * 0.4, -L * 0.5, 0, -L); ctx.quadraticCurveTo(-L * 0.4, -L * 0.5, 0, 0);
+    ctx.fillStyle = C.greenL; ctx.fill(); ctx.strokeStyle = C.green; ctx.lineWidth = 4; ctx.stroke();
+    line(ctx, 0, 0, 0, -L * 0.9, { color: C.green, w: 2 });
+    ctx.restore();
+    anchors.push([bx + Math.sin(d * 1.0) * L * 0.55, by - Math.cos(d * 1.0) * L * 0.55]);
+  });
+  // 花
+  const fx = x, fy = y - s * 0.9, pr = s * 0.07;
+  for (let i = 0; i < 5; i++) { const a = -Math.PI / 2 + i * Math.PI * 2 / 5; circle(ctx, fx + Math.cos(a) * pr * 1.1, fy + Math.sin(a) * pr * 1.1, pr, { fill: C.pinkL, color: C.pink, w: 3 }); }
+  circle(ctx, fx, fy, pr * 0.6, { fill: C.goldL, color: C.gold, w: 3 });
+  ctx.restore();
+  return { leaf: anchors[1], stem: [x - s * 0.03, y - s * 0.38], root: [x + s * 0.08, y + s * 0.22], flower: [fx, fy] };
+}
+// 「全套遗传信息」示意条：6 段，on 里的段为正在表达（实色）
+function sw46Genes(ctx, x, y, on, o = {}) {
+  const n = 6, sw = 34, sh = 30, x0 = x - n * sw / 2;
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  for (let i = 0; i < n; i++) {
+    const lit = on && on.includes(i);
+    rect(ctx, x0 + i * sw, y - sh / 2, sw, sh, { fill: lit ? C.orange : C.purpleL, color: C.purple, w: 3 });
+  }
+  ctx.restore();
+}
+// 一团未分化的细胞（愈伤组织放大，示意）
+function sw46CellPatch(ctx, x, y, s, cols, rows, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+    const k = o.k == null ? 1 : clamp(o.k * cols * rows - (j * cols + i));
+    if (k <= 0) continue;
+    ptcCell(ctx, x + (i - (cols - 1) / 2) * s * 1.04 + (j % 2 ? s * 0.12 : 0), y + (j - (rows - 1) / 2) * s * 0.98, s, { k: 1, alpha: k });
+  }
+  ctx.restore();
+}
+function sw46Cross(ctx, x, y, s, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  line(ctx, x - s, y - s, x + s, y + s, { color: C.red, w: 7 }); line(ctx, x - s, y + s, x + s, y - s, { color: C.red, w: 7 });
+  ctx.restore();
+}
+function sw46Check(ctx, x, y, s, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  poly(ctx, [[x - s, y], [x - s * 0.3, y + s * 0.7], [x + s, y - s * 0.8]], { color: C.green, w: 7 });
+  ctx.restore();
+}
+// 花盆里的小植株
+function sw46Pot(ctx, x, y, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  const k = o.k == null ? 1 : o.k;
+  ptcShoots(ctx, x, y - 120, 130, { n: 3, seed: 8, k });
+  ptcRoots(ctx, x, y - 120, 70, { n: 4, seed: 6, k });
+  poly(ctx, [[x - 110, y - 120], [x + 110, y - 120], [x + 80, y], [x - 80, y]], { close: true, fill: C.brownL, color: C.brown, w: 4 });
+  rect(ctx, x - 120, y - 138, 240, 26, { fill: C.orangeL, color: C.brown, w: 4, r: 4 });
+  ctx.restore();
+}
+// 两种激素的相对用量（小柱）：生长素橙色实心，细胞分裂素蓝色斜线
+function sw46HormBars(ctx, x, y, a, c, o = {}) {
+  const u = o.u || 36, bw = 44;
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  rect(ctx, x - bw - 6, y - a * u, bw, a * u, { fill: C.orange, color: C.orange, w: 3 });
+  ctx.save(); ctx.beginPath(); ctx.rect(x + 6, y - c * u, bw, c * u); ctx.fillStyle = C.blueL; ctx.fill(); hatchPath(ctx, C.blue, 12, 3); ctx.restore();
+  rect(ctx, x + 6, y - c * u, bw, c * u, { color: C.blue, w: 3 });
+  line(ctx, x - bw - 20, y, x + bw + 20, y, { color: C.axis, w: 3 });
+  ctx.restore();
+}
+function sw46Legend(ctx, x, y, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  rect(ctx, x, y - 16, 32, 32, { fill: C.orange, color: C.orange, w: 3 });
+  txt(ctx, '生长素', x + 44, y, { size: 30, bold: true, align: 'left', color: C.orange });
+  ctx.save(); ctx.beginPath(); ctx.rect(x + 190, y - 16, 32, 32); ctx.fillStyle = C.blueL; ctx.fill(); hatchPath(ctx, C.blue, 10, 3); ctx.restore();
+  rect(ctx, x + 190, y - 16, 32, 32, { color: C.blue, w: 3 });
+  txt(ctx, '细胞分裂素', x + 234, y, { size: 30, bold: true, align: 'left', color: C.blue });
+  ctx.restore();
+}
+
+/* ---------- 第 4、6 段：比值轴的几何（与 ptcRatioBar 一致） ---------- */
+const SW46_BX = 240, SW46_BW = 1440;
+const SW46_X = r => SW46_BX + (Math.log10(r) + 1.2) / 2.4 * SW46_BW;
+const SW46_ZC = { shoot: (SW46_BX + SW46_X(0.45)) / 2, callus: (SW46_X(0.45) + SW46_X(2.2)) / 2, root: (SW46_X(2.2) + SW46_BX + SW46_BW) / 2 };
+
+const EPISODE = {
+  id: 'SWG046', title: '植物组织培养', subtitle: '细胞全能性、脱分化与再分化',
+  subject: '生物学', stage: '高中', grade: '高二·选择性必修3', outline: 'SWG-23.1',
+  std: '《普通高中生物学课程标准（2017 年版 2025 年修订）》选择性必修 3「生物技术与工程」概念 4.1 植物细胞工程：阐明植物组织培养是在一定条件下，将离体植物器官、组织和细胞在适宜的培养条件下诱导形成愈伤组织，并重新分化，最终形成完整植株的过程（按通行表述摘要，修订版原文措辞待核）',
+  music: { seed: 46 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '一段茎能长成一株苗吗', dur: 22,
+      caps: [
+        [0.6, 4.4, '一株珍稀的花，只剩下这一棵'],
+        [4.6, 8.8, '靠种子繁殖，又慢又难保持原来的性状'],
+        [9.0, 13.2, '能不能从它身上取一小段茎'],
+        [13.4, 17.6, '在瓶子里长出成百上千株小苗？'],
+        [17.8, 21.4, '这就是{植物组织培养}'],
+      ],
+      ev: [[1.0, 'pop'], [9.4, 'whoosh', .6], [13.6, 'tick'], [18.0, 'chime']],
+      draw(ctx, u, t) {
+        const P = sw46Plant(ctx, 360, 760, 460, { alpha: seg(t, .3, 1.2) });
+        if (t > 4.6 && t < 9.2) {
+          const a = vis(t, 4.6, 9.2);
+          tag(ctx, '种子繁殖：慢', 760, 380, { color: C.gray, size: 32, alpha: a });
+          tag(ctx, '后代性状可能改变', 760, 460, { color: C.gray, size: 32, alpha: a });
+        }
+        if (t > 9.0) {
+          const a = seg(t, 9.0, 9.8);
+          hlBox(ctx, P.stem[0] - 40, P.stem[1] - 50, 80, 100, { color: C.orange, dash: [12, 8], alpha: a });
+          const k = seg(t, 10.0, 12.4);
+          arrow(ctx, P.stem[0] + 50, P.stem[1], lerp(P.stem[0] + 50, 690, k), P.stem[1] + k * 120, { color: C.orange, w: 5, alpha: a });
+          ptcJar(ctx, 820, 800, { w: 220, h: 300, alpha: a, inside: (c, I) => ptcStemSeg(c, 820, lerp(I.surf - 150, I.surf - 8, seg(t, 11, 12.6)), { len: 100, d: 24, alpha: seg(t, 10.6, 11.2) }) });
+        }
+        if (t > 13.4) {
+          for (let j = 0; j < 3; j++) for (let i = 0; i < 5; i++) {
+            const a = stagger(t, 13.6, j * 5 + i, .16, .4);
+            if (a <= 0) continue;
+            const x = 1150 + i * 150, y = 430 + j * 200;
+            ptcJar(ctx, x, y, { w: 96, h: 150, alpha: a, inside: (c, I) => { ptcShoots(c, x, I.surf - 2, 60, { n: 3, seed: j * 5 + i + 1, k: a }); ptcRoots(c, x, I.surf - 2, 26, { n: 3, seed: i + 2, k: a }); } });
+          }
+        }
+        if (t > 17.8) { const a = seg(t, 17.8, 18.8); title(ctx, '植物组织培养', 1450, 150, { size: 64, color: C.green, alpha: a }); }
+        schematic(ctx);
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '细胞的全能性', dur: 40,
+      caps: [
+        [0.6, 4.6, '植物体由许多不同的细胞构成'],
+        [4.8, 9.2, '叶肉细胞、根细胞，形态和功能各不相同'],
+        [9.4, 13.8, '但它们都由同一个受精卵分裂、分化而来'],
+        [14.0, 18.4, '细胞核里都含有这种生物的{全套遗传信息}'],
+        [18.6, 23.4, '细胞经分裂和分化后，仍具有产生完整生物体'],
+        [23.6, 28.0, '或分化成其他各种细胞的潜能'],
+        [28.2, 31.6, '这就叫细胞的{全能性}'],
+        [31.8, 36.0, '在植物体上，基因{选择性表达}'],
+        [36.2, 39.6, '细胞不会表现出全能性'],
+      ],
+      ev: [[4.9, 'pop'], [9.6, 'whoosh', .5], [14.2, 'tick'], [28.4, 'ding'], [32, 'tick']],
+      draw(ctx, u, t) {
+        const P = sw46Plant(ctx, 230, 640, 400);
+        const LC = [640, 280], RC = [640, 630];
+        const a1 = seg(t, 4.8, 6.0);
+        if (a1 > 0) {
+          circle(ctx, P.leaf[0], P.leaf[1], 34, { color: C.green, w: 4, alpha: a1 });
+          line(ctx, P.leaf[0] + 34, P.leaf[1] - 6, LC[0] - 130, LC[1], { color: C.green, w: 3, dash: [10, 8], alpha: a1 });
+          circle(ctx, P.root[0], P.root[1], 34, { color: C.brown, w: 4, alpha: a1 });
+          line(ctx, P.root[0] + 34, P.root[1], RC[0] - 130, RC[1], { color: C.brown, w: 3, dash: [10, 8], alpha: a1 });
+          ptcCell(ctx, LC[0], LC[1], 150, { k: 0, alpha: a1 });
+          ptcCell(ctx, RC[0], RC[1], 150, { k: 0, chl: false, alpha: a1 });
+          txt(ctx, '叶肉细胞', LC[0], LC[1] - 102, { size: 30, bold: true, color: C.green, alpha: a1 });
+          txt(ctx, '根细胞', RC[0], RC[1] - 102, { size: 30, bold: true, color: C.brown, alpha: a1 });
+        }
+        if (t > 9.4) {
+          const a = seg(t, 9.4, 10.4), Z = [960, 455];
+          circle(ctx, Z[0], Z[1], 42, { fill: C.purpleL, color: C.purple, w: 4, alpha: a });
+          dot(ctx, Z[0], Z[1], 14, { fill: C.purple, alpha: a });
+          txt(ctx, '受精卵', Z[0] + 60, Z[1], { size: 30, bold: true, align: 'left', color: C.purple, alpha: a });
+          const k = seg(t, 10.4, 12.4);
+          if (k > 0) {
+            arrow(ctx, Z[0] - 40, Z[1] - 24, lerp(Z[0] - 40, LC[0] + 130, k), lerp(Z[1] - 24, LC[1] + 40, k), { color: C.purple, w: 4 });
+            arrow(ctx, Z[0] - 40, Z[1] + 24, lerp(Z[0] - 40, RC[0] + 130, k), lerp(Z[1] + 24, RC[1] - 40, k), { color: C.purple, w: 4 });
+          }
+        }
+        if (t > 14.0) {
+          const a = seg(t, 14.0, 15.0), sel = t > 31.8;
+          sw46Genes(ctx, LC[0], LC[1] + 110, sel ? [0, 2] : null, { alpha: a });
+          sw46Genes(ctx, RC[0], RC[1] + 110, sel ? [3, 5] : null, { alpha: a });
+          if (!sel) txt(ctx, '全套遗传信息（示意）', 640, 455, { size: 28, color: C.purple, bold: true, alpha: a });
+          else {
+            const b = seg(t, 31.8, 32.8);
+            txt(ctx, '只有部分基因表达（橙色）', 640, 455, { size: 28, color: C.orange, bold: true, alpha: b });
+          }
+        }
+        if (t > 18.6) {
+          const a = seg(t, 18.6, 19.6), X = 1160;
+          card(ctx, X, 130, 700, 400, { title: '细胞的全能性', titleFill: C.purpleL, alpha: a });
+          const k1 = seg(t, 18.8, 20), k2 = seg(t, 23.6, 24.6);
+          lines(ctx, ['细胞经分裂和分化后，', '仍然具有产生完整生物体'], X + 36, 240, { size: 34, align: 'left', alpha: k1, lh: 60 });
+          lines(ctx, ['或分化成其他各种细胞的', '潜能。'], X + 36, 360, { size: 34, align: 'left', alpha: k2, lh: 60 });
+          if (t > 28.2) hlBox(ctx, X + 16, 200, 668, 310, { color: C.purple, alpha: seg(t, 28.2, 29) });
+        }
+        if (t > 31.8) {
+          const a = seg(t, 31.8, 32.8);
+          card(ctx, 1160, 600, 700, 250, { color: C.orange, alpha: a });
+          lines(ctx, ['在植物体上：基因选择性表达', '→ 分化成特定的细胞', '→ 不表现全能性'], 1196, 660, { size: 32, align: 'left', alpha: a, lh: 62 });
+          if (t > 36.2) tag(ctx, '要离体，并给予一定条件', 1510, 900 - 20, { color: C.green, size: 28, alpha: seg(t, 36.2, 37) });
+        }
+        schematic(ctx);
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '组织培养的过程', dur: 66,
+      caps: [
+        [0.6, 4.8, '从植物体上取下一段幼嫩的茎'],
+        [5.0, 9.2, '离体的器官、组织或细胞，叫{外植体}'],
+        [9.4, 13.8, '外植体要消毒，在无菌条件下接种'],
+        [14.0, 18.4, '接种到含营养物质和激素的{培养基}上'],
+        [18.6, 23.2, '在一定的激素和营养等条件诱导下'],
+        [23.4, 28.2, '已分化的细胞失去特有的结构和功能'],
+        [28.4, 32.8, '转变成未分化的细胞，这叫{脱分化}'],
+        [33.0, 37.8, '形成不定形的薄壁组织团块：{愈伤组织}'],
+        [38.0, 42.4, '把愈伤组织转接到新的培养基上'],
+        [42.6, 47.2, '它又重新分化出芽、根等器官'],
+        [47.4, 50.8, '这叫{再分化}'],
+        [51.0, 55.6, '芽和根长成完整的小植株：{试管苗}'],
+        [55.8, 60.4, '试管苗先适应外界环境，再移栽到土里'],
+        [60.6, 65.4, '诱导愈伤组织时一般不需要光照，之后要光照'],
+      ],
+      ev: [[1, 'pop'], [11.5, 'whoosh', .5], [28.6, 'tick'], [33.2, 'ding'], [38.2, 'whoosh', .5], [47.6, 'ding'], [56, 'pop']],
+      draw(ctx, u, t) {
+        const J = [300, 760, 1220], JY = 540, JW = 230, JH = 320;
+        // 外植体：先在空中，再落到培养基上
+        const drop = seg(t, 11.0, 13.4);
+        const k0 = seg(t, .6, 1.6);
+        // 培养瓶 1
+        const j1a = seg(t, 9.4, 10.4);
+        if (t < 9.4 && k0 > 0) {
+          ptcStemSeg(ctx, J[0], 360, { len: 130, d: 30, alpha: k0 });
+          if (t > 5.0) label(ctx, '外植体', J[0], 300, { size: 32, bold: true, color: C.green, alpha: seg(t, 5, 5.8) });
+        }
+        if (j1a > 0) {
+          ptcJar(ctx, J[0], JY, { w: JW, h: JH, alpha: j1a, label: t > 14 ? '诱导愈伤组织' : '培养瓶', inside: (c, I) => {
+            const sy = lerp(I.top - 30, I.surf - 10, drop);
+            ptcStemSeg(c, J[0], sy, { len: 110, d: 26 });
+            const kc = seg(t, 28.4, 33.0), kb = seg(t, 33.0, 37.4);
+            if (kc > 0 && kb < 1) [-1, 1].forEach(s => ptcCallus(c, J[0] + s * 56, I.surf + 2, 30, { k: kc, seed: 3 + s, alpha: 1 - kb }));
+            if (kb > 0) ptcCallus(c, J[0], I.surf + 4, 78, { k: lerp(.55, 1, kb), seed: 7, alpha: Math.min(1, kb * 3) });
+          } });
+          if (t < 9.4 + 4.6) {
+            const a = vis(t, 9.4, 14.0);
+            tag(ctx, '消毒', J[0] - 70, 160, { color: C.teal, size: 30, alpha: a });
+            tag(ctx, '无菌接种', J[0] + 80, 160, { color: C.teal, size: 30, alpha: a });
+          }
+          if (t > 14.0 && t < 18.6) {
+            const a = vis(t, 14.0, 18.6);
+            leaderLabel(ctx, '培养基（营养物质、激素等）', J[0] + 100, JY - 40, J[0] + 170, JY + 60, { size: 28, alpha: a, align: 'left' });
+          }
+        }
+        if (t > 18.6) tag(ctx, '脱分化', J[0], 160, { color: C.purple, size: 32, alpha: seg(t, 28.4, 29.2) });
+        // 培养瓶 2：诱导生芽
+        const j2a = seg(t, 38.0, 39.0);
+        if (j2a > 0) {
+          arrow(ctx, J[0] + 135, 400, J[1] - 135, 400, { color: C.gray, w: 4, alpha: j2a });
+          label(ctx, '转接', (J[0] + J[1]) / 2, 365, { size: 28, color: C.gray, alpha: j2a });
+          ptcJar(ctx, J[1], JY, { w: JW, h: JH, alpha: j2a, label: '诱导生芽', inside: (c, I) => {
+            ptcCallus(c, J[1], I.surf + 4, 72, { seed: 7 });
+            ptcShoots(c, J[1], I.surf - 46, 120, { n: 3, seed: 5, k: seg(t, 42.6, 47.2) });
+          } });
+        }
+        // 培养瓶 3：诱导生根
+        const j3a = seg(t, 47.4, 48.4);
+        if (j3a > 0) {
+          arrow(ctx, J[1] + 135, 400, J[2] - 135, 400, { color: C.gray, w: 4, alpha: j3a });
+          label(ctx, '转接', (J[1] + J[2]) / 2, 365, { size: 28, color: C.gray, alpha: j3a });
+          ptcJar(ctx, J[2], JY, { w: JW, h: JH, alpha: j3a, label: t > 51 ? '诱导生根 → 试管苗' : '诱导生根', inside: (c, I) => {
+            ptcRoots(c, J[2], I.surf - 8, 80, { n: 5, seed: 6, k: seg(t, 49.0, 53.6) });
+            ptcCallus(c, J[2], I.surf + 2, 40, { seed: 9 });
+            ptcShoots(c, J[2], I.surf - 24, 130, { n: 3, seed: 5 });
+          } });
+        }
+        if (t > 42.6) {
+          const a = seg(t, 47.4, 48.2);
+          line(ctx, J[1] - 110, 180, J[2] + 110, 180, { color: C.green, w: 4, alpha: a });
+          line(ctx, J[1] - 110, 180, J[1] - 110, 198, { color: C.green, w: 4, alpha: a });
+          line(ctx, J[2] + 110, 180, J[2] + 110, 198, { color: C.green, w: 4, alpha: a });
+          tag(ctx, '再分化', (J[1] + J[2]) / 2, 160, { color: C.green, size: 32, alpha: a });
+        }
+        // 移栽
+        if (t > 55.8) {
+          const a = seg(t, 55.8, 56.8);
+          arrow(ctx, J[2] + 135, 400, 1560, 400, { color: C.gray, w: 4, alpha: a });
+          label(ctx, '移栽', 1510, 365, { size: 28, color: C.gray, alpha: a });
+          sw46Pot(ctx, 1690, JY, { alpha: a, k: seg(t, 56, 58) });
+          txt(ctx, '完整植株', 1690, JY + 36, { size: 28, bold: true, alpha: a });
+        }
+        if (t > 60.6) {
+          const a = seg(t, 60.6, 61.4);
+          tag(ctx, '一般不需光照', J[0], 640, { color: C.gray, size: 28, alpha: a });
+          tag(ctx, '需要光照', J[1], 640, { color: C.gold, size: 28, alpha: a });
+          tag(ctx, '需要光照', J[2], 640, { color: C.gold, size: 28, alpha: a });
+        }
+        // 细胞变化放大（示意）
+        if (t > 18.6 && t < 38.6) {
+          const a = vis(t, 18.6, 38.6);
+          ctx.save(); ctx.globalAlpha *= a;
+          card(ctx, 80, 640, 1380, 262, { color: C.purple });
+          txt(ctx, '细胞放大（示意）', 110, 672, { size: 28, color: C.purple, bold: true, align: 'left' });
+          const km = seg(t, 23.6, 32.0);
+          ptcCell(ctx, 330, 770, 128, { k: km });
+          txt(ctx, km < .5 ? '已分化的细胞' : '未分化的细胞', 330, 876, { size: 28, bold: true, color: km < .5 ? C.green : C.purple });
+          if (t > 23.4) {
+            const b = seg(t, 23.4, 24.4);
+            lines(ctx, ['· 叶绿体等特有结构消失', '· 液泡变小，细胞质变浓'], 500, 740, { size: 30, align: 'left', alpha: b, lh: 56 });
+          }
+          if (t > 33.0) {
+            const b = seg(t, 33.0, 34.0);
+            arrow(ctx, 880, 770, 990, 770, { color: C.purple, w: 4, alpha: b });
+            sw46CellPatch(ctx, 1200, 762, 62, 4, 2, { k: seg(t, 33.0, 35.4) });
+            txt(ctx, '愈伤组织（未分化的薄壁细胞团）', 1220, 876, { size: 28, bold: true, color: C.gold, alpha: b });
+          }
+          ctx.restore();
+        }
+        schematic(ctx);
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '激素的比例', dur: 48,
+      caps: [
+        [0.6, 4.8, '愈伤组织长芽还是长根，由什么决定？'],
+        [5.0, 9.4, '关键是{生长素}和{细胞分裂素}'],
+        [9.6, 14.0, '它们启动细胞分裂、脱分化和再分化'],
+        [14.2, 18.8, '两者的浓度和比例，影响细胞发育的方向'],
+        [19.0, 23.4, '比值高时，有利于{根}的分化'],
+        [23.6, 28.0, '比值低时，有利于{芽}的分化'],
+        [28.2, 32.8, '比值适中，有利于{愈伤组织}的形成'],
+        [33.0, 37.6, '所以诱导生芽、生根，要换不同的培养基'],
+        [37.8, 42.4, '这里的比值，指生长素与细胞分裂素用量之比'],
+        [42.6, 47.4, '具体数值因植物种类而不同，这里只看趋势'],
+      ],
+      ev: [[1, 'pop'], [5.2, 'tick'], [19.2, 'ding', .6], [23.8, 'ding', .6], [28.4, 'ding', .6], [33.2, 'chime']],
+      draw(ctx, u, t) {
+        const JY = 860, JH = 330, JW = 240, HB = 445;
+        const kz = seg(t, 19, 20) + seg(t, 23.6, 24.6) + seg(t, 28.2, 29.2);
+        if (t > 14.2) ptcRatioBar(ctx, SW46_BX, 262, SW46_BW, { k: kz, alpha: seg(t, 14.2, 15.2) });
+        if (t > 5.0) sw46Legend(ctx, SW46_BX, 110, { alpha: seg(t, 5.0, 5.8) });
+        // 中间：愈伤组织（一开始就在）
+        const mx = SW46_ZC.callus;
+        ptcJar(ctx, mx, JY, { w: JW, h: JH, alpha: seg(t, .3, 1.1), label: t > 28.2 ? '愈伤组织继续增殖' : '愈伤组织', inside: (c, I) => ptcCallus(c, mx, I.surf + 4, 70 + 26 * seg(t, 28.6, 32), { seed: 7 }) });
+        if (t < 19.0) {
+          const a = vis(t, .8, 19.0);
+          txt(ctx, '芽？', SW46_ZC.shoot, 700, { size: 56, bold: true, color: C.green, alpha: a });
+          txt(ctx, '根？', SW46_ZC.root, 700, { size: 56, bold: true, color: C.orange, alpha: a });
+        }
+        if (t > 9.6 && t < 19.0) {
+          const a = vis(t, 9.6, 19.0);
+          lines(ctx, ['两者是启动细胞分裂、', '脱分化和再分化的关键激素'], 960, 420, { size: 34, align: 'center', alpha: a, lh: 58, color: C.ink });
+        }
+        // 比值高 → 根
+        const ra = seg(t, 19.0, 20.0);
+        if (ra > 0) {
+          const x = SW46_ZC.root;
+          sw46HormBars(ctx, x, HB, 3, 1, { alpha: ra });
+          ptcJar(ctx, x, JY, { w: JW, h: JH, alpha: ra, label: '长出根', labelColor: C.orange, inside: (c, I) => {
+            ptcRoots(c, x, I.surf + 10, 120, { n: 5, seed: 3, k: seg(t, 20, 23.4) });
+            ptcCallus(c, x, I.surf + 4, 64, { seed: 7 });
+          } });
+        }
+        // 比值低 → 芽
+        const sa = seg(t, 23.6, 24.6);
+        if (sa > 0) {
+          const x = SW46_ZC.shoot;
+          sw46HormBars(ctx, x, HB, 1, 3, { alpha: sa });
+          ptcJar(ctx, x, JY, { w: JW, h: JH, alpha: sa, label: '长出芽', labelColor: C.green, inside: (c, I) => {
+            ptcCallus(c, x, I.surf + 4, 64, { seed: 7 });
+            ptcShoots(c, x, I.surf - 40, 120, { n: 3, seed: 5, k: seg(t, 24.6, 28) });
+          } });
+        }
+        const ca = seg(t, 28.2, 29.2);
+        if (ca > 0) sw46HormBars(ctx, mx, HB, 2, 2, { alpha: ca });
+        if (t > 33.0 && t < 42.6) {
+          const a = vis(t, 33.0, 42.6);
+          tag(ctx, '生芽、生根：换用比例不同的培养基', 1290, 110, { color: C.purple, size: 30, alpha: a });
+        }
+        if (t > 37.8 && t < 42.6) {
+          const a = vis(t, 37.8, 42.6);
+          [SW46_ZC.shoot, mx, SW46_ZC.root].forEach((x, i) => label(ctx, ['1 : 3', '1 : 1', '3 : 1'][i], x, HB + 30, { size: 28, bold: true, alpha: a }));
+        }
+        if (t > 42.6) tag(ctx, '数值因植物而异，只看趋势（示意）', 1290, 110, { color: C.gray, size: 30, alpha: seg(t, 42.6, 43.4) });
+        schematic(ctx);
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '规范表述', dur: 26,
+      caps: [
+        [0.6, 5.0, '植物组织培养：将离体的器官、组织或细胞'],
+        [5.2, 9.6, '培养在人工配制的培养基上，给予适宜条件'],
+        [9.8, 13.8, '诱导其形成{完整植株}的技术'],
+        [14.0, 18.6, '流程：外植体经{脱分化}形成愈伤组织'],
+        [18.8, 23.2, '愈伤组织经{再分化}形成芽、根，长成植株'],
+        [23.4, 25.6, '原理是植物细胞的全能性'],
+      ],
+      ev: [[14.2, 'tick'], [18.9, 'tick'], [23.6, 'success']],
+      draw(ctx, u, t) {
+        card(ctx, 160, 100, 1600, 330, { title: '植物组织培养', titleFill: C.greenL, alpha: seg(t, .3, 1) });
+        rich(ctx, '将{离体}的植物器官、组织或细胞等，', 200, 210, { size: 38, align: 'left', hl: C.green, alpha: seg(t, .6, 1.4) });
+        rich(ctx, '培养在{人工配制的培养基}上，给予适宜的培养条件，', 200, 290, { size: 38, align: 'left', hl: C.green, alpha: seg(t, 5.2, 6.0) });
+        rich(ctx, '诱导其形成{完整植株}的技术。', 200, 370, { size: 38, align: 'left', hl: C.green, alpha: seg(t, 9.8, 10.6) });
+        // 流程逐项出现
+        const items = [['外植体', C.green], ['愈伤组织', C.gold], ['芽、根', C.green], ['试管苗', C.green], ['完整植株', C.green]];
+        const arrows = [['脱分化', C.purple], ['再分化', C.green], ['生长', C.gray], ['移栽', C.gray]];
+        const bx = 160, bw = 236, gap = 105, by = 520, bh = 190;
+        const times = [14.0, 15.8, 18.8, 20.6, 22.2], at = [14.9, 19.7, 21.4, 22.6];
+        items.forEach(([s, c], i) => {
+          const a = seg(t, times[i], times[i] + .8); if (a <= 0) return;
+          const x = bx + i * (bw + gap);
+          ctx.save(); ctx.globalAlpha *= a;
+          rect(ctx, x, by, bw, bh, { fill: '#FFFFFF', color: c, w: 4, r: 14 });
+          const cx = x + bw / 2, iy = by + 98;
+          if (i === 0) ptcStemSeg(ctx, cx, iy - 10, { len: 110, d: 26 });
+          if (i === 1) ptcCallus(ctx, cx, iy + 20, 64, { seed: 7 });
+          if (i === 2) { ptcCallus(ctx, cx, iy + 30, 36, { seed: 9 }); ptcShoots(ctx, cx, iy + 8, 64, { n: 3, seed: 5 }); ptcRoots(ctx, cx, iy + 30, 36, { n: 4, seed: 6 }); }
+          if (i === 3) ptcJar(ctx, cx, iy + 50, { w: 92, h: 140, inside: (c2, I) => { ptcShoots(c2, cx, I.surf - 2, 64, { n: 3, seed: 5 }); ptcRoots(c2, cx, I.surf - 2, 28, { n: 3, seed: 6 }); } });
+          if (i === 4) sw46Pot(ctx, cx, iy + 58, {});
+          txt(ctx, s, cx, by + bh + 36, { size: 34, bold: true, color: c });
+          ctx.restore();
+        });
+        arrows.forEach(([s, c], i) => {
+          const a = seg(t, at[i], at[i] + .7); if (a <= 0) return;
+          const x0 = bx + (i + 1) * bw + i * gap + 10, x1 = x0 + gap - 20;
+          arrow(ctx, x0, by + bh / 2, x1, by + bh / 2, { color: c, w: 5, alpha: a });
+          txt(ctx, s, (x0 + x1) / 2, by + bh / 2 - 34, { size: 30, bold: true, color: c, alpha: a });
+        });
+        if (t > 23.4) tag(ctx, '原理：植物细胞的全能性', 960, 850, { color: C.purple, size: 36, alpha: seg(t, 23.4, 24.2) });
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '用一用', dur: 30,
+      caps: [
+        [0.6, 5.0, '小林培养一种花卉，愈伤组织只长根不长芽'],
+        [5.2, 9.6, '说明培养基中生长素与细胞分裂素的比值偏高'],
+        [9.8, 14.4, '想让它长芽，应该怎样调整？'],
+        [14.6, 19.4, '适当提高细胞分裂素的比例，让比值降低'],
+        [19.6, 24.2, '长出芽后，再转到比值较高的培养基上生根'],
+        [24.4, 29.4, '芽和根都长好了，就得到一株试管苗'],
+      ],
+      ev: [[1, 'pop'], [10, 'tick'], [15, 'whoosh', .5], [20, 'whoosh', .5], [24.6, 'success']],
+      draw(ctx, u, t) {
+        const JX = [420, 960, 1500], JY = 860, JH = 330, JW = 240;
+        let v = 3.2;
+        if (t > 14.6) v = Math.pow(10, lerp(Math.log10(3.2), Math.log10(0.25), seg(t, 14.6, 16.6)));
+        if (t > 19.6) v = Math.pow(10, lerp(Math.log10(0.25), Math.log10(3.2), seg(t, 19.6, 21.0)));
+        const ab = seg(t, 5.2, 6.0);
+        if (ab > 0) ptcRatioBar(ctx, SW46_BX, 300, SW46_BW, { val: v, valLabel: t < 14.6 ? '现在' : '调整后', alpha: ab });
+        person(ctx, 150, JY, { h: 190, color: C.blue, pose: t > 9.8 && t < 14.4 ? 'think' : 'stand', alpha: seg(t, .3, 1) });
+        ptcJar(ctx, JX[0], JY, { w: JW, h: JH, alpha: seg(t, .4, 1.2), label: '只长根', labelColor: C.orange, inside: (c, I) => { ptcRoots(c, JX[0], I.surf + 10, 120, { n: 5, seed: 3 }); ptcCallus(c, JX[0], I.surf + 4, 64, { seed: 7 }); } });
+        if (t > 9.8 && t < 14.6) txt(ctx, '？', 960, 680, { size: 96, bold: true, color: C.purple, alpha: vis(t, 9.8, 14.6) });
+        const a2 = seg(t, 14.6, 15.4);
+        if (a2 > 0) {
+          arrow(ctx, JX[0] + 140, 700, JX[1] - 140, 700, { color: C.gray, w: 4, alpha: a2 });
+          ptcJar(ctx, JX[1], JY, { w: JW, h: JH, alpha: a2, label: '比值调低：长芽', labelColor: C.green, inside: (c, I) => {
+            ptcCallus(c, JX[1], I.surf + 4, 64, { seed: 7 });
+            ptcShoots(c, JX[1], I.surf - 40, 120, { n: 3, seed: 5, k: seg(t, 15.6, 19.2) });
+          } });
+        }
+        const a3 = seg(t, 19.6, 20.4);
+        if (a3 > 0) {
+          arrow(ctx, JX[1] + 140, 700, JX[2] - 140, 700, { color: C.gray, w: 4, alpha: a3 });
+          ptcJar(ctx, JX[2], JY, { w: JW, h: JH, alpha: a3, label: t > 24.4 ? '试管苗' : '比值调高：生根', labelColor: t > 24.4 ? C.green : C.orange, inside: (c, I) => {
+            ptcRoots(c, JX[2], I.surf - 8, 80, { n: 5, seed: 6, k: seg(t, 20.6, 24.0) });
+            ptcCallus(c, JX[2], I.surf + 2, 40, { seed: 9 });
+            ptcShoots(c, JX[2], I.surf - 24, 130, { n: 3, seed: 5 });
+          } });
+          if (t > 24.4) hlBox(ctx, JX[2] - 150, JY - JH - 40, 300, JH + 90, { color: C.green, alpha: seg(t, 24.4, 25.2) });
+        }
+        schematic(ctx);
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 30,
+      caps: [
+        [0.6, 5.0, '错误一：愈伤组织是高度分化的组织'],
+        [5.2, 10.0, '其实，愈伤组织由{未分化}的薄壁细胞组成'],
+        [10.2, 14.6, '正因如此，它才能重新分化出芽和根'],
+        [14.8, 19.4, '错误二：植物体上的细胞会自己长成新植株'],
+        [19.6, 24.4, '在植物体上，基因选择性表达，不表现全能性'],
+        [24.6, 29.4, '必须{离体}，并给予适宜的营养和激素等条件'],
+      ],
+      ev: [[0.8, 'pop'], [5.4, 'tick'], [10.4, 'ding', .6], [15, 'pop'], [24.8, 'ding', .6]],
+      draw(ctx, u, t) {
+        if (t < 14.8) {
+          const al = vis(t, 0, 14.8);
+          ctx.save(); ctx.globalAlpha *= al;
+          tag(ctx, '错误一', 150, 130, { color: C.red, size: 32 });
+          txt(ctx, '愈伤组织是高度分化的组织？', 960, 200, { size: 48, bold: true });
+          if (t > 5.2) sw46Cross(ctx, 1340, 200, 26, { alpha: seg(t, 5.2, 5.8) });
+          const a = seg(t, 5.2, 6.2);
+          if (a > 0) {
+            ptcCell(ctx, 420, 470, 140, { k: 0, alpha: a });
+            txt(ctx, '已分化的细胞（如叶肉细胞）', 420, 610, { size: 30, bold: true, color: C.green, alpha: a });
+            txt(ctx, '有特定的结构和功能', 420, 660, { size: 28, color: C.sub, alpha: a });
+            sw46CellPatch(ctx, 1380, 470, 72, 4, 2, { alpha: a });
+            txt(ctx, '愈伤组织：未分化的薄壁细胞', 1380, 610, { size: 30, bold: true, color: C.gold, alpha: a });
+            txt(ctx, '液泡小、细胞质浓、排列疏松', 1380, 660, { size: 28, color: C.sub, alpha: a });
+          }
+          if (t > 10.2) {
+            const b = seg(t, 10.2, 11.0);
+            arrow(ctx, 1380, 700, 1380, 760, { color: C.green, w: 5, alpha: b });
+            ptcCallus(ctx, 1380, 850, 50, { seed: 9, alpha: b });
+            ptcShoots(ctx, 1380, 822, 70, { n: 3, seed: 5, k: seg(t, 10.6, 12.6), alpha: b });
+            ptcRoots(ctx, 1380, 860, 40, { n: 4, seed: 6, k: seg(t, 10.6, 12.6), alpha: b });
+            txt(ctx, '再分化', 1500, 790, { size: 32, bold: true, color: C.green, align: 'left', alpha: b });
+          }
+          ctx.restore();
+        } else {
+          const al = seg(t, 14.8, 15.6);
+          tag(ctx, '错误二', 150, 130, { color: C.red, size: 32, alpha: al });
+          txt(ctx, '植物体上的细胞会自己长成新植株？', 960, 200, { size: 48, bold: true, alpha: al });
+          if (t > 19.6) sw46Cross(ctx, 1400, 200, 26, { alpha: seg(t, 19.6, 20.2) });
+          const P = sw46Plant(ctx, 420, 760, 400, { alpha: al });
+          if (t > 19.6) {
+            const a = seg(t, 19.6, 20.6);
+            circle(ctx, P.leaf[0], P.leaf[1], 34, { color: C.red, w: 4, alpha: a });
+            lines(ctx, ['在植物体上：', '基因选择性表达', '不表现全能性'], 720, 420, { size: 32, align: 'left', alpha: a, lh: 56, color: C.ink });
+          }
+          if (t > 24.6) {
+            const a = seg(t, 24.6, 25.6), x = 1450;
+            ptcJar(ctx, x, 800, { w: 240, h: 330, alpha: a, inside: (c, I) => { ptcStemSeg(c, x, I.surf - 10, { len: 110, d: 26 }); ptcCallus(c, x, I.surf + 4, 60, { seed: 7, k: seg(t, 25.6, 28) }); } });
+            sw46Check(ctx, x + 170, 520, 26, { alpha: a });
+            lines(ctx, ['离体', '+ 营养、激素等条件'], x, 340, { size: 32, align: 'center', alpha: a, lh: 52, color: C.green });
+          }
+        }
+        schematic(ctx);
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 20,
+      caps: [
+        [0.6, 4.8, '原理：植物细胞的{全能性}'],
+        [5.0, 9.4, '外植体{脱分化}形成愈伤组织'],
+        [9.6, 14.0, '愈伤组织{再分化}形成芽和根'],
+        [14.2, 19.0, '生长素与细胞分裂素的比例，影响分化方向'],
+      ],
+      ev: [[0.8, 'chime']],
+      draw(ctx, u, t) {
+        title(ctx, '植物组织培养', 960, 170, { size: 68, color: C.green, alpha: seg(t, .3, 1) });
+        const items = [['原理：植物细胞的全能性', C.purple], ['外植体 → 脱分化 → 愈伤组织', C.gold], ['愈伤组织 → 再分化 → 芽、根 → 试管苗', C.green], ['比值高利于生根，比值低利于生芽', C.orange]];
+        const T0 = [0.6, 5.0, 9.6, 14.2];
+        items.forEach(([s, c], i) => {
+          const a = seg(t, T0[i], T0[i] + .8); if (a <= 0) return;
+          const y = 330 + i * 120;
+          circle(ctx, 470, y, 28, { fill: c, color: null, alpha: a });
+          txt(ctx, String(i + 1), 470, y + 1, { size: 30, bold: true, color: '#FFFFFF', alpha: a });
+          txt(ctx, s, 530, y, { size: 42, bold: true, align: 'left', alpha: a });
+        });
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: '调激素比例（示意模型）', hint: '拖两个滑块改变两种激素的相对用量，点「开始」看培养瓶里长出什么；中途换比例，可以先长芽、再生根，得到试管苗',
+    controls: [
+      { key: 'start', label: '起点', type: 'select', options: [['callus', '愈伤组织'], ['explant', '外植体（茎段）']], value: 'callus', reset: true },
+      { key: 'aux', label: '生长素（相对用量）', min: 0.2, max: 4, step: 0.1, value: 1 },
+      { key: 'cyt', label: '细胞分裂素（相对用量）', min: 0.2, max: 4, step: 0.1, value: 1 },
+      { key: 'spd', label: '速度', min: 0.5, max: 4, step: 0.5, value: 2 },
+    ],
+    buttons: [
+      { label: '开始 / 暂停', action(P, S) { S.run = !S.run; return S; } },
+      { label: '重新开始', action(P, S) { const n = sw46SbInit(P); n.run = true; return n; } },
+      { label: '比值高（3 : 1）', action(P, S) { P.aux = 3; P.cyt = 1; return S; } },
+      { label: '比值适中（1 : 1）', action(P, S) { P.aux = 1; P.cyt = 1; return S; } },
+      { label: '比值低（1 : 3）', action(P, S) { P.aux = 1; P.cyt = 3; return S; } },
+    ],
+    init(P) { return sw46SbInit(P); },
+    update(P, S, dt) {
+      if (!S.run || S.t >= SW46_TMAX) return S;
+      const d = Math.min(dt, .1) * P.spd;
+      sw46Step(S, P.aux, P.cyt, d);
+      return S;
+    },
+    draw(ctx, P, S) {
+      const ratio = P.aux / P.cyt, z = ptcZone(ratio);
+      const JX = 470, JY = 880;
+      ptcJar(ctx, JX, JY, { w: 440, h: 640, medium: .26, inside: (c, I) => {
+        const sy = I.surf;
+        if (S.explant) ptcStemSeg(c, JX, sy - 12, { len: 150, d: 32, alpha: 1 - clamp((S.c - .5) * 3) });
+        if (S.c > 0.02) ptcCallus(c, JX, sy + 6, 40 + 110 * S.c, { seed: 7 });
+        const top = sy + 6 - (40 + 110 * S.c) * 0.68 * 1.4;
+        ptcRoots(c, JX, sy + 6, 70 + 120 * S.r, { n: 6, seed: 3, k: S.r });
+        ptcShoots(c, JX, top + 14, 90 + 170 * S.s, { n: 3, seed: 5, k: S.s, spread: 1.0 });
+      } });
+      const R = 960;
+      ptcRatioBar(ctx, R, 250, 860, { val: ratio, valLabel: '比值 ' + fmt(ratio, 2), size: 26, zh: 70, texts: { shoot: '低：利于芽', callus: '适中：愈伤组织', root: '高：利于根' } });
+      sw46HormBars(ctx, R + 140, 545, P.aux, P.cyt, { u: 26 });
+      txt(ctx, '生长素', R + 90, 575, { size: 26, color: C.orange, bold: true });
+      txt(ctx, '细胞分裂素', R + 210, 575, { size: 26, color: C.blue, bold: true });
+      const bars = [['愈伤组织', S.c, C.gold, C.goldL], ['芽', S.s, C.green, C.greenL], ['根', S.r, C.orange, C.orangeL]];
+      bars.forEach(([n, v, c, f], i) => {
+        const y = 660 + i * 62;
+        txt(ctx, n, R + 120, y, { size: 28, bold: true, color: c, align: 'right' });
+        rect(ctx, R + 140, y - 16, 360, 32, { color: C.gray, w: 2 });
+        rect(ctx, R + 140, y - 16, 360 * clamp(v), 32, { fill: f, color: c, w: 3 });
+      });
+      const tr = z.root > .5 ? '趋势：生根' : z.shoot > .5 ? '趋势：长芽' : '趋势：愈伤组织增殖';
+      txt(ctx, tr, R + 470, 400, { size: 34, bold: true, color: z.root > .5 ? C.orange : z.shoot > .5 ? C.green : C.gold });
+      const msg = [];
+      if (S.explant && S.c < 0.35) msg.push('先脱分化形成愈伤组织，', '才能再分化出芽、根');
+      if (P.aux * P.cyt < 0.3) msg.push('两种激素都很少：', '细胞分裂慢');
+      if (S.s > .6 && S.r > .6) msg.push('芽、根都有：', '得到一株试管苗！');
+      lines(ctx, msg, R + 560, 480, { size: 28, align: 'left', color: C.purple, lh: 46 });
+      txt(ctx, '培养时间：' + S.t.toFixed(1) + '（示意）', R + 560, 840, { size: 28, align: 'left', color: C.ink });
+      txt(ctx, '用量为相对值，不是实际配方', R + 560, 880, { size: 24, align: 'left', color: C.sub });
+      note(ctx, '（示意模型）');
+    },
+  },
+};
+
+/* ---------------- 沙盒模型（示意） ---------------- */
+const SW46_TMAX = 60;
+function sw46SbInit(P) {
+  const ex = P.start === 'explant';
+  return { run: false, t: 0, c: ex ? 0 : 0.45, s: 0, r: 0, explant: ex };
+}
+// 一步：两种激素都有时细胞才分裂得快（g）；比值决定分化方向（ptcZone）；芽、根只从足够大的愈伤组织上长出
+function sw46Step(S, aux, cyt, d) {
+  const z = ptcZone(aux / cyt), g = (aux * cyt) / (aux * cyt + 0.25);
+  S.c = Math.min(1, S.c + g * 0.07 * (0.25 + 0.75 * z.callus) * (1 - S.c) * d);
+  if (S.c > 0.35) {
+    S.s = Math.min(1, S.s + g * 0.09 * z.shoot * (1 - S.s) * d * 1.6);
+    S.r = Math.min(1, S.r + g * 0.09 * z.root * (1 - S.r) * d * 1.6);
+  }
+  S.t += d;
+  return S;
+}
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

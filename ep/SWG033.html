@@ -1,0 +1,724 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>细胞器的结构与功能 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG033 细胞器的结构与功能（高中生物学 · 必修 1《分子与细胞》）
+ * 结构：问题引入 → 差速离心法 → 双层膜（线粒体、叶绿体） → 单层膜（内质网、高尔基体） → 单层膜（溶酶体、液泡）
+ *       → 无膜（核糖体、中心体）与细胞骨架 → 按膜分类（规范表述） → 用高倍显微镜观察叶绿体和细胞质流动
+ *       → 例子检验（原创数据） → 常见错误 → 小结
+ * 衔接：细胞器之间的协调配合（分泌蛋白、生物膜系统）留给 SWG-3.4（SWG034）；细胞核留给 SWG-3.5。
+ * 细胞器画法统一用 engine/kit/90-SWG033.js（org 前缀），供 SWG034 等集复用。
+ * 数字：例子中三种细胞器的成分百分比为原创示意数据，顶部预计算并校验每种合计 100%。 */
+
+/* ---------- 预计算 ---------- */
+// 例子：三种细胞器中蛋白质、脂质、核酸的质量分数（%，原创示意数据）
+const SW33_COMP = [
+  { name: '甲', p: 67, l: 28, n: 5 },
+  { name: '乙', p: 62, l: 38, n: 0 },
+  { name: '丙', p: 58, l: 0, n: 42 },
+];
+SW33_COMP.forEach(c => { c.sum = c.p + c.l + c.n; c.mem = c.l > 0; c.nuc = c.n > 0; });
+const SW33_OK = SW33_COMP.every(c => c.sum === 100);
+// 推断：有脂质 → 有膜；有膜且含核酸 → 线粒体（动物细胞）；有膜无核酸 → 单层膜细胞器之一；无膜含核酸 → 核糖体
+const SW33_VERDICT = SW33_COMP.map(c => c.mem && c.nuc ? '线粒体' : c.mem ? '内质网、高尔基体或溶酶体' : c.nuc ? '核糖体' : '中心体');
+
+// 第 8 段：视野里叶绿体沿环流移动的速度（px/s，示意）
+const SW33_FLOW_V = 46;
+
+/* ---------- 本集小部件 ---------- */
+/* 离心管（侧视）：x 中心，y 管口；opts: liq（液面高度比例）, pel（沉淀颜色）, pelH（沉淀高）, alpha */
+function sw33Tube(ctx, x, y, o = {}) {
+  const w = 86, h = 300, a = o.alpha == null ? 1 : o.alpha;
+  if (a <= 0) return;
+  ctx.save(); ctx.globalAlpha *= a;
+  const path = () => { ctx.beginPath(); ctx.moveTo(x - w / 2, y); ctx.lineTo(x - w / 2, y + h - w / 2); ctx.arc(x, y + h - w / 2, w / 2, Math.PI, 0, true); ctx.lineTo(x + w / 2, y); };
+  // 液体
+  ctx.save(); path(); ctx.closePath(); ctx.clip();
+  const ly = y + h * (1 - (o.liq == null ? .8 : o.liq));
+  ctx.fillStyle = o.cloudy ? C.goldL : C.water; ctx.fillRect(x - w, ly, 2 * w, h);
+  if (o.pel) { ctx.fillStyle = o.pel; ctx.fillRect(x - w, y + h - (o.pelH || 40), 2 * w, h); }
+  ctx.restore();
+  path(); ctx.strokeStyle = C.ink; ctx.lineWidth = 4; ctx.stroke();
+  ctx.restore();
+}
+/* 列标题里的「膜」小图标 + 文字 */
+function sw33Head(ctx, n, s, x, y, col, a) {
+  orgMemIcon(ctx, x - 80, y, 30, n, { color: col, alpha: a });
+  txt(ctx, s, x - 30, y, { size: 40, bold: true, color: col, align: 'left', alpha: a });
+}
+/* 功能卡片：标题 + 两行文字 */
+function sw33Card(ctx, x, y, w, ttl, lns, col, a) {
+  if (a <= 0) return;
+  const h = 70 + lns.length * 46;
+  card(ctx, x, y, w, h, { title: ttl, titleFill: bioLight(col), alpha: a });
+  lns.forEach((s, i) => rich(ctx, s, x + w / 2, y + 92 + i * 46, { size: 30, alpha: a, hl: col }));
+}
+/* 视野里的黑藻叶片：三行错位排列的叶细胞（中间一个居中） */
+function sw33Field(ctx, cx, cy, move, o = {}) {
+  const cw = o.cw || 520, ch = o.ch || 220;
+  const rows = [[-ch - 6, -cw * .5], [0, 0], [ch + 6, -cw * .35]];
+  let mid = null;
+  rows.forEach(([dy, dx], r) => {
+    for (let k = -1; k <= 1; k++) {
+      const x = cx + dx + k * (cw + 6), y = cy + dy;
+      const res = orgStreamCell(ctx, x, y, cw, ch, { move: move * (r === 1 && k === 0 ? 1 : .8 + .1 * r), dir: 1, n: 14, seed: 7 + r * 3 + k + 1, cl: 40, nucleus: r === 1 && k === 0, arrow: o.arrow && r === 1 && k === 0 });
+      if (r === 1 && k === 0) mid = res;
+    }
+  });
+  return mid;
+}
+/* 简易植物细胞（液泡用） */
+function sw33PlantMini(ctx, x, y, w, h, o = {}) {
+  rect(ctx, x - w / 2, y - h / 2, w, h, { fill: C.brownL, color: C.brown, w: 4, r: 20 });
+  rect(ctx, x - w / 2 + 14, y - h / 2 + 14, w - 28, h - 28, { fill: C.goldL, color: C.orange, w: 3, r: 12 });
+  orgVacuole(ctx, x + w * .06, y + h * .02, w * .76, h * .7, { ph: 2, lw: o.vacLw || 4 });
+  circle(ctx, x - w * .38, y - h * .3, 30, { fill: C.purpleL, color: C.purple, w: 3 });
+  [[-.4, .25, 1.4], [.0, -.42, 0], [.3, .42, 0], [.44, -.2, 1.5]].forEach(([u, v, r]) => chloroplast(ctx, x + u * w, y + v * h, 54, 26, { rot: r, detail: false }));
+}
+/* 居中标注（引线停在文字上方 / 下方） */
+function sw33Lab(ctx, s, ax, ay, lx, ly, o = {}) {
+  const a = o.alpha == null ? 1 : o.alpha; if (a <= 0) return;
+  const ey = ly + (ly < ay ? 22 : -22);
+  line(ctx, ax, ay, lx, ey, { color: o.lc || C.gray, w: 3, alpha: a });
+  dot(ctx, ax, ay, 5, { fill: o.lc || C.gray, alpha: a });
+  txt(ctx, s, lx, ly, { size: o.size || 30, bold: o.bold, color: o.color || C.ink, alpha: a });
+}
+
+/* 沙盒：细胞器资料 */
+const SW33_INFO = {
+  mito: { n: 2, f: ['有氧呼吸的主要场所', '细胞的「动力车间」'], where: '动物细胞、植物细胞都有' },
+  chloro: { n: 2, f: ['光合作用的场所', '「养料制造车间」「能量转换站」'], where: '绿色植物能进行光合作用的细胞' },
+  rer: { n: 1, f: ['附着有核糖体', '蛋白质等的合成、加工场所和运输通道'], where: '动物细胞、植物细胞都有' },
+  ser: { n: 1, f: ['没有核糖体附着', '脂质合成的「车间」'], where: '动物细胞、植物细胞都有' },
+  golgi: { n: 1, f: ['对来自内质网的蛋白质', '加工、分类和包装：「车间」及「发送站」'], where: '动物细胞、植物细胞都有' },
+  lysosome: { n: 1, f: ['内含多种水解酶，「消化车间」', '分解衰老、损伤的细胞器，杀死病菌'], where: '主要分布在动物细胞中' },
+  vacuole: { n: 1, f: ['内有细胞液：糖类、无机盐、色素等', '调节细胞内环境，使细胞保持坚挺'], where: '主要存在于植物细胞中' },
+  ribosome: { n: 0, f: ['「生产蛋白质的机器」', '附着在内质网上或游离在细胞质中'], where: '动物细胞、植物细胞都有' },
+  centrosome: { n: 0, f: ['两个互相垂直的中心粒及周围物质', '与细胞的有丝分裂有关'], where: '动物细胞和某些低等植物细胞' },
+};
+const SW33_KIND_NAME = { animal: '动物细胞', plant: '高等植物细胞', lower: '低等植物细胞' };
+
+const EPISODE = {
+  id: 'SWG033', title: '细胞器的结构与功能', subtitle: '双层膜、单层膜、无膜；细胞骨架；观察叶绿体和细胞质流动',
+  subject: '生物学', stage: '高中', grade: '高一·必修1', outline: 'SWG-3.3,SWG-E3',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）必修 1「分子与细胞」1.2：阐明细胞内具有多个相对独立的结构，担负着物质运输、合成与分解、能量转换和信息传递等生命活动（摘要，原文措辞待核）；教材「细胞器之间的分工合作」一节：细胞器的结构与功能、细胞骨架、用高倍显微镜观察叶绿体和细胞质的流动',
+  music: { seed: 33 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 17.6,
+      caps: [
+        [0.6, 4.4, '细胞像一座繁忙的{工厂}'],
+        [4.6, 8.8, '细胞质里分布着许多小「车间」'],
+        [9.0, 13.0, '它们叫{细胞器}，各有结构与分工'],
+        [13.2, 17.2, '今天按「有几层膜」把它们认一遍'],
+      ],
+      ev: [[1, 'pop'], [4.8, 'tick'], [9.2, 'chime'], [13.4, 'ding', .6]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const keys = ['mito', 'golgi', 'rer', 'lysosome', 'ribosome'];
+        const hk = t > 4.6 && t < 9 ? keys[Math.floor((t - 4.6) / .88) % keys.length] : null;
+        orgCell(ctx, 960, 470, 900, 643, {
+          kind: 'animal', alpha: seg(t, .3, 1.4), hl: hk,
+          labels: t > 9 ? ['membrane', 'nucleus', 'cytoplasm', 'mito', 'ser', 'rer', 'golgi', 'ribosome', 'lysosome', 'centrosome'] : null,
+          labelK: (t - 9) * 3.2, size: 28,
+        });
+        if (t > 13.2) {
+          const a = seg(t, 13.2, 14.2);
+          [['双层膜', C.orange, 2], ['单层膜', C.teal, 1], ['无膜', C.brown, 0]].forEach(([s, c, n], i) => {
+            const x = 620 + i * 340;
+            orgMemIcon(ctx, x - 70, 860, 22, n, { color: c, alpha: a * stagger(t, 13.2, i, .4) });
+            txt(ctx, s, x - 36, 860, { size: 32, bold: true, color: c, align: 'left', alpha: a * stagger(t, 13.2, i, .4) });
+          });
+        }
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '怎样把细胞器分开', dur: 14,
+      caps: [
+        [0.6, 4.6, '先破坏细胞膜，得到细胞匀浆'],
+        [4.8, 9.0, '逐渐提高离心速率，让颗粒分级沉降'],
+        [9.2, 13.4, '这种方法叫{差速离心法}'],
+      ],
+      ev: [[1, 'pop'], [5, 'whoosh', .5], [9.4, 'chime']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const y0 = 300;
+        sw33Tube(ctx, 260, y0, { liq: .78, cloudy: true, alpha: seg(t, .4, 1.2) });
+        txt(ctx, '细胞匀浆', 260, y0 + 350, { size: 30, bold: true, alpha: seg(t, .4, 1.2) });
+        const st = [['低速', C.purple, '细胞核', 46], ['较高速', C.orange, '线粒体等', 36], ['高速', C.brown, '核糖体等', 22]];
+        st.forEach(([sp, col, nm, ph], i) => {
+          const a = stagger(t, 4.8, i, 1.1, .8), x = 700 + i * 380;
+          if (a <= 0) return;
+          arrow(ctx, x - 300, y0 + 150, x - 90, y0 + 150, { color: C.gray, w: 4, alpha: a });
+          txt(ctx, i ? '取上清液' : '离心', x - 195, y0 + 112, { size: 26, color: C.sub, alpha: a });
+          sw33Tube(ctx, x, y0, { liq: .78 - i * .06, cloudy: i < 2, pel: col, pelH: ph, alpha: a });
+          tag(ctx, sp, x, y0 - 50, { size: 28, color: C.ink, alpha: a });
+          txt(ctx, '沉淀：' + nm, x, y0 + 350, { size: 28, bold: true, color: col, alpha: a });
+        });
+        if (t > 9.2) {
+          const a = seg(t, 9.2, 10);
+          card(ctx, 440, 740, 1200, 110, { fill: C.grayL, color: C.gray, alpha: a });
+          rich(ctx, '转速越来越高：{颗粒越小，越后沉降}', 1040, 795, { size: 34, bold: true, hl: C.blue, alpha: a });
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '双层膜：线粒体、叶绿体', dur: 36,
+      caps: [
+        [0.6, 4.4, '先看两种具有{双层膜}的细胞器'],
+        [4.6, 8.8, '{线粒体}：内膜向内折叠形成嵴'],
+        [9.0, 13.2, '它是细胞进行{有氧呼吸}的主要场所'],
+        [13.4, 17.4, '被称为细胞的「动力车间」'],
+        [17.6, 21.8, '{叶绿体}：内部有许多基粒'],
+        [22.0, 26.2, '基粒由类囊体堆叠而成'],
+        [26.4, 30.6, '它是绿色植物细胞进行{光合作用}的场所'],
+        [30.8, 35.4, '「养料制造车间」和「能量转换站」'],
+      ],
+      ev: [[1, 'pop'], [4.8, 'tick'], [13.6, 'ding'], [17.8, 'pop'], [31, 'ding']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        // 线粒体
+        const mx = 500, my = 420, mw = 620, mh = 240;
+        const am = seg(t, .4, 1.4);
+        mitochondrion(ctx, mx, my, mw, mh, { detail: true, alpha: am });
+        if (t > 4.6) {
+          const a = seg(t, 4.6, 5.6), n = Math.round(mw / 50), fx = i => mx - mw / 2 + mh * .45 + i * (mw - mh * .9) / (n - 1);
+          sw33Lab(ctx, '外膜', mx - 200, my - mh / 2, mx - 200, 230, { alpha: a });
+          sw33Lab(ctx, '内膜', mx + 150, my - mh / 2 + 10, mx + 150, 230, { alpha: a });
+          sw33Lab(ctx, '嵴', fx(4), my + mh * .08, fx(4) - 40, my + mh / 2 + 70, { alpha: a, bold: true, color: C.orange });
+          sw33Lab(ctx, '基质', (fx(7) + fx(8)) / 2, my - mh * .05, (fx(7) + fx(8)) / 2 + 60, my + mh / 2 + 70, { alpha: a });
+        }
+        sw33Card(ctx, mx - 290, 680, 580, '线粒体', ['{有氧呼吸}的主要场所', '「动力车间」'], C.orange, seg(t, 9, 10));
+        // 叶绿体
+        const cx = 1420, cy = 420, cw = 600, ch = 280;
+        const ac = seg(t, 17.6, 18.6);
+        if (ac > 0) {
+          const ag = seg(t, 22, 23);
+          const G = orgChloroplastBig(ctx, cx, cy, cw, ch, { alpha: ac, hl: ag > 0 ? 3 : null });
+          sw33Lab(ctx, '外膜', cx - 170, G.outer(-170), cx - 170, 230, { alpha: ac });
+          sw33Lab(ctx, '内膜', cx + 90, G.inner(90), cx + 90, 230, { alpha: ac });
+          sw33Lab(ctx, '基质', cx - 200, cy + 75, cx - 230, cy + ch / 2 + 70, { alpha: ac });
+          const g3 = G.grana[3];
+          sw33Lab(ctx, '基粒（类囊体堆叠）', g3.x, g3.y + g3.h / 2, g3.x + 10, cy + ch / 2 + 70, { alpha: ag, bold: true, color: C.green });
+        }
+        sw33Card(ctx, cx - 290, 680, 580, '叶绿体', ['{光合作用}的场所', '「养料制造车间」「能量转换站」'], C.green, t > 26.4 ? seg(t, 26.4, 27.4) : 0);
+        if (t > 0.6 && t < 4.6) {
+          orgMemIcon(ctx, 960, 420, 40, 2, { color: C.ink, alpha: vis(t, .6, 4.6) });
+          txt(ctx, '双层膜', 960, 500, { size: 34, bold: true, alpha: vis(t, .6, 4.6) });
+        }
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '单层膜：内质网、高尔基体', dur: 35,
+      caps: [
+        [0.6, 4.4, '下面四种细胞器只有{单层膜}'],
+        [4.6, 8.8, '{内质网}：由膜连接而成的网状结构'],
+        [9.0, 13.6, '蛋白质等大分子的合成、加工场所和运输通道'],
+        [13.8, 17.8, '附着有核糖体的叫{粗面内质网}'],
+        [18.0, 22.0, '{光面内质网}是合成脂质的「车间」'],
+        [22.2, 26.4, '{高尔基体}：对来自内质网的蛋白质'],
+        [26.6, 30.6, '进行加工、分类和包装'],
+        [30.8, 34.6, '是「车间」及「发送站」'],
+      ],
+      ev: [[1, 'pop'], [4.8, 'swish', .5], [14, 'tick'], [18.2, 'tick'], [22.4, 'pop'], [31, 'ding']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        if (t < 4.6) {
+          orgMemIcon(ctx, 960, 440, 40, 1, { color: C.ink, alpha: vis(t, .6, 4.6) });
+          txt(ctx, '单层膜', 960, 520, { size: 34, bold: true, alpha: vis(t, .6, 4.6) });
+        }
+        // 粗面内质网
+        const ex = 470, ey = 400;
+        const ae = seg(t, 4.6, 5.6);
+        if (ae > 0) {
+          orgER(ctx, ex, ey, { flat: true, w: 560, n: 4, gap: 54, th: 20, amp: 14, ribo: 34, alpha: ae });
+          txt(ctx, '内质网', ex, 225, { size: 36, bold: true, color: C.teal, alpha: ae });
+        }
+        if (t > 9 && t < 18) {
+          const a = vis(t, 9, 18);
+          rich(ctx, '{合成、加工}场所 · {运输}通道', ex, 600, { size: 32, bold: true, hl: C.teal, alpha: a });
+        }
+        if (t > 13.8) {
+          const a = seg(t, 13.8, 14.8);
+          circle(ctx, ex + 230, 312, 30, { color: C.orange, w: 4, alpha: a }); line(ctx, ex + 252, 291, ex + 300, 262, { color: C.orange, w: 3, alpha: a });
+          txt(ctx, '核糖体', ex + 306, 248, { size: 30, bold: true, color: C.brown, align: 'left', alpha: a });
+          tag(ctx, '粗面内质网', ex - 150, 600 + (t > 18 ? 0 : 0), { size: 28, color: C.teal, alpha: a * (t > 17.6 ? 1 : 0) });
+        }
+        // 光面内质网
+        if (t > 18) {
+          const a = seg(t, 18, 19);
+          orgSER(ctx, ex + 130, 730, 360, 130, { th: 16, alpha: a });
+          txt(ctx, '光面内质网', ex - 150, 730, { size: 30, bold: true, color: C.teal, alpha: a });
+          txt(ctx, '合成脂质', ex - 150, 778, { size: 28, color: C.sub, alpha: a });
+        }
+        // 高尔基体
+        const gx = 1400, gy = 420;
+        const ag = seg(t, 22.2, 23.2);
+        if (ag > 0) {
+          orgGolgi(ctx, gx, gy, 480, 300, { n: 4, th: 28, alpha: ag });
+          txt(ctx, '高尔基体', gx, 225, { size: 36, bold: true, color: C.gold, alpha: ag });
+          sw33Lab(ctx, '囊泡', gx + 262, gy + 38, gx + 340, 300, { alpha: seg(t, 26.6, 27.4) });
+        }
+        if (t > 26.6) {
+          const a = seg(t, 26.6, 27.6);
+          ['加工', '分类', '包装'].forEach((s, i) => tag(ctx, s, gx - 170 + i * 170, 690, { size: 30, color: C.gold, alpha: a * stagger(t, 26.6, i, .5) }));
+        }
+        if (t > 30.8) rich(ctx, '「车间」及「{发送站}」', gx, 790, { size: 34, bold: true, hl: C.gold, alpha: seg(t, 30.8, 31.6) });
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '单层膜：溶酶体、液泡', dur: 31.4,
+      caps: [
+        [0.6, 4.4, '{溶酶体}：内部含有多种水解酶'],
+        [4.6, 8.8, '能分解衰老、损伤的细胞器'],
+        [9.0, 13.2, '吞噬并杀死侵入细胞的病毒或细菌'],
+        [13.4, 17.4, '是细胞的「消化车间」'],
+        [17.6, 21.8, '{液泡}：主要存在于植物细胞中'],
+        [22.0, 26.4, '细胞液中含糖类、无机盐、色素和蛋白质等'],
+        [26.6, 31.0, '调节细胞内的环境，使植物细胞保持坚挺'],
+      ],
+      ev: [[1, 'pop'], [4.8, 'bubble', .5], [9.2, 'bubble', .5], [13.6, 'ding'], [17.8, 'pop'], [26.8, 'chime']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const lx = 480, ly = 440, lr = 190;
+        const al = seg(t, .3, 1.3);
+        const LY = orgLysosome(ctx, lx, ly, lr, { seed: 21, alpha: al });
+        const e0 = LY.enz.slice().sort((p, q) => (q[0] - q[1]) - (p[0] - p[1]))[0];
+        txt(ctx, '溶酶体', lx, 190, { size: 36, bold: true, color: C.pink, alpha: al });
+        sw33Lab(ctx, '水解酶（示意）', e0[0], e0[1], lx + 300, ly - 210, { alpha: seg(t, 1.2, 2), size: 28 });
+        // 衰老的线粒体被分解
+        if (t > 4.6 && t < 9.4) {
+          const k = segL(t, 5.6, 8.8);
+          mitochondrion(ctx, lx - 30, ly + 40, 150 * (1 - .5 * k), 60 * (1 - .5 * k), { rot: .3, detail: false, alpha: vis(t, 4.6, 9.4) * (1 - k * .8) });
+          txt(ctx, '衰老的线粒体', lx - 30, ly + 120, { size: 28, color: C.sub, alpha: vis(t, 4.6, 9.4) });
+        }
+        // 细菌被杀死、分解
+        if (t > 9 && t < 13.6) {
+          const k = segL(t, 9.4, 13.2), a = vis(t, 9, 13.6);
+          const bx = lerp(lx + 360, lx + 20, Math.min(1, k * 2.2)), op = 1 - Math.max(0, k - .45) / .55 * .85;
+          rect(ctx, bx - 55, ly + 20, 110, 46, { fill: C.tealL, color: C.teal, w: 4, r: 23, alpha: a * op });
+          txt(ctx, '细菌', bx, ly + 100, { size: 28, color: C.teal, alpha: a });
+        }
+        sw33Card(ctx, lx - 260, 700, 520, '溶酶体', ['「{消化车间}」'], C.pink, seg(t, 13.4, 14.4));
+        // 液泡
+        const vx = 1400, vy = 420;
+        const av = seg(t, 17.6, 18.6);
+        if (av > 0) {
+          ctx.save(); ctx.globalAlpha *= av; sw33PlantMini(ctx, vx, vy, 620, 420); ctx.restore();
+          txt(ctx, '植物细胞', vx, 180, { size: 32, bold: true, color: C.sub, alpha: av });
+          sw33Lab(ctx, '液泡', vx - 110, vy - 100, vx - 150, 262, { alpha: av, bold: true, color: C.blue });
+        }
+        if (t > 22) txt(ctx, '细胞液', vx + 60, vy + 118, { size: 30, bold: true, color: C.blue, alpha: seg(t, 22, 23) });
+        if (t > 22) {
+          const a = seg(t, 22.4, 23.4);
+          ['糖类', '无机盐', '色素', '蛋白质'].forEach((s, i) => tag(ctx, s, vx - 160 + (i % 2) * 220, vy - 30 + Math.floor(i / 2) * 80, { size: 28, color: C.blue, alpha: a * stagger(t, 22.4, i, .3) }));
+        }
+        sw33Card(ctx, vx - 290, 700, 580, '液泡', ['调节细胞内环境 · 使细胞{坚挺}'], C.blue, seg(t, 26.6, 27.6));
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '无膜的细胞器与细胞骨架', dur: 37,
+      caps: [
+        [0.6, 4.4, '还有两种细胞器{没有膜}'],
+        [4.6, 8.8, '{核糖体}：「生产蛋白质的机器」'],
+        [9.0, 13.4, '有的附着在内质网上，有的游离在细胞质中'],
+        [13.6, 17.8, '{中心体}：两个互相垂直的中心粒及周围物质'],
+        [18.0, 22.4, '见于动物和某些低等植物细胞，与有丝分裂有关'],
+        [22.6, 26.8, '细胞器并不是在细胞质中随意漂浮的'],
+        [27.0, 31.4, '{细胞骨架}：蛋白质纤维组成的网架结构'],
+        [31.6, 36.4, '维持细胞形态，锚定并支撑许多细胞器'],
+      ],
+      ev: [[1, 'pop'], [4.8, 'pop'], [13.8, 'pop'], [22.8, 'whoosh', .5], [27.2, 'tick'], [31.8, 'chime']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const A = 1 - seg(t, 22.3, 22.9);
+        if (A > 0) {
+          ctx.save(); ctx.globalAlpha *= A;
+          if (t < 4.6) {
+            orgMemIcon(ctx, 960, 440, 40, 0, { color: C.ink, alpha: vis(t, .6, 4.6) });
+            txt(ctx, '无膜', 960, 520, { size: 34, bold: true, alpha: vis(t, .6, 4.6) });
+          }
+          // 核糖体
+          const rx = 470, ry = 330, ar = seg(t, 4.6, 5.6);
+          if (ar > 0) {
+            orgRibosome(ctx, rx, ry, 110, { alpha: ar });
+            txt(ctx, '核糖体（放大，示意）', rx, 170, { size: 30, bold: true, color: C.brown, alpha: ar });
+          }
+          if (t > 9) {
+            const a = seg(t, 9, 10);
+            orgER(ctx, rx - 40, 640, { flat: true, w: 380, n: 1, th: 20, amp: 10, ribo: 34, alpha: a });
+            [[rx - 150, 760], [rx - 30, 800], [rx + 110, 770], [rx + 210, 720]].forEach(p => circle(ctx, p[0], p[1], 6, { fill: C.brown, color: null, alpha: a }));
+            txt(ctx, '附着', rx + 250, 610, { size: 28, bold: true, color: C.brown, alpha: a });
+            txt(ctx, '游离', rx + 290, 790, { size: 28, bold: true, color: C.brown, alpha: a });
+          }
+          // 中心体
+          const cx = 1340, cy = 400, ac = seg(t, 13.6, 14.6);
+          if (ac > 0) {
+            orgCentrosome(ctx, cx, cy, 170, { labels: true, alpha: ac, size: 28 });
+            txt(ctx, '中心体（放大，示意）', cx, 170, { size: 30, bold: true, color: C.red, alpha: ac });
+          }
+          if (t > 18) {
+            const a = seg(t, 18, 19);
+            tag(ctx, '动物细胞', cx - 150, 700, { size: 28, color: C.red, alpha: a });
+            tag(ctx, '某些低等植物细胞', cx + 110, 700, { size: 28, color: C.red, alpha: a });
+            rich(ctx, '与{有丝分裂}有关', cx, 790, { size: 32, bold: true, hl: C.red, alpha: seg(t, 19.5, 20.5) });
+          }
+          ctx.restore();
+        }
+        if (t > 22.6) {
+          const a = seg(t, 22.6, 23.6);
+          orgCell(ctx, 900, 470, 860, 614, {
+            kind: 'animal', alpha: a, focus: t > 27 ? ['cytoskeleton', 'centrosome'] : null, dimTo: .45,
+            skelK: t > 27 ? seg(t, 27, 30) : 0, labels: t > 29.5 ? ['cytoskeleton'] : null, labelK: seg(t, 29.5, 30.5), side: 'left',
+          });
+          if (t > 31.6) {
+            const b = seg(t, 31.6, 32.6);
+            card(ctx, 1450, 300, 420, 330, { title: '细胞骨架', titleFill: C.grayL, alpha: b });
+            ['维持细胞形态', '锚定、支撑细胞器', '与细胞运动、分裂、', '分化等密切相关'].forEach((s, i) => txt(ctx, s, 1480, 400 + i * 54, { size: 30, align: 'left', alpha: b * (i < 2 ? 1 : seg(t, 33.5, 34.5)) }));
+          }
+        }
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '按膜的层数归类', dur: 23,
+      caps: [
+        [0.6, 4.4, '按膜的层数，把细胞器分成三类'],
+        [4.6, 8.6, '双层膜：线粒体、叶绿体'],
+        [8.8, 13.4, '单层膜：内质网、高尔基体、溶酶体、液泡'],
+        [13.6, 17.4, '无膜：核糖体、中心体'],
+        [17.6, 22.4, '另外，含有色素的是叶绿体和液泡'],
+      ],
+      ev: [[1, 'pop'], [4.8, 'tick'], [9, 'tick'], [13.8, 'tick'], [17.8, 'chime']],
+      draw(ctx, u, t) {
+        const cols = [
+          { n: 2, s: '双层膜', c: C.orange, list: [['线粒体', C.orange], ['叶绿体', C.green]], t0: 4.6 },
+          { n: 1, s: '单层膜', c: C.teal, list: [['内质网', C.teal], ['高尔基体', C.gold], ['溶酶体', C.pink], ['液泡', C.blue]], t0: 8.8 },
+          { n: 0, s: '无膜', c: C.brown, list: [['核糖体', C.brown], ['中心体', C.red]], t0: 13.6 },
+        ];
+        cols.forEach((cl, i) => {
+          const x = 400 + i * 560, a = seg(t, .5 + i * .3, 1.3 + i * .3);
+          card(ctx, x - 240, 130, 480, 620, { alpha: a, color: cl.c, w: 4 });
+          sw33Head(ctx, cl.n, cl.s, x, 200, cl.c, a);
+          line(ctx, x - 200, 250, x + 200, 250, { color: C.grid, w: 2, alpha: a });
+          cl.list.forEach(([nm, c], j) => {
+            const b = stagger(t, cl.t0, j, .7, .6);
+            const pig = (nm === '叶绿体' || nm === '液泡') && t > 17.6;
+            tag(ctx, nm, x, 330 + j * 100, { size: 36, color: c, alpha: b, fill: pig ? bioLight(c) : '#FFFFFF' });
+            if (pig) hlBox(ctx, x - 130, 330 + j * 100 - 40, 260, 80, { color: C.ink, w: 4, dash: [12, 8], alpha: seg(t, 17.6, 18.4) });
+          });
+        });
+        if (t > 17.6) {
+          const a = seg(t, 17.6, 18.6);
+          card(ctx, 520, 790, 880, 100, { fill: C.grayL, color: C.gray, alpha: a });
+          rich(ctx, '含色素：{叶绿体}（光合色素）、{液泡}（如花青素）', 960, 840, { size: 32, bold: true, hl: C.green, alpha: a });
+        }
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '观察叶绿体和细胞质流动', dur: 37,
+      caps: [
+        [0.6, 4.8, '实验：用高倍显微镜观察叶绿体和细胞质流动'],
+        [5.0, 9.0, '取黑藻幼嫩的小叶，制成临时装片'],
+        [9.2, 13.4, '装片要始终保持有水，细胞才能保持活性'],
+        [13.6, 17.6, '先用低倍镜找到细胞，再换高倍镜'],
+        [17.8, 22.0, '叶绿体呈绿色，扁平的椭球形或球形'],
+        [22.2, 26.6, '以叶绿体的运动作为细胞质流动的标志'],
+        [26.8, 31.2, '视野里顺时针流动，实际怎样流动？'],
+        [31.4, 36.4, '像旋转了 180°，转动方向不变：也是顺时针'],
+      ],
+      ev: [[1, 'pop'], [5.2, 'swish', .5], [13.8, 'click'], [18, 'pop'], [27, 'tick'], [31.6, 'ding']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const mv = SW33_FLOW_V * Math.max(0, t - 17.8);
+        const A = 1 - seg(t, 26.4, 27);
+        if (A > 0) {
+          ctx.save(); ctx.globalAlpha *= A;
+          // 步骤卡
+          const steps = ['取黑藻幼嫩的小叶', '制成临时装片（保持有水）', '低倍镜下找到叶肉细胞', '换高倍镜观察'];
+          card(ctx, 90, 150, 640, 420, { title: '方法步骤', titleFill: C.greenL, alpha: seg(t, .5, 1.3) });
+          steps.forEach((s, i) => {
+            const b = i < 2 ? seg(t, 5 + i * 4.2, 6 + i * 4.2) : seg(t, 13.6 + (i - 2) * 1.6, 14.4 + (i - 2) * 1.6);
+            circle(ctx, 140, 260 + i * 80, 22, { fill: C.green, color: null, alpha: b });
+            txt(ctx, String(i + 1), 140, 261 + i * 80, { size: 26, bold: true, color: '#FFFFFF', alpha: b });
+            txt(ctx, s, 180, 260 + i * 80, { size: 30, align: 'left', alpha: b });
+          });
+          if (t > 22.2) {
+            const a = seg(t, 22.2, 23.2);
+            card(ctx, 90, 610, 640, 150, { fill: C.greenL, color: C.green, alpha: a });
+            txt(ctx, '叶绿体的运动', 410, 660, { size: 32, bold: true, color: C.green, alpha: a });
+            txt(ctx, '→ 细胞质流动的标志', 410, 712, { size: 30, alpha: a });
+          }
+          // 视野
+          const vx = 1300, vy = 470, vr = 360, lowK = t < 15.2 ? 1 : 1 - seg(t, 15.2, 16.4);
+          const av = seg(t, 13.6, 14.6);
+          if (av > 0) {
+            microscopeView(ctx, vx, vy, vr, c => {
+              const s = lerp(1, .45, lowK);
+              c.save(); c.translate(vx, vy); c.scale(s, s); c.translate(-vx, -vy);
+              sw33Field(c, vx, vy, mv, { arrow: t > 22.2 });
+              c.restore();
+            }, { alpha: av, label: t < 16 ? '低倍镜' : '高倍镜（示意）' });
+            if (t > 17.8 && t < 22.4) {
+              const a = vis(t, 17.8, 22.4);
+              label(ctx, '叶绿体', vx + 230, vy - 300, { size: 30, bold: true, color: C.green, alpha: a, border: C.green });
+            }
+          }
+          ctx.restore();
+        }
+        // 视野 vs 实际
+        if (t > 26.8) {
+          const a = seg(t, 26.8, 27.8), r = 300;
+          const L = [560, 480], Rt = [1360, 480];
+          microscopeView(ctx, L[0], L[1], r, c => sw33Field(c, L[0], L[1], mv, { arrow: true, cw: 440, ch: 190 }), { alpha: a });
+          txt(ctx, '视野中（像）', L[0], 130, { size: 34, bold: true, alpha: a });
+          const b = seg(t, 31.4, 32.4);
+          if (b > 0) {
+            ctx.save(); ctx.globalAlpha *= b;
+            ctx.save(); ctx.beginPath(); ctx.arc(Rt[0], Rt[1], r, 0, Math.PI * 2); ctx.clip();
+            ctx.translate(Rt[0], Rt[1]); ctx.rotate(Math.PI * seg(t, 31.6, 33.4)); ctx.translate(-Rt[0], -Rt[1]);
+            sw33Field(ctx, Rt[0], Rt[1], mv, { arrow: true, cw: 440, ch: 190 });
+            ctx.restore();
+            circle(ctx, Rt[0], Rt[1], r + 3, { color: C.gray, w: 6, dash: [16, 10] });
+            ctx.restore();
+            txt(ctx, '装片上（实际）', Rt[0], 130, { size: 34, bold: true, alpha: b });
+            curveArrow(ctx, [L[0] + r + 30, 330], [960, 230], [Rt[0] - r - 30, 330], { color: C.orange, w: 5, alpha: b });
+            txt(ctx, '旋转 180°', 960, 220, { size: 32, bold: true, color: C.orange, alpha: b });
+            if (t > 33.6) {
+              const c2 = seg(t, 33.6, 34.4);
+              card(ctx, 660, 800, 600, 90, { fill: C.orangeL, color: C.orange, alpha: c2 });
+              txt(ctx, '流动方向相同：都是顺时针', 960, 845, { size: 32, bold: true, alpha: c2 });
+            }
+          } else {
+            txt(ctx, '？', Rt[0], Rt[1], { size: 120, bold: true, color: C.orange, alpha: a });
+            circle(ctx, Rt[0], Rt[1], r + 3, { color: C.gray, w: 6, dash: [16, 10], alpha: a });
+          }
+        }
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '用数据检验', dur: 28,
+      caps: [
+        [0.6, 4.8, '例：从动物细胞中分离出甲、乙、丙三种细胞器'],
+        [5.0, 9.2, '测得其中蛋白质、脂质、核酸的含量'],
+        [9.4, 13.6, '脂质是膜的主要成分：有脂质，就有膜'],
+        [13.8, 18.0, '甲有膜，还含少量核酸：是{线粒体}'],
+        [18.2, 22.6, '乙有膜、无核酸：内质网、高尔基体或溶酶体'],
+        [22.8, 27.2, '丙无膜、含核酸：是{核糖体}'],
+      ],
+      ev: [[1, 'pop'], [5.2, 'tick'], [9.6, 'ding'], [14, 'pop'], [18.4, 'pop'], [23, 'chime']],
+      draw(ctx, u, t) {
+        note(ctx, '（数据为示意）');
+        const x0 = 230, yb = 760, H = 480, bw = 130, gap = 230;
+        const segs = [['p', '蛋白质', C.blue, C.blueL], ['l', '脂质', C.gold, C.goldL], ['n', '核酸', C.purple, C.purpleL]];
+        const a0 = seg(t, .4, 1.2);
+        line(ctx, x0 - 50, yb, x0 + 2 * gap + bw + 40, yb, { color: C.axis, w: 3, alpha: a0 });
+        txt(ctx, '含量（%）', x0 - 50, 210, { size: 28, color: C.sub, align: 'left', alpha: a0 });
+        segs.forEach(([k, nm, c, f], j) => {
+          rect(ctx, x0 + j * 210, 140, 30, 30, { fill: f, color: c, w: 3, alpha: seg(t, 5, 6) });
+          txt(ctx, nm, x0 + 40 + j * 210, 155, { size: 28, align: 'left', alpha: seg(t, 5, 6) });
+        });
+        SW33_COMP.forEach((c, i) => {
+          const x = x0 + i * gap, grow = seg(t, 5 + i * .5, 6.6 + i * .5);
+          txt(ctx, c.name, x + bw / 2, yb + 40, { size: 36, bold: true, alpha: a0 });
+          let yy = yb;
+          segs.forEach(([k, nm, col, f]) => {
+            const v = c[k]; if (!v) return;
+            const hh = H * v / 100 * grow; if (hh < 2) return;
+            const hlL = k === 'l' && t > 9.4 && t < 13.8, hlN = k === 'n' && t > 13.8;
+            rect(ctx, x, yy - hh, bw, hh, { fill: f, color: col, w: (hlL || hlN) ? 6 : 3 });
+            if (grow > .9 && hh > 34) txt(ctx, String(v), x + bw / 2, yy - hh / 2, { size: 30, bold: true, color: col });
+            else if (grow > .9) txt(ctx, String(v), x + bw + 26, yy - hh / 2, { size: 28, bold: true, color: col });
+            yy -= hh;
+          });
+        });
+        // 推理
+        const rx = 1000;
+        if (t > 9.4) {
+          const a = seg(t, 9.4, 10.4);
+          card(ctx, rx, 140, 860, 110, { fill: C.goldL, color: C.gold, alpha: a });
+          rich(ctx, '{有脂质} → 有膜（磷脂是膜的主要成分）', rx + 430, 195, { size: 30, bold: true, hl: C.gold, alpha: a });
+        }
+        const rows = [[13.8, '甲：有膜 + 含核酸', SW33_VERDICT[0], C.orange], [18.2, '乙：有膜，无核酸', SW33_VERDICT[1], C.teal], [22.8, '丙：无膜 + 含核酸', SW33_VERDICT[2], C.brown]];
+        rows.forEach(([t0, s, v, c], i) => {
+          const a = seg(t, t0, t0 + 1), y = 330 + i * 170;
+          if (a <= 0) return;
+          card(ctx, rx, y - 50, 860, 130, { alpha: a, color: c, w: 4 });
+          txt(ctx, s, rx + 30, y - 4, { size: 30, align: 'left', alpha: a });
+          txt(ctx, '→ ' + v, rx + 30, y + 44, { size: 32, bold: true, color: c, align: 'left', alpha: a, maxW: 800 });
+        });
+        if (!SW33_OK) txt(ctx, '数据合计不为 100', 960, 880, { size: 28, color: C.red });
+      },
+    },
+    /* 10 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 26.9,
+      caps: [
+        [0.6, 4.6, '误区一：植物细胞都有叶绿体'],
+        [4.8, 9.0, '其实根尖细胞等就没有叶绿体'],
+        [9.2, 13.4, '误区二：有中心体的一定是动物细胞'],
+        [13.6, 17.8, '某些低等植物细胞也有中心体'],
+        [18.0, 22.2, '误区三：核糖体都附着在内质网上'],
+        [22.4, 26.6, '核糖体也可以游离在细胞质中'],
+      ],
+      ev: [[1, 'thud', .5], [5, 'ding'], [9.4, 'thud', .5], [13.8, 'ding'], [18.2, 'thud', .5], [22.6, 'ding']],
+      draw(ctx, u, t) {
+        const R = [
+          ['植物细胞都有叶绿体', '根尖细胞等没有叶绿体', 0.6, 4.8],
+          ['有中心体 → 一定是动物细胞', '某些低等植物细胞也有中心体', 9.2, 13.6],
+          ['核糖体都附着在内质网上', '也可游离在细胞质中', 18.0, 22.4],
+        ];
+        R.forEach(([w, r, t0, t1], i) => {
+          const y = 210 + i * 230, a = seg(t, t0, t0 + .8), b = seg(t, t1, t1 + .8);
+          if (a > 0) {
+            card(ctx, 120, y - 80, 800, 160, { fill: C.redL, color: C.red, alpha: a });
+            crossMark(ctx, 190, y, 46, { alpha: a });
+            txt(ctx, '误区' + '一二三'[i] + '：' + w, 250, y, { size: 32, bold: true, align: 'left', alpha: a, maxW: 640 });
+          }
+          if (b > 0) {
+            card(ctx, 1000, y - 80, 800, 160, { fill: C.greenL, color: C.green, alpha: b });
+            checkMark(ctx, 1070, y, 46, { alpha: b });
+            txt(ctx, r, 1130, y, { size: 32, bold: true, align: 'left', alpha: b, maxW: 640 });
+            arrow(ctx, 930, y, 990, y, { color: C.gray, w: 5, alpha: b });
+          }
+        });
+      },
+    },
+    /* 11 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 14,
+      caps: [
+        [0.6, 4.6, '细胞器各有结构，分工明确'],
+        [4.8, 9.0, '双层膜 2 种，单层膜 4 种，无膜 2 种'],
+        [9.2, 13.6, '下一集：细胞器之间怎样{分工合作}'],
+      ],
+      ev: [[1, 'pop'], [5, 'tick'], [9.4, 'chime']],
+      draw(ctx, u, t) {
+        const a = seg(t, .4, 1.4);
+        orgCell(ctx, 620, 470, 700, 500, { kind: 'lower', alpha: a, labels: ['mito', 'chloro', 'rer', 'golgi', 'vacuole', 'ribosome', 'centrosome', 'nucleus'], labelK: (t - 1) * 4, size: 26 });
+        const L = [['双层膜', '线粒体 叶绿体', C.orange, 2], ['单层膜', '内质网 高尔基体 溶酶体 液泡', C.teal, 1], ['无膜', '核糖体 中心体', C.brown, 0]];
+        L.forEach(([h, s, c, n], i) => {
+          const b = stagger(t, 4.8, i, .6, .6), y = 300 + i * 150;
+          orgMemIcon(ctx, 1290, y, 26, n, { color: c, alpha: b });
+          txt(ctx, h, 1335, y - 22, { size: 32, bold: true, color: c, align: 'left', alpha: b });
+          txt(ctx, s, 1335, y + 26, { size: 28, align: 'left', alpha: b });
+        });
+        if (t > 9.2) tag(ctx, '下一集：分泌蛋白的合成与运输', 1540, 790, { size: 30, color: C.blue, alpha: seg(t, 9.2, 10) });
+      },
+    },
+  ],
+  sandbox: {
+    title: '细胞器探索台', hint: '「认识细胞器」：选细胞类型和细胞器，看结构、膜的层数和功能；「细胞质流动」：比较视野中的像与装片上的实际流向',
+    controls: [
+      { key: 'mode', label: '模式', type: 'select', options: [['org', '认识细胞器'], ['flow', '细胞质流动']], value: 'org' },
+      { key: 'kind', label: '细胞类型', type: 'select', options: [['animal', '动物细胞'], ['plant', '高等植物细胞'], ['lower', '低等植物细胞']], value: 'animal', hidden: P => P.mode !== 'org' },
+      { key: 'o', label: '细胞器', type: 'select', options: [['mito', '线粒体'], ['chloro', '叶绿体'], ['rer', '粗面内质网'], ['ser', '光面内质网'], ['golgi', '高尔基体'], ['lysosome', '溶酶体'], ['vacuole', '液泡'], ['ribosome', '核糖体'], ['centrosome', '中心体']], value: 'mito', hidden: P => P.mode !== 'org' },
+      { key: 'skel', label: '显示细胞骨架', type: 'toggle', value: false, hidden: P => P.mode !== 'org' },
+      { key: 'dir', label: '视野中的流向', type: 'select', options: [['1', '顺时针'], ['-1', '逆时针']], value: '1', hidden: P => P.mode !== 'flow' },
+      { key: 'v', label: '流速（示意）', min: 0, max: 100, step: 5, value: 45, hidden: P => P.mode !== 'flow' },
+      { key: 'real', label: '显示装片上的实际情况', type: 'toggle', value: true, hidden: P => P.mode !== 'flow' },
+    ],
+    buttons: [
+      { label: '下一个细胞器', hidden: P => P.mode !== 'org', action(P, S) { const ks = Object.keys(SW33_INFO); P.o = ks[(ks.indexOf(P.o) + 1) % ks.length]; return S; } },
+    ],
+    init(P) { return { mv: 0 }; },
+    update(P, S, dt) { if (P.mode === 'flow') S.mv += P.v * dt; return S; },
+    draw(ctx, P, S) {
+      if (P.mode === 'flow') {
+        const d = Number(P.dir) || 1, r = 300, L = [560, 500], Rt = [1360, 500];
+        const fld = (c, cx, cy) => sw33FieldDir(c, cx, cy, S.mv, d);
+        microscopeView(ctx, L[0], L[1], r, c => fld(c, L[0], L[1]));
+        txt(ctx, '视野中（像）', L[0], 150, { size: 34, bold: true });
+        txt(ctx, d > 0 ? '顺时针' : '逆时针', L[0], 860, { size: 32, bold: true, color: C.orange });
+        if (P.real) {
+          ctx.save(); ctx.beginPath(); ctx.arc(Rt[0], Rt[1], r, 0, Math.PI * 2); ctx.clip();
+          ctx.translate(Rt[0], Rt[1]); ctx.rotate(Math.PI); ctx.translate(-Rt[0], -Rt[1]);
+          fld(ctx, Rt[0], Rt[1]);
+          ctx.restore();
+          circle(ctx, Rt[0], Rt[1], r + 3, { color: C.gray, w: 6, dash: [16, 10] });
+          txt(ctx, '装片上（实际）', Rt[0], 150, { size: 34, bold: true });
+          txt(ctx, (d > 0 ? '顺时针' : '逆时针') + '（与像相同）', Rt[0], 860, { size: 32, bold: true, color: C.orange });
+          txt(ctx, '旋转 180°', 960, 250, { size: 30, bold: true, color: C.orange });
+          curveArrow(ctx, [L[0] + r + 20, 340], [960, 270], [Rt[0] - r - 20, 340], { color: C.orange, w: 5 });
+        } else {
+          txt(ctx, '？', Rt[0], Rt[1], { size: 120, bold: true, color: C.orange });
+          txt(ctx, '先想一想，再打开「显示装片上的实际情况」', Rt[0], 860, { size: 28, color: C.sub });
+        }
+        return;
+      }
+      const kind = P.kind, k = P.o, info = SW33_INFO[k];
+      const has = !((kind === 'animal' && (k === 'chloro' || k === 'vacuole')) || (kind !== 'animal' && k === 'lysosome') || (kind === 'plant' && k === 'centrosome'));
+      orgCell(ctx, 560, 500, 760, 543, { kind, focus: has ? [k] : null, dimTo: .3, hl: has ? k : null, labels: has ? [k] : null, side: 'right', skelK: P.skel ? 1 : null, size: 30 });
+      txt(ctx, SW33_KIND_NAME[kind] + '（示意）', 560, 170, { size: 32, bold: true, color: C.sub });
+      const x = 1230, w = 640;
+      card(ctx, x, 200, w, 560, { title: ORG_NAMES[k], titleFill: C.grayL });
+      if (!has) {
+        const why = k === 'lysosome' ? '溶酶体主要分布在动物细胞中' : k === 'centrosome' ? '高等植物细胞没有中心体' : (k === 'chloro' ? '动物细胞没有叶绿体' : '液泡主要存在于植物细胞中');
+        txt(ctx, '这种细胞的示意图里没有画它', x + w / 2, 330, { size: 30, bold: true, color: C.red });
+        txt(ctx, why, x + w / 2, 400, { size: 30 });
+      }
+      orgMemIcon(ctx, x + 70, has ? 310 : 500, 30, info.n, { color: C.ink });
+      txt(ctx, info.n === 2 ? '双层膜' : info.n === 1 ? '单层膜' : '无膜', x + 120, has ? 310 : 500, { size: 32, bold: true, align: 'left' });
+      if (has) {
+        info.f.forEach((s, i) => txt(ctx, s, x + 40, 410 + i * 60, { size: 30, align: 'left', maxW: w - 70 }));
+        txt(ctx, '分布：' + info.where, x + 40, 560, { size: 28, color: C.sub, align: 'left', maxW: w - 70 });
+      }
+      if (P.skel) txt(ctx, '灰线：细胞骨架（蛋白质纤维）', x + 40, 700, { size: 28, color: C.gray, align: 'left' });
+    },
+  },
+};
+
+/* 沙盒用：可选流向的视野（三行叶细胞） */
+function sw33FieldDir(ctx, cx, cy, move, dir) {
+  const cw = 440, ch = 190, rows = [[-ch - 6, -cw * .5], [0, 0], [ch + 6, -cw * .35]];
+  rows.forEach(([dy, dx], r) => {
+    for (let k = -1; k <= 1; k++) {
+      const mid = r === 1 && k === 0;
+      orgStreamCell(ctx, cx + dx + k * (cw + 6), cy + dy, cw, ch, { move: move * (mid ? 1 : .8 + .1 * r), dir, n: 14, seed: 7 + r * 3 + k + 1, cl: 40, nucleus: mid, arrow: mid });
+    }
+  });
+}
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

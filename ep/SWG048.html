@@ -1,0 +1,563 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>动物细胞融合与单克隆抗体 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG048 动物细胞融合与单克隆抗体的制备（高中生物学 · 选择性必修 3《生物技术与工程》）
+ * 结构：问题引入 → 动物细胞融合 → 免疫小鼠与诱导融合 → 第一次筛选 → 第二次筛选 → 大量培养
+ *       → 流程（规范表述） → 示意模型数一数 → 特点与应用 → 常见错误 → 小结
+ * 按教材原理层面讲：流程、原理、示意图；不给实验室操作参数、培养基配方。
+ * 细胞都是原创几何示意（engine/kit/90-SWG048.js 的 mabCell 等；抗体、抗原、病原体复用 90-SWG026.js；小鼠、注射器复用 90-SWG020.js）。
+ * 数字来自 mabSim 的随机融合示意模型（rng 真抽样）。 */
+
+/* ---------- 预计算：示意模型 ---------- */
+const SWG48_SEED = 9; // 杂交瘤 93 个、阳性 3 个；期望值约 100 个、3 个，属典型结果
+const SWG48_SIM = mabSim(SWG48_SEED, { nB: 1000, nM: 1000, fuse: .2, pos: .03 });
+const SWG48_HYB = SWG48_SIM.BM, SWG48_POS = SWG48_SIM.posHyb, SWG48_TOT = SWG48_SIM.total;
+const SWG48_PCT = (SWG48_HYB / SWG48_TOT * 100).toFixed(1);
+const SWG48_WELLS = mabWells(SWG48_SIM.hyb, 5);
+const SWG48_NWELL = SWG48_WELLS.filter(v => v > 0).length, SWG48_NPOS = SWG48_WELLS.filter(v => v === 2).length;
+
+// 沙盒缓存
+const swg48Cache = {};
+function swg48Run(P, seed) {
+  const key = [P.n, P.fuse, P.pos, seed].join('|');
+  if (!swg48Cache[key]) {
+    const s = mabSim(seed, { nB: +P.n, nM: +P.n, fuse: P.fuse / 100, pos: P.pos / 100 });
+    s.wells = mabWells(s.hyb, seed + 101);
+    swg48Cache[key] = s;
+  }
+  return swg48Cache[key];
+}
+
+/* ---------- 本集小部件 ---------- */
+function swg48Ok(ctx, x, y, s = 20, o = {}) { poly(ctx, [[x - s, y], [x - s * .3, y + s * .7], [x + s, y - s * .8]], { color: o.color || C.green, w: 7, alpha: o.alpha }); }
+function swg48No(ctx, x, y, s = 18, o = {}) { const c = o.color || C.red; line(ctx, x - s, y - s, x + s, y + s, { color: c, w: 7, alpha: o.alpha }); line(ctx, x + s, y - s, x - s, y + s, { color: c, w: 7, alpha: o.alpha }); }
+function swg48Box(ctx, s, x, y, w, o = {}) {
+  const h = o.h || 72, a = o.alpha == null ? 1 : o.alpha; if (a <= 0) return;
+  ctx.save(); ctx.globalAlpha *= a;
+  rect(ctx, x - w / 2, y - h / 2, w, h, { fill: o.fill || '#FFFFFF', color: o.color || C.gray, w: 4, r: 14 });
+  ctx.restore();
+  txt(ctx, s, x, y, { size: o.size || 30, bold: true, color: o.tcolor || o.color || C.ink, alpha: a });
+}
+function swg48Num(ctx, n, x, y, o = {}) {
+  const c = o.color || C.red, r = o.r || 22;
+  circle(ctx, x, y, r, { fill: '#FFFFFF', color: c, w: 4, alpha: o.alpha });
+  txt(ctx, String(n), x, y + 1, { size: 28, bold: true, color: c, alpha: o.alpha });
+}
+// 小鼠身上的脾（示意）
+function swg48Spleen(ctx, x, y, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  ctx.beginPath(); ctx.ellipse(x, y, 34, 16, -.25, 0, Math.PI * 2);
+  ctx.fillStyle = C.redL; ctx.fill(); ctx.strokeStyle = C.red; ctx.lineWidth = 4; ctx.stroke();
+  ctx.restore();
+}
+// 第 4 段培养皿里的细胞
+const SWG48_DISH = [['B', 220, 280], ['M', 420, 260], ['BM', 660, 270, 'tri'], ['BB', 880, 290], ['MM', 250, 480], ['BM', 500, 460, 'sq'],
+  ['B', 740, 470], ['M', 930, 480], ['BM', 300, 690, 'dot'], ['MM', 590, 700], ['B', 850, 690]];
+
+const EPISODE = {
+  id: 'SWG048', title: '动物细胞融合与单克隆抗体', subtitle: '杂交瘤细胞与两次筛选',
+  subject: '生物学', stage: '高中', grade: '高二·选择性必修3', outline: 'SWG-23.4',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）选择性必修 3「生物技术与工程」概念 4.2 动物细胞工程：概述细胞融合技术是单克隆抗体制备的重要技术（按通行表述摘要，条目编号与原文措辞待核）',
+  music: { seed: 48 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 24,
+      caps: [
+        [0.6, 4.6, '向动物注射抗原，血清中会产生抗体'],
+        [4.8, 9.4, '但血清抗体{产量低}、{纯度低}、特异性差'],
+        [9.6, 14.4, '能不能大量获得{只针对一种抗原}的抗体？'],
+        [14.6, 19.4, 'B 淋巴细胞能产生抗体，但在体外不能无限增殖'],
+        [19.6, 23.4, '思路：让它和另一种细胞{融合}'],
+      ],
+      ev: [[1.2, 'pop'], [5.0, 'tick'], [9.8, 'ding', .6], [14.8, 'pop'], [19.8, 'chime']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const a1 = seg(t, .4, 1.2);
+        card(ctx, 100, 110, 860, 770, { title: '传统方法：从血清中获取抗体', titleFill: C.redL, alpha: a1 });
+        trfMouse(ctx, 270, 560, 250, { alpha: a1 });
+        trfSyringe(ctx, 280, 425, { len: 120, needle: 45, rot: -18, fill: C.redL, push: seg(t, 1.4, 4), label: '抗原', labelColor: C.red, alpha: a1 * (1 - seg(t, 4.6, 5.2)) });
+        const a2 = seg(t, 4.6, 5.4);
+        arrow(ctx, 470, 470, 555, 470, { color: C.gray, w: 5, alpha: a2 });
+        circle(ctx, 720, 470, 150, { fill: C.grayL, color: C.gray, w: 4, alpha: a2 });
+        const cols = [C.purple, C.teal, C.brown, C.purple, C.gray, C.teal, C.brown, C.gray, C.purple];
+        cols.forEach((c, i) => {
+          const a = i * 2.39, rr = 40 + (i % 3) * 32;
+          immAntibody(ctx, 720 + Math.cos(a) * rr, 470 + Math.sin(a) * rr, 26, a * 1.7, { color: c, alpha: a2 });
+        });
+        txt(ctx, '血清中多种抗体混在一起', 720, 660, { size: 28, bold: true, color: C.ink, alpha: a2 });
+        ['产量低', '纯度低', '特异性差'].forEach((s, i) => tag(ctx, s, 250 + i * 230, 770, { color: C.red, size: 30, alpha: seg(t, 5 + i * .8, 5.6 + i * .8) }));
+        if (t > 9.6 && t < 14.6) lines(ctx, ['能不能大量获得', '{只针对一种抗原}的抗体？'], 1420, 440, { size: 44, bold: true, hl: C.purple, lh: 80, alpha: vis(t, 9.6, 14.6) });
+        if (t > 14.4) {
+          const a3 = seg(t, 14.4, 15.2);
+          card(ctx, 1020, 110, 800, 770, { title: 'B 淋巴细胞', titleFill: C.blueL, alpha: a3 });
+          mabCell(ctx, 'B', 1420, 340, 80, { secrete: seg(t, 15.5, 17.5), t, alpha: a3 });
+          swg48Ok(ctx, 1170, 560, 20, { alpha: seg(t, 15.5, 16.2) });
+          txt(ctx, '能产生抗体', 1220, 560, { size: 34, bold: true, align: 'left', alpha: seg(t, 15.5, 16.2) });
+          swg48No(ctx, 1170, 640, 18, { alpha: seg(t, 17, 17.7) });
+          txt(ctx, '在体外不能无限增殖', 1220, 640, { size: 34, bold: true, align: 'left', alpha: seg(t, 17, 17.7) });
+          if (t > 19.6) tag(ctx, '＋ 另一种细胞 → 融合', 1420, 780, { color: C.green, size: 34, alpha: seg(t, 19.6, 20.4) });
+        }
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '动物细胞融合', dur: 30,
+      caps: [
+        [0.6, 5.0, '{动物细胞融合}：使两个或多个动物细胞'],
+        [5.2, 9.4, '结合形成一个细胞的技术'],
+        [9.6, 14.6, '融合后的杂交细胞，具有原来细胞的遗传信息'],
+        [14.8, 20.0, '常用诱导方法：{PEG 融合法}、{电融合法}'],
+        [20.2, 25.0, '还有{灭活病毒诱导法}，这是动物细胞特有的'],
+        [25.2, 29.4, '它的一项重要用途：制备{单克隆抗体}'],
+      ],
+      ev: [[1.2, 'whoosh', .5], [7.6, 'pop'], [15.0, 'tick'], [20.4, 'tick'], [25.4, 'ding', .6]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const k = t < 4.6 ? .45 * seg(t, 1.0, 4.6) : .45 + .55 * segL(t, 5.4, 9.2);
+        mabFusePair(ctx, 'B', 'M', 540, 400, 90, k, { plain: true });
+        if (k < .45) {
+          const d = lerp(1.7 * 90, 90, easeIO(k / .45));
+          txt(ctx, '细胞甲', 540 - d, 535, { size: 30, bold: true, color: C.blue });
+          txt(ctx, '细胞乙', 540 + d, 535, { size: 30, bold: true, color: C.orange });
+        }
+        if (k >= 1) txt(ctx, '杂交细胞', 540, 545, { size: 32, bold: true, color: C.green, alpha: seg(t, 9.2, 9.8) });
+        if (t > 9.6) {
+          const a = seg(t, 9.6, 10.4);
+          circle(ctx, 540 - 56, 400, 52, { color: C.orange, w: 5, alpha: a * pulse(t, 9.6, 14.6) });
+          circle(ctx, 540 + 56, 400, 52, { color: C.orange, w: 5, alpha: a * pulse(t, 9.6, 14.6) });
+          label(ctx, '两个细胞核：含原来两个细胞的遗传信息', 540, 230, { size: 28, color: C.orange, bold: true, alpha: a });
+        }
+        card(ctx, 100, 640, 900, 220, { title: '定义', titleFill: C.greenL, alpha: seg(t, .4, 1.2) });
+        lines(ctx, ['使两个或多个动物细胞结合', '形成一个细胞的技术'], 550, 745, { size: 34, bold: true, lh: 56, alpha: seg(t, .6, 1.4) });
+        const a2 = seg(t, 14.6, 15.4);
+        card(ctx, 1080, 110, 740, 520, { title: '诱导融合的常用方法', titleFill: C.blueL, alpha: a2 });
+        tag(ctx, 'PEG 融合法', 1450, 230, { color: C.blue, size: 32, alpha: seg(t, 15, 15.6) });
+        tag(ctx, '电融合法', 1450, 330, { color: C.blue, size: 32, alpha: seg(t, 17, 17.6) });
+        tag(ctx, '灭活病毒诱导法', 1450, 450, { color: C.orange, size: 32, alpha: seg(t, 20.4, 21) });
+        txt(ctx, '（动物细胞融合特有）', 1450, 530, { size: 28, color: C.orange, bold: true, alpha: seg(t, 22, 22.8) });
+        if (t > 25.2) {
+          const a3 = seg(t, 25.2, 26);
+          rect(ctx, 1110, 690, 680, 110, { fill: C.purpleL, color: C.purple, w: 4, r: 16, alpha: a3 });
+          rich(ctx, '重要用途：制备{单克隆抗体}', 1450, 745, { size: 36, bold: true, hl: C.purple, alpha: a3 });
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '免疫小鼠与诱导融合', dur: 36,
+      caps: [
+        [0.6, 4.8, '第一步：用{特定抗原}对小鼠进行免疫'],
+        [5.0, 9.8, '一段时间后，从小鼠的{脾}中获得 B 淋巴细胞'],
+        [10.0, 14.8, '这些 B 细胞{不止一种}，产生的抗体各不相同'],
+        [15.0, 19.8, '第二步：取能在体外无限增殖的{骨髓瘤细胞}'],
+        [20.0, 24.8, '两种细胞混合，再诱导它们融合'],
+        [25.0, 29.8, '融合是随机的，培养液里出现{多种细胞}'],
+        [30.0, 35.4, '有未融合的、同种核融合的，还有{杂交瘤细胞}'],
+      ],
+      ev: [[1.4, 'pop'], [5.4, 'tick'], [15.2, 'pop'], [21.0, 'whoosh', .5], [25.4, 'ding', .6]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        trfMouse(ctx, 230, 470, 240, { alpha: seg(t, .3, 1) });
+        if (t < 5.4) trfSyringe(ctx, 240, 345, { len: 110, needle: 42, rot: -15, fill: C.redL, push: seg(t, 1.6, 4.2), label: '特定抗原', labelColor: C.red, alpha: seg(t, .5, 1.2) * (1 - seg(t, 4.8, 5.4)) });
+        if (t > 5.0) {
+          const a = seg(t, 5, 5.8);
+          swg48Spleen(ctx, 200, 405, { alpha: a });
+          leaderLabel(ctx, '脾（示意）', 200, 420, 200, 540, { size: 28, color: C.red, alpha: a });
+          arrow(ctx, 340, 380, 545, 320, { color: C.gray, w: 5, alpha: seg(t, 5.6, 6.4) });
+          const Bs = [[610, 230, 'tri'], [730, 240, 'sq'], [850, 230, 'dot'], [620, 360, 'dot'], [740, 370, 'tri'], [860, 360, 'sq']];
+          Bs.forEach(([x, y, s], i) => mabCell(ctx, 'B', x, y, 40, { spec: s, alpha: stagger(t, 6, i, .2) }));
+          txt(ctx, 'B 淋巴细胞（多种）', 735, 455, { size: 28, bold: true, color: C.blue, alpha: seg(t, 7, 7.6) });
+          if (t > 10) {
+            const a2 = seg(t, 10, 10.8);
+            Bs.forEach(([x, y]) => circle(ctx, x + 33, y - 33, 20, { color: C.orange, w: 4, alpha: a2 * pulse(t, 10, 14.8) }));
+            txt(ctx, '角标：该细胞能识别的抗原（示意）', 735, 505, { size: 26, color: C.sub, alpha: a2 });
+          }
+        }
+        if (t > 15) {
+          const a = seg(t, 15, 15.8);
+          [[1360, 250], [1490, 235], [1620, 255], [1430, 365], [1570, 370]].forEach(([x, y], i) => mabCell(ctx, 'M', x, y, 40, { alpha: stagger(t, 15.2, i, .2) }));
+          txt(ctx, '小鼠骨髓瘤细胞', 1490, 455, { size: 30, bold: true, color: C.orange, alpha: a });
+          txt(ctx, '能在体外无限增殖，不产生所需抗体', 1490, 505, { size: 26, color: C.sub, alpha: seg(t, 16, 16.8) });
+        }
+        if (t > 20) {
+          const a = seg(t, 20, 20.8);
+          arrow(ctx, 735, 530, 860, 600, { color: C.gray, w: 5, alpha: a });
+          arrow(ctx, 1490, 530, 1180, 600, { color: C.gray, w: 5, alpha: a });
+          swg48Box(ctx, '混合，诱导融合（如 PEG）', 1000, 630, 520, { color: C.green, fill: C.greenL, tcolor: C.green, alpha: seg(t, 20.6, 21.4) });
+        }
+        if (t > 25) {
+          const row = [['B', 290, '未融合的 B'], ['M', 570, '未融合的瘤'], ['BB', 880, 'B-B'], ['MM', 1200, '瘤-瘤'], ['BM', 1540, '杂交瘤细胞']];
+          row.forEach(([k, x, s], i) => mabCell(ctx, k, x, 775, 36, { label: s, size: 26, alpha: stagger(t, 25.2, i, .35), hl: k === 'BM' && t > 30 ? seg(t, 30, 30.8) : 0, hlColor: C.green }));
+          if (t > 30) {
+            const a = seg(t, 30, 30.8);
+            line(ctx, 230, 892, 1290, 892, { color: C.gray, w: 3, alpha: a });
+            label(ctx, '未融合的、同种核融合的', 760, 892, { size: 24, color: C.sub, alpha: a });
+          }
+        }
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '第一次筛选', dur: 30,
+      caps: [
+        [0.6, 5.0, '第一次筛选：用特定的{选择培养基}培养'],
+        [5.2, 10.2, '未融合的细胞和同种核融合的细胞都会死亡'],
+        [10.4, 14.6, '只有融合的{杂交瘤细胞}才能生长'],
+        [14.8, 19.8, '杂交瘤细胞{既能迅速大量增殖}'],
+        [20.0, 24.6, '{又能产生抗体}——兼有两种细胞的特点'],
+        [24.8, 29.4, '但它们来自不同 B 细胞，抗体并不都相同'],
+      ],
+      ev: [[1.0, 'bubble', .5], [6.0, 'thud', .5], [10.6, 'ding', .6], [15.2, 'pop'], [20.2, 'pop'], [25.0, 'tick']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        card(ctx, 90, 110, 950, 770, { title: '在选择培养基中培养', titleFill: C.goldL });
+        SWG48_DISH.forEach(([k, x, y, sp], i) => {
+          const hyb = k === 'BM';
+          const dead = hyb ? 0 : seg(t, 5.6 + (i % 5) * .5, 6.6 + (i % 5) * .5);
+          mabCell(ctx, k, x, y + 30, 40, { spec: sp, dead, hl: hyb && t > 10.4 ? seg(t, 10.4, 11.2) : 0, hlColor: C.green });
+          if (hyb && t > 24.8) circle(ctx, x + 58 * .82, y + 30 - 44 * .82, 22, { color: C.orange, w: 5, alpha: pulse(t, 24.8, 29.4) });
+        });
+        if (t > 10.4) rich(ctx, '只剩{杂交瘤细胞}', 565, 840, { size: 30, bold: true, hl: C.green, alpha: seg(t, 10.4, 11.2) });
+        if (t > 14.6) {
+          card(ctx, 1080, 110, 750, 770, { title: '杂交瘤细胞的特点', titleFill: C.greenL, alpha: seg(t, 14.6, 15.4) });
+          const g = segL(t, 15.2, 19);
+          mabCell(ctx, 'BM', 1200, 330, 44, { secrete: seg(t, 20.2, 22), t, alpha: seg(t, 14.8, 15.6) });
+          if (g > .1) {
+            arrow(ctx, 1280, 330, 1350, 330, { color: C.gray, w: 4, alpha: seg(g, .1, .3) });
+            [270, 390].forEach(y => mabCell(ctx, 'BM', 1430, y, 34, { plain: true, alpha: seg(g, .2, .45) }));
+          }
+          if (g > .55) {
+            arrow(ctx, 1500, 330, 1570, 330, { color: C.gray, w: 4, alpha: seg(g, .55, .7) });
+            [210, 290, 370, 450].forEach((y, i) => mabCell(ctx, 'BM', 1660, y, 28, { plain: true, alpha: seg(g, .65 + i * .07, .8 + i * .05) }));
+          }
+          tag(ctx, '① 能迅速大量增殖', 1455, 580, { color: C.green, size: 32, alpha: seg(t, 15.4, 16.2) });
+          tag(ctx, '② 能产生抗体', 1455, 670, { color: C.purple, size: 32, alpha: seg(t, 20.2, 21) });
+          if (t > 24.8) lines(ctx, ['角标不同，产生的抗体不同', '还需要第二次筛选'], 1455, 780, { size: 30, bold: true, color: C.red, lh: 48, alpha: seg(t, 24.8, 25.6) });
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '第二次筛选', dur: 32,
+      caps: [
+        [0.6, 5.2, '第二次筛选：进行{克隆化培养}和{抗体检测}'],
+        [5.4, 10.2, '把杂交瘤细胞稀释后，分到多孔培养板里'],
+        [10.4, 15.2, '理想情况下每孔一个细胞，长成一个克隆'],
+        [15.4, 20.2, '用{特定抗原}检测各孔培养液中的抗体'],
+        [20.4, 25.0, '呈{阳性}的孔，就是能产生所需抗体的细胞'],
+        [25.2, 29.7, '经{多次筛选}，获得足够数量的这种细胞'],
+        [29.9, 31.7, '抗体从此{单一}'],
+      ],
+      ev: [[5.8, 'tick'], [10.8, 'bubble', .5], [15.8, 'click'], [20.6, 'ding', .7], [25.4, 'chime']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        txt(ctx, '多孔培养板（俯视，示意）', 503, 140, { size: 28, bold: true, color: C.sub });
+        mabPlate(ctx, 100, 180, { p: 62, wells: SWG48_WELLS, k: t < 5.4 ? 0 : seg(t, 5.6, 14), test: seg(t, 16, 19), hlPos: t > 20.4 ? seg(t, 20.4, 21.2) : 0 });
+        card(ctx, 980, 110, 850, 770, { title: '克隆化培养 + 抗体检测', titleFill: C.purpleL });
+        const st = [['① 稀释，分到各孔', 5.4], ['② 每个细胞长成一个克隆', 10.4], ['③ 用特定抗原检测抗体', 15.4], ['④ 选出阳性孔，扩大培养', 20.4]];
+        st.forEach(([s, t0], i) => txt(ctx, s, 1030, 215 + i * 62, { size: 30, bold: true, align: 'left', color: C.ink, alpha: seg(t, t0, t0 + .6) }));
+        txt(ctx, '（理想化：每孔至多一个细胞）', 1030, 470, { size: 26, color: C.sub, align: 'left', alpha: seg(t, 10.6, 11.2) });
+        if (t > 15.4) {
+          const a = seg(t, 15.6, 16.4);
+          immAgMark(ctx, 1170, 570, 22, -Math.PI / 2, { kind: 'tri', color: C.red });
+          immAntibody(ctx, 1170, 612, 34, -Math.PI / 2, { alpha: a });
+          txt(ctx, '阳性：抗体与抗原结合', 1170, 700, { size: 26, bold: true, color: C.purple, alpha: a });
+          immAgMark(ctx, 1560, 548, 22, -Math.PI / 2, { kind: 'tri', color: C.red });
+          immAntibody(ctx, 1560, 640, 34, -Math.PI / 2, { color: C.gray, alpha: a });
+          swg48No(ctx, 1625, 590, 14, { alpha: a });
+          txt(ctx, '阴性：不结合', 1560, 700, { size: 26, bold: true, color: C.gray, alpha: a });
+        }
+        if (t > 20.4) rich(ctx, `${SWG48_NWELL} 个克隆中，阳性 {${SWG48_NPOS}} 个`, 1405, 770, { size: 32, bold: true, hl: C.purple, alpha: seg(t, 20.8, 21.6) });
+        if (t > 25.2) tag(ctx, '多次筛选 → 足够数量的阳性细胞', 1405, 840, { color: C.green, size: 28, alpha: seg(t, 25.2, 26) });
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '大量培养', dur: 22,
+      caps: [
+        [0.6, 5.2, '把这种杂交瘤细胞进行{大规模培养}'],
+        [5.4, 10.4, '体外：在培养液中培养，从{细胞培养液}中获取'],
+        [10.6, 15.6, '体内：注射到小鼠{腹腔}内增殖，从{腹水}中获取'],
+        [15.8, 21.4, '这样就能获得大量的{单克隆抗体}'],
+      ],
+      ev: [[1.0, 'pop'], [5.6, 'bubble', .5], [10.8, 'tick'], [16.0, 'success', .6]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        mabCell(ctx, 'BM', 960, 200, 46, { spec: 'tri', label: '能产生所需抗体的杂交瘤细胞', size: 28, alpha: seg(t, .4, 1.2) });
+        const a1 = seg(t, 5.4, 6.2), a2 = seg(t, 10.6, 11.4);
+        arrow(ctx, 840, 300, 560, 430, { color: C.gray, w: 5, alpha: a1 });
+        tag(ctx, '体外培养', 470, 470, { color: C.blue, size: 30, alpha: a1 });
+        mabFlask(ctx, 450, 760, { w: 300, h: 180, cells: 22, seed: 4, label: '细胞培养液', alpha: a1 });
+        arrow(ctx, 1080, 300, 1360, 430, { color: C.gray, w: 5, alpha: a2 });
+        tag(ctx, '体内培养', 1450, 470, { color: C.orange, size: 30, alpha: a2 });
+        trfMouse(ctx, 1450, 790, 280, { alpha: a2 });
+        circle(ctx, 1450, 735, 46, { color: C.orange, w: 4, dash: [10, 8], alpha: a2 });
+        label(ctx, '腹腔（示意）', 1450, 860, { size: 26, color: C.orange, bold: true, alpha: a2 });
+        if (t > 15.8) {
+          const a = seg(t, 15.8, 16.6);
+          arrow(ctx, 720, 690, 790, 690, { color: C.gray, w: 5, alpha: a });
+          arrow(ctx, 1220, 700, 1150, 700, { color: C.gray, w: 5, alpha: a });
+          rect(ctx, 800, 560, 340, 260, { fill: C.purpleL, color: C.purple, w: 4, r: 16, alpha: a });
+          for (let i = 0; i < 8; i++) immAntibody(ctx, 860 + (i % 4) * 74, 625 + Math.floor(i / 4) * 92, 26, -Math.PI / 2, { alpha: stagger(t, 16, i, .12) });
+          txt(ctx, '单克隆抗体', 970, 790, { size: 30, bold: true, color: C.purple, alpha: a });
+          txt(ctx, '同一种抗体', 970, 520, { size: 28, bold: true, color: C.purple, alpha: seg(t, 17.5, 18.3) });
+        }
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '制备流程', dur: 26,
+      caps: [
+        [0.6, 4.8, '把整个流程连起来看'],
+        [5.0, 9.8, '免疫小鼠获得 B 细胞，与骨髓瘤细胞诱导融合'],
+        [10.0, 14.8, '第一次筛选：选择培养基筛出{杂交瘤细胞}'],
+        [15.0, 20.0, '第二次筛选：筛出能产生{所需抗体}的杂交瘤'],
+        [20.2, 25.4, '体内或体外培养，获取{单克隆抗体}'],
+      ],
+      ev: [[5.2, 'tick'], [10.2, 'tick'], [15.2, 'tick'], [20.4, 'ding', .7]],
+      draw(ctx, u, t) {
+        const A = (t0) => seg(t, t0, t0 + .6), G = { color: C.gray, w: 4, head: 18 };
+        swg48Box(ctx, '用特定抗原免疫小鼠', 300, 230, 380, { alpha: A(5.0) });
+        arrow(ctx, 490, 230, 612, 230, { ...G, alpha: A(5.6) });
+        swg48Box(ctx, '从脾中获得 B 淋巴细胞', 820, 230, 400, { color: C.blue, alpha: A(5.8) });
+        swg48Box(ctx, '小鼠骨髓瘤细胞', 820, 380, 400, { color: C.orange, alpha: A(6.8) });
+        arrow(ctx, 1020, 240, 1105, 285, { ...G, alpha: A(7.6) });
+        arrow(ctx, 1020, 370, 1105, 325, { ...G, alpha: A(7.6) });
+        swg48Box(ctx, '诱导融合', 1240, 305, 260, { alpha: A(8.0) });
+        arrow(ctx, 1370, 305, 1412, 305, { ...G, alpha: A(10.0) });
+        swg48Box(ctx, '选择培养基筛选', 1620, 305, 400, { alpha: A(10.2) });
+        swg48Num(ctx, 1, 1430, 250, { alpha: A(10.2) });
+        arrow(ctx, 1620, 341, 1620, 426, { ...G, alpha: A(11.0) });
+        swg48Box(ctx, '杂交瘤细胞', 1620, 470, 400, { color: C.green, fill: C.greenL, alpha: A(11.4) });
+        arrow(ctx, 1420, 470, 1290, 470, { ...G, alpha: A(15.0) });
+        swg48Box(ctx, '克隆化培养 + 抗体检测', 1020, 470, 520, { alpha: A(15.2) });
+        swg48Num(ctx, 2, 1355, 428, { alpha: A(15.2) });
+        arrow(ctx, 760, 470, 680, 470, { ...G, alpha: A(16.2) });
+        swg48Box(ctx, '能产生所需抗体的杂交瘤', 400, 470, 540, { color: C.green, fill: C.greenL, alpha: A(16.4) });
+        arrow(ctx, 330, 506, 330, 584, { ...G, alpha: A(20.2) });
+        swg48Box(ctx, '体外培养 → 培养液', 330, 620, 420, { alpha: A(20.4) });
+        swg48Box(ctx, '注入小鼠腹腔 → 腹水', 330, 730, 420, { alpha: A(20.8) });
+        arrow(ctx, 540, 620, 660, 665, { ...G, alpha: A(21.4) });
+        arrow(ctx, 540, 730, 660, 690, { ...G, alpha: A(21.4) });
+        swg48Box(ctx, '单克隆抗体', 830, 675, 320, { color: C.purple, fill: C.purpleL, size: 34, h: 84, alpha: A(21.8) });
+        if (t > 22.4) {
+          const a = A(22.4);
+          card(ctx, 1080, 590, 740, 240, { title: '两次筛选的目的', titleFill: C.goldL, alpha: a });
+          rich(ctx, '① 选出{杂交瘤细胞}', 1120, 690, { size: 30, bold: true, align: 'left', hl: C.green, alpha: a });
+          rich(ctx, '② 选出能产生{所需抗体}的杂交瘤', 1120, 770, { size: 30, bold: true, align: 'left', hl: C.purple, alpha: a });
+        }
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '数一数（示意模型）', dur: 24,
+      caps: [
+        [0.6, 5.4, '用示意模型数一数：两种细胞各 1000 个'],
+        [5.6, 10.4, '设 20% 的细胞随机两两融合'],
+        [10.6, 15.6, `杂交瘤细胞只有 ${SWG48_HYB} 个，约占 ${SWG48_PCT}%`],
+        [15.8, 20.4, `其中能产生所需抗体的，只有 ${SWG48_POS} 个`],
+        [20.6, 23.6, '所以两次筛选{缺一不可}'],
+      ],
+      ev: [[5.8, 'pop'], [10.8, 'ding', .6], [16.0, 'ding', .6], [20.8, 'chime']],
+      draw(ctx, u, t) {
+        note(ctx, '（示意模型，不是实测数据）');
+        const S = SWG48_SIM;
+        txt(ctx, '融合后各类细胞的数目', 560, 140, { size: 30, bold: true, alpha: seg(t, .4, 1) });
+        barChart(ctx, 160, 230, 820, 520, [S.B, S.M, S.BB, S.MM, S.BM], {
+          labels: ['未融合 B', '未融合瘤', 'B-B', '瘤-瘤', '杂交瘤'], colors: [C.blue, C.orange, C.blue, C.orange, C.green],
+          max: 1000, k: seg(t, 5.8, 8.6), stagger: true, vfmt: v => String(v), labelSize: 26,
+        });
+        if (t > 10.6) circle(ctx, 160 + 820 / 5 * 4.5, 750 - S.BM / 1000 * 520 - 40, 46, { color: C.green, w: 5, alpha: seg(t, 10.6, 11.4) });
+        const X = 1460;
+        const a0 = seg(t, .8, 1.6);
+        swg48Box(ctx, '1000 个 B 细胞 + 1000 个瘤细胞', X, 200, 640, { alpha: a0 });
+        arrow(ctx, X, 238, X, 296, { color: C.gray, w: 4, alpha: seg(t, 5.6, 6.2) });
+        txt(ctx, '20% 随机两两融合', X + 20, 268, { size: 26, color: C.sub, align: 'left', alpha: seg(t, 5.6, 6.2) });
+        swg48Box(ctx, `融合后共 ${SWG48_TOT} 个细胞`, X, 340, 640, { alpha: seg(t, 6.2, 7) });
+        arrow(ctx, X, 378, X, 466, { color: C.gray, w: 4, alpha: seg(t, 10.6, 11.2) });
+        swg48Num(ctx, 1, X - 40, 422, { alpha: seg(t, 10.6, 11.2) });
+        swg48Box(ctx, `杂交瘤细胞 ${SWG48_HYB} 个（约 ${SWG48_PCT}%）`, X, 510, 640, { color: C.green, fill: C.greenL, alpha: seg(t, 11, 11.8) });
+        arrow(ctx, X, 548, X, 636, { color: C.gray, w: 4, alpha: seg(t, 15.8, 16.4) });
+        swg48Num(ctx, 2, X - 40, 592, { alpha: seg(t, 15.8, 16.4) });
+        swg48Box(ctx, `能产生所需抗体的 ${SWG48_POS} 个`, X, 680, 640, { color: C.purple, fill: C.purpleL, alpha: seg(t, 16.2, 17) });
+        txt(ctx, `（模型中 B 细胞有 3% 能产生所需抗体）`, X, 760, { size: 26, color: C.sub, alpha: seg(t, 17, 17.8) });
+        if (t > 20.6) title(ctx, '两次筛选，缺一不可', X, 850, { size: 44, color: C.red, alpha: seg(t, 20.6, 21.4) });
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '特点与应用', dur: 26,
+      caps: [
+        [0.6, 5.2, '单克隆抗体能准确识别抗原的{细微差异}'],
+        [5.4, 9.8, '与特定抗原{特异性结合}，并且可以{大量制备}'],
+        [10.0, 14.6, '应用一：作为{诊断试剂}'],
+        [14.8, 19.8, '应用二：{运载药物}，如抗体—药物偶联物'],
+        [20.0, 25.4, '应用三：用于{治疗疾病}'],
+      ],
+      ev: [[1.0, 'pop'], [5.6, 'pop'], [10.2, 'tick'], [15.0, 'tick'], [20.2, 'tick']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        card(ctx, 100, 100, 1720, 230, { title: '单克隆抗体的特点', titleFill: C.purpleL, alpha: seg(t, .3, 1) });
+        tag(ctx, '准确识别抗原的细微差异', 420, 240, { color: C.purple, size: 30, alpha: seg(t, 1, 1.8) });
+        tag(ctx, '与特定抗原特异性结合', 1000, 240, { color: C.purple, size: 30, alpha: seg(t, 5.6, 6.4) });
+        tag(ctx, '可以大量制备', 1520, 240, { color: C.purple, size: 30, alpha: seg(t, 7.4, 8.2) });
+        // 应用一：诊断
+        const a1 = seg(t, 10, 10.8);
+        card(ctx, 100, 370, 550, 510, { title: '① 诊断试剂', titleFill: C.blueL, alpha: a1 });
+        const ags = [['tri', 230, 520], ['sq', 360, 500], ['dot', 500, 530], ['sq', 250, 680], ['tri', 400, 650], ['dot', 540, 690]];
+        ags.forEach(([k, x, y]) => {
+          immAgMark(ctx, x, y, 22, -Math.PI / 2, { kind: k, color: k === 'tri' ? C.red : C.gray, fill: k === 'tri' ? C.red : '#FFFFFF', alpha: a1 });
+          if (k === 'tri') immAntibody(ctx, x, y + 46, 30, -Math.PI / 2, { alpha: a1 * seg(t, 11.5, 12.5) });
+        });
+        txt(ctx, '只结合目标抗原：灵敏、准确', 375, 820, { size: 28, bold: true, color: C.blue, alpha: seg(t, 12, 12.8) });
+        // 应用二：运载药物
+        const a2 = seg(t, 14.8, 15.6);
+        card(ctx, 685, 370, 550, 510, { title: '② 运载药物', titleFill: C.orangeL, alpha: a2 });
+        circle(ctx, 960, 690, 100, { fill: C.grayL, color: C.gray, w: 4, alpha: a2 });
+        circle(ctx, 960, 690, 40, { fill: '#FFFFFF', color: C.gray, w: 3, alpha: a2 });
+        txt(ctx, '靶细胞', 960, 820, { size: 26, bold: true, color: C.gray, alpha: a2 });
+        [-2.2, -1.57, -.9].forEach(a => immAgMark(ctx, 960 + Math.cos(a) * 112, 690 + Math.sin(a) * 112, 18, a, { kind: 'tri', color: C.red, alpha: a2 }));
+        const mv = seg(t, 16, 18.5), ax = 960, ay = lerp(470, 540, mv);
+        immAntibody(ctx, ax, ay, 32, Math.PI / 2, { alpha: a2 });
+        poly(ctx, regularPoly(ax, ay - 52, 16, 6), { fill: C.goldL, color: C.gold, w: 3, close: true, alpha: a2 });
+        label(ctx, '药物', ax + 70, ay - 52, { size: 26, color: C.gold, bold: true, alpha: a2 });
+        // 应用三：治疗
+        const a3 = seg(t, 20, 20.8);
+        card(ctx, 1270, 370, 550, 510, { title: '③ 治疗疾病', titleFill: C.greenL, alpha: a3 });
+        const g = immPathogen(ctx, 1545, 640, 60, { rot: .2, alpha: a3 });
+        g.tips.forEach((p, j) => { if (j % 2 === 0) immAntibody(ctx, p[0] + Math.cos(p[2]) * 30, p[1] + Math.sin(p[2]) * 30, 26, p[2] + Math.PI, { alpha: a3 * seg(t, 21, 22) }); });
+        txt(ctx, '与病原体等特异性结合', 1545, 820, { size: 28, bold: true, color: C.green, alpha: seg(t, 21.5, 22.3) });
+      },
+    },
+    /* 10 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 30,
+      caps: [
+        [0.6, 5.2, '错误一：选择培养基筛出的细胞都能产生所需抗体'],
+        [5.4, 9.8, '不对，还要经抗体检测再筛选'],
+        [10.0, 14.6, '错误二：小鼠脾中只有一种 B 淋巴细胞'],
+        [14.8, 19.0, '不对，有多种，所以才需要第二次筛选'],
+        [19.2, 24.6, '错误三：灭活病毒也能诱导植物原生质体融合'],
+        [24.8, 29.4, '不对，灭活病毒诱导是动物细胞融合特有的'],
+      ],
+      ev: [[0.8, 'thud', .5], [5.6, 'ding', .5], [10.2, 'thud', .5], [15.0, 'ding', .5], [19.4, 'thud', .5], [25.0, 'ding', .5]],
+      draw(ctx, u, t) {
+        const rows = [
+          ['选择培养基筛出的细胞，都能产生所需抗体', '还要经克隆化培养和抗体检测再筛选', 0.6, 5.4],
+          ['从小鼠脾中只得到一种 B 淋巴细胞', '有多种 B 细胞，产生的抗体各不相同', 10.0, 14.8],
+          ['灭活病毒也能诱导植物原生质体融合', '灭活病毒诱导法是动物细胞融合特有的', 19.2, 24.8],
+        ];
+        rows.forEach(([bad, good, t0, t1], i) => {
+          const y = 180 + i * 250, a0 = seg(t, t0, t0 + .6), a1 = seg(t, t1, t1 + .6);
+          card(ctx, 100, y - 70, 1720, 220, { alpha: a0 });
+          swg48No(ctx, 160, y, 18, { alpha: a0 });
+          txt(ctx, bad, 200, y, { size: 32, bold: true, align: 'left', color: C.red, alpha: a0 });
+          if (a1 > 0) line(ctx, 200, y, 200 + txtW(ctx, bad, 32, true) * a1, y, { color: C.red, w: 4 });
+          swg48Ok(ctx, 160, y + 80, 20, { alpha: a1 });
+          txt(ctx, good, 200, y + 80, { size: 32, bold: true, align: 'left', color: C.green, alpha: a1 });
+        });
+        const a = seg(t, 1, 1.8);
+        [['tri', 1460], ['sq', 1580], ['dot', 1700]].forEach(([s, x]) => mabCell(ctx, 'BM', x, 190, 32, { spec: s, plain: true, alpha: a }));
+        const b = seg(t, 10.4, 11.2);
+        [['tri', 1500], ['sq', 1610], ['dot', 1720]].forEach(([s, x]) => mabCell(ctx, 'B', x, 440, 34, { spec: s, plain: true, alpha: b }));
+        const c = seg(t, 19.6, 20.4);
+        tag(ctx, '动物：PEG、电、灭活病毒', 1560, 665, { color: C.orange, size: 26, alpha: c });
+        tag(ctx, '植物：PEG、电融合等', 1560, 735, { color: C.green, size: 26, alpha: c });
+      },
+    },
+    /* 11 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 16,
+      caps: [
+        [0.6, 5.0, 'B 淋巴细胞 + 骨髓瘤细胞 → {杂交瘤细胞}'],
+        [5.2, 10.0, '两次筛选：先选出杂交瘤，再选出所需的那种'],
+        [10.2, 15.4, '单克隆抗体：特异性强、灵敏度高、可大量制备'],
+      ],
+      ev: [[0.8, 'chime'], [5.4, 'pop'], [10.4, 'success', .6]],
+      draw(ctx, u, t) {
+        title(ctx, '小结', 960, 150, { size: 64, alpha: seg(t, .2, .8) });
+        const a1 = seg(t, .6, 1.4), a2 = seg(t, 5.2, 6), a3 = seg(t, 10.2, 11);
+        mabCell(ctx, 'B', 520, 340, 46, { alpha: a1 });
+        txt(ctx, '＋', 640, 340, { size: 56, bold: true, alpha: a1 });
+        mabCell(ctx, 'M', 760, 340, 46, { alpha: a1 });
+        arrow(ctx, 840, 340, 1000, 340, { color: C.gray, w: 5, alpha: a1 });
+        txt(ctx, '诱导融合', 920, 300, { size: 26, color: C.sub, alpha: a1 });
+        mabCell(ctx, 'BM', 1110, 340, 46, { alpha: a1 });
+        txt(ctx, '杂交瘤细胞：能大量增殖，又能产生抗体', 1200, 340, { size: 30, bold: true, color: C.green, align: 'left', alpha: a1, maxW: 600 });
+        card(ctx, 260, 450, 1400, 170, { alpha: a2 });
+        rich(ctx, '第一次筛选（选择培养基）→ {杂交瘤细胞}', 960, 505, { size: 34, bold: true, hl: C.green, alpha: a2 });
+        rich(ctx, '第二次筛选（克隆化培养 + 抗体检测）→ {所需的杂交瘤}', 960, 568, { size: 34, bold: true, hl: C.purple, alpha: a2 });
+        rect(ctx, 260, 670, 1400, 150, { fill: C.purpleL, color: C.purple, w: 4, r: 16, alpha: a3 });
+        rich(ctx, '单克隆抗体：特异性强、灵敏度高、可大量制备', 960, 720, { size: 36, bold: true, color: C.purple, alpha: a3 });
+        txt(ctx, '用于诊断试剂、运载药物、治疗疾病', 960, 780, { size: 30, color: C.ink, alpha: a3 });
+      },
+    },
+  ],
+  sandbox: {
+    title: '随机融合与两次筛选（示意模型）', hint: '改变细胞数、融合比例和「能产生所需抗体的 B 细胞」比例，看两次筛选各剩下多少',
+    controls: [
+      { key: 'n', label: '两种细胞各取（个）', min: 200, max: 2000, step: 200, value: 1000 },
+      { key: 'fuse', label: '参与融合的细胞比例（%）', min: 5, max: 50, step: 5, value: 20 },
+      { key: 'pos', label: '能产生所需抗体的 B 细胞（%）', min: 1, max: 20, step: 1, value: 3 },
+      { key: 'test', label: '显示抗体检测结果（第二次筛选）', type: 'toggle', value: true },
+    ],
+    buttons: [{ label: '再做一次', action(P, S) { S.seed += 1; return S; } }],
+    init(P) { return { seed: SWG48_SEED }; },
+    draw(ctx, P, S) {
+      note(ctx, '（示意模型）');
+      const R = swg48Run(P, S.seed);
+      const mx = Math.max(R.B, R.M, 10);
+      txt(ctx, '融合后各类细胞的数目', 520, 130, { size: 30, bold: true });
+      barChart(ctx, 130, 220, 780, 480, [R.B, R.M, R.BB, R.MM, R.BM], {
+        labels: ['未融合 B', '未融合瘤', 'B-B', '瘤-瘤', '杂交瘤'], colors: [C.blue, C.orange, C.blue, C.orange, C.green],
+        max: mx * 1.12, vfmt: v => String(v), labelSize: 26,
+      });
+      const pct = R.total ? (R.BM / R.total * 100).toFixed(1) : '0';
+      rich(ctx, `第一次筛选后：杂交瘤 {${R.BM}} 个（约 ${pct}%）`, 520, 800, { size: 30, bold: true, hl: C.green });
+      rich(ctx, `第二次筛选后：能产生所需抗体的 {${R.posHyb}} 个`, 520, 860, { size: 30, bold: true, hl: C.purple });
+      txt(ctx, '多孔板（前 96 个杂交瘤，每孔一个）', 1400, 130, { size: 28, bold: true });
+      mabPlate(ctx, 1010, 180, { p: 64, wells: R.wells, test: P.test ? 1 : 0, hlPos: P.test ? 1 : 0 });
+      const shown = R.wells.filter(v => v > 0).length, sp = R.wells.filter(v => v === 2).length;
+      txt(ctx, P.test ? `有克隆 ${shown} 孔，阳性 ${sp} 孔` : `有克隆 ${shown} 孔（尚未检测）`, 1400, 800, { size: 30, bold: true, color: P.test ? C.purple : C.ink });
+      if (R.BM > 96) txt(ctx, `杂交瘤共 ${R.BM} 个，多出的需另用多孔板`, 1400, 860, { size: 26, color: C.sub });
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

@@ -1,0 +1,799 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>群落的物种组成与种间关系 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG041 群落的物种组成与种间关系（高中生物学 · 选择性必修 2《生物与环境》）
+ * 结构：问题引入（群落） → 物种组成与丰富度、优势种 → 原始合作与互利共生 → 捕食（简单捕食模型真算）
+ *       → 种间竞争（竞争模型真算） → 寄生 → 五种关系归纳 → 常见错误 → 小结
+ * 数字：全部用 90-SWG041.js 的四阶龙格—库塔法（步长 0.01）计算，参数为编的（示意）。
+ *   捕食：dH/dt = aH − bHP，dP/dt = cHP − dP；a=1，b=0.025，c=0.002，d=0.5；H₀=180 只兔，P₀=25 只狐。
+ *   竞争：dNᵢ/dt = rᵢNᵢ(1 − (Nᵢ + αᵢⱼNⱼ)/Kᵢ)；r=0.9/天，K甲=240，K乙=180 个/mL；
+ *         甲胜：α甲乙=0.6，α乙甲=1.2；共存：α甲乙=0.4，α乙甲=0.5。
+ *   原始合作、互利共生、寄生的曲线也由小模型算出，但只作示意（见旁白稿「数字从哪来」）。 */
+
+/* ---------- 预计算 ---------- */
+const S41_PP = isrPredPrey({ a: 1, b: 0.025, c: 0.002, d: 0.5, H0: 180, P0: 25, T: 30 });
+const S41_HPK = isrPeaks(S41_PP, 0), S41_PPK = isrPeaks(S41_PP, 1);
+const S41_LAG = S41_PPK[0].t - S41_HPK[0].t;              // 狐峰落后兔峰（年）
+const S41_PER = S41_HPK[1].t - S41_HPK[0].t;              // 周期（年）
+const S41_RANGE = (R, i) => { let a = 1e9, b = -1e9; R.out.forEach(p => { a = Math.min(a, p[i + 1]); b = Math.max(b, p[i + 1]); }); return [a, b]; };
+const S41_HR = S41_RANGE(S41_PP, 0), S41_PR = S41_RANGE(S41_PP, 1);
+// 竞争
+const S41_CW = isrCompete({ r1: .9, r2: .9, K1: 240, K2: 180, a12: 0.6, a21: 1.2, N1: 10, N2: 10, T: 30 });
+const S41_CC = isrCompete({ r1: .9, r2: .9, K1: 240, K2: 180, a12: 0.4, a21: 0.5, N1: 10, N2: 10, T: 30 });
+const S41_CA = isrCompete({ r1: .9, r2: .9, K1: 240, K2: 180, a12: 0, a21: 0, N1: 10, N2: 10, T: 30 });  // 单独培养
+const S41_W2MAX = S41_CW.out.reduce((m, p) => p[2] > m[1] ? [p[0], p[2]] : m, [0, 0]);   // 乙在混合培养中的最高点
+const S41_W2GONE = (S41_CW.out.find(p => p[0] > S41_W2MAX[0] && p[2] < 1) || [30])[0];   // 乙降到 1 个/mL 以下
+// 原始合作：第 15 天分开
+const S41_SEP = 15;
+const S41_PC = isrRun((t, y) => { const b = t < S41_SEP ? 1 : 0; return [0.8 * y[0] * (1 - (y[0] - b * 0.3 * y[1]) / 120), 0.8 * y[1] * (1 - (y[1] - b * 0.4 * y[0]) / 100)]; }, [10, 10], 30);
+// 互利共生：环境有季节波动；植物的 K 随根瘤菌增多而提高，根瘤菌的 K 取决于植物
+const S41_MU = isrRun((t, y) => { const Kp = 200 * (1 + 0.4 * Math.sin(2 * Math.PI * t / 10)); return [0.9 * y[0] * (1 - y[0] / (Kp * (0.5 + 0.5 * y[1] / (y[1] + 20)))), 1.2 * y[1] * (1 - y[1] / (0.5 * y[0]))]; }, [20, 5], 30);
+// 寄生：第 8 年引入寄生者
+const S41_TPAR = 8;
+const S41_PAR = (() => { let done = false; return isrRun((t, y) => [0.8 * y[0] * (1 - y[0] / 500) - 0.004 * y[0] * y[1], y[1] * (0.002 * y[0] - 0.4) - 0.002 * y[1] * y[1]], [50, 0], 30, { ev: (t, y) => { if (!done && t >= S41_TPAR - 1e-9) { done = true; return [y[0], 5]; } return null; } }); })();
+const S41_PARH = S41_PAR.at(30)[0], S41_PARP = S41_PAR.at(30)[1], S41_PARH0 = S41_PAR.at(S41_TPAR)[0];
+// 错误一：捕食者数量多于被捕食者的一组
+const S41_E1 = isrPredPrey({ a: 1, b: 0.002, c: 0.004, d: 0.5, H0: 90, P0: 400, T: 24 });
+const S41_E1H = isrPeaks(S41_E1, 0), S41_E1P = isrPeaks(S41_E1, 1);
+
+/* ---------- 共用画图 ---------- */
+function s41Axes(o) {
+  const ax = axes(Object.assign({ xlabel: '', ylabel: '', numSize: 26, grid: true, origin: false }, o));
+  ax.draw2 = (ctx, d = {}) => {
+    ax.draw(ctx, d);
+    const al = d.alpha == null ? 1 : d.alpha;
+    if ((d.k == null || d.k > .95) && al > 0) {
+      txt(ctx, o.xname || '时间/年', ax.x + ax.w + 10, ax.Y(0) + 64, { size: 28, color: C.sub, align: 'right', alpha: al });
+      txt(ctx, o.yname || '数量/只', ax.X(0) + 18, ax.y - 34, { size: 28, color: o.ycolor || C.sub, align: 'left', alpha: al, bold: !!o.ycolor });
+      txt(ctx, '0', ax.X(0) - 14, ax.Y(0) + 22, { size: 26, color: C.sub, align: 'right', font: 'math', alpha: al });
+    }
+  };
+  return ax;
+}
+// 右侧纵轴（双纵轴图）：scale = 左轴单位 / 右轴单位
+function s41RightAxis(ctx, ax, o) {
+  const al = o.alpha == null ? 1 : o.alpha; if (al <= 0) return;
+  const x = ax.x + ax.w, col = o.color || C.orange;
+  arrow(ctx, x, ax.y + ax.h + 10, x, ax.y - 24, { color: col, w: 3.5, head: 20, alpha: al });
+  for (let v = o.step; v <= o.max + 1e-9; v += o.step) {
+    const y = ax.Y(v * o.scale);
+    line(ctx, x - 7, y, x + 7, y, { color: col, w: 3, alpha: al });
+    txt(ctx, String(v), x + 16, y, { size: 26, color: col, align: 'left', font: 'math', alpha: al });
+  }
+  txt(ctx, o.name, x + 10, ax.y - 34, { size: 28, color: col, align: 'right', bold: true, alpha: al });
+}
+// 小曲线图（归纳表用）：series [{R, i, color, dash, scale}]
+function s41Mini(ctx, x, y, w, h, T, ymax, series, o = {}) {
+  const al = o.alpha == null ? 1 : o.alpha;
+  ctx.save(); ctx.globalAlpha *= al;
+  arrow(ctx, x, y + h, x + w + 14, y + h, { color: C.axis, w: 3, head: 14 });
+  arrow(ctx, x, y + h, x, y - 14, { color: C.axis, w: 3, head: 14 });
+  const k = o.k == null ? 1 : o.k;
+  series.forEach(s => {
+    const pts = [];
+    for (const p of s.R.out) { if (p[0] > T * k) break; pts.push([x + p[0] / T * w, y + h - Math.min(1.05, p[s.i + 1] * (s.scale || 1) / ymax) * h]); }
+    if (pts.length > 1) poly(ctx, pts, { color: s.color, w: 4, dash: s.dash });
+  });
+  if (o.vline != null) line(ctx, x + o.vline / T * w, y - 4, x + o.vline / T * w, y + h, { color: C.gray, w: 2, dash: [5, 6] });
+  ctx.restore();
+}
+// 关系名称标签
+const S41_REL = [['原始合作', C.green], ['互利共生', C.teal], ['捕食', C.red], ['寄生', C.purple], ['种间竞争', C.orange]];
+function s41RelTags(ctx, y, hl, alpha = 1) {
+  S41_REL.forEach(([s, col], i) => {
+    const x = 330 + i * 315, on = hl.includes(i);
+    tag(ctx, s, x, y, { color: on ? col : C.gray, size: 30, fill: on ? bioLight(col) : '#FFFFFF', alpha: alpha * (on ? 1 : .75) });
+  });
+}
+// 循环框（捕食反馈）
+function s41LoopBox(ctx, x, y, s, on, o = {}) {
+  const w = 230, h = 78;
+  rect(ctx, x - w / 2, y - h / 2, w, h, { fill: on ? (o.fill || C.blueL) : '#FFFFFF', color: on ? (o.color || C.blue) : C.gray, w: on ? 5 : 3, r: 14, alpha: o.alpha });
+  txt(ctx, s, x, y, { size: 34, bold: true, color: on ? (o.color || C.blue) : C.ink, alpha: o.alpha });
+}
+// 简笔：海葵、寄居蟹、豆科植物根瘤（示意）
+function s41SeaAnemone(ctx, x, y, s, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  for (let i = 0; i < 9; i++) {
+    const a = -Math.PI / 2 + (i - 4) * 0.28, L = s * .55;
+    const x1 = x + Math.cos(a) * L, y1 = y - s * .2 + Math.sin(a) * L;
+    ctx.beginPath(); ctx.moveTo(x + (i - 4) * s * .05, y - s * .2); ctx.quadraticCurveTo(x + (i - 4) * s * .09, y - s * .5, x1, y1);
+    ctx.strokeStyle = C.pink; ctx.lineWidth = Math.max(4, s * .05); ctx.lineCap = 'round'; ctx.stroke();
+  }
+  rect(ctx, x - s * .25, y - s * .22, s * .5, s * .3, { fill: C.pinkL, color: C.pink, w: 4, r: 10 });
+  ctx.restore();
+}
+function s41HermitCrab(ctx, x, y, s, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  // 螺壳
+  ctx.beginPath(); ctx.ellipse(x + s * .12, y - s * .05, s * .34, s * .26, -0.2, 0, Math.PI * 2);
+  ctx.fillStyle = C.goldL; ctx.fill(); ctx.strokeStyle = C.gold; ctx.lineWidth = 4; ctx.stroke();
+  ctx.beginPath(); for (let i = 0; i <= 60; i++) { const th = i / 60 * Math.PI * 3.2, r = s * .22 * (1 - i / 75); const px = x + s * .14 + Math.cos(th) * r, py = y - s * .05 + Math.sin(th) * r * .8; i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); }
+  ctx.strokeStyle = C.gold; ctx.lineWidth = 3; ctx.stroke();
+  // 蟹身、钳、足
+  circle(ctx, x - s * .26, y + s * .02, s * .1, { fill: C.orangeL, color: C.orange, w: 4 });
+  for (let i = 0; i < 3; i++) line(ctx, x - s * .22 + i * s * .08, y + s * .12, x - s * .32 + i * s * .1, y + s * .26, { color: C.orange, w: 4 });
+  circle(ctx, x - s * .4, y - s * .02, s * .07, { fill: C.orangeL, color: C.orange, w: 4 });
+  dot(ctx, x - s * .3, y - s * .1, 5, { fill: C.ink });
+  ctx.restore();
+}
+function s41Legume(ctx, x, y, s, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  line(ctx, x - s * .7, y, x + s * .7, y, { color: C.brown, w: 4 });
+  line(ctx, x, y, x, y - s * .7, { color: C.green, w: 5 });
+  [[-1, .45], [1, .3], [-1, .15], [1, .6]].forEach(([d, h]) => { ctx.beginPath(); ctx.ellipse(x + d * s * .17, y - s * h, s * .16, s * .07, d * .4, 0, Math.PI * 2); ctx.fillStyle = C.greenL; ctx.fill(); ctx.strokeStyle = C.green; ctx.lineWidth = 3; ctx.stroke(); });
+  const roots = [[0, 0, 0, .55], [0, .15, -.3, .45], [0, .2, .32, .5], [0, .32, -.18, .62]];
+  roots.forEach(([x0, y0, x1, y1]) => line(ctx, x + x0 * s, y + y0 * s, x + x1 * s, y + y1 * s, { color: C.brown, w: 3 }));
+  [[-.15, .3], [.17, .36], [-.22, .44], [.25, .44], [-.09, .54]].forEach(([dx, dy]) => circle(ctx, x + dx * s, y + dy * s, s * .045, { fill: C.pinkL, color: C.pink, w: 3 }));
+  ctx.restore();
+}
+function s41Beaker(ctx, x, y, list, t, o = {}) {
+  const b = beaker(ctx, x, y, { w: o.w || 220, h: o.h || 220, level: .78, alpha: o.alpha });
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  b.inside(ctx, () => list.forEach(([px, py, a, col]) => swcParamecium(ctx, x + px, y + py, 64, { ang: a, color: col, fill: bioLight(col), t, inner: false })));
+  ctx.restore();
+  return b;
+}
+
+const EPISODE = {
+  id: 'SWG041', title: '群落的物种组成与种间关系', subtitle: '物种丰富度 · 五种种间关系',
+  subject: '生物学', stage: '高中', grade: '高二·选择性必修2', outline: 'SWG-19.1',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）·选择性必修 2 生物与环境 2.1 种群与群落：不同物种之间的相互作用会影响种群特征；群落的物种组成与种间关系（条目原文待核）',
+  music: { seed: 41 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 22,
+      caps: [
+        [0.6, 4.6, '一片草地上，有草、有树，有兔、有狐'],
+        [4.8, 8.6, '还有昆虫、鸟，土壤里有细菌和真菌'],
+        [8.8, 12.6, '同种生物的个体，组成一个个{种群}'],
+        [12.8, 17.4, '这些种群合在一起，就是一个{群落}'],
+        [17.6, 21.4, '群落里不同种群之间，是什么关系？'],
+      ],
+      ev: [[0.8, 'pop'], [4.9, 'pop'], [8.9, 'tick'], [12.9, 'ding'], [17.7, 'chime', .5]],
+      draw(ctx, u, t) {
+        const a0 = seg(t, .3, 1.1);
+        rect(ctx, 100, 140, 980, 620, { fill: C.greenL, color: C.green, w: 4, r: 20, alpha: a0 });
+        rect(ctx, 100, 760, 980, 110, { fill: C.brownL, color: C.brown, w: 4, r: 0, alpha: a0 });
+        txt(ctx, '土壤', 150, 815, { size: 28, color: C.brown, bold: true, alpha: a0 });
+        const A = seg(t, .6, 1.6), B = seg(t, 4.8, 5.8);
+        // 草
+        const rg = rng(11);
+        for (let i = 0; i < 9; i++) organism(ctx, 'grass', 170 + i * 105 + rg() * 30, 700 + rg() * 30, 70, { t, alpha: A });
+        organism(ctx, 'tree', 230, 340, 170, { alpha: A }); organism(ctx, 'tree', 960, 320, 150, { alpha: A });
+        [[460, 560], [600, 610], [760, 560]].forEach(([x, y], i) => organism(ctx, 'rabbit', x, y, 90, { dir: i % 2 ? -1 : 1, alpha: A }));
+        organism(ctx, 'fox', 820, 400, 120, { dir: -1, alpha: A });
+        organism(ctx, 'insect', 360, 650, 56, { alpha: B }); organism(ctx, 'insect', 900, 660, 56, { alpha: B, dir: -1 });
+        organism(ctx, 'bird', 560, 230, 90, { alpha: B });
+        organism(ctx, 'bacteria', 520, 815, 60, { alpha: B }); organism(ctx, 'bacteria', 620, 820, 52, { alpha: B });
+        organism(ctx, 'fungus', 820, 815, 64, { alpha: B });
+        // 种群标签
+        if (t > 8.8) {
+          const k = i => stagger(t, 8.9, i, .4, .5);
+          tag(ctx, '兔种群', 610, 490, { color: C.blue, size: 28, alpha: k(0) });
+          tag(ctx, '狐种群', 820, 300, { color: C.orange, size: 28, alpha: k(1) });
+          tag(ctx, '草种群', 560, 735, { color: C.green, size: 28, alpha: k(2) });
+          tag(ctx, '…', 360, 230, { color: C.gray, size: 28, alpha: k(3) });
+        }
+        if (t > 12.8) {
+          const a = seg(t, 12.8, 13.6);
+          hlBox(ctx, 88, 128, 1004, 754, { color: C.red, w: 6, alpha: a });
+          tag(ctx, '群落', 1000, 128, { color: C.red, size: 36, fill: C.redL, alpha: a });
+          card(ctx, 1160, 240, 680, 300, { title: '群落', titleFill: C.redL, alpha: a });
+          lines(ctx, ['在相同时间聚集在一定地域中', '各种生物种群的集合'], 1190, 360, { size: 36, align: 'left', lh: 60, alpha: a });
+          txt(ctx, '（植物、动物、微生物都算）', 1500, 500, { size: 28, color: C.sub, alpha: a });
+        }
+        if (t > 17.6) {
+          const a = seg(t, 17.6, 18.4);
+          txt(ctx, '不同种群之间是什么关系？', 1500, 640, { size: 40, bold: true, color: C.purple, alpha: a });
+          curveArrow(ctx, [800, 440], [700, 470], [640, 540], { color: C.purple, w: 4, head: 16, alpha: a });
+          txt(ctx, '?', 690, 440, { size: 48, bold: true, color: C.purple, alpha: a });
+        }
+        schematic(ctx);
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '物种组成', dur: 34,
+      caps: [
+        [0.6, 4.6, '比较两个群落：一片树林，一片草地'],
+        [4.8, 8.8, '它们的{物种组成}明显不同'],
+        [9.0, 13.6, '物种组成是区别不同群落的{重要特征}'],
+        [13.8, 18.2, '一个群落中的物种数目，叫{物种丰富度}'],
+        [18.4, 22.6, '这块树林样地记到 9 种，草地样地 5 种'],
+        [22.8, 27.4, '有的物种数量很多，对其他物种影响也很大'],
+        [27.6, 30.4, '它们往往是群落中的{优势种}'],
+        [30.6, 33.6, '物种组成也会随时间和环境而变化'],
+      ],
+      ev: [[0.8, 'pop'], [9.2, 'ding'], [18.6, 'tick'], [27.8, 'chime']],
+      draw(ctx, u, t) {
+        const panels = [
+          { x: 110, name: '树林', col: C.green, sp: [['tree', '乔木'], ['bird', '鸟'], ['owl', '猫头鹰'], ['insect', '昆虫'], ['spider', '蜘蛛'], ['fungus', '真菌'], ['mouse', '鼠'], ['snake', '蛇'], ['fox', '狐']], dom: 0 },
+          { x: 1030, name: '草地', col: C.gold, sp: [['grass', '草'], ['rabbit', '兔'], ['insect', '昆虫'], ['mouse', '鼠'], ['hawk', '鹰']], dom: 0 },
+        ];
+        panels.forEach((P, pi) => {
+          const a = seg(t, .4 + pi * .6, 1.2 + pi * .6); if (a <= 0) return;
+          card(ctx, P.x, 110, 780, 680, { title: '', alpha: a });
+          tag(ctx, P.name, P.x + 90, 160, { color: P.col, size: 32, fill: bioLight(P.col), alpha: a });
+          const nCount = Math.min(P.sp.length, Math.floor(lerp(0, P.sp.length, segL(t, 18.6, 21.6)) + 1e-9));
+          if (t > 18.4) readout(ctx, '物种数', String(nCount), P.x + 470, 160, { minW: 260, size: 30, vcolor: C.red, alpha: a });
+          P.sp.forEach(([kind, nm], i) => {
+            const cx = P.x + 140 + (i % 3) * 250, cy = 290 + Math.floor(i / 3) * 175;
+            const dom = i === P.dom;
+            if (dom) {
+              const offs = kind === 'tree' ? [[-50, 0], [10, -10], [65, 4]] : [[-60, 6], [-20, -4], [20, 6], [60, -2]];
+              offs.forEach(([dx, dy]) => organism(ctx, kind, cx + dx, cy - 10 + dy, kind === 'tree' ? 76 : 50, { t, alpha: a }));
+            } else organism(ctx, kind, cx, cy - 10, 80, { t, alpha: a });
+            txt(ctx, nm, cx, cy + 58, { size: 28, alpha: a });
+            if (t > 18.4 && i < nCount) {
+              circle(ctx, cx - 92, cy - 52, 20, { fill: C.red, color: null });
+              txt(ctx, String(i + 1), cx - 92, cy - 51, { size: 24, bold: true, color: '#FFFFFF' });
+            }
+            if (dom && t > 22.8) {
+              const k = seg(t, 22.8, 23.6);
+              hlBox(ctx, cx - 115, cy - 85, 230, 175, { color: C.purple, w: 5, alpha: k });
+              if (t > 27.6) tag(ctx, '优势种', cx + 100, cy - 85, { color: C.purple, size: 26, fill: C.purpleL, alpha: seg(t, 27.6, 28.2) });
+            }
+          });
+          if (P.sp.length === 5 && t > 4.8) txt(ctx, '（只列出部分类群，示意）', P.x + 390, 760, { size: 26, color: C.sub, alpha: seg(t, 4.8, 5.6) * a });
+        });
+        // 底部要点
+        const rows = [[9.0, 13.8, '{物种组成}：区别不同群落的重要特征'], [13.8, 22.8, '{物种丰富度}：一个群落中的物种数目'], [22.8, 30.6, '{优势种}：数量很多，对其他物种影响也很大'], [30.6, 40, '物种组成不是固定不变的，随时间和环境变化']];
+        rows.forEach(([a, b, s]) => { if (t < a || t > b) return; const k = vis(t, a, b); rect(ctx, 260, 815, 1400, 76, { fill: C.blueL, color: C.blue, w: 3, r: 14, alpha: k }); rich(ctx, s, 960, 853, { size: 36, hl: C.red, alpha: k }); });
+        note(ctx, '样地物种为示意');
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '原始合作与互利共生', dur: 42,
+      caps: [
+        [0.6, 4.4, '不同物种之间的关系，叫{种间关系}'],
+        [4.6, 8.8, '主要有五种，先看两种「双方都受益」的'],
+        [9.0, 13.6, '{原始合作}：两种生物共同生活，双方都受益'],
+        [13.8, 17.8, '例如：海葵和寄居蟹'],
+        [18.0, 22.4, '但分开后，各自也能{独立生活}'],
+        [22.6, 26.6, '模型里：分开后数量都下降，但都能维持'],
+        [26.8, 31.4, '{互利共生}：长期共同生活，相互依存，彼此有利'],
+        [31.6, 35.4, '例如：豆科植物和根瘤菌'],
+        [35.6, 41.4, '曲线特点：两者数量{同增同减}，变化同步'],
+      ],
+      ev: [[0.8, 'pop'], [9.2, 'pop'], [18.2, 'swish', .5], [27, 'pop'], [35.8, 'ding']],
+      draw(ctx, u, t) {
+        s41RelTags(ctx, 120, t > 4.6 ? [0, 1] : [0, 1, 2, 3, 4], seg(t, .6, 1.4));
+        const cards = [{ x: 100, name: '原始合作', col: C.green, t0: 9 }, { x: 980, name: '互利共生', col: C.teal, t0: 26.8 }];
+        cards.forEach((K, ci) => {
+          const a = seg(t, K.t0, K.t0 + .8); if (a <= 0) return;
+          card(ctx, K.x, 180, 840, 700, { alpha: a });
+          ctx.save(); ctx.globalAlpha *= a;
+          txt(ctx, K.name, K.x + 30, 225, { size: 40, bold: true, color: K.col, align: 'left' });
+          const ax = s41Axes({ x: K.x + 110, y: 470, w: 660, h: 300, xr: [0, 30], yr: [0, ci ? 300 : 200], xstep: 5, ystep: 50, xname: '时间', yname: '数量（相对值）' });
+          if (ci === 0) {
+            lines(ctx, ['共同生活时双方都受益；', '分开后，各自也能独立生活'], K.x + 30, 290, { size: 30, align: 'left', lh: 44 });
+            if (t > 13.8) { s41SeaAnemone(ctx, K.x + 640, 300, 110, { alpha: seg(t, 13.8, 14.6) }); s41HermitCrab(ctx, K.x + 660, 360, 120, { alpha: seg(t, 13.8, 14.6) }); }
+            if (t > 18) {
+              const k = seg(t, 18, 18.8);
+              ctx.save(); ctx.globalAlpha *= k;
+              ax.draw2(ctx);
+              const t1 = lerp(0, 30, segL(t, 18.2, 25.8));
+              isrPlot(ctx, ax, S41_PC, 0, t1, { color: C.pink, w: 6 });
+              isrPlot(ctx, ax, S41_PC, 1, t1, { color: C.gold, w: 6, dash: DASHES[1] });
+              line(ctx, ax.X(S41_SEP), ax.y, ax.X(S41_SEP), ax.Y(0), { color: C.gray, w: 3, dash: [6, 8] });
+              label(ctx, '分开', ax.X(S41_SEP), ax.y + 6, { size: 28, bold: true, color: C.gray });
+              isrLegend(ctx, ax.x + 40, ax.y + ax.h - 40, '海葵', { color: C.pink, size: 26 });
+              isrLegend(ctx, ax.x + 250, ax.y + ax.h - 40, '寄居蟹', { color: C.gold, dash: DASHES[1], size: 26 });
+              if (t > 22.6) label(ctx, '都能维持', ax.X(23), ax.Y(140), { size: 28, bold: true, color: C.green, alpha: seg(t, 22.6, 23.4) });
+              ctx.restore();
+            }
+          } else {
+            lines(ctx, ['长期共同生活，', '相互依存，彼此有利'], K.x + 30, 290, { size: 30, align: 'left', lh: 44 });
+            if (t > 31.6) s41Legume(ctx, K.x + 650, 300, 150, { alpha: seg(t, 31.6, 32.4) });
+            if (t > 31.6) txt(ctx, '根瘤（示意）', K.x + 650, 410, { size: 26, color: C.pink, alpha: seg(t, 31.6, 32.4) });
+            ax.draw2(ctx, { alpha: seg(t, 27.4, 28.2) });
+            const t1 = lerp(0, 30, segL(t, 31.8, 39.4));
+            if (t > 31.6) {
+              isrPlot(ctx, ax, S41_MU, 0, t1, { color: C.green, w: 6 });
+              isrPlot(ctx, ax, S41_MU, 1, t1, { color: C.brown, w: 6, dash: DASHES[1] });
+              isrLegend(ctx, ax.x + 40, ax.y + 20, '豆科植物', { color: C.green, size: 26 });
+              isrLegend(ctx, ax.x + 330, ax.y + 20, '根瘤菌', { color: C.brown, dash: DASHES[1], size: 26 });
+            }
+            if (t > 35.6) tag(ctx, '同增同减', ax.X(24), ax.Y(22), { color: C.teal, size: 30, fill: C.tealL, alpha: seg(t, 35.6, 36.4) });
+          }
+          ctx.restore();
+        });
+        note(ctx, '曲线为模型示意，数值为相对值');
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '捕食', dur: 50,
+      caps: [
+        [0.6, 4.4, '{捕食}：一种生物以另一种生物为食'],
+        [4.6, 8.4, '草地上，狐捕食兔'],
+        [8.6, 12.8, '用一个简单的{捕食模型}来计算'],
+        [13.0, 17.2, '兔多了，狐的食物充足，狐随之增多'],
+        [17.4, 21.4, '狐多了，兔被吃掉的多，兔就减少'],
+        [21.6, 25.6, '兔少了，狐的食物不足，狐也减少'],
+        [25.8, 29.6, '狐少了，兔又多起来……周而复始'],
+        [29.8, 33.8, '两条曲线都呈{周期性波动}'],
+        [34.0, 38.6, `兔先到高峰，狐约 ${fmtFixed(S41_LAG, 1)} 年后才到高峰`],
+        [38.8, 43.6, '{先增加先减少}的是被捕食者'],
+        [43.8, 49.4, '{后增加后减少}的是捕食者'],
+      ],
+      ev: [[0.8, 'pop'], [8.8, 'whoosh', .4], [13.2, 'tick'], [17.6, 'tick'], [21.8, 'tick'], [26, 'tick'], [34.2, 'ding'], [44, 'chime']],
+      draw(ctx, u, t) {
+        // 左：图标与反馈环
+        const cx = 420, cy = 520;
+        const la = seg(t, .4, 1.2);
+        if (t < 29.8 + .5) {
+          const al = la * (1 - segL(t, 29.8, 30.3));
+          organism(ctx, 'rabbit', cx - 70, cy, 100, { alpha: al });
+          organism(ctx, 'fox', cx + 80, cy - 10, 120, { dir: -1, alpha: al });
+          if (t > 4.6) arrow(ctx, cx - 10, cy - 60, cx + 30, cy - 60, { color: C.red, w: 5, head: 16, alpha: al * seg(t, 4.6, 5.4) });
+          if (t > 4.6) txt(ctx, '被吃', cx + 10, cy - 96, { size: 26, color: C.red, alpha: al * seg(t, 4.6, 5.4) });
+          if (t > 13) {
+            const box = [[cx, cy - 250, '兔增多', 13.0, C.blue], [cx + 250, cy, '狐增多', 17.4, C.orange], [cx, cy + 250, '兔减少', 21.6, C.blue], [cx - 250, cy, '狐减少', 25.8, C.orange]];
+            const cur = t < 17.4 ? 0 : t < 21.6 ? 1 : t < 25.8 ? 2 : 3;
+            box.forEach(([x, y, s, t0, col], i) => s41LoopBox(ctx, x, y, s, i === cur, { color: col, fill: bioLight(col), alpha: al * seg(t, 13 + i * .2, 13.6 + i * .2) }));
+            const R = 250;
+            for (let i = 0; i < 4; i++) {
+              const a0 = -Math.PI / 2 + i * Math.PI / 2 + .42, a1 = a0 + Math.PI / 2 - .84;
+              arcArrow(ctx, cx, cy, R, a0, a1, { color: i === cur ? C.ink : C.gray, w: i === cur ? 5 : 3, alpha: al * seg(t, 13, 13.8) });
+            }
+          }
+        }
+        if (t > 29.8) {
+          const a = seg(t, 30, 30.8);
+          card(ctx, 100, 170, 640, 620, { title: '怎样读捕食曲线', titleFill: C.redL, alpha: a });
+          ctx.save(); ctx.globalAlpha *= a;
+          txt(ctx, '两条曲线都呈周期性波动', 420, 290, { size: 32, bold: true });
+          if (t > 34) {
+            const b = seg(t, 34, 34.8);
+            readout(ctx, '狐峰落后兔峰', '约 ' + fmtFixed(S41_LAG, 1) + ' 年', 140, 380, { minW: 560, size: 30, alpha: b });
+            readout(ctx, '波动周期', '约 ' + fmtFixed(S41_PER, 1) + ' 年', 140, 460, { minW: 560, size: 30, alpha: b });
+          }
+          if (t > 38.8) { const b = seg(t, 38.8, 39.6); rect(ctx, 130, 540, 580, 90, { fill: C.blueL, color: C.blue, w: 3, r: 12, alpha: b }); lines(ctx, ['先增加先减少：被捕食者（兔）'], 420, 585, { size: 32, bold: true, color: C.blue, alpha: b }); }
+          if (t > 43.8) { const b = seg(t, 43.8, 44.6); rect(ctx, 130, 660, 580, 90, { fill: C.orangeL, color: C.orange, w: 3, r: 12, alpha: b }); lines(ctx, ['后增加后减少：捕食者（狐）'], 420, 705, { size: 32, bold: true, color: C.orange, alpha: b }); }
+          ctx.restore();
+        }
+        // 右：双纵轴曲线
+        if (t > 8.6) {
+          const a = seg(t, 8.6, 9.6);
+          const ax = s41Axes({ x: 900, y: 180, w: 820, h: 560, xr: [0, 30], yr: [0, 500], xstep: 5, ystep: 100, yname: '兔/只', ycolor: C.blue });
+          ax.draw2(ctx, { alpha: a });
+          s41RightAxis(ctx, ax, { max: 100, step: 20, scale: 5, name: '狐/只', color: C.orange, alpha: a });
+          tag(ctx, '按简单捕食模型计算', ax.X(15), ax.y - 40, { color: C.teal, size: 26, alpha: a });
+          const t1 = lerp(0, 30, segL(t, 13.0, 29.6));
+          if (t > 13) {
+            isrPlot(ctx, ax, S41_PP, 0, t1, { color: C.blue, w: 6, dot: t1 < 30 });
+            isrPlot(ctx, ax, S41_PP, 1, t1, { color: C.orange, w: 6, dash: DASHES[1], scale: 5, dot: t1 < 30 });
+          }
+          isrLegend(ctx, 960, 870 - 50, '兔（被捕食者）', { color: C.blue, size: 28, alpha: a });
+          isrLegend(ctx, 1340, 870 - 50, '狐（捕食者）', { color: C.orange, dash: DASHES[1], size: 28, alpha: a });
+          if (t > 34) {
+            const b = seg(t, 34, 34.8);
+            const h0 = S41_HPK[0], p0 = S41_PPK[0];
+            dot(ctx, ax.X(h0.t), ax.Y(h0.v), 12, { fill: C.blue, stroke: '#FFFFFF', w: 3, alpha: b });
+            dot(ctx, ax.X(p0.t), ax.Y(p0.v * 5), 12, { fill: C.orange, stroke: '#FFFFFF', w: 3, alpha: b });
+            line(ctx, ax.X(h0.t), ax.Y(h0.v), ax.X(h0.t), ax.y - 10, { color: C.blue, w: 3, dash: [6, 6], alpha: b });
+            line(ctx, ax.X(p0.t), ax.Y(p0.v * 5), ax.X(p0.t), ax.y - 10, { color: C.orange, w: 3, dash: [6, 6], alpha: b });
+            arrow(ctx, ax.X(h0.t), ax.y - 6, ax.X(p0.t), ax.y - 6, { color: C.red, w: 4, head: 12, alpha: b });
+            label(ctx, '约 ' + fmtFixed(S41_LAG, 1) + ' 年', ax.X(p0.t) + 20, ax.y - 6, { size: 28, bold: true, color: C.red, align: 'left', alpha: b });
+          }
+        }
+        note(ctx, '模型参数为编的（示意）');
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '种间竞争', dur: 44,
+      caps: [
+        [0.6, 4.4, '{种间竞争}：两种或更多种生物'],
+        [4.6, 8.6, '共同利用同样的有限资源和空间'],
+        [8.8, 12.4, '而产生的{相互排斥}的现象'],
+        [12.6, 16.8, '甲、乙两种草履虫，先分别单独培养'],
+        [17.0, 21.0, '各自都呈「S」形增长'],
+        [21.2, 25.4, '再放在同一培养液中{混合培养}'],
+        [25.6, 29.8, '按竞争模型计算：乙先增后减，最后消失'],
+        [30.0, 33.8, '一方占优势，另一方处于劣势甚至灭亡'],
+        [34.0, 38.4, '若两者对资源的需求差别较大'],
+        [38.6, 43.6, '可能{相互抑制}，共存但数量都比单独时少'],
+      ],
+      ev: [[0.8, 'pop'], [12.8, 'bubble', .5], [21.4, 'bubble', .5], [25.8, 'whoosh', .4], [30.2, 'thud', .5], [38.8, 'ding']],
+      draw(ctx, u, t) {
+        if (t < 12.6) {
+          const a = vis(t, .4, 12.6);
+          card(ctx, 260, 200, 1400, 520, { title: '种间竞争', titleFill: C.orangeL, alpha: a });
+          ctx.save(); ctx.globalAlpha *= a;
+          lines(ctx, ['两种或更多种生物', '共同利用同样的有限资源和空间', '而产生的相互排斥的现象'], 960, 360, { size: 44, lh: 80 });
+          if (t > 4.6) { tag(ctx, '同样的有限资源和空间', 700, 640, { color: C.orange, size: 30, alpha: seg(t, 4.6, 5.4) }); }
+          if (t > 8.8) { tag(ctx, '相互排斥', 1240, 640, { color: C.red, size: 30, alpha: seg(t, 8.8, 9.6) }); }
+          ctx.restore();
+          return;
+        }
+        const a = seg(t, 12.6, 13.4);
+        // 左：培养
+        ctx.save(); ctx.globalAlpha *= a;
+        const tt = t;
+        swcParamecium(ctx, 230, 190, 120, { color: C.blue, fill: C.blueL, t: tt, inner: false });
+        txt(ctx, '草履虫甲', 230, 250, { size: 28, bold: true, color: C.blue });
+        swcParamecium(ctx, 560, 190, 100, { color: C.orange, fill: C.orangeL, t: tt, inner: false, ang: Math.PI });
+        txt(ctx, '草履虫乙', 560, 250, { size: 28, bold: true, color: C.orange });
+        const sepA = 1 - segL(t, 21.2, 21.8), mixA = seg(t, 21.4, 22.2);
+        if (sepA > 0) {
+          s41Beaker(ctx, 230, 620, [[-40, -60, .3, C.blue], [30, -110, 2.5, C.blue], [10, -30, 3.6, C.blue]], tt, { w: 200, h: 220, alpha: sepA });
+          s41Beaker(ctx, 560, 620, [[-30, -70, 2.8, C.orange], [40, -40, .5, C.orange], [0, -120, 1.2, C.orange]], tt, { w: 200, h: 220, alpha: sepA });
+          txt(ctx, '单独培养', 395, 690, { size: 30, bold: true, alpha: sepA });
+        }
+        if (mixA > 0) {
+          const late = t > 25.6 && t < 34 ? segL(t, 25.6, 29.8) : 0;
+          const list = [[-80, -70, .3, C.blue], [-10, -120, 2.5, C.blue], [60, -40, 3.6, C.blue], [-60, -150, 1.2, C.blue], [90, -110, 4.4, C.blue]];
+          if (late < .9 || t >= 34) list.push([20, -60, 2.8, C.orange]);
+          if (late < .5 || t >= 34) list.push([-90, -20, .9, C.orange]);
+          s41Beaker(ctx, 395, 640, list, tt, { w: 320, h: 240, alpha: mixA });
+          txt(ctx, '混合培养', 395, 710, { size: 30, bold: true, alpha: mixA });
+        }
+        txt(ctx, '（示意）', 395, 770, { size: 26, color: C.sub });
+        ctx.restore();
+        // 右：曲线
+        const ax = s41Axes({ x: 900, y: 170, w: 840, h: 560, xr: [0, 30], yr: [0, 260], xstep: 5, ystep: 50, xname: '时间/天', yname: '种群密度/（个/mL）' });
+        ax.draw2(ctx, { alpha: a });
+        const alone = Math.min(seg(t, 12.8, 13.4), 1 - .55 * seg(t, 21.2, 22));
+        const t1 = lerp(0, 30, segL(t, 12.8, 20.6));
+        isrPlot(ctx, ax, S41_CA, 0, t1, { color: C.blue, w: 4, dash: DASHES[2], alpha: alone });
+        isrPlot(ctx, ax, S41_CA, 1, t1, { color: C.orange, w: 4, dash: DASHES[2], alpha: alone });
+        if (t > 17) {
+          const b = seg(t, 17, 17.8) * (t < 34 ? 1 : 1);
+          label(ctx, '甲单独 K = 240', ax.X(22), ax.Y(240) - 26, { size: 26, color: C.blue, bold: true, alpha: b * alone });
+          label(ctx, '乙单独 K = 180', ax.X(22), ax.Y(180) - 26, { size: 26, color: C.orange, bold: true, alpha: b * alone });
+        }
+        const winA = t < 34 ? 1 : 1 - seg(t, 34, 34.8);
+        if (t > 25.6 && winA > 0) {
+          const t2 = lerp(0, 30, segL(t, 25.8, 29.6));
+          isrPlot(ctx, ax, S41_CW, 0, t2, { color: C.blue, w: 6, alpha: winA, dot: t2 < 30 });
+          isrPlot(ctx, ax, S41_CW, 1, t2, { color: C.orange, w: 6, dash: DASHES[1], alpha: winA, dot: t2 < 30 });
+          if (t > 30) {
+            const c = seg(t, 30, 30.8) * winA;
+            label(ctx, '甲占优势', ax.X(25), ax.Y(205), { size: 30, bold: true, color: C.blue, alpha: c });
+            label(ctx, '乙被排除', ax.X(16), ax.Y(30), { size: 30, bold: true, color: C.orange, alpha: c });
+          }
+        }
+        if (t > 34) {
+          const t2 = lerp(0, 30, segL(t, 34.4, 38.4));
+          isrPlot(ctx, ax, S41_CC, 0, t2, { color: C.blue, w: 6, dot: t2 < 30 });
+          isrPlot(ctx, ax, S41_CC, 1, t2, { color: C.orange, w: 6, dash: DASHES[1], dot: t2 < 30 });
+          if (t > 38.6) {
+            const c = seg(t, 38.6, 39.4);
+            label(ctx, '甲 ≈ ' + Math.round(S41_CC.at(30)[0]), ax.X(26), ax.Y(S41_CC.at(30)[0]) + 30, { size: 28, bold: true, color: C.blue, alpha: c });
+            label(ctx, '乙 ≈ ' + Math.round(S41_CC.at(30)[1]), ax.X(26), ax.Y(S41_CC.at(30)[1]) - 30, { size: 28, bold: true, color: C.orange, alpha: c });
+            tag(ctx, '相互抑制，共存', ax.X(10), ax.Y(250), { color: C.purple, size: 28, fill: C.purpleL, alpha: c });
+          }
+        }
+        isrLegend(ctx, 920, 820, '甲', { color: C.blue, size: 28, alpha: a });
+        isrLegend(ctx, 1080, 820, '乙', { color: C.orange, dash: DASHES[1], size: 28, alpha: a });
+        isrLegend(ctx, 1240, 820, '单独培养', { color: C.gray, dash: DASHES[2], w: 4, size: 28, alpha: a });
+        tag(ctx, t < 34 ? '混合培养：按竞争模型计算' : '换一组参数：需求差别较大', 1500, 120, { color: C.teal, size: 26, alpha: seg(t, 21.2, 22) });
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '寄生', dur: 24,
+      caps: [
+        [0.6, 4.6, '{寄生}：一种生物从另一种生物（宿主）'],
+        [4.8, 9.2, '的体液、组织或已消化的物质中获取营养'],
+        [9.4, 13.2, '并通常对宿主产生{危害}'],
+        [13.4, 17.4, '例如：菟丝子与大豆、蛔虫与人'],
+        [17.6, 23.4, '寄生者增多，宿主数量降到较低水平'],
+      ],
+      ev: [[0.8, 'pop'], [9.6, 'thud', .4], [13.6, 'pop'], [17.8, 'whoosh', .4]],
+      draw(ctx, u, t) {
+        const a = seg(t, .4, 1.2);
+        card(ctx, 100, 160, 720, 520, { title: '寄生', titleFill: C.purpleL, alpha: a });
+        ctx.save(); ctx.globalAlpha *= a;
+        lines(ctx, ['一种生物从另一种生物（宿主）', '的体液、组织或已消化的物质中', '获取营养，并通常对宿主产生危害'], 130, 290, { size: 32, align: 'left', lh: 56 });
+        if (t > 9.4) { rect(ctx, 130, 460, 300, 70, { fill: C.purpleL, color: C.purple, w: 3, r: 12, alpha: seg(t, 9.4, 10.2) }); txt(ctx, '寄生者：受益', 280, 495, { size: 30, bold: true, color: C.purple, alpha: seg(t, 9.4, 10.2) }); }
+        if (t > 9.4) { rect(ctx, 470, 460, 300, 70, { fill: C.greenL, color: C.green, w: 3, r: 12, alpha: seg(t, 9.4, 10.2) }); txt(ctx, '宿主：受害', 620, 495, { size: 30, bold: true, color: C.green, alpha: seg(t, 9.4, 10.2) }); }
+        if (t > 13.4) {
+          const b = seg(t, 13.4, 14.2);
+          tag(ctx, '菟丝子 — 大豆', 280, 610, { color: C.purple, size: 28, alpha: b });
+          tag(ctx, '蛔虫 — 人', 620, 610, { color: C.purple, size: 28, alpha: b });
+        }
+        ctx.restore();
+        const ax = s41Axes({ x: 980, y: 180, w: 780, h: 540, xr: [0, 30], yr: [0, 500], xstep: 5, ystep: 100, xname: '时间', yname: '数量（相对值）' });
+        ax.draw2(ctx, { alpha: a });
+        line(ctx, ax.X(0), ax.Y(500), ax.X(30), ax.Y(500), { color: C.green, w: 3, dash: [12, 10], alpha: a * .8 });
+        const t1 = t < 17.6 ? lerp(0, S41_TPAR, segL(t, 1, 4)) : lerp(S41_TPAR, 30, segL(t, 17.8, 22.4));
+        isrPlot(ctx, ax, S41_PAR, 0, t1, { color: C.green, w: 6, dot: true });
+        if (t1 > S41_TPAR) isrPlot(ctx, ax, S41_PAR, 1, t1, { color: C.purple, w: 6, dash: DASHES[1] });
+        if (t > 17.6) {
+          const b = seg(t, 17.6, 18.4);
+          line(ctx, ax.X(S41_TPAR), ax.y + 30, ax.X(S41_TPAR), ax.Y(0), { color: C.gray, w: 3, dash: [6, 8], alpha: b });
+          label(ctx, '出现寄生者', ax.X(S41_TPAR), ax.y + 40, { size: 26, bold: true, color: C.gray, alpha: b });
+        }
+        if (t > 21) {
+          const b = seg(t, 21, 21.8);
+          label(ctx, '宿主降到约 ' + Math.round(S41_PARH), ax.X(22), ax.Y(S41_PARH) - 34, { size: 26, bold: true, color: C.green, alpha: b });
+        }
+        isrLegend(ctx, 1000, 820, '宿主', { color: C.green, size: 28, alpha: a });
+        isrLegend(ctx, 1220, 820, '寄生者', { color: C.purple, dash: DASHES[1], size: 28, alpha: a });
+        note(ctx, '曲线为模型示意');
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '归纳', dur: 28,
+      caps: [
+        [0.6, 4.4, '把五种种间关系放在一起比较'],
+        [4.6, 9.0, '原始合作、互利共生：{双方都受益}'],
+        [9.2, 13.4, '捕食：周期性波动，被捕食者先增先减'],
+        [13.6, 17.8, '种间竞争：一方占优，或相互抑制'],
+        [18.0, 22.4, '寄生：寄生者受益，宿主受害'],
+        [22.6, 27.4, '判断关系，先看对双方{各是利还是害}'],
+      ],
+      ev: [[4.8, 'pop'], [9.4, 'pop'], [13.8, 'pop'], [18.2, 'pop'], [22.8, 'ding']],
+      draw(ctx, u, t) {
+        const head = seg(t, .4, 1.2);
+        const cols = [[130, '关系'], [440, '对双方的影响'], [960, '数量变化（示意）'], [1370, '例子']];
+        cols.forEach(([x, s]) => txt(ctx, s, x, 112, { size: 28, bold: true, color: C.sub, align: 'left', alpha: head }));
+        line(ctx, 110, 135, 1810, 135, { color: C.gray, w: 3, alpha: head });
+        const rows = [
+          { r: 0, t0: 4.6, eff: '双方都受益；分开后各自能独立生活', ex: '海葵与寄居蟹', mini: { R: S41_PC, T: 30, max: 200, s: [[0, C.pink], [1, C.gold, DASHES[1]]], v: S41_SEP } },
+          { r: 1, t0: 5.4, eff: '相互依存，彼此有利', ex: '豆科植物与根瘤菌', mini: { R: S41_MU, T: 30, max: 250, s: [[0, C.green], [1, C.brown, DASHES[1]]] } },
+          { r: 2, t0: 9.2, eff: '捕食者受益，被捕食者受害', ex: '狐与兔', mini: { R: S41_PP, T: 30, max: 500, s: [[0, C.blue], [1, C.orange, DASHES[1], 5]] } },
+          { r: 4, t0: 13.6, eff: '相互排斥：一方占优，或相互抑制', ex: '两种草履虫', mini: { R: S41_CW, T: 30, max: 260, s: [[0, C.blue], [1, C.orange, DASHES[1]]] } },
+          { r: 3, t0: 18.0, eff: '寄生者受益，宿主受害', ex: '菟丝子与大豆', mini: { R: S41_PAR, T: 30, max: 500, s: [[0, C.green], [1, C.purple, DASHES[1]]] } },
+        ];
+        rows.forEach((R, i) => {
+          const a = seg(t, R.t0, R.t0 + .8); if (a <= 0) return;
+          const y = 150 + i * 148, cy = y + 70;
+          const [nm, col] = S41_REL[R.r];
+          rect(ctx, 110, y + 6, 1700, 134, { fill: i % 2 ? '#FFFFFF' : C.grayL, color: null, r: 10, alpha: a });
+          tag(ctx, nm, 220, cy, { color: col, size: 32, fill: bioLight(col), alpha: a });
+          txt(ctx, R.eff, 440, cy, { size: 30, align: 'left', alpha: a, maxW: 480 });
+          const m = R.mini;
+          s41Mini(ctx, 960, y + 28, 330, 92, m.T, m.max, m.s.map(([ix, c, d, sc]) => ({ R: m.R, i: ix, color: c, dash: d, scale: sc })), { alpha: a, k: seg(t, R.t0, R.t0 + 1.6), vline: m.v });
+          txt(ctx, R.ex, 1370, cy, { size: 30, align: 'left', alpha: a });
+          const hl = (i < 2 && t > 4.6 && t < 9.2) || (i === 2 && t > 9.2 && t < 13.6) || (i === 3 && t > 13.6 && t < 18) || (i === 4 && t > 18 && t < 22.6);
+          if (hl) hlBox(ctx, 104, y + 2, 1712, 142, { color: col, w: 4 });
+        });
+        if (t > 22.6) {
+          const a = seg(t, 22.6, 23.4);
+          hlBox(ctx, 420, 140, 520, 750, { color: C.red, w: 5, alpha: a });
+        }
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 34,
+      caps: [
+        [0.6, 4.4, '错误一：数量多的一方一定是被捕食者？'],
+        [4.6, 9.0, '不一定。要看谁{先增加、先减少}'],
+        [9.2, 13.0, '先变化的是被捕食者，后变化的是捕食者'],
+        [13.2, 17.4, '错误二：种间竞争一定有一方灭亡？'],
+        [17.6, 21.6, '不一定，也可能{相互抑制}，共同存在'],
+        [21.8, 25.8, '错误三：兔与兔争草，属于种间竞争？'],
+        [26.0, 29.6, '这是同种个体之间的{种内竞争}'],
+        [29.8, 33.6, '种间关系只发生在{不同物种}之间'],
+      ],
+      ev: [[0.8, 'pop'], [4.8, 'tick'], [13.4, 'pop'], [21.9, 'pop'], [26.2, 'ding']],
+      draw(ctx, u, t) {
+        if (t < 13.2) {
+          const al = vis(t, 0, 13.2, .5);
+          ctx.save(); ctx.globalAlpha *= al;
+          tag(ctx, '错误一', 140, 120, { color: C.red, size: 32 });
+          txt(ctx, '数量多的一方一定是被捕食者？', 960, 130, { size: 42, bold: true });
+          const ax = s41Axes({ x: 180, y: 230, w: 980, h: 560, xr: [0, 24], yr: [0, 700], xstep: 4, ystep: 100, yname: '数量/只' });
+          ax.draw2(ctx);
+          const t1 = lerp(0, 24, segL(t, .8, 4.4));
+          isrPlot(ctx, ax, S41_E1, 0, t1, { color: C.blue, w: 6 });
+          isrPlot(ctx, ax, S41_E1, 1, t1, { color: C.orange, w: 6, dash: DASHES[1] });
+          label(ctx, '甲', ax.X(1), ax.Y(S41_E1.at(1)[0]) + 36, { size: 32, bold: true, color: C.blue });
+          label(ctx, '乙', ax.X(1), ax.Y(S41_E1.at(1)[1]) - 36, { size: 32, bold: true, color: C.orange });
+          if (t > 4.6) {
+            const b = seg(t, 4.6, 5.4), h0 = S41_E1H[0], p0 = S41_E1P[0];
+            dot(ctx, ax.X(h0.t), ax.Y(h0.v), 12, { fill: C.blue, stroke: '#FFFFFF', w: 3, alpha: b });
+            dot(ctx, ax.X(p0.t), ax.Y(p0.v), 12, { fill: C.orange, stroke: '#FFFFFF', w: 3, alpha: b });
+            line(ctx, ax.X(h0.t), ax.Y(h0.v), ax.X(h0.t), ax.Y(0), { color: C.blue, w: 3, dash: [6, 6], alpha: b });
+            line(ctx, ax.X(p0.t), ax.Y(p0.v), ax.X(p0.t), ax.Y(0), { color: C.orange, w: 3, dash: [6, 6], alpha: b });
+            label(ctx, '甲先到峰', ax.X(h0.t), ax.Y(h0.v) - 40, { size: 28, bold: true, color: C.blue, alpha: b });
+            label(ctx, '乙后到峰', ax.X(p0.t) + 30, ax.Y(p0.v) - 36, { size: 28, bold: true, color: C.orange, alpha: b });
+          }
+          card(ctx, 1260, 260, 560, 420, { title: '判断', titleFill: C.greenL });
+          lines(ctx, ['乙的数量多于甲，', '但甲先增加、先减少'], 1290, 370, { size: 32, align: 'left', lh: 52 });
+          if (t > 9.2) {
+            const b = seg(t, 9.2, 10);
+            txt(ctx, '甲：被捕食者', 1540, 520, { size: 36, bold: true, color: C.blue, alpha: b });
+            txt(ctx, '乙：捕食者', 1540, 590, { size: 36, bold: true, color: C.orange, alpha: b });
+          }
+          ctx.restore();
+          note(ctx, '模型参数为编的（示意）');
+        } else if (t < 21.8) {
+          const al = vis(t, 13.2, 21.8, .5);
+          ctx.save(); ctx.globalAlpha *= al;
+          tag(ctx, '错误二', 140, 120, { color: C.red, size: 32 });
+          txt(ctx, '种间竞争一定有一方灭亡？', 960, 130, { size: 42, bold: true });
+          const L = s41Axes({ x: 180, y: 260, w: 680, h: 460, xr: [0, 30], yr: [0, 260], xstep: 5, ystep: 50, xname: '时间/天', yname: '种群密度/（个/mL）' });
+          const R = s41Axes({ x: 1060, y: 260, w: 680, h: 460, xr: [0, 30], yr: [0, 260], xstep: 5, ystep: 50, xname: '时间/天', yname: '种群密度/（个/mL）' });
+          L.draw2(ctx); R.draw2(ctx);
+          isrPlot(ctx, L, S41_CW, 0, 30, { color: C.blue }); isrPlot(ctx, L, S41_CW, 1, 30, { color: C.orange, dash: DASHES[1] });
+          isrPlot(ctx, R, S41_CC, 0, 30, { color: C.blue }); isrPlot(ctx, R, S41_CC, 1, 30, { color: C.orange, dash: DASHES[1] });
+          txt(ctx, '一方占优，另一方被排除', 520, 800, { size: 32, bold: true, color: C.red });
+          if (t > 17.6) { const b = seg(t, 17.6, 18.4); txt(ctx, '相互抑制，共同存在', 1400, 800, { size: 32, bold: true, color: C.purple, alpha: b }); hlBox(ctx, 1020, 200, 800, 640, { color: C.purple, w: 5, alpha: b }); }
+          ctx.restore();
+        } else {
+          const al = seg(t, 21.8, 22.4);
+          ctx.save(); ctx.globalAlpha *= al;
+          tag(ctx, '错误三', 140, 120, { color: C.red, size: 32 });
+          txt(ctx, '兔与兔争草，属于种间竞争？', 960, 130, { size: 42, bold: true });
+          // 左：同种
+          card(ctx, 160, 220, 740, 560, { title: '同一种生物的个体之间', titleFill: C.blueL });
+          organism(ctx, 'rabbit', 340, 500, 130, {}); organism(ctx, 'rabbit', 720, 500, 130, { dir: -1 });
+          organism(ctx, 'grass', 530, 560, 90, { t });
+          arrow(ctx, 410, 500, 480, 540, { color: C.gray, w: 4, head: 14 }); arrow(ctx, 650, 500, 580, 540, { color: C.gray, w: 4, head: 14 });
+          if (t > 26) { const b = seg(t, 26, 26.8); tag(ctx, '种内竞争', 530, 700, { color: C.blue, size: 34, fill: C.blueL, alpha: b }); }
+          // 右：不同种
+          card(ctx, 1020, 220, 740, 560, { title: '不同物种之间', titleFill: C.orangeL });
+          organism(ctx, 'rabbit', 1200, 500, 130, {}); organism(ctx, 'sheep', 1580, 500, 150, { dir: -1 });
+          organism(ctx, 'grass', 1390, 560, 90, { t });
+          arrow(ctx, 1270, 500, 1340, 540, { color: C.gray, w: 4, head: 14 }); arrow(ctx, 1500, 500, 1440, 540, { color: C.gray, w: 4, head: 14 });
+          if (t > 29.8) { const b = seg(t, 29.8, 30.6); tag(ctx, '种间竞争（种间关系）', 1390, 700, { color: C.orange, size: 34, fill: C.orangeL, alpha: b }); }
+          txt(ctx, '兔与兔', 530, 320, { size: 34, bold: true }); txt(ctx, '兔与羊', 1390, 320, { size: 34, bold: true });
+          ctx.restore();
+        }
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 16,
+      caps: [
+        [0.6, 4.4, '群落：一定地域中各种生物种群的集合'],
+        [4.6, 8.6, '物种组成区别群落，物种数目叫丰富度'],
+        [8.8, 12.4, '种间关系：合作、共生、捕食、寄生、竞争'],
+        [12.6, 15.6, '下一节看群落的空间结构'],
+      ],
+      ev: [[0.8, 'chime'], [8.9, 'pop']],
+      draw(ctx, u, t) {
+        title(ctx, '群落的物种组成与种间关系', 960, 150, { size: 60, alpha: seg(t, .3, 1) });
+        const items = [['群落：相同时间、一定地域中各种生物种群的集合', C.red, .6], ['物种组成：区别不同群落的重要特征', C.blue, 4.6], ['物种丰富度：一个群落中的物种数目', C.blue, 5.6]];
+        items.forEach(([s, col, t0], i) => {
+          const a = seg(t, t0, t0 + .8); if (a <= 0) return;
+          const y = 270 + i * 90;
+          circle(ctx, 300, y, 22, { fill: col, color: null, alpha: a });
+          txt(ctx, String(i + 1), 300, y + 1, { size: 26, bold: true, color: '#FFFFFF', alpha: a });
+          txt(ctx, s, 340, y, { size: 36, bold: true, align: 'left', alpha: a });
+        });
+        S41_REL.forEach(([s, col], i) => {
+          const a = seg(t, 8.8 + i * .4, 9.4 + i * .4); if (a <= 0) return;
+          const x = 300 + i * 330, y = 640;
+          rect(ctx, x - 140, y - 70, 280, 170, { fill: bioLight(col), color: col, w: 4, r: 16, alpha: a });
+          txt(ctx, s, x, y - 30, { size: 34, bold: true, color: col, alpha: a });
+          txt(ctx, ['双方受益', '相互依存', '先增先减者被捕食', '一方受益一方受害', '相互排斥'][i], x, y + 40, { size: 26, alpha: a });
+        });
+        txt(ctx, '种间关系', 960, 530, { size: 32, bold: true, color: C.sub, alpha: seg(t, 8.8, 9.4) });
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: '两个物种的数量模型', hint: '选「捕食」或「种间竞争」，调参数后点「开始」。曲线由模型实时计算（参数为示意）',
+    controls: [
+      { key: 'mode', label: '关系', type: 'select', options: [['pred', '捕食（兔与狐）'], ['comp', '种间竞争（草履虫甲与乙）']], value: 'pred', reset: true },
+      { key: 'H0', label: '起始兔数/只', min: 50, max: 400, step: 10, value: 180, reset: true, hidden: P => P.mode !== 'pred' },
+      { key: 'P0', label: '起始狐数/只', min: 5, max: 100, step: 5, value: 25, reset: true, hidden: P => P.mode !== 'pred' },
+      { key: 'a', label: '兔的增长率（模型参数）', min: 0.5, max: 1.5, step: 0.1, value: 1, hidden: P => P.mode !== 'pred' },
+      { key: 'd', label: '狐的死亡率（模型参数）', min: 0.2, max: 1, step: 0.1, value: 0.5, hidden: P => P.mode !== 'pred' },
+      { key: 'K1', label: '甲单独培养的 K', min: 100, max: 300, step: 20, value: 240, hidden: P => P.mode !== 'comp' },
+      { key: 'K2', label: '乙单独培养的 K', min: 100, max: 300, step: 20, value: 180, hidden: P => P.mode !== 'comp' },
+      { key: 'a12', label: '乙对甲的抑制（竞争系数）', min: 0, max: 1.5, step: 0.1, value: 0.6, hidden: P => P.mode !== 'comp' },
+      { key: 'a21', label: '甲对乙的抑制（竞争系数）', min: 0, max: 1.5, step: 0.1, value: 1.2, hidden: P => P.mode !== 'comp' },
+      { key: 'spd', label: '速度（单位时间/秒）', min: 1, max: 6, step: 1, value: 3 },
+    ],
+    buttons: [
+      { label: '开始 / 暂停', action(P, S) { S.run = !S.run; return S; } },
+      { label: '重新开始', action(P, S) { const n = s41SbInit(P); n.run = true; return n; } },
+      { label: '捕走一半狐', hidden: P => P.mode !== 'pred', action(P, S) { S.y[1] /= 2; S.hist.push([S.t, S.y[0], S.y[1]]); S.marks.push([S.t, '捕走一半狐']); return S; } },
+      { label: '移走全部乙', hidden: P => P.mode !== 'comp', action(P, S) { S.y[1] = 0; S.hist.push([S.t, S.y[0], S.y[1]]); S.marks.push([S.t, '移走乙']); return S; } },
+    ],
+    init(P) { return s41SbInit(P); },
+    update(P, S, dt) {
+      if (!S.run || S.t >= S41_SBT) return S;
+      const f = s41SbF(P);
+      const d = Math.min(dt, .1) * P.spd, n = Math.max(1, Math.ceil(d / .005)), h = d / n;
+      for (let i = 0; i < n && S.t < S41_SBT; i++) {
+        const y = S.y, k1 = f(y), k2 = f(y.map((v, j) => v + k1[j] * h / 2)), k3 = f(y.map((v, j) => v + k2[j] * h / 2)), k4 = f(y.map((v, j) => v + k3[j] * h));
+        S.y = y.map((v, j) => Math.max(0, v + h * (k1[j] + 2 * k2[j] + 2 * k3[j] + k4[j]) / 6));
+        S.t += h;
+      }
+      if (S.t - S.hist[S.hist.length - 1][0] >= .05 || S.t >= S41_SBT) S.hist.push([S.t, S.y[0], S.y[1]]);
+      return S;
+    },
+    draw(ctx, P, S) {
+      const pred = P.mode === 'pred';
+      const nice = v => { const s = [100, 200, 250, 500, 1000, 2000, 2500, 5000, 10000]; return s.find(x => x >= v) || Math.ceil(v / 10000) * 10000; };
+      let yL, yR = 0;
+      if (pred) {
+        yL = nice(Math.max(200, ...S.hist.map(p => p[1])) * 1.1);
+        yR = nice(Math.max(50, ...S.hist.map(p => p[2])) * 1.1);
+      } else yL = 300;
+      const ax = s41Axes({ x: 170, y: 140, w: 1000, h: 640, xr: [0, S41_SBT], yr: [0, yL], xstep: 5, ystep: yL / 5, xname: pred ? '时间/年' : '时间/天', yname: pred ? '兔/只' : '种群密度/（个/mL）', ycolor: pred ? C.blue : null });
+      ax.draw2(ctx);
+      const sc = pred ? yL / yR : 1;
+      if (pred) s41RightAxis(ctx, ax, { max: yR, step: yR / 5, scale: sc, name: '狐/只', color: C.orange });
+      else {
+        line(ctx, ax.X(0), ax.Y(P.K1), ax.X(S41_SBT), ax.Y(P.K1), { color: C.blue, w: 2, dash: [10, 10] });
+        line(ctx, ax.X(0), ax.Y(P.K2), ax.X(S41_SBT), ax.Y(P.K2), { color: C.orange, w: 2, dash: [10, 10] });
+        txt(ctx, 'K甲', ax.X(S41_SBT) + 14, ax.Y(P.K1) - 14, { size: 26, color: C.blue, align: 'left', bold: true });
+        txt(ctx, 'K乙', ax.X(S41_SBT) + 14, ax.Y(P.K2) + 14, { size: 26, color: C.orange, align: 'left', bold: true });
+      }
+      const c0 = C.blue, c1 = C.orange;
+      const p0 = S.hist.map(p => [ax.X(p[0]), ax.Y(p[1])]), p1 = S.hist.map(p => [ax.X(p[0]), ax.Y(p[2] * sc)]);
+      p0.push([ax.X(S.t), ax.Y(S.y[0])]); p1.push([ax.X(S.t), ax.Y(S.y[1] * sc)]);
+      ax.clip(ctx, () => { poly(ctx, p0, { color: c0, w: 6 }); poly(ctx, p1, { color: c1, w: 6, dash: DASHES[1] }); });
+      S.marks.forEach(([tm, s], i) => { line(ctx, ax.X(tm), ax.y + 30, ax.X(tm), ax.Y(0), { color: C.gray, w: 2, dash: [4, 6] }); txt(ctx, s, ax.X(tm) + 6, ax.y + 14 + (i % 2) * 30, { size: 24, color: C.sub, align: 'left' }); });
+      isrLegend(ctx, 200, 880, pred ? '兔（被捕食者）' : '草履虫甲', { color: c0, size: 26 });
+      isrLegend(ctx, 560, 880, pred ? '狐（捕食者）' : '草履虫乙', { color: c1, dash: DASHES[1], size: 26 });
+      // 右侧读数
+      const X = 1330;
+      readout(ctx, '时间', fmtFixed(S.t, 1) + (pred ? ' 年' : ' 天'), X, 160, { minW: 520, size: 30 });
+      readout(ctx, pred ? '兔' : '甲', String(Math.round(S.y[0])), X, 240, { minW: 520, size: 30, vcolor: c0 });
+      readout(ctx, pred ? '狐' : '乙', fmtFixed(S.y[1], S.y[1] < 10 ? 1 : 0), X, 320, { minW: 520, size: 30, vcolor: c1 });
+      if (pred) {
+        lines(ctx, ['平衡点（模型）：', `兔 ${Math.round(P.d / 0.002)} 只，狐 ${Math.round(P.a / 0.025)} 只`, '曲线围绕平衡点周期性波动；', '兔先到峰，狐后到峰'], X, 430, { size: 28, align: 'left', lh: 46, color: C.ink });
+      } else {
+        const e = isrCompete({ K1: P.K1, K2: P.K2, a12: P.a12, a21: P.a21, T: 0.01 }).eq;
+        const s = e.kind === 'coexist' ? `共存：甲≈${Math.round(e.N[0])}，乙≈${Math.round(e.N[1])}` : e.kind === 'win1' ? '甲占优势，乙被排除' : e.kind === 'win2' ? '乙占优势，甲被排除' : '谁胜出取决于起始数量';
+        txt(ctx, '模型预测的结果：', X, 430, { size: 28, align: 'left', color: C.sub });
+        tag(ctx, s, X + 260, 490, { color: C.purple, size: 28, fill: C.purpleL });
+        lines(ctx, ['竞争系数越小，', '两者需求差别越大，越容易共存'], X, 580, { size: 28, align: 'left', lh: 46, color: C.ink });
+      }
+      if (!S.run && S.t === 0) txt(ctx, '点「开始」运行', ax.X(15), ax.Y(yL * .85), { size: 40, bold: true, color: C.teal });
+    },
+  },
+};
+const S41_SBT = 40;
+function s41SbF(P) {
+  if (P.mode === 'pred') return y => [P.a * y[0] - 0.025 * y[0] * y[1], 0.002 * y[0] * y[1] - P.d * y[1]];
+  return y => [0.9 * y[0] * (1 - (y[0] + P.a12 * y[1]) / P.K1), 0.9 * y[1] * (1 - (y[1] + P.a21 * y[0]) / P.K2)];
+}
+function s41SbInit(P) {
+  const y = P.mode === 'pred' ? [P.H0, P.P0] : [10, 10];
+  return { t: 0, y, run: false, hist: [[0, y[0], y[1]]], marks: [] };
+}
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

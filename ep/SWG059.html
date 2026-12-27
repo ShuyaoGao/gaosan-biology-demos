@@ -1,0 +1,687 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DNA 的粗提取与鉴定 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG059 DNA 的粗提取与鉴定（高中生物学 · 选择性必修 3 探究·实践）
+ * 结构：问题引入 → 实验原理（酒精 / NaCl 溶液 / 二苯胺）→ 研磨与过滤 → 加冷酒精析出 → 溶解与鉴定（设对照）
+ *       → 流程与原理对应 → 小测（三支试管）→ 常见误区 → 小结
+ * 本集按教材原理层面讲：只出现教材中的用量与条件（体积分数 95% 的预冷酒精、2 mol/L NaCl 溶液、沸水浴），
+ * 不给研磨液配方等超出教材的操作参数。
+ * 粒子图（DNA 长链蓝色 / 蛋白质等橙色圆、方块）、NaCl 浓度—溶解度曲线、蓝色深浅都是定性示意。 */
+
+/* ---------- 预计算 ---------- */
+const S59_NACL = '#EEF1F5';                        // NaCl 溶液（无色，示意浅灰）
+const S59_FILT = '#F6F0DC';                        // 洋葱滤液（示意：略带淡黄）
+const S59_PULP = '#E8DAA6';                        // 研磨后的洋葱糊（示意）
+const S59_blueLiq = k => chemMix(S59_NACL, C.blue, .62 * clamp(k));   // 二苯胺显色后的蓝色液体（示意）
+// 粒子示意图：DNA 长链 6 条、蛋白质等 14 个（位置为固定种子的随机散布，仅作示意）
+const S59_PM = (() => {
+  const r = rng(591);
+  const dna = Array.from({ length: 6 }, () => ({ x: .14 + r() * .72, y: .2 + r() * .7, a: r() * 3.1, cx: .5 + (r() - .5) * .26, cy: .13 + r() * .1, ca: (r() - .5) * .9, ph: r() * 6 }));
+  const pro = Array.from({ length: 14 }, () => ({ x: .06 + r() * .88, y: .1 + r() * .84, ph: r() * 6, sq: r() < .5 }));
+  return { dna, pro };
+})();
+// NaCl 浓度—DNA 溶解度示意曲线：先降后升（只画趋势，纵轴无刻度）
+const S59_SOL = Array.from({ length: 81 }, (_, i) => { const c = i / 80; return [c, .78 * Math.exp(-c * 14) + .12 + .72 * Math.pow(clamp((c - .1) / .9), .8)]; });
+// 洋葱碎块（研钵里）
+const S59_BITS = (() => { const r = rng(59); return Array.from({ length: 12 }, () => ({ x: (r() - .5) * 200, y: r() * 30, rot: r() * 3, s: 12 + r() * 10 })); })();
+
+/* ---------- 本集小部件 ---------- */
+// 洋葱鳞茎（几何简笔）：x,y 为鳞茎中心，s 半宽
+function S59_onion(ctx, x, y, s, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  const body = () => { ctx.beginPath(); ctx.moveTo(x, y - s * 1.55); ctx.bezierCurveTo(x + s * .25, y - s * .9, x + s * 1.1, y - s * .7, x + s, y + s * .15); ctx.bezierCurveTo(x + s * .95, y + s * .8, x + s * .45, y + s, x, y + s); ctx.bezierCurveTo(x - s * .45, y + s, x - s * .95, y + s * .8, x - s, y + s * .15); ctx.bezierCurveTo(x - s * 1.1, y - s * .7, x - s * .25, y - s * .9, x, y - s * 1.55); ctx.closePath(); };
+  body(); ctx.fillStyle = C.goldL; ctx.fill(); ctx.strokeStyle = C.brown; ctx.lineWidth = 4; ctx.stroke();
+  [.45, .8].forEach(f => { ctx.beginPath(); ctx.moveTo(x, y - s * 1.35); ctx.bezierCurveTo(x + s * f * 1.1, y - s * .6, x + s * f * .9, y + s * .8, x, y + s * .98); ctx.moveTo(x, y - s * 1.35); ctx.bezierCurveTo(x - s * f * 1.1, y - s * .6, x - s * f * .9, y + s * .8, x, y + s * .98); ctx.strokeStyle = C.brown; ctx.lineWidth = 3; ctx.stroke(); });
+  for (let i = -3; i <= 3; i++) line(ctx, x + i * s * .1, y + s, x + i * s * .16, y + s * 1.3, { color: C.brown, w: 3 });
+  ctx.restore();
+}
+// 白色丝状物：灰色描边的白色细丝团。k（0~1）长出的比例
+function S59_thread(ctx, cx, cy, s, k, o = {}) {
+  if (k <= 0) return;
+  const r = rng(o.seed || 7), n = o.n || 9;
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  for (let i = 0; i < n; i++) {
+    const pts = []; let x = cx + (r() - .5) * s, y = cy + (r() - .5) * s * .45, a = r() * 6.28;
+    for (let j = 0; j < 12; j++) { pts.push([x, y]); a += (r() - .5) * 1.5; x += Math.cos(a) * s * .09; y += Math.sin(a) * s * .05; }
+    polyPart(ctx, pts, k, { color: C.gray, w: 9 });
+    polyPart(ctx, pts, k, { color: '#FFFFFF', w: 4 });
+  }
+  ctx.restore();
+}
+// 一条 DNA 长链（示意波浪线）的点
+function S59_strandPts(cx, cy, len, ang, ph) {
+  const pts = [];
+  for (let i = 0; i <= 18; i++) { const s = i / 18 - .5, off = Math.sin(s * 13 + ph) * 7; pts.push([cx + Math.cos(ang) * s * len - Math.sin(ang) * off, cy + Math.sin(ang) * s * len + Math.cos(ang) * off]); }
+  return pts;
+}
+// 粒子示意框：k=0 均匀分散（溶解）；k=1 DNA 聚在一起析出（框上部），蛋白质等仍分散
+function S59_pbox(ctx, x, y, w, h, k, t, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  rect(ctx, x, y, w, h, { fill: o.fill || S59_FILT, color: C.gray, w: 3, r: 12 });
+  ctx.beginPath(); ctx.rect(x + 2, y + 2, w - 4, h - 4); ctx.clip();
+  const pa = o.proAlpha == null ? 1 : o.proAlpha;
+  S59_PM.pro.forEach(p => {
+    const px = x + p.x * w + Math.sin(t * 1.3 + p.ph) * 6, py = y + p.y * h + Math.cos(t * 1.1 + p.ph) * 6;
+    if (p.sq) rect(ctx, px - 10, py - 10, 20, 20, { fill: C.orangeL, color: C.orange, w: 3, r: 3, alpha: pa });
+    else circle(ctx, px, py, 11, { fill: C.orangeL, color: C.orange, w: 3, alpha: pa });
+  });
+  const e = easeIO(k);
+  S59_PM.dna.forEach(d => {
+    const px = lerp(x + d.x * w, x + d.cx * w, e) + (1 - e) * Math.sin(t * .9 + d.ph) * 5;
+    const py = lerp(y + d.y * h, y + d.cy * h + 20, e) + (1 - e) * Math.cos(t * .8 + d.ph) * 4;
+    poly(ctx, S59_strandPts(px, py, Math.min(w, 520) * .22, lerp(d.a, d.ca, e), d.ph + t * .6 * (1 - e)), { color: C.blue, w: 5 });
+  });
+  ctx.restore();
+}
+// 图例：DNA（蓝色波浪线）、蛋白质等（橙色圆、方块）
+function S59_legend(ctx, x, y, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  poly(ctx, S59_strandPts(x + 30, y, 60, 0, 0), { color: C.blue, w: 5 });
+  txt(ctx, 'DNA', x + 76, y, { size: 28, color: C.blue, bold: true, align: 'left' });
+  circle(ctx, x + 200, y, 11, { fill: C.orangeL, color: C.orange, w: 3 });
+  rect(ctx, x + 222, y - 10, 20, 20, { fill: C.orangeL, color: C.orange, w: 3, r: 3 });
+  txt(ctx, '蛋白质等', x + 256, y, { size: 28, color: C.orange, bold: true, align: 'left' });
+  ctx.restore();
+}
+// 打勾 / 打叉
+function S59_ok(ctx, x, y, s = 20, o = {}) { poly(ctx, [[x - s, y], [x - s * .3, y + s * .7], [x + s, y - s * .8]], { color: C.green, w: 6, alpha: o.alpha }); }
+function S59_no(ctx, x, y, s = 18, o = {}) { line(ctx, x - s, y - s, x + s, y + s, { color: C.red, w: 6, alpha: o.alpha }); line(ctx, x + s, y - s, x - s, y + s, { color: C.red, w: 6, alpha: o.alpha }); }
+// 沸水浴：陶土网 + 三脚架 + 酒精灯 + 盛水烧杯。(x,yb)：烧杯底面中点。返回 beaker 结果
+function S59_bathBase(ctx, x, yb, w, h, t, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  const floor = yb + 170;
+  line(ctx, x - w / 2 - 10, yb + 14, x - w / 2 + 30, floor, { color: C.gray, w: 6 });
+  line(ctx, x + w / 2 + 10, yb + 14, x + w / 2 - 30, floor, { color: C.gray, w: 6 });
+  alcoholLamp(ctx, x, floor, { w: 150, t, ceil: yb + 12, flame: 110 });
+  rect(ctx, x - w / 2 - 30, yb + 2, w + 60, 12, { fill: C.grayL, color: C.gray, w: 3 });
+  const b = beaker(ctx, x, yb, { w, h, level: .74, liquid: C.water, edge: C.waterEdge });
+  ctx.restore();
+  return b;
+}
+// 盛水烧杯里的气泡（沸腾）+ 水罩在试管前面
+function S59_bathFront(ctx, b, x, w, h, t, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  b.inside(ctx, () => { ctx.globalAlpha *= .4; ctx.fillStyle = C.water; ctx.fillRect(x - w / 2, b.liquidY, w, h); });
+  if (o.boil) bubbles(ctx, x - w / 2 + 20, b.liquidY, w - 40, h * .74 - 8, t, { seed: 5, rate: 9, r: 7, speed: 120, color: C.waterEdge });
+  ctx.restore();
+}
+
+/* ---------- 沙盒参数 ---------- */
+const S59_T_END = 5;     // 沸水浴加热时间（min，教材用量）
+
+const EPISODE = {
+  id: 'SWG059', title: 'DNA 的粗提取与鉴定', subtitle: '探究·实践：析出、溶解与二苯胺鉴定',
+  subject: '生物学', stage: '高中', grade: '高二·选择性必修3', outline: 'SWG-E31',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）选择性必修 3「生物技术与工程」概念 5（基因工程）教学提示所列学生活动：DNA 的粗提取与鉴定（按通行表述摘要，原文措辞待核）',
+  music: { seed: 59 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '能看见 DNA 吗', dur: 22,
+      caps: [
+        [0.6, 4.4, 'DNA 是主要的遗传物质，藏在细胞里'],
+        [4.6, 8.6, '它那么小，我们能用肉眼看到它吗？'],
+        [8.8, 13.0, '能！把大量 DNA 聚到一起就行'],
+        [13.2, 17.4, '今天从{洋葱}里把 DNA 提取出来'],
+        [17.6, 21.4, '实验：{DNA 的粗提取与鉴定}'],
+      ],
+      ev: [[1.0, 'pop'], [4.8, 'tick'], [9.0, 'ding', .6], [17.8, 'chime']],
+      draw(ctx, u, t) {
+        const a0 = seg(t, .3, 1.1);
+        card(ctx, 100, 130, 760, 560, { title: '细胞里的 DNA（示意）', titleFill: C.blueL, alpha: a0 });
+        ctx.save(); ctx.globalAlpha *= a0;
+        ctx.beginPath(); ctx.ellipse(480, 430, 300, 190, 0, 0, Math.PI * 2); ctx.fillStyle = C.goldL; ctx.fill(); ctx.strokeStyle = C.brown; ctx.lineWidth = 5; ctx.stroke();
+        circle(ctx, 480, 430, 110, { fill: C.purpleL, color: C.purple, w: 4 });
+        phgDnaCoil(ctx, 480, 430, 80, 70, { k: seg(t, .8, 3), color: C.blue, w: 4, loops: 4 });
+        ctx.restore();
+        leaderLabel(ctx, '细胞核', 560, 345, 700, 230, { size: 28, color: C.purple, alpha: seg(t, 1.6, 2.2) });
+        leaderLabel(ctx, 'DNA', 450, 480, 250, 590, { size: 30, color: C.blue, bold: true, alpha: seg(t, 2, 2.6) });
+        // 右：问号 → 白色丝状物
+        const a1 = seg(t, 4.6, 5.4);
+        if (a1 > 0) {
+          beaker(ctx, 1380, 640, { w: 300, h: 340, level: .62, liquid: S59_FILT, edge: C.gold, alpha: a1 });
+          const k = seg(t, 9, 12);
+          if (t < 9.6) txt(ctx, '?', 1380, 520, { size: 120, bold: true, color: C.gray, alpha: a1 * (1 - seg(t, 9, 9.6)) });
+          glassRod(ctx, 1420, 230, 1380, 600, { alpha: k });
+          S59_thread(ctx, 1388, 430, 110, k, { seed: 11, n: 10 });
+          leaderLabel(ctx, '白色丝状物', 1440, 430, 1620, 330, { size: 30, bold: true, alpha: seg(t, 11, 11.6) });
+          txt(ctx, '肉眼能看到吗？', 1380, 720, { size: 32, color: C.sub, alpha: a1 });
+        }
+        if (t > 13.2) {
+          const a = seg(t, 13.2, 14);
+          S59_onion(ctx, 960, 300, 70, { alpha: a });
+          txt(ctx, '洋葱', 960, 420, { size: 30, alpha: a });
+          arrow(ctx, 1050, 330, 1190, 400, { color: C.gray, w: 4, alpha: a });
+        }
+        if (t > 17.6) title(ctx, 'DNA 的粗提取与鉴定', 480, 800, { size: 60, color: C.blue, alpha: seg(t, 17.6, 18.6) });
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '实验原理', dur: 46,
+      caps: [
+        [0.6, 4.8, 'DNA、蛋白质等物质，性质各不相同'],
+        [5.0, 9.2, '利用这些差异，就能把 DNA 分出来'],
+        [9.4, 13.6, '原理一：DNA {不溶于酒精}'],
+        [13.8, 18.2, '而某些蛋白质能溶于酒精'],
+        [18.4, 22.6, '加酒精：DNA 析出，蛋白质留在溶液里'],
+        [22.8, 27.2, '原理二：DNA 能溶于 {NaCl 溶液}'],
+        [27.4, 31.8, '在不同浓度的 NaCl 溶液中，溶解度不同'],
+        [32.0, 36.2, '实验用 2 mol/L 的 NaCl 溶液溶解 DNA'],
+        [36.4, 40.8, '原理三：沸水浴中，DNA 遇{二苯胺}变蓝'],
+        [41.0, 45.2, '变蓝，就说明溶液里有 DNA'],
+      ],
+      ev: [[1.0, 'pop'], [9.6, 'pop'], [18.6, 'whoosh', .4], [23.0, 'pop'], [36.6, 'pop'], [39.0, 'ding', .6]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const cw = 560, X = [80, 680, 1280], top = 130, ch = 720;
+        const ttl = ['原理一：酒精', '原理二：NaCl 溶液', '原理三：二苯胺'];
+        const fills = [C.orangeL, C.tealL, C.blueL];
+        const t0 = [.3, 22.8, 36.4];
+        X.forEach((x, i) => card(ctx, x, top, cw, ch, { title: ttl[i], titleFill: fills[i], alpha: seg(t, t0[i], t0[i] + .7) }));
+        // 当前讲到的卡片加框
+        const cur = t < 22.8 ? 0 : t < 36.4 ? 1 : 2;
+        hlBox(ctx, X[cur] - 6, top - 6, cw + 12, ch + 12, { color: C.orange, alpha: seg(t, t0[cur] + .4, t0[cur] + 1) * (cur === 0 ? seg(t, 9.4, 10) : 1) });
+        // 原理一：粒子图
+        const k = seg(t, 18.6, 22);
+        S59_pbox(ctx, 110, 220, 500, 380, k, t, { alpha: seg(t, .6, 1.4) });
+        S59_legend(ctx, 120, 645, { alpha: seg(t, 1, 1.8) });
+        if (t > 18.6) {
+          label(ctx, '加入酒精后', 360, 575, { size: 28, bold: true, color: C.sub, alpha: seg(t, 18.6, 19.2) });
+          hlBox(ctx, 220, 252, 280, 120, { color: C.blue, w: 4, dash: [12, 8], alpha: seg(t, 21, 21.6) });
+        } else label(ctx, '溶液中（示意）', 360, 575, { size: 28, bold: true, color: C.sub, alpha: seg(t, .6, 1.4) });
+        txt(ctx, 'DNA 不溶于酒精 → 析出', 360, 720, { size: 30, bold: true, color: C.blue, alpha: seg(t, 9.6, 10.4) });
+        txt(ctx, '某些蛋白质溶于酒精 → 留在溶液中', 360, 780, { size: 28, bold: true, color: C.orange, alpha: seg(t, 14, 14.8) });
+        // 原理二：浓度—溶解度示意曲线
+        const a2 = seg(t, 23.2, 24);
+        if (a2 > 0) {
+          const ox = 760, oy = 610, gw = 420, gh = 330;
+          arrow(ctx, ox, oy, ox + gw + 20, oy, { color: C.axis, w: 4, alpha: a2 });
+          arrow(ctx, ox, oy, ox, oy - gh - 20, { color: C.axis, w: 4, alpha: a2 });
+          txt(ctx, 'NaCl 溶液浓度', ox + gw - 70, oy + 40, { size: 28, color: C.ink, alpha: a2 });
+          txt(ctx, 'DNA 的溶解度', ox + 10, oy - gh - 40, { size: 28, color: C.ink, align: 'left', alpha: a2 });
+          const kc = seg(t, 27.6, 30.6, easeOut);
+          const pts = S59_SOL.map(p => [ox + 10 + p[0] * (gw - 30), oy - p[1] * gh * .95]);
+          polyPart(ctx, pts, kc, { color: C.teal, w: 5, alpha: a2 });
+          if (t > 32) {
+            const p = pts[pts.length - 3], a = seg(t, 32, 32.8);
+            line(ctx, p[0], p[1], p[0], oy, { color: C.teal, w: 3, dash: [10, 8], alpha: a });
+            dot(ctx, p[0], p[1], 9, { color: C.teal, alpha: a });
+            label(ctx, '2 mol/L', p[0], oy - 30, { size: 26, color: C.teal, alpha: a });
+            label(ctx, '溶解度较大', p[0] - 120, p[1] - 10, { size: 28, color: C.teal, bold: true, alpha: a });
+          }
+          txt(ctx, 'DNA 能溶于 2 mol/L NaCl 溶液', 960, 720, { size: 30, bold: true, color: C.teal, alpha: seg(t, 23.2, 24) });
+          txt(ctx, '浓度不同，溶解度不同', 960, 780, { size: 28, bold: true, color: C.ink, alpha: seg(t, 27.6, 28.4) });
+        }
+        // 原理三：二苯胺
+        const a3 = seg(t, 36.8, 37.6);
+        if (a3 > 0) {
+          const kb = seg(t, 38.6, 40.6);
+          testTube(ctx, 1440, 250, { len: 330, w: 76, level: .5, liquid: S59_blueLiq(kb), edge: kb > .5 ? C.blue : C.gray, alpha: a3 });
+          testTube(ctx, 1680, 250, { len: 330, w: 76, level: .5, liquid: S59_NACL, edge: C.gray, alpha: a3 });
+          txt(ctx, '含 DNA', 1440, 620, { size: 28, bold: true, color: C.blue, alpha: a3 });
+          txt(ctx, '不含 DNA', 1680, 620, { size: 28, bold: true, color: C.sub, alpha: a3 });
+          if (kb > .6) { txt(ctx, '蓝色', 1440, 660, { size: 28, color: C.blue, alpha: seg(t, 40, 40.6) }); txt(ctx, '不变蓝', 1680, 660, { size: 28, color: C.sub, alpha: seg(t, 40, 40.6) }); }
+          txt(ctx, '加二苯胺试剂，沸水浴加热', 1560, 720, { size: 28, bold: true, color: C.ink, alpha: a3 });
+          txt(ctx, 'DNA 遇二苯胺 → 呈蓝色', 1560, 780, { size: 30, bold: true, color: C.blue, alpha: seg(t, 41, 41.8) });
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '研磨与过滤', dur: 30,
+      caps: [
+        [0.6, 4.4, '第一步：洋葱切碎，加{研磨液}研磨'],
+        [4.6, 8.8, '研磨使细胞破碎，DNA 释放出来'],
+        [9.0, 13.0, '第二步：用纱布{过滤}，去掉碎渣'],
+        [13.2, 17.8, 'DNA 溶在滤液里，流进下面的烧杯'],
+        [18.0, 22.4, '也可将滤液静置或离心，取{上清液}'],
+        [22.6, 26.8, '这时 DNA 还和蛋白质等混在一起'],
+        [27.0, 29.4, '下一步：把它们分开'],
+      ],
+      ev: [[1.0, 'pop'], [4.8, 'swish', .4], [9.2, 'pop'], [13.4, 'bubble', .4], [27.2, 'tick']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        // 研钵
+        const aM = seg(t, .3, 1);
+        const grind = segL(t, 1.2, 8.6);
+        const m = swgMortar(ctx, 400, 780, { w: 380, h: 170, fill: .25 + .4 * grind, pulp: S59_PULP, phase: t * 4 * (t < 8.8 ? 1 : 0), alpha: aM * (1 - seg(t, 8.8, 9.4) * .55) });
+        // 洋葱碎块（逐渐研碎）
+        if (grind < 1) {
+          ctx.save(); ctx.globalAlpha *= aM * (1 - grind);
+          S59_BITS.forEach(b => { ctx.save(); ctx.translate(400 + b.x * .8, m.liquidY + 8 + b.y * .5); ctx.rotate(b.rot); rect(ctx, -b.s, -b.s * .4, b.s * 2, b.s * .8, { fill: C.goldL, color: C.brown, w: 3, r: 4 }); ctx.restore(); });
+          ctx.restore();
+        }
+        txt(ctx, '洋葱碎块 + 研磨液', 400, 840, { size: 28, color: C.sub, alpha: aM });
+        // 细胞破碎示意
+        if (t > 4.6) {
+          const a = seg(t, 4.6, 5.4) * (1 - seg(t, 8.8, 9.4)), kb = seg(t, 5.4, 8);
+          card(ctx, 160, 140, 480, 380, { title: '细胞破碎（示意）', titleFill: C.goldL, alpha: a });
+          ctx.save(); ctx.globalAlpha *= a;
+          ctx.beginPath(); ctx.ellipse(400, 350, 150, 100, 0, 0, Math.PI * 2);
+          ctx.setLineDash(kb > .1 ? [30, 22 * kb] : []); ctx.strokeStyle = C.brown; ctx.lineWidth = 5; ctx.stroke(); ctx.setLineDash([]);
+          ctx.beginPath(); ctx.arc(400, 350, 56, 0, Math.PI * 2); ctx.setLineDash(kb > .1 ? [22, 18 * kb] : []); ctx.strokeStyle = C.purple; ctx.lineWidth = 4; ctx.stroke(); ctx.setLineDash([]);
+          phgDnaCoil(ctx, 400 + 150 * kb, 350 + 30 * kb, 40 + 20 * kb, 34 + 10 * kb, { color: C.blue, w: 4, loops: 3 });
+          ctx.restore();
+          if (kb > .7) txt(ctx, 'DNA 释放', 590, 460, { size: 28, bold: true, color: C.blue, alpha: a * seg(t, 7.4, 8) });
+        }
+        // 过滤：漏斗 + 纱布 + 烧杯
+        const aF = seg(t, 9, 9.8);
+        if (aF > 0) {
+          const fx = 1000, fy = 280, fw = 260;
+          const fill = seg(t, 10, 17.5);
+          beaker(ctx, fx, 820, { w: 280, h: 300, level: .08 + .4 * fill, liquid: S59_FILT, edge: C.gold, alpha: aF });
+          const f = funnel(ctx, fx, fy, { w: fw, stem: 230, level: .55 * (1 - .5 * fill), liquid: S59_FILT, edge: C.gold, alpha: aF });
+          // 纱布（几层，折线示意）+ 碎渣
+          ctx.save(); ctx.globalAlpha *= aF;
+          for (let j = 0; j < 3; j++) {
+            const yy = fy + 26 + j * 10, hw = fw / 2 - 18 - j * 7, pts = [];
+            for (let i = 0; i <= 16; i++) pts.push([fx - hw + i * hw / 8, yy + (i % 2) * 6]);
+            poly(ctx, pts, { color: C.brown, w: 3 });
+          }
+          for (let i = 0; i < 9; i++) rect(ctx, fx - 80 + i * 18, fy + 6 - (i % 3) * 8, 16, 10, { fill: S59_PULP, color: C.brown, w: 2, r: 3 });
+          ctx.restore();
+          // 液滴
+          if (t > 10 && t < 17.8) for (let i = 0; i < 3; i++) { const ph = (t * 1.4 + i / 3) % 1, yd = lerp(f.tip[1] + 6, 820 - 300 * (.08 + .4 * fill) - 6, ph); liquidDrop(ctx, f.tip[0], yd, 8, { liquid: S59_FILT, edge: C.gold, alpha: aF }); }
+          leaderLabel(ctx, '纱布', fx + fw / 2 - 30, fy + 34, fx + 220, fy - 40, { size: 28, color: C.brown, alpha: seg(t, 9.6, 10.2) });
+          leaderLabel(ctx, '滤液（含 DNA）', fx - 110, 760, fx - 170, 560, { size: 28, color: C.gold, bold: true, alpha: seg(t, 13.4, 14) });
+        }
+        if (t > 18) {
+          const a = seg(t, 18, 18.8);
+          tag(ctx, '静置或离心 → 取上清液', 1000, 900 - 30, { size: 28, color: C.teal, alpha: a });
+        }
+        // 滤液里有什么
+        if (t > 22.6) {
+          const a = seg(t, 22.6, 23.4);
+          card(ctx, 1360, 160, 500, 620, { title: '滤液里有什么（示意）', titleFill: C.grayL, alpha: a });
+          S59_pbox(ctx, 1390, 240, 440, 420, 0, t, { alpha: a });
+          S59_legend(ctx, 1400, 720, { alpha: a });
+        }
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '加酒精析出 DNA', dur: 34,
+      caps: [
+        [0.6, 4.8, '第三步：加入等体积、{预冷}的酒精'],
+        [5.0, 9.2, '酒精的体积分数为 95%'],
+        [9.4, 13.6, '静置片刻，出现{白色丝状物}'],
+        [13.8, 18.0, '这就是析出的 DNA，还含少量杂质'],
+        [18.2, 22.6, '玻璃棒沿{一个方向}搅拌，卷起丝状物'],
+        [22.8, 27.0, '蛋白质等溶于酒精，留在溶液中'],
+        [27.2, 31.4, '也可以离心，收集沉淀物'],
+      ],
+      ev: [[1.0, 'pop'], [1.6, 'swish', .4], [9.6, 'ding', .5], [18.4, 'swish', .4], [22.6, 'tick']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const bx = 560, by = 840, bw = 380, bh = 460;
+        // 酒精缓缓倒入（第二层液体）
+        const pour = seg(t, 1.4, 6);
+        const lvl = .36 + .36 * pour;
+        const b = beaker(ctx, bx, by, { w: bw, h: bh, level: lvl, liquid: S59_FILT, edge: C.gold, alpha: seg(t, .3, 1) });
+        const yInt = by - bh * .36;    // 滤液与酒精的交界
+        if (pour > 0) {
+          b.inside(ctx, () => { ctx.fillStyle = '#EEF4FA'; ctx.fillRect(bx - bw / 2, b.liquidY, bw, yInt - b.liquidY); });
+          line(ctx, bx - bw / 2 + 4, b.liquidY, bx + bw / 2 - 4, b.liquidY, { color: C.waterEdge, w: 3 });
+          line(ctx, bx - bw / 2 + 4, yInt, bx + bw / 2 - 4, yInt, { color: C.gold, w: 3, dash: [10, 8] });
+        }
+        if (t > 1 && t < 6.4) {
+          const a = seg(t, 1, 1.5) * (1 - seg(t, 5.8, 6.4));
+          ctx.save(); ctx.globalAlpha *= a; ctx.translate(840, 230); ctx.rotate(-deg(50));
+          beaker(ctx, 0, 0, { w: 130, h: 150, level: .6 * (1 - pour), liquid: '#EEF4FA', edge: C.waterEdge });
+          ctx.restore();
+          line(ctx, 770, 260, 700, b.liquidY, { color: C.waterEdge, w: 5, alpha: a });
+          txt(ctx, '预冷的酒精', 920, 370, { size: 28, bold: true, color: C.blue, align: 'left', alpha: a });
+        }
+        if (t > 4) { leaderLabel(ctx, '酒精（95%，预冷）', bx + bw / 2 - 20, lerp(b.liquidY, yInt, .5), bx + bw / 2 + 60, 360, { size: 28, color: C.blue, alpha: seg(t, 5, 5.6) }); leaderLabel(ctx, '滤液', bx + bw / 2 - 20, yInt + 60, bx + bw / 2 + 60, 720, { size: 28, color: C.gold, alpha: seg(t, 5, 5.6) }); }
+        // 白色丝状物在交界处出现 → 玻璃棒卷起
+        const kTh = seg(t, 9.4, 13);
+        const rodIn = seg(t, 18.2, 19), lift = seg(t, 21, 22.6);
+        const thX = lerp(bx + 10, bx, rodIn), thY = lerp(yInt - 30, yInt - 40, rodIn) - 160 * lift;
+        if (rodIn > 0) {
+          const sw = Math.sin(t * 6) * 18 * (1 - lift);
+          glassRod(ctx, bx + 40 + sw, 300 - 160 * lift, bx + sw * .3, by - 40 - 160 * lift, { alpha: rodIn });
+        }
+        ctx.save(); ctx.translate(thX, thY); ctx.scale(1 - .35 * rodIn, 1 - .2 * rodIn);
+        S59_thread(ctx, 0, 0, 200, kTh, { seed: 21, n: 12 });
+        ctx.restore();
+        if (t > 9.4 && t < 18.2) leaderLabel(ctx, '白色丝状物', bx - 80, yInt - 34, bx - 260, 330, { size: 30, bold: true, alpha: seg(t, 11, 11.6) });
+        if (t > 18.2) txt(ctx, '沿一个方向搅拌', 330, 300, { size: 30, bold: true, color: C.ink, alpha: seg(t, 18.4, 19) });
+        // 右：粒子示意
+        const aR = seg(t, 13.8, 14.6);
+        if (aR > 0) {
+          card(ctx, 1160, 140, 700, 700, { title: '分子层面（示意）', titleFill: C.grayL, alpha: aR });
+          S59_pbox(ctx, 1200, 220, 620, 480, seg(t, 14.2, 17.6), t, { alpha: aR, fill: '#EEF4FA' });
+          S59_legend(ctx, 1220, 760, { alpha: aR });
+          if (t > 15.6) label(ctx, '析出的 DNA', 1510, 380, { size: 28, color: C.blue, bold: true, alpha: seg(t, 15.6, 16.2) });
+          if (t > 22.8) hlBox(ctx, 1200, 430, 620, 270, { color: C.orange, w: 5, alpha: seg(t, 22.8, 23.6) });
+          if (t > 22.8) label(ctx, '仍溶在溶液中', 1510, 660, { size: 28, color: C.orange, bold: true, alpha: seg(t, 23.2, 23.8) });
+        }
+        if (t > 27.2) tag(ctx, '或：离心，取沉淀物', 1510, 890 - 30, { size: 28, color: C.teal, alpha: seg(t, 27.2, 28) });
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '溶解与鉴定', dur: 42,
+      caps: [
+        [0.6, 4.6, '取两支试管，各加等量 2 mol/L NaCl 溶液'],
+        [4.8, 9.0, '甲管放入丝状物，搅拌使它溶解'],
+        [9.2, 13.2, '乙管不放丝状物，作为{对照}'],
+        [13.4, 17.6, '两管各加入等量的{二苯胺试剂}'],
+        [17.8, 22.2, '放进{沸水浴}中，加热 5 min'],
+        [22.4, 26.6, '取出冷却，比较两管的颜色'],
+        [26.8, 31.0, '甲管变{蓝}，乙管不变蓝'],
+        [31.2, 35.6, '说明丝状物中含有 DNA'],
+        [35.8, 40.6, '对照排除了试剂本身变蓝的可能'],
+      ],
+      ev: [[1.0, 'pop'], [5.0, 'swish', .4], [13.6, 'pop'], [18.0, 'bubble', .5], [27.0, 'ding', .6], [36.0, 'success', .5]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const inBath = seg(t, 17.8, 18.8) - seg(t, 22.4, 23.4);
+        const bathA = seg(t, 17.4, 18) * (1 - seg(t, 22.6, 23.2));
+        if (bathA > 0) safety(ctx, '沸水浴与明火：在老师指导下操作', 960, 110, { size: 28, alpha: bathA });
+        // 两支试管的位置（试管架 ↔ 沸水浴）
+        const P = [[lerp(760, 880, inBath), lerp(300, 340, inBath)], [lerp(1160, 1040, inBath), lerp(300, 340, inBath)]];
+        const len = 360, tw = 80;
+        const nacl = seg(t, .8, 2.4) * .3, dpa = seg(t, 14, 16) * .22;
+        const color = seg(t, 19, 23);
+        // 沸水浴底座（在试管后）
+        let bk = null;
+        if (bathA > 0) bk = S59_bathBase(ctx, 960, 700, 520, 300, t, { alpha: bathA });
+        // 试管
+        const tubes = P.map((p, i) => testTube(ctx, p[0], p[1], { len, w: tw, level: nacl + dpa, liquid: i === 0 ? S59_blueLiq(color) : S59_NACL, edge: i === 0 && color > .5 ? C.blue : C.gray }));
+        if (bathA > 0 && bk) S59_bathFront(ctx, bk, 960, 520, 300, t, { alpha: bathA, boil: true });
+        // 试管架
+        const rackA = 1 - bathA;
+        if (rackA > 0) {
+          rect(ctx, 620, 560, 680, 26, { fill: C.brownL, color: C.brown, w: 3, alpha: rackA });
+          line(ctx, 650, 586, 650, 700, { color: C.brown, w: 6, alpha: rackA }); line(ctx, 1270, 586, 1270, 700, { color: C.brown, w: 6, alpha: rackA });
+          line(ctx, 600, 700, 1320, 700, { color: C.brown, w: 6, alpha: rackA });
+        }
+        // 管名
+        ['甲', '乙'].forEach((s, i) => txt(ctx, s, P[i][0] + (i === 0 ? -110 : 110), P[i][1] + 20, { size: 36, bold: true, color: i === 0 ? C.blue : C.gray }));
+        // 丝状物放入甲管并溶解
+        if (t > 4.8 && t < 9.6) {
+          const d = seg(t, 4.8, 6.4), fade = 1 - seg(t, 6.8, 9);
+          const yy = lerp(P[0][1] - 130, P[0][1] + len - 70, d);
+          glassRod(ctx, P[0][0] + 20, yy - 200, P[0][0], yy + 10, { alpha: fade * seg(t, 4.8, 5.2) });
+          S59_thread(ctx, P[0][0], yy, 56, 1, { seed: 31, n: 6, alpha: fade });
+        }
+        // 滴加二苯胺
+        if (t > 13.4 && t < 17.6) {
+          const a = seg(t, 13.4, 13.9) * (1 - seg(t, 17, 17.6));
+          P.forEach(p => dropper(ctx, p[0], p[1] - 20, { len: 120, squeeze: seg(t, 14, 15.6), liquid: S59_NACL, edge: C.gray, alpha: a }));
+        }
+        // 左：成分清单
+        const aL = seg(t, .4, 1);
+        card(ctx, 60, 170, 470, 470, { title: '两支试管里加了什么', titleFill: C.grayL, alpha: aL });
+        const rowsA = [[.8, 'NaCl 溶液（2 mol/L）', C.teal], [4.8, '+ 丝状物', C.ink], [13.4, '+ 二苯胺试剂', C.purple]];
+        const rowsB = [[.8, 'NaCl 溶液（2 mol/L）', C.teal], [9.2, '不加丝状物', C.sub], [13.4, '+ 二苯胺试剂', C.purple]];
+        txt(ctx, '甲', 100, 270, { size: 32, bold: true, color: C.blue, alpha: aL });
+        txt(ctx, '乙', 100, 470, { size: 32, bold: true, color: C.gray, alpha: aL });
+        rowsA.forEach((r, i) => txt(ctx, r[1], 140, 270 + i * 50, { size: 28, color: r[2], align: 'left', bold: i > 0, alpha: seg(t, r[0], r[0] + .6) }));
+        rowsB.forEach((r, i) => txt(ctx, r[1], 140, 470 + i * 50, { size: 28, color: r[2], align: 'left', bold: i > 0, alpha: seg(t, r[0], r[0] + .6) }));
+        if (t > 9.2) tag(ctx, '对照', 470, 420, { size: 28, color: C.gray, alpha: seg(t, 9.4, 10) });
+        if (bathA > 0) readout(ctx, '加热', fmtFixed(5 * segL(t, 18.2, 22), 1) + ' min', 1480, 300, { size: 30, alpha: bathA });
+        // 右：结果
+        if (t > 26.8) {
+          const a = seg(t, 26.8, 27.6);
+          card(ctx, 1390, 170, 470, 470, { title: '结果', titleFill: C.blueL, alpha: a });
+          txt(ctx, '甲：蓝色', 1430, 270, { size: 32, bold: true, color: C.blue, align: 'left', alpha: a });
+          txt(ctx, '乙：不变蓝', 1430, 330, { size: 32, bold: true, color: C.gray, align: 'left', alpha: a });
+          S59_ok(ctx, 1740, 270, 20, { alpha: a });
+          if (t > 31.2) txt(ctx, '→ 丝状物中含有 DNA', 1430, 420, { size: 30, bold: true, color: C.ink, align: 'left', alpha: seg(t, 31.2, 32) });
+          if (t > 35.8) { txt(ctx, '乙说明：试剂本身', 1430, 500, { size: 28, color: C.sub, align: 'left', alpha: seg(t, 35.8, 36.6) }); txt(ctx, '不会变蓝', 1430, 545, { size: 28, color: C.sub, align: 'left', alpha: seg(t, 35.8, 36.6) }); }
+        }
+        if (t > 26.8) hlBox(ctx, P[0][0] - 70, P[0][1] - 80, 140, len + 100, { color: C.blue, alpha: seg(t, 27, 27.6) });
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '流程与原理', dur: 28,
+      caps: [
+        [0.6, 4.6, '把整个流程连起来看一看'],
+        [4.8, 9.2, '研磨、过滤：破碎细胞，得到含 DNA 的滤液'],
+        [9.4, 13.8, '加冷酒精：DNA 析出，与蛋白质初步分离'],
+        [14.0, 18.4, '溶于 NaCl 溶液：把析出的 DNA 重新溶解'],
+        [18.6, 23.0, '二苯胺、沸水浴：变蓝，鉴定出 DNA'],
+        [23.2, 27.4, '每一步，都利用了 DNA 的一种性质'],
+      ],
+      ev: [[1.0, 'pop'], [5.0, 'tick'], [9.6, 'tick'], [14.2, 'tick'], [18.8, 'tick'], [23.4, 'chime', .5]],
+      draw(ctx, u, t) {
+        const steps = [
+          { t0: 4.8, s: '研磨、过滤', r: ['细胞破碎', '得到含 DNA 的滤液'], c: C.brown },
+          { t0: 9.4, s: '加冷酒精', r: ['DNA 不溶于酒精', '某些蛋白质溶于酒精'], c: C.orange },
+          { t0: 14.0, s: '溶于 NaCl 溶液', r: ['DNA 能溶于', '2 mol/L NaCl 溶液'], c: C.teal },
+          { t0: 18.6, s: '二苯胺 + 沸水浴', r: ['DNA 遇二苯胺', '呈蓝色'], c: C.blue },
+        ];
+        const bw = 380, gap = 60, x0 = (1920 - (4 * bw + 3 * gap)) / 2;
+        txt(ctx, '上：操作　　下：依据的原理', 960, 150, { size: 32, bold: true, color: C.sub, alpha: seg(t, .6, 1.2) });
+        steps.forEach((s, i) => {
+          const x = x0 + i * (bw + gap), a = seg(t, i === 0 ? .6 : s.t0, (i === 0 ? .6 : s.t0) + .6), ar = seg(t, s.t0 + .6, s.t0 + 1.4);
+          rect(ctx, x, 220, bw, 110, { fill: bioLight(s.c), color: s.c, w: 4, r: 14, alpha: a });
+          txt(ctx, s.s, x + bw / 2, 275, { size: 34, bold: true, color: s.c, alpha: a });
+          if (i > 0) arrow(ctx, x - gap + 6, 275, x - 8, 275, { color: C.gray, w: 5, head: 18, alpha: a });
+          arrow(ctx, x + bw / 2, 340, x + bw / 2, 500, { color: s.c, w: 4, dash: [10, 8], alpha: ar });
+          card(ctx, x, 510, bw, 170, { alpha: ar });
+          txt(ctx, s.r[0], x + bw / 2, 565, { size: 30, bold: true, color: s.c, alpha: ar });
+          txt(ctx, s.r[1], x + bw / 2, 620, { size: 30, bold: true, color: s.c, alpha: ar });
+          if (t > s.t0 && t < s.t0 + 4.6) hlBox(ctx, x - 10, 210, bw + 20, 480, { color: s.c, alpha: vis(t, s.t0, s.t0 + 4.6) });
+        });
+        if (t > 23.2) fmlCard(ctx, '\\text{性质差异} \\to \\text{分离与鉴定}', 960, 800, { size: 44, color: C.green, alpha: seg(t, 23.2, 24) });
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '小测', dur: 27,
+      caps: [
+        [0.6, 4.8, '小测：三支试管，哪支会变蓝？'],
+        [5.0, 9.6, '甲：丝状物 + NaCl 溶液 + 二苯胺，沸水浴'],
+        [9.8, 14.4, '乙：NaCl 溶液 + 二苯胺，沸水浴'],
+        [14.6, 19.2, '丙：丝状物 + NaCl 溶液 + 二苯胺，不加热'],
+        [19.4, 23.4, '只有甲变蓝：要有 DNA，还要沸水浴'],
+        [23.6, 26.2, '两个条件缺一不可'],
+      ],
+      ev: [[1.0, 'pop'], [5.2, 'tick'], [10.0, 'tick'], [14.8, 'tick'], [19.6, 'ding', .6], [23.8, 'success', .4]],
+      draw(ctx, u, t) {
+        const X = [460, 960, 1460];
+        const cs = [
+          { t0: 5.0, n: '甲', dna: true, heat: true },
+          { t0: 9.8, n: '乙', dna: false, heat: true },
+          { t0: 14.6, n: '丙', dna: true, heat: false },
+        ];
+        title(ctx, '哪支试管会变蓝？', 960, 140, { size: 52, color: C.ink, alpha: seg(t, .6, 1.4) });
+        const rev = seg(t, 19.4, 21);
+        cs.forEach((c, i) => {
+          const a = seg(t, c.t0, c.t0 + .6); if (a <= 0) return;
+          const blue = c.dna && c.heat ? rev : 0;
+          testTube(ctx, X[i] - 60, 230, { len: 340, w: 80, level: .5, liquid: S59_blueLiq(blue), edge: blue > .5 ? C.blue : C.gray, alpha: a });
+          txt(ctx, c.n, X[i] - 60, 200, { size: 36, bold: true, alpha: a });
+          const rows = [['DNA（丝状物）', c.dna], ['二苯胺试剂', true], ['沸水浴', c.heat]];
+          rows.forEach((r, j) => {
+            const y = 300 + j * 80;
+            txt(ctx, r[0], X[i] + 20, y, { size: 28, align: 'left', color: r[1] ? C.ink : C.sub, alpha: a });
+            if (r[1]) S59_ok(ctx, X[i] + 20 + txtW(ctx, r[0], 28) + 30, y, 14, { alpha: a }); else S59_no(ctx, X[i] + 20 + txtW(ctx, r[0], 28) + 30, y, 12, { alpha: a });
+          });
+          if (rev > 0) {
+            txt(ctx, blue > .3 ? '蓝色' : '不变蓝', X[i] - 60, 640, { size: 32, bold: true, color: blue > .3 ? C.blue : C.gray, alpha: rev });
+            if (c.dna && c.heat) hlBox(ctx, X[i] - 130, 170, 400, 510, { color: C.blue, alpha: rev });
+          }
+        });
+        if (t > 19.4) {
+          const a = seg(t, 20, 20.8);
+          tag(ctx, '有 DNA', 760, 780, { size: 34, color: C.blue, alpha: a });
+          txt(ctx, '+', 900, 780, { size: 44, bold: true, alpha: a });
+          tag(ctx, '沸水浴', 1040, 780, { size: 34, color: C.red, alpha: a });
+          txt(ctx, '→ 变蓝', 1220, 780, { size: 36, bold: true, color: C.blue, alpha: a });
+        }
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '常见误区', dur: 31.5,
+      caps: [
+        [0.6, 4.4, '几个常见的误区'],
+        [4.6, 9.0, '误区①：白色丝状物就是纯净的 DNA'],
+        [9.2, 13.4, '不对：这是{粗}提取，还混有少量杂质'],
+        [13.6, 17.8, '误区②：DNA 溶于酒精'],
+        [18.0, 22.2, '不对：DNA {不溶于}酒精，所以才析出'],
+        [22.4, 26.4, '误区③：鉴定时不用设对照'],
+        [26.6, 30.6, '不对：对照能说明蓝色来自 DNA'],
+      ],
+      ev: [[1.0, 'pop'], [4.8, 'thud', .5], [9.4, 'ding', .4], [13.8, 'thud', .5], [18.2, 'ding', .4], [22.6, 'thud', .5], [26.8, 'ding', .4]],
+      draw(ctx, u, t) {
+        const rows = [
+          { t0: 4.6, t1: 9.2, w: '白色丝状物就是纯净的 DNA', r: '粗提取：主要是 DNA，还混有少量杂质' },
+          { t0: 13.6, t1: 18.0, w: 'DNA 溶于酒精', r: 'DNA 不溶于酒精，所以在酒精中析出' },
+          { t0: 22.4, t1: 26.6, w: '鉴定时不用设对照', r: '对照排除试剂本身变色，蓝色来自 DNA' },
+        ];
+        rows.forEach((r, i) => {
+          const y = 170 + i * 240, a = seg(t, r.t0, r.t0 + .6); if (a <= 0) return;
+          card(ctx, 140, y, 1640, 200, { alpha: a });
+          S59_no(ctx, 210, y + 60, 18, { alpha: a });
+          txt(ctx, '误区' + '①②③'[i] + '：' + r.w, 260, y + 60, { size: 34, bold: true, color: C.red, align: 'left', alpha: a });
+          const b = seg(t, r.t1, r.t1 + .6);
+          S59_ok(ctx, 210, y + 140, 20, { alpha: b });
+          txt(ctx, r.r, 260, y + 140, { size: 34, bold: true, color: C.green, align: 'left', alpha: b });
+        });
+        // 第一条配一个小图：丝状物 = DNA + 少量杂质
+        if (t > 9.2) {
+          const a = seg(t, 9.2, 10);
+          S59_thread(ctx, 1560, 230, 120, 1, { seed: 41, n: 8, alpha: a });
+          dot(ctx, 1520, 300, 7, { color: C.orange, alpha: a }); dot(ctx, 1610, 210, 7, { color: C.orange, alpha: a }); dot(ctx, 1640, 290, 7, { color: C.orange, alpha: a });
+        }
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 22.5,
+      caps: [
+        [0.6, 4.6, '研磨过滤：释放 DNA，得到滤液'],
+        [4.8, 9.0, '冷酒精：DNA 析出成白色丝状物'],
+        [9.2, 13.4, '2 mol/L NaCl 溶液：把 DNA 溶解'],
+        [13.6, 18.0, '二苯胺 + 沸水浴：DNA 呈蓝色'],
+        [18.2, 21.6, '利用性质差异，分离并鉴定 DNA'],
+      ],
+      ev: [[1.0, 'pop'], [5.0, 'tick'], [9.4, 'tick'], [13.8, 'tick'], [18.4, 'success', .6]],
+      draw(ctx, u, t) {
+        const rows = [
+          [0.6, '研磨过滤', '细胞破碎，DNA 进入滤液', C.brown],
+          [4.8, '酒精析出', 'DNA 不溶于酒精 → 白色丝状物', C.orange],
+          [9.2, '溶解', 'DNA 溶于 2 mol/L NaCl 溶液', C.teal],
+          [13.6, '鉴定', '二苯胺 + 沸水浴 → 蓝色（设对照）', C.blue],
+        ];
+        card(ctx, 100, 130, 1200, 700, { title: 'DNA 的粗提取与鉴定', titleFill: C.blueL, alpha: seg(t, .2, .8) });
+        rows.forEach((r, i) => {
+          const a = seg(t, r[0], r[0] + .6); if (a <= 0) return;
+          tag(ctx, r[1], 160, 260 + i * 130, { size: 32, color: r[3], align: 'left', alpha: a });
+          txt(ctx, r[2], 380, 260 + i * 130, { size: 34, align: 'left', alpha: a });
+        });
+        if (t > 18.2) txt(ctx, '原理：DNA 与蛋白质等的性质差异', 700, 780, { size: 32, bold: true, color: C.green, alpha: seg(t, 18.2, 19) });
+        const a = seg(t, .4, 1.2), kb = seg(t, 13.8, 15.6);
+        testTube(ctx, 1500, 200, { len: 380, w: 90, level: .5, liquid: S59_blueLiq(kb), edge: kb > .5 ? C.blue : C.gray, alpha: a });
+        S59_thread(ctx, 1700, 360, 130, seg(t, 4.8, 7), { seed: 51, n: 10 });
+        if (t > 4.8) txt(ctx, '白色丝状物', 1700, 470, { size: 28, alpha: seg(t, 5.6, 6.2) });
+        if (t > 13.6) txt(ctx, '蓝色', 1500, 640, { size: 30, bold: true, color: C.blue, alpha: seg(t, 14.6, 15.2) });
+      },
+    },
+  ],
+
+  /* ---------- 沙盒：二苯胺鉴定（设对照） ---------- */
+  sandbox: {
+    title: '二苯胺鉴定：改变条件，看颜色', hint: '左边甲管可改条件，右边乙管为对照（不加丝状物）；点「开始加热」。蓝色深浅为示意',
+    controls: [
+      { key: 'dna', label: '甲管加入丝状物（DNA）', type: 'toggle', value: true, reset: true },
+      { key: 'amt', label: '丝状物多少（示意）', min: 1, max: 3, step: 1, value: 2, reset: true, hidden: P => !P.dna },
+      { key: 'dpa', label: '两管都加二苯胺试剂', type: 'toggle', value: true, reset: true },
+      { key: 'heat', label: '加热方式', type: 'select', options: [['boil', '沸水浴'], ['room', '常温放置']], value: 'boil', reset: true },
+      { key: 'speed', label: '播放速度', min: .5, max: 3, step: .5, value: 1 },
+    ],
+    buttons: [
+      { label: '开始加热', action(P, S) { S.run = true; return S; } },
+      { label: '重新开始', action(P, S) { return { tau: 0, run: false, t: 0 }; } },
+      { label: '直接看结果', action(P, S) { S.tau = S59_T_END; S.run = false; return S; } },
+    ],
+    init(P) { return { tau: 0, run: false, t: 0 }; },
+    update(P, S, dt) {
+      S.t += dt;
+      if (S.run) { S.tau += Math.min(dt, .1) * P.speed * .5; if (S.tau >= S59_T_END) { S.tau = S59_T_END; S.run = false; } }
+      return S;
+    },
+    draw(ctx, P, S) {
+      note(ctx, '（示意模型）');
+      const boil = P.heat === 'boil';
+      const prog = S.tau / S59_T_END;
+      const kA = (P.dna && P.dpa && boil) ? prog * Number(P.amt) / 3 : 0;
+      const bx = 620, yb = 700, bw = 560;
+      let bk = null;
+      if (boil) bk = S59_bathBase(ctx, bx, yb, bw, 300, S.t);
+      else { line(ctx, bx - 340, yb, bx + 340, yb, { color: C.brown, w: 6 }); rect(ctx, bx - 300, yb - 140, 600, 22, { fill: C.brownL, color: C.brown, w: 3 }); }
+      const lv = .3 + (P.dpa ? .22 : 0);
+      const xs = [bx - 110, bx + 110];
+      xs.forEach((x, i) => {
+        const k = i === 0 ? kA : 0;
+        testTube(ctx, x, 320, { len: 360, w: 80, level: lv, liquid: S59_blueLiq(k), edge: k > .3 ? C.blue : C.gray });
+        txt(ctx, i === 0 ? '甲' : '乙（对照）', x, 280, { size: 32, bold: true, color: i === 0 ? C.blue : C.gray });
+      });
+      if (boil && bk) S59_bathFront(ctx, bk, bx, bw, 300, S.t, { boil: S.run || S.tau > 0 });
+      txt(ctx, boil ? '沸水浴' : '常温放置', bx, boil ? 960 : 760, { size: 30, bold: true, color: C.sub });
+      // 右：清单与结论
+      card(ctx, 1080, 140, 780, 740, { title: '本次条件与结果', titleFill: C.grayL });
+      const rows = [
+        ['甲：NaCl 溶液' + (P.dna ? ' + 丝状物' : '') + (P.dpa ? ' + 二苯胺' : ''), C.ink],
+        ['乙：NaCl 溶液' + (P.dpa ? ' + 二苯胺' : ''), C.ink],
+        ['加热：' + (boil ? '沸水浴' : '常温放置'), C.ink],
+      ];
+      rows.forEach((r, i) => txt(ctx, r[0], 1120, 240 + i * 56, { size: 28, align: 'left', color: r[1], maxW: 700 }));
+      readout(ctx, boil ? '加热时间' : '放置时间', fmtFixed(S.tau, 1) + ' min', 1120, 430, { size: 30, align: 'left' });
+      const done = S.tau >= S59_T_END;
+      let msg, col;
+      if (!done) { msg = S.run ? (boil ? '加热中……' : '放置中……') : (S.tau > 0 ? '已暂停' : '点「开始加热」'); col = C.sub; }
+      else if (kA > 0) { msg = '甲变蓝，乙不变蓝 → 甲中含 DNA'; col = C.blue; }
+      else if (!P.dpa) { msg = '没加二苯胺：两管都不变蓝'; col = C.red; }
+      else if (!boil) { msg = '没有沸水浴：两管都不变蓝'; col = C.red; }
+      else { msg = '甲没放丝状物：两管都不变蓝'; col = C.orange; }
+      txt(ctx, msg, 1120, 530, { size: 30, bold: true, align: 'left', color: col, maxW: 720 });
+      if (done && kA > 0) txt(ctx, '丝状物越多，蓝色越深（示意）', 1120, 600, { size: 28, align: 'left', color: C.sub });
+      txt(ctx, '显色需要：DNA + 二苯胺 + 沸水浴', 1120, 800, { size: 28, bold: true, align: 'left', color: C.green });
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

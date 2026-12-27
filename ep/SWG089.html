@@ -1,0 +1,677 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>免疫系统的组成和功能 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG089 免疫系统的组成与功能（高中生物学 · 选择性必修 1《稳态与调节》）
+ * 结构：问题引入 → 免疫器官 → 免疫细胞 → 免疫活性物质 → 三道防线（非特异性 / 特异性）
+ *       → 三大功能（防御、自稳、监视） → 判断一下 → 常见错误 → 小结
+ * 范围：只讲 SWG-16.1。体液免疫（SWG026）、细胞免疫（SWG027）的过程不展开；免疫失调只在「功能异常」一句带过。
+ * 衔接：初中 SWC029 已讲三道防线初步（颜色沿用：第一道棕、第二道绿、第三道蓝），本集补「组成」和「功能」。
+ * 部件：90-SWG026.js（immCell、immPathogen、immAntibody、immCytokines）、90-SWC029.js（swcImmBody、swcGerm、swcSkin）、
+ *       90-SWG075.js（cdfCell 干细胞、cdfBone）、90-SWG037.js（ivnRBC）、90-SWG027.js（cimTarget）。
+ * 所有器官、细胞都是原创几何示意，不按真实比例。 */
+
+const SG89_L = [C.brown, C.green, C.blue];          // 三道防线
+const SG89_P = [C.teal, C.blue, C.purple];          // 器官、细胞、活性物质
+const SG89_F = [C.red, C.green, C.orange];          // 防御、自稳、监视
+
+/* ---------- 小部件 ---------- */
+function sg89Ok(ctx, x, y, s = 22, o = {}) { poly(ctx, [[x - s, y], [x - s * .3, y + s * .7], [x + s, y - s * .8]], { color: o.color || C.green, w: 7, alpha: o.alpha }); }
+function sg89No(ctx, x, y, s = 20, o = {}) { line(ctx, x - s, y - s, x + s, y + s, { color: C.red, w: 7, alpha: o.alpha }); line(ctx, x + s, y - s, x - s, y + s, { color: C.red, w: 7, alpha: o.alpha }); }
+
+// 顶部「免疫系统的组成」一行：hl 为当前突出的一项（0 器官 1 细胞 2 物质）
+function sg89Tree(ctx, hl, a = 1) {
+  if (a <= 0) return;
+  const xs = [820, 1140, 1500], y = 112;
+  tag(ctx, '免疫系统', 470, y, { color: C.ink, size: 30, alpha: a });
+  ['免疫器官', '免疫细胞', '免疫活性物质'].forEach((s, i) => {
+    const on = hl == null || hl === i;
+    line(ctx, i ? xs[i - 1] + 82 : 550, y, xs[i] - 82 - (i === 2 ? 30 : 0), y, { color: C.gray, w: 3, alpha: a * .6 });
+    tag(ctx, s, xs[i], y, { color: SG89_P[i], size: 30, alpha: a * (on ? 1 : .3) });
+  });
+}
+
+// 三道防线同心圆（沿用 SWC029 画法与配色）
+function sg89Rings(ctx, cx, cy, ks, o = {}) {
+  const R = o.R || [350, 250, 150], names = ['第一道防线', '第二道防线', '第三道防线'], fills = [C.brownL, C.greenL, C.blueL];
+  for (let i = 0; i < 3; i++) { const k = ks[i]; if (k > 0) circle(ctx, cx, cy, R[i] * (.9 + .1 * k), { fill: fills[i], color: SG89_L[i], w: o.hl === i ? 9 : 6, alpha: k }); }
+  for (let i = 0; i < 3; i++) {
+    const k = ks[i]; if (k <= 0) continue;
+    const y = i < 2 ? cy - R[i] + (R[i] - R[i + 1]) / 2 : cy;
+    txt(ctx, o.q ? '？' : names[i], cx, y, { size: o.size || 34, bold: true, color: SG89_L[i], alpha: k });
+  }
+}
+
+// 癌变（突变）细胞：外形不规则、核大（示意）
+function sg89Mut(ctx, x, y, r, o = {}) {
+  const a = o.alpha == null ? 1 : o.alpha; if (a <= 0) return;
+  const ly = clamp(o.lyse || 0);
+  if (ly > 0) { cimTarget(ctx, x, y, r, { lyse: ly, seed: 3, alpha: a }); return; }
+  ctx.save(); ctx.globalAlpha *= a;
+  const pts = []; for (let i = 0; i < 90; i++) { const th = i / 90 * Math.PI * 2; pts.push([x + r * (1 + .12 * Math.sin(5 * th + 1) + .06 * Math.sin(9 * th)) * Math.cos(th), y + r * (1 + .12 * Math.sin(5 * th + 1) + .06 * Math.sin(9 * th)) * Math.sin(th)]); }
+  poly(ctx, pts, { close: true, fill: C.grayL, color: C.gray, w: 5 });
+  ctx.beginPath(); ctx.ellipse(x - r * .08, y, r * .5, r * .4, .5, 0, Math.PI * 2); ctx.fillStyle = '#FFFFFF'; ctx.fill(); ctx.strokeStyle = C.gray; ctx.lineWidth = 3; ctx.stroke();
+  circle(ctx, x + r * .45, y - r * .4, r * .16, { fill: '#FFFFFF', color: C.gray, w: 3 });
+  const mk = clamp(o.marks == null ? 1 : o.marks);
+  for (let i = 0; i < 6; i++) { const ka = clamp(mk * 6 - i); if (ka <= 0) continue; const th = i / 6 * Math.PI * 2 + .3, s = r * .11 * ka, bx = x + r * 1.08 * Math.cos(th), by = y + r * 1.08 * Math.sin(th); poly(ctx, [[bx + Math.cos(th) * s * 1.6, by + Math.sin(th) * s * 1.6], [bx - Math.sin(th) * s, by + Math.cos(th) * s], [bx + Math.sin(th) * s, by - Math.cos(th) * s]], { close: true, fill: C.orange, color: C.orange, w: 2 }); }
+  ctx.restore();
+}
+
+// 三大功能的小画面。kind 0 防御 / 1 自稳 / 2 监视；k 0~1 过程进度；bad 功能异常时的画法
+function sg89FuncPic(ctx, kind, cx, cy, k, o = {}) {
+  const a = o.alpha == null ? 1 : o.alpha; if (a <= 0) return;
+  const bad = o.bad;
+  if (kind === 0) {
+    const mx = cx - 70, my = cy + 40;
+    if (bad) {
+      immCell(ctx, 'mac', mx, my, 80, { alpha: a * .35, rot: .4 });
+      [[cx + 150, cy - 100], [cx + 60, cy - 140], [cx + 170, cy + 10], [cx + 90, cy + 110], [cx + 200, cy + 120]].forEach(([x, y], i) => immPathogen(ctx, x, y, 22, { rot: i, alpha: a }));
+      return;
+    }
+    immCell(ctx, 'mac', mx, my, 90, { alpha: a, rot: .4, eat: k > .75 ? 2 : 0, agKind: 'tri' });
+    if (k <= .75) { const q = seg(k, 0, .75); immPathogen(ctx, lerp(cx + 180, mx + 10, q), lerp(cy - 120, my - 10, q), 30 * (1 - .5 * seg(k, .6, .75)), { rot: k * 3, alpha: a }); }
+  } else if (kind === 1) {
+    const mx = cx - 70, my = cy + 40;
+    if (bad) { // 把自身正常的成分当作异物攻击（示意）
+      immCell(ctx, 'mac', mx, my, 90, { alpha: a, rot: .4 });
+      ivnRBC(ctx, cx + 140, cy - 70, 46, { alpha: a });
+      ivnRBC(ctx, cx + 160, cy + 80, 46, { alpha: a });
+      arrow(ctx, mx + 70, my - 40, cx + 90, cy - 60, { color: C.red, w: 5, head: 18, alpha: a });
+      arrow(ctx, mx + 80, my + 10, cx + 105, cy + 70, { color: C.red, w: 5, head: 18, alpha: a });
+      return;
+    }
+    immCell(ctx, 'mac', mx, my, 90, { alpha: a, rot: .4 });
+    if (k <= .8) { const q = seg(k, 0, .8); ivnRBC(ctx, lerp(cx + 160, mx + 10, q), lerp(cy - 110, my - 5, q), 44 * (1 - .45 * seg(k, .55, .8)), { shrink: .75, alpha: a * (1 - .6 * seg(k, .6, .8)) }); }
+    else ivnRBC(ctx, mx + 10, my - 5, 24, { shrink: .75, alpha: a * .45 });
+  } else {
+    const tx = cx + 100, ty = cy;
+    if (bad) {
+      immCell(ctx, 'Tc', cx - 160, cy, 56, { alpha: a * .35 });
+      sg89Mut(ctx, tx, ty - 40, 64, { alpha: a }); sg89Mut(ctx, tx + 60, ty + 80, 54, { alpha: a }); sg89Mut(ctx, tx - 40, ty + 110, 44, { alpha: a });
+      return;
+    }
+    const q = seg(k, 0, .5);
+    sg89Mut(ctx, tx, ty, 80, { alpha: a * (1 - seg(k, .85, 1)), marks: seg(k, 0, .3), lyse: seg(k, .6, 1) });
+    immCell(ctx, 'Tc', lerp(cx - 190, tx - 150, q), cy, 56, { alpha: a, act: seg(k, .45, .6) });
+  }
+}
+
+/* ---------- 第 3 段：细胞行（x 760 一列） ---------- */
+const SG89_ROWS = [
+  { kind: 'B', name: 'B 细胞', desc: '在骨髓中成熟', y: 250, letter: 'B' },
+  { kind: 'Th', name: 'T 细胞', desc: '迁移到胸腺中成熟', y: 420, letter: 'T', sub: '（如辅助性 T 细胞、细胞毒性 T 细胞）' },
+  { kind: 'dc', name: '树突状细胞', desc: '成熟时有分支；吞噬、呈递抗原', y: 610 },
+  { kind: 'mac', name: '巨噬细胞', desc: '分布于各种组织；吞噬消化、呈递抗原', y: 800 },
+];
+
+/* ---------- 第 7、8 段文字 ---------- */
+const SG89_QUIZ = [
+  ['① 泪液中的溶菌酶杀灭眼表的细菌', '第一道防线', C.brown],
+  ['② 巨噬细胞吞噬伤口处侵入的细菌', '第二道防线', C.green],
+  ['③ 巨噬细胞清除体内衰老的红细胞', '免疫自稳', C.green],
+  ['④ 免疫细胞识别并清除癌变的细胞', '免疫监视', C.orange],
+  ['⑤ 抗体与流感病毒特异性结合', '第三道防线 · 免疫防御', C.blue],
+];
+const SG89_ERR = [
+  ['免疫活性物质都由免疫细胞产生', '溶菌酶也可由唾液腺、泪腺等非免疫细胞产生'],
+  ['溶菌酶都属于第二道防线', '唾液、泪液中的溶菌酶属于第一道防线；体液中的属于第二道'],
+  ['吞噬细胞只参与非特异性免疫', '它们还能摄取、处理、呈递抗原，参与特异性免疫'],
+];
+
+/* ---------- 沙盒：三道防线（示意模型） ---------- */
+const SG89_SB = { x0: 120, x1: 1220, skinY: 236, skinH: 64, phY: 430, spY: 660, botY: 850 };
+function sg89SbGap(P) { const w = P.wound / 100 * (SG89_SB.x1 - SG89_SB.x0), c = (SG89_SB.x0 + SG89_SB.x1) / 2; return [c - w / 2, c + w / 2]; }
+function sg89SbPhag(P) { // 吞噬细胞的位置：聚到伤口附近
+  const n = P.phago <= 0 ? 0 : Math.max(1, Math.round(P.phago / 20)), g = sg89SbGap(P), c = (g[0] + g[1]) / 2;
+  const span = Math.min(1000, Math.max(260, (g[1] - g[0]) + 160));
+  const out = []; for (let i = 0; i < n; i++) out.push([n === 1 ? c : c - span / 2 + span * i / (n - 1), SG89_SB.phY + (i % 2 ? 30 : -30)]);
+  return out;
+}
+function sg89SbBatch(P, S) {
+  const r = rng(89 + S.seed * 7), g = sg89SbGap(P), ph = sg89SbPhag(P), n = +P.n;
+  S.seed++;
+  const ps = [];
+  for (let i = 0; i < n; i++) {
+    const x = SG89_SB.x0 + r() * (SG89_SB.x1 - SG89_SB.x0), d = r() * 2.2, u1 = r(), u2 = r();
+    let fate = 'skin', tgt = null;
+    if (x > g[0] && x < g[1]) {
+      if (ph.length && u1 < P.phago / 100) { fate = 'phago'; tgt = ph.reduce((b, p) => Math.abs(p[0] - x) < Math.abs(b[0] - x) ? p : b, ph[0]); }
+      else if (P.spec && u2 < .9) fate = 'spec';
+      else fate = 'escape';
+    }
+    ps.push({ x, y: 130 + r() * 40, x0: x, d, fate, tgt, st: 'fall', tt: 0, rot: r() * 6 });
+  }
+  S.ps = ps; S.cnt = { skin: 0, phago: 0, spec: 0, escape: 0 }; S.n = n; S.done = 0;
+  return S;
+}
+
+const EPISODE = {
+  id: 'SWG089', title: '免疫系统的组成和功能', subtitle: '免疫器官、免疫细胞、免疫活性物质；三道防线；防御、自稳、监视',
+  subject: '生物学', stage: '高中', grade: '高二·选择性必修1', outline: 'SWG-16.1',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）选择性必修 1「稳态与调节」1.5 免疫调节：举例说明免疫细胞、免疫器官和免疫活性物质等是免疫调节的结构与物质基础；概述人体的免疫包括生来就有的非特异性免疫和后天获得的特异性免疫（按通行表述摘要，原文措辞待核）',
+  music: { seed: 89 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 18,
+      caps: [
+        [0.6, 4.4, '初中学过：人体有三道防线抵御病原体'],
+        [4.6, 8.6, '这些防线由哪些结构和物质组成？'],
+        [8.8, 12.8, '免疫系统只对付外来的病原体吗？'],
+        [13.0, 17.4, '今天学习{免疫系统的组成}和{三大功能}'],
+      ],
+      ev: [[1.0, 'pop'], [4.8, 'ding', .5], [9.0, 'ding', .5], [13.2, 'chime']],
+      draw(ctx, u, t) {
+        const fade = 1 - seg(t, 12.6, 13.2);
+        if (fade > 0) {
+          ctx.save(); ctx.globalAlpha *= fade;
+          sg89Rings(ctx, 600, 500, [seg(t, .5, 1.3), seg(t, 1.1, 1.9), seg(t, 1.7, 2.5)], { q: t > 4.6 && t < 8.8 });
+          [[160, 200], [1040, 230], [150, 760], [1060, 800], [290, 120], [960, 860]].forEach(([x, y], i) => immPathogen(ctx, x + 10 * Math.sin(t * 1.3 + i), y + 8 * Math.cos(t + i * 2), 22, { rot: t * .4 + i, alpha: seg(t, .5 + i * .2, 1.2 + i * .2) }));
+          const a1 = seg(t, 4.8, 5.6), a2 = seg(t, 9, 9.8);
+          card(ctx, 1220, 230, 600, 200, { alpha: a1 });
+          txt(ctx, '防线由什么组成？', 1520, 300, { size: 40, bold: true, color: C.blue, alpha: a1 });
+          txt(ctx, '器官？细胞？物质？', 1520, 370, { size: 32, color: C.sub, alpha: a1 });
+          card(ctx, 1220, 500, 600, 330, { alpha: a2 });
+          txt(ctx, '只对付外来病原体？', 1520, 560, { size: 40, bold: true, color: C.orange, alpha: a2 });
+          ivnRBC(ctx, 1390, 700, 52, { shrink: .7, alpha: a2 });
+          sg89Mut(ctx, 1650, 700, 70, { alpha: a2, marks: 0 });
+          txt(ctx, '衰老的细胞', 1390, 790, { size: 28, color: C.ink, alpha: a2 });
+          txt(ctx, '癌变的细胞', 1650, 800, { size: 28, color: C.ink, alpha: a2 });
+          ctx.restore();
+          if (t > 9) note(ctx, '（示意）');
+        }
+        const a = seg(t, 13.2, 14);
+        if (a > 0) {
+          title(ctx, '免疫系统的组成和功能', 960, 400, { size: 68, alpha: a });
+          ['组成', '三道防线', '三大功能'].forEach((s, i) => tag(ctx, s, 640 + i * 320, 560, { color: [C.teal, C.blue, C.orange][i], size: 36, alpha: seg(t, 14 + i * .4, 14.6 + i * .4) }));
+        }
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '免疫器官', dur: 38,
+      caps: [
+        [0.6, 4.6, '免疫系统由三部分组成'],
+        [4.8, 9.2, '{免疫器官}：骨髓、胸腺、脾、淋巴结、扁桃体等'],
+        [9.4, 13.8, '{骨髓}：免疫细胞发生的场所，B 细胞在此成熟'],
+        [14.0, 18.0, '{胸腺}：T 细胞分化、发育、成熟的场所'],
+        [18.2, 23.0, '{脾}：含大量淋巴细胞，还能清除衰老的血细胞'],
+        [23.2, 27.8, '{淋巴结}沿淋巴管分布，能阻止和消灭病原体'],
+        [28.0, 31.4, '{扁桃体}位于咽部，具有防御功能'],
+        [31.6, 36.6, '免疫器官借助血液循环和淋巴循环相互联系'],
+      ],
+      ev: [[1.0, 'pop'], [5.0, 'whoosh', .5], [9.6, 'tick'], [14.2, 'tick'], [18.4, 'tick'], [23.4, 'tick'], [28.2, 'tick']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        sg89Tree(ctx, t < 4.8 ? null : 0, seg(t, .5, 1.2));
+        const aB = seg(t, 4.8, 5.8);
+        if (aB <= 0) return;
+        const cx = 520, top = 190, U = 690;
+        const hl = t >= 14 && t < 18 ? 'thymus' : t >= 18.2 && t < 23 ? 'spleen' : t >= 23.2 && t < 27.8 ? 'node' : null;
+        swcImmBody(ctx, cx, top, U, { alpha: aB, hl, size: 30 });
+        // 扁桃体（咽部两侧）
+        ctx.save(); ctx.globalAlpha *= aB;
+        [-1, 1].forEach(sg => { ctx.beginPath(); ctx.ellipse(cx + sg * 17, top + U * .128, 11, 15, 0, 0, Math.PI * 2); ctx.fillStyle = C.pinkL; ctx.fill(); ctx.strokeStyle = C.pink; ctx.lineWidth = 3; ctx.stroke(); });
+        ctx.restore();
+        leaderLabel(ctx, '扁桃体', cx + 28, top + U * .128, cx + 235, top + U * .1, { size: 30, color: C.pink, bold: true, alpha: aB });
+        if (t >= 28 && t < 31.4) hlBox(ctx, cx - 50, top + U * .128 - 38, 100, 76, { color: C.orange });
+        // 骨髓：腿部长骨的放大
+        const thigh = [cx + 60, top + U * .7];
+        dot(ctx, thigh[0], thigh[1], 8, { fill: C.red, alpha: aB });
+        line(ctx, thigh[0] + 10, thigh[1], 840, 680, { color: C.gray, w: 3, dash: [8, 6], alpha: aB });
+        cdfBone(ctx, 900, 690, 300, { alpha: aB, size: 30, hl: t >= 9.4 && t < 13.8 ? 1 : 0 });
+        txt(ctx, '（长骨，放大）', 900, 870, { size: 24, color: C.sub, alpha: aB });
+        // 右侧：各器官的作用
+        const rows = [['骨髓', '免疫细胞发生地；B 细胞在此成熟', C.red, 9.4],
+          ['胸腺', 'T 细胞分化、发育、成熟的场所', C.purple, 14],
+          ['脾', '含大量淋巴细胞；清除衰老血细胞等', C.brown, 18.2],
+          ['淋巴结', '沿淋巴管分布；阻止和消灭病原体', C.green, 23.2],
+          ['扁桃体', '位于咽部；具有防御功能', C.pink, 28]];
+        rows.forEach(([n, s, c, t0], i) => {
+          const a = seg(t, t0, t0 + .6), y = 250 + i * 120; if (a <= 0) return;
+          tag(ctx, n, 1190, y, { color: c, size: 30, alpha: a });
+          txt(ctx, s, 1275, y, { size: 30, align: 'left', alpha: a });
+          const cur = t >= t0 && t < [13.8, 18, 23, 27.8, 31.4][i];
+          if (cur) hlBox(ctx, 1110, y - 46, 760, 92, { color: C.orange, w: 4 });
+        });
+        const aL = seg(t, 31.8, 32.6);
+        if (aL > 0) {
+          rect(ctx, 1110, 800, 760, 84, { fill: C.tealL, color: C.teal, w: 4, r: 14, alpha: aL });
+          txt(ctx, '借助血液循环、淋巴循环相互联系', 1490, 842, { size: 30, bold: true, color: C.teal, alpha: aL });
+          // 淋巴管里流动的小点（示意）
+          const n = [[cx - 110, top + U * .27], [cx - 31, top + U * .17], [cx - 21, top + U * .4], [cx - 48, top + U * .56]];
+          for (let i = 0; i < 4; i++) { const q = ((t - 31.8) * .35 + i / 4) % 1, L = q * 3, j = Math.min(2, Math.floor(L)); const p = lerp2(n[j], n[j + 1], L - j); dot(ctx, p[0], p[1], 7, { fill: C.green, alpha: aL }); }
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '免疫细胞', dur: 36,
+      caps: [
+        [0.6, 4.6, '{免疫细胞}都来自骨髓中的造血干细胞'],
+        [4.8, 9.2, '主要有淋巴细胞、树突状细胞和巨噬细胞等'],
+        [9.4, 13.8, '淋巴细胞主要包括 {B 细胞}和 {T 细胞}'],
+        [14.0, 18.8, 'B 细胞在骨髓中成熟，T 细胞在胸腺中成熟'],
+        [19.0, 23.6, '树突状细胞、巨噬细胞：吞噬消化、呈递抗原'],
+        [23.8, 28.6, 'B 细胞、树突状细胞、巨噬细胞统称{抗原呈递细胞}'],
+        [28.8, 33.6, '它们能摄取、加工处理抗原，并呈递给其他免疫细胞'],
+      ],
+      ev: [[1.0, 'pop'], [5.0, 'pop'], [9.6, 'pop'], [24.0, 'ding', .6], [29.0, 'tick']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        sg89Tree(ctx, 1, seg(t, .4, 1));
+        const aS = seg(t, .6, 1.4);
+        cdfCell(ctx, 'stem', 200, 525, 150, { alpha: aS, label: '造血干细胞', size: 30 });
+        txt(ctx, '（在骨髓中）', 200, 400, { size: 28, color: C.red, bold: true, alpha: aS });
+        const dim = 1 - seg(t, 23.6, 24.4);
+        // 淋巴细胞分组
+        const aG = seg(t, 4.8, 5.6);
+        if (aG > 0) {
+          arrow(ctx, 285, 495, 405, 345, { color: C.gray, w: 4, head: 16, alpha: aG });
+          tag(ctx, '淋巴细胞', 500, 335, { color: C.blue, size: 30, alpha: aG });
+        }
+        SG89_ROWS.forEach((r, i) => {
+          const lymph = i < 2, t0 = lymph ? 9.4 + i * .5 : 4.8 + (i - 2) * .5, a = seg(t, t0, t0 + .7);
+          if (a <= 0) return;
+          if (lymph) arrow(ctx, 590, 335, 690, r.y + (i ? -20 : 20), { color: C.gray, w: 4, head: 16, alpha: a });
+          else arrow(ctx, 285, 560, 680, r.y - 10, { color: C.gray, w: 4, head: 16, alpha: a });
+          immCell(ctx, r.kind, 760, r.y, 54, { alpha: a, letter: r.letter, rot: .3 });
+          txt(ctx, r.name, 850, r.y, { size: 32, bold: true, align: 'left', color: IMM_KINDS[r.kind].c, alpha: a });
+          const ad = seg(t, lymph ? 14 : 19, (lymph ? 14 : 19) + .7) * dim;
+          if (ad > 0) {
+            txt(ctx, r.desc, 1060, r.y - (r.sub ? 18 : 0), { size: 30, align: 'left', alpha: ad });
+            if (r.sub) txt(ctx, r.sub, 1060, r.y + 26, { size: 26, align: 'left', color: C.sub, alpha: ad });
+          }
+        });
+        // 抗原呈递细胞
+        const aA = seg(t, 23.8, 24.6);
+        if (aA > 0) {
+          [0, 2, 3].forEach(i => {
+            const y = SG89_ROWS[i].y;
+            hlBox(ctx, 690, y - 70, 340, 140, { color: C.orange, w: 4, alpha: aA });
+            line(ctx, 1030, y, 1150, 610, { color: C.orange, w: 4, alpha: aA });
+          });
+          tag(ctx, '抗原呈递细胞（APC）', 1420, 610, { color: C.orange, size: 34, alpha: aA });
+          const aF = seg(t, 28.8, 29.6);
+          ['摄取', '加工处理', '呈递'].forEach((s, i) => {
+            const ai = aF * seg(t, 28.8 + i * .6, 29.4 + i * .6), x = 1230 + i * 200;
+            if (ai <= 0) return;
+            rect(ctx, x - 80, 700, 160, 64, { fill: '#FFFFFF', color: C.orange, w: 4, r: 14, alpha: ai });
+            txt(ctx, s, x, 732, { size: 28, bold: true, color: C.orange, alpha: ai });
+            if (i) arrow(ctx, x - 120, 732, x - 84, 732, { color: C.orange, w: 4, head: 14, alpha: ai });
+          });
+          txt(ctx, '（细节在体液免疫、细胞免疫两集展开）', 1430, 820, { size: 26, color: C.sub, alpha: aF });
+        }
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '免疫活性物质', dur: 32,
+      caps: [
+        [0.6, 5.4, '{免疫活性物质}：由免疫细胞或其他细胞产生'],
+        [5.6, 9.6, '发挥免疫作用，如抗体、细胞因子、溶菌酶等'],
+        [9.8, 14.6, '{抗体}：由浆细胞分泌，能与相应抗原特异性结合'],
+        [14.8, 19.8, '{细胞因子}：如白细胞介素、干扰素、肿瘤坏死因子'],
+        [20.0, 24.6, '{溶菌酶}：能破坏多种细菌的细胞壁'],
+        [24.8, 30.8, '唾液腺、泪腺等{非免疫细胞}也能产生溶菌酶'],
+      ],
+      ev: [[1.0, 'pop'], [10.0, 'pop'], [15.0, 'pop'], [20.2, 'pop'], [25.0, 'ding', .6]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        sg89Tree(ctx, 2, seg(t, .4, 1));
+        const aD = seg(t, .6, 1.4);
+        rich(ctx, '{免疫活性物质}：由免疫细胞或其他细胞产生的、发挥免疫作用的物质', 960, 215, { size: 32, hl: C.purple, alpha: aD });
+        const cards = [['抗体', 9.8], ['细胞因子', 14.8], ['溶菌酶', 20]];
+        cards.forEach(([n, t0], i) => {
+          const a = seg(t, 5.6 + i * .4, 6.2 + i * .4), x = 120 + i * 570;
+          if (a <= 0) return;
+          card(ctx, x, 280, 540, 600, { alpha: a });
+          tag(ctx, n, x + 270, 330, { color: C.purple, size: 34, alpha: a });
+          const on = t >= t0 ? 1 : .3;
+          ctx.save(); ctx.globalAlpha *= a * on;
+          const cy = 520, k = segL(t, t0, t0 + 3.5);
+          if (i === 0) {
+            immCell(ctx, 'plasma', x + 150, cy, 72, { rot: 0 });
+            immPathogen(ctx, x + 430, cy, 30, { rot: .3 });
+            [[-28, 0], [8, -50], [8, 50]].forEach(([dx, dy], j) => {
+              const q = seg(k, j * .15, .6 + j * .15), ex = x + 430 - 70 + Math.max(0, dx), ey = cy + dy * .9;
+              immAntibody(ctx, lerp(x + 240, ex, q), lerp(cy + dy * .4, ey, q), 24, 0);
+            });
+          } else if (i === 1) {
+            immCell(ctx, 'Th', x + 140, cy, 64, {});
+            immCell(ctx, 'B', x + 410, cy, 58, {});
+            immCytokines(ctx, x + 210, cy, x + 345, cy, { t: t, n: 6, color: C.green });
+          } else {
+            swcGerm(ctx, x + 300, cy, 40, { kind: 'sq', rot: .2, lysis: seg(k, .3, .9) });
+            for (let j = 0; j < 8; j++) { const th = j / 8 * Math.PI * 2, rr = lerp(190, 120, seg(k, 0, .4)); dot(ctx, x + 300 + rr * Math.cos(th), cy + rr * .7 * Math.sin(th), 9, { fill: C.purple }); }
+          }
+          ctx.restore();
+          const src = ['来源：浆细胞', '来源：如辅助性 T 细胞', '来源：泪腺、唾液腺细胞等'][i];
+          const fn = ['与相应抗原特异性结合', '白细胞介素、干扰素、肿瘤坏死因子等', '破坏多种细菌的细胞壁'][i];
+          const as = a * seg(t, t0 + .6, t0 + 1.2);
+          txt(ctx, src, x + 270, 720, { size: 30, bold: true, color: C.ink, alpha: as });
+          txt(ctx, fn, x + 270, 790, { size: i === 1 ? 26 : 28, color: C.sub, alpha: as });
+        });
+        const aN = seg(t, 25, 25.6);
+        if (aN > 0) {
+          hlBox(ctx, 1290, 690, 480, 64, { color: C.orange, w: 5, alpha: aN });
+          tag(ctx, '非免疫细胞也能产生', 1530, 850, { color: C.orange, size: 30, alpha: aN });
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '三道防线', dur: 40,
+      caps: [
+        [0.6, 4.6, '这些结构和物质，组成了人体的三道防线'],
+        [4.8, 9.6, '第一道：{皮肤、黏膜}，它们的分泌物也能杀菌'],
+        [9.8, 14.6, '第二道：体液中的{杀菌物质}和{吞噬细胞}'],
+        [14.8, 19.4, '如溶菌酶，以及巨噬细胞、树突状细胞'],
+        [19.6, 24.4, '第三道：主要由{免疫器官}和{免疫细胞}'],
+        [24.6, 29.2, '借助血液循环和淋巴循环而组成'],
+        [29.4, 34.0, '前两道人人生来就有，叫{非特异性免疫}'],
+        [34.2, 39.4, '第三道针对特定病原体，叫{特异性免疫}'],
+      ],
+      ev: [[1.0, 'pop'], [5.0, 'tick'], [10.0, 'tick'], [19.8, 'tick'], [29.6, 'ding', .6], [34.4, 'ding', .6]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const cur = t >= 4.8 && t < 9.6 ? 0 : t >= 9.8 && t < 19.4 ? 1 : t >= 19.6 && t < 29.2 ? 2 : null;
+        sg89Rings(ctx, 470, 510, [seg(t, .6, 1.4), seg(t, 1.2, 2), seg(t, 1.8, 2.6)], { hl: cur });
+        const rows = [
+          [4.8, '皮肤、黏膜', '（分泌物如胃酸、溶菌酶等也能杀菌）', 230],
+          [9.8, '体液中的杀菌物质（如溶菌酶）', '吞噬细胞（如巨噬细胞、树突状细胞）', 370],
+          [19.6, '主要由免疫器官和免疫细胞', '借助血液循环和淋巴循环而组成', 570],
+        ];
+        rows.forEach(([t0, a1, a2, y], i) => {
+          const a = seg(t, t0, t0 + .6); if (a <= 0) return;
+          tag(ctx, ['第一道', '第二道', '第三道'][i], 1040, y, { color: SG89_L[i], size: 30, alpha: a });
+          txt(ctx, a1, 1130, y - 20, { size: 30, bold: true, align: 'left', alpha: a });
+          txt(ctx, a2, 1130, y + 26, { size: 28, align: 'left', color: C.sub, alpha: a * seg(t, i === 1 ? 14.8 : i === 2 ? 24.6 : t0 + .4, (i === 1 ? 14.8 : i === 2 ? 24.6 : t0 + .4) + .6) });
+          if (cur === i) hlBox(ctx, 960, y - 62, 900, 124, { color: C.orange, w: 4 });
+        });
+        const aN = seg(t, 29.4, 30.2), aS = seg(t, 34.2, 35);
+        if (aN > 0) {
+          rect(ctx, 950, 160, 920, 290, { color: C.green, w: 4, dash: [14, 10], r: 18, alpha: aN });
+          label(ctx, '非特异性免疫', 1740, 450, { size: 30, bold: true, color: C.green, border: C.green, alpha: aN });
+          sg89Ok(ctx, 990, 720, 18, { alpha: aN });
+          txt(ctx, '非特异性：生来就有，不针对某一类特定病原体', 1030, 720, { size: 28, align: 'left', alpha: aN });
+        }
+        if (aS > 0) {
+          rect(ctx, 950, 500, 920, 140, { color: C.blue, w: 4, dash: [14, 10], r: 18, alpha: aS });
+          label(ctx, '特异性免疫', 1755, 640, { size: 30, bold: true, color: C.blue, border: C.blue, alpha: aS });
+          sg89Ok(ctx, 990, 800, 18, { color: C.blue, alpha: aS });
+          txt(ctx, '特异性：后天接触病原体后形成，针对特定病原体', 1030, 800, { size: 28, align: 'left', alpha: aS });
+        }
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '三大功能', dur: 50,
+      caps: [
+        [0.6, 4.4, '免疫系统有三大基本功能'],
+        [4.6, 9.0, '{免疫防御}：排除外来抗原性异物'],
+        [9.2, 13.2, '这是免疫系统最基本的功能'],
+        [13.4, 18.4, '异常时：反应过强可能损伤组织，过弱易被感染'],
+        [18.6, 23.0, '{免疫自稳}：清除衰老或损伤的细胞'],
+        [23.2, 27.4, '进行自身调节，维持内环境稳态'],
+        [27.6, 31.8, '异常时，容易发生{自身免疫病}'],
+        [32.0, 36.4, '{免疫监视}：识别和清除突变的细胞'],
+        [36.6, 40.0, '从而防止肿瘤发生'],
+        [40.2, 45.2, '功能低下时，可能发生肿瘤或持续的病毒感染'],
+        [45.4, 49.4, '防御针对外来异物，自稳、监视针对体内细胞'],
+      ],
+      ev: [[1.0, 'pop'], [4.8, 'tick'], [8.0, 'swish', .5], [18.8, 'tick'], [22.0, 'swish', .5], [32.2, 'tick'], [37.0, 'zap', .4]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const P = [
+          { t0: 4.6, k0: 5.2, name: '免疫防御', obj: '对象：外来抗原性异物', mean: '最基本的功能', bad: ['异常：过强 → 组织损伤', '过弱 → 易被病原体感染'], tb: 13.4, end: 18.4 },
+          { t0: 18.6, k0: 19.2, name: '免疫自稳', obj: '对象：衰老或损伤的细胞', mean: '维持内环境稳态', bad: ['异常：易发生自身免疫病'], tb: 27.6, end: 31.8 },
+          { t0: 32.0, k0: 32.6, name: '免疫监视', obj: '对象：突变的细胞', mean: '防止肿瘤发生', bad: ['低下：可能发生肿瘤', '或持续的病毒感染'], tb: 40.2, end: 45.2 },
+        ];
+        P.forEach((p, i) => {
+          const cx = 340 + i * 620, a = seg(t, i === 0 ? .6 : p.t0, (i === 0 ? .6 : p.t0) + .6) * (t < p.t0 ? .35 : 1);
+          if (a <= 0) return;
+          card(ctx, cx - 290, 150, 580, 730, { alpha: a });
+          sg89FuncPic(ctx, i, cx, 350, segL(t, p.k0, p.k0 + 4), { alpha: a });
+          if (i === 0 && t >= p.k0) txt(ctx, '病原体', cx + 190, 180, { size: 26, color: C.red, alpha: a * (1 - seg(t, p.k0 + 1, p.k0 + 1.6)) });
+          if (i === 1) txt(ctx, '衰老的红细胞', cx + 160, 180, { size: 26, color: C.red, alpha: a * (1 - seg(t, p.k0 + 2, p.k0 + 2.6)) });
+          if (i === 2) { txt(ctx, '突变的细胞', cx + 100, 480, { size: 26, color: C.gray, alpha: a * (1 - seg(t, 36, 37)) }); txt(ctx, '细胞毒性 T 细胞', cx - 160, 440, { size: 24, color: C.teal, alpha: a * (1 - seg(t, 34, 34.6)) }); }
+          if (i < 2) txt(ctx, '巨噬细胞', cx - 70, 520, { size: 26, color: C.brown, alpha: a });
+          const at = seg(t, p.t0, p.t0 + .6);
+          tag(ctx, p.name, cx, 580, { color: SG89_F[i], size: 36, alpha: at });
+          txt(ctx, p.obj, cx, 660, { size: 28, bold: true, alpha: at });
+          txt(ctx, p.mean, cx, 712, { size: 28, color: C.sub, alpha: seg(t, p.t0 + 4.6, p.t0 + 5.2) });
+          const ab = seg(t, p.tb, p.tb + .6);
+          p.bad.forEach((s, j) => txt(ctx, s, cx, 784 + j * 44, { size: 26, bold: true, color: C.red, alpha: ab }));
+          if (t >= p.t0 && t < p.end) hlBox(ctx, cx - 300, 140, 600, 750, { color: SG89_F[i], w: 5 });
+        });
+        const aE = seg(t, 45.4, 46.2);
+        if (aE > 0) {
+          label(ctx, '对外', 340, 150, { size: 30, bold: true, color: C.red, border: C.red, alpha: aE });
+          line(ctx, 960, 150, 1580, 150, { color: C.green, w: 4, alpha: aE });
+          label(ctx, '对内', 1270, 150, { size: 30, bold: true, color: C.green, border: C.green, alpha: aE });
+        }
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '判断一下', dur: 30,
+      caps: [
+        [0.6, 4.2, '判断：各属于哪道防线，或哪种功能？'],
+        [4.4, 8.6, '① 泪液中的溶菌酶杀灭眼表的细菌'],
+        [8.8, 13.0, '② 巨噬细胞吞噬伤口处侵入的细菌'],
+        [13.2, 17.4, '③ 巨噬细胞清除体内衰老的红细胞'],
+        [17.6, 21.8, '④ 免疫细胞识别并清除癌变的细胞'],
+        [22.0, 26.0, '⑤ 抗体与流感病毒特异性结合'],
+        [26.2, 29.4, '先看对象和位置，再判断归属'],
+      ],
+      ev: [[7.0, 'ding', .5], [11.4, 'ding', .5], [15.8, 'ding', .5], [20.2, 'ding', .5], [24.4, 'ding', .5]],
+      draw(ctx, u, t) {
+        txt(ctx, '属于哪道防线？哪种功能？', 960, 120, { size: 40, bold: true, alpha: seg(t, .5, 1.2) });
+        SG89_QUIZ.forEach(([q, ans, col], i) => {
+          const t0 = 4.4 + i * 4.4 - (i === 4 ? .2 : 0), y = 220 + i * 142, kq = seg(t, t0, t0 + .6), ka = seg(t, t0 + 2.4, t0 + 3);
+          if (kq <= 0) return;
+          card(ctx, 140, y - 58, 1640, 116, { alpha: kq });
+          txt(ctx, q, 190, y, { size: 34, align: 'left', alpha: kq });
+          if (ka > 0) tag(ctx, ans, 1540, y, { color: col, size: 32, alpha: ka });
+        });
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 30,
+      caps: [
+        [0.6, 4.6, '误区一：免疫活性物质都由免疫细胞产生'],
+        [4.8, 9.0, '溶菌酶也可由唾液腺、泪腺等细胞产生'],
+        [9.2, 13.2, '误区二：溶菌酶都属于第二道防线'],
+        [13.4, 17.8, '唾液、泪液中的溶菌酶属于第一道防线'],
+        [18.0, 22.2, '误区三：吞噬细胞只参与非特异性免疫'],
+        [22.4, 26.6, '它们还能呈递抗原，参与特异性免疫'],
+        [26.8, 29.4, '记住：看来源、看位置、看作用'],
+      ],
+      ev: [[1.0, 'thud', .5], [5.0, 'ding', .5], [9.4, 'thud', .5], [13.6, 'ding', .5], [18.2, 'thud', .5], [22.6, 'ding', .5]],
+      draw(ctx, u, t) {
+        SG89_ERR.forEach(([w, r], i) => {
+          const t0 = [0.6, 9.2, 18.0][i], t1 = [4.8, 13.4, 22.4][i], y = 210 + i * 230;
+          const a = seg(t, t0, t0 + .6), b = seg(t, t1, t1 + .6);
+          if (a <= 0) return;
+          card(ctx, 160, y - 60, 1600, 190, { alpha: a });
+          sg89No(ctx, 230, y, 20, { alpha: a });
+          txt(ctx, '误区' + '一二三'[i] + '：' + w, 290, y, { size: 34, bold: true, align: 'left', color: C.red, alpha: a });
+          if (b > 0) {
+            line(ctx, 290 + txtW(ctx, '误区一：', 34, true), y + 4, 290 + txtW(ctx, '误区一：' + w, 34, true), y + 4, { color: C.red, w: 4, alpha: b });
+            sg89Ok(ctx, 230, y + 72, 20, { alpha: b });
+            txt(ctx, r, 290, y + 72, { size: 32, align: 'left', color: C.green, bold: true, alpha: b });
+          }
+        });
+        const aK = seg(t, 26.8, 27.4);
+        if (aK > 0) ['看来源', '看位置', '看作用'].forEach((s, i) => tag(ctx, s, 660 + i * 300, 870, { color: C.blue, size: 30, alpha: aK }));
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 20,
+      caps: [
+        [0.6, 5.0, '组成：免疫器官、免疫细胞、免疫活性物质'],
+        [5.2, 9.6, '三道防线：前两道非特异性，第三道特异性'],
+        [9.8, 14.4, '三大功能：免疫防御、免疫自稳、免疫监视'],
+        [14.6, 19.4, '下一节：特异性免疫怎样精准清除病原体'],
+      ],
+      ev: [[1.0, 'pop'], [5.4, 'pop'], [10.0, 'pop'], [14.8, 'chime']],
+      draw(ctx, u, t) {
+        const R = [
+          [0.6, '组成', ['免疫器官', '免疫细胞', '免疫活性物质'], SG89_P],
+          [5.2, '三道防线', ['皮肤、黏膜', '杀菌物质、吞噬细胞', '免疫器官、免疫细胞'], SG89_L],
+          [9.8, '三大功能', ['免疫防御', '免疫自稳', '免疫监视'], SG89_F],
+        ];
+        R.forEach(([t0, h, items, cols], i) => {
+          const a = seg(t, t0, t0 + .6), y = 220 + i * 210; if (a <= 0) return;
+          card(ctx, 140, y - 80, 1640, 160, { alpha: a });
+          txt(ctx, h, 300, y, { size: 40, bold: true, alpha: a });
+          items.forEach((s, j) => tag(ctx, s, 720 + j * 440, y, { color: cols[j], size: 32, alpha: a * seg(t, t0 + .3 + j * .3, t0 + .8 + j * .3) }));
+          if (i === 1) {
+            txt(ctx, '非特异性', 940, y + 56, { size: 24, color: C.green, alpha: a });
+            txt(ctx, '特异性', 1600, y + 56, { size: 24, color: C.blue, alpha: a });
+          }
+        });
+        const aN = seg(t, 14.8, 15.4);
+        if (aN > 0) tag(ctx, '下一节：体液免疫与细胞免疫', 960, 820, { color: C.purple, size: 34, alpha: aN });
+      },
+    },
+  ],
+
+  sandbox: {
+    title: '三道防线与三大功能（示意模型）',
+    hint: '「三道防线」：拖伤口大小、吞噬细胞活性，开关特异性免疫，再放入一批病原体；「三大功能」：选对象和功能是否正常',
+    controls: [
+      { key: 'mode', label: '模式', type: 'select', options: [['line', '三道防线'], ['func', '三大功能']], value: 'line' },
+      { key: 'wound', label: '皮肤伤口大小（%）', min: 0, max: 100, step: 5, value: 20, reset: true, hidden: P => P.mode !== 'line' },
+      { key: 'phago', label: '吞噬细胞的吞噬成功率（%）', min: 0, max: 100, step: 10, value: 60, reset: true, hidden: P => P.mode !== 'line' },
+      { key: 'spec', label: '已建立特异性免疫', type: 'toggle', value: true, reset: true, hidden: P => P.mode !== 'line' },
+      { key: 'n', label: '每批病原体数', min: 20, max: 100, step: 10, value: 60, reset: true, hidden: P => P.mode !== 'line' },
+      { key: 'tgt', label: '对象', type: 'select', options: [['0', '外来病原体'], ['1', '衰老、损伤的细胞'], ['2', '突变的细胞']], value: '0', hidden: P => P.mode !== 'func' },
+      { key: 'st', label: '功能状态', type: 'select', options: [['ok', '正常'], ['bad', '异常']], value: 'ok', hidden: P => P.mode !== 'func' },
+    ],
+    buttons: [
+      { label: '放入一批病原体', hidden: P => P.mode !== 'line', action(P, S) { return sg89SbBatch(P, S); } },
+      { label: '重播', hidden: P => P.mode !== 'func', action(P, S) { S.ft = 0; return S; } },
+    ],
+    init(P) { const S = { seed: 0, ft: 0 }; return sg89SbBatch(P, S); },
+    update(P, S, dt) {
+      S.ft = (S.ft || 0) + dt;
+      if (P.mode !== 'line' || !S.ps) return;
+      const B = SG89_SB;
+      S.ps.forEach(p => {
+        if (p.d > 0) { p.d -= dt; return; }
+        p.tt += dt;
+        if (p.st === 'fall') {
+          p.y += 220 * dt;
+          const stop = p.fate === 'skin' ? B.skinY - 22 : p.fate === 'phago' ? B.phY - 60 : p.fate === 'spec' ? B.spY : B.botY - 20;
+          if (p.y >= stop) { p.y = stop; p.st = 'act'; p.tt = 0; S.cnt[p.fate]++; S.done++; if (p.fate === 'phago') { p.sx = p.x; p.sy = p.y; } }
+        } else if (p.st === 'act') {
+          if (p.fate === 'skin') { p.x += 50 * dt; p.y -= 140 * dt; }
+          if (p.fate === 'phago') { const q = clamp(p.tt / .7); p.x = lerp(p.sx, p.tgt[0], q); p.y = lerp(p.sy, p.tgt[1], q); }
+        }
+      });
+    },
+    draw(ctx, P, S) {
+      note(ctx, '（示意模型）');
+      if (P.mode === 'func') {
+        const i = +P.tgt, bad = P.st === 'bad', cx = 560;
+        const names = ['免疫防御', '免疫自稳', '免疫监视'];
+        card(ctx, 140, 150, 840, 720, {});
+        sg89FuncPic(ctx, i, cx, 470, bad ? 0 : clamp(((S.ft || 0) % 6) / 4), { bad });
+        if (bad) txt(ctx, ['病原体大量繁殖（示意）', '攻击自身正常的细胞（示意）', '突变细胞不断增多（示意）'][i], cx, 800, { size: 30, bold: true, color: C.red });
+        else txt(ctx, ['巨噬细胞吞噬病原体', '巨噬细胞清除衰老的红细胞', '细胞毒性 T 细胞裂解突变的细胞'][i], cx, 800, { size: 30, color: C.ink });
+        const X = 1040;
+        card(ctx, X, 150, 800, 720, {});
+        tag(ctx, names[i], X + 400, 240, { color: SG89_F[i], size: 44 });
+        const info = [
+          ['对象：外来抗原性异物（如病原体）', '作用：排除外来异物，最基本的功能', ['反应过强：可能造成组织损伤', '反应过弱或缺失：易被病原体感染']],
+          ['对象：衰老或损伤的细胞', '作用：自身调节，维持内环境稳态', ['免疫系统攻击自身成分', '易发生自身免疫病']],
+          ['对象：突变的细胞（如癌细胞）', '作用：识别和清除，防止肿瘤发生', ['功能低下或失调：', '可能发生肿瘤或持续的病毒感染']],
+        ][i];
+        txt(ctx, info[0], X + 400, 360, { size: 30, bold: true });
+        txt(ctx, info[1], X + 400, 430, { size: 30 });
+        line(ctx, X + 60, 500, X + 740, 500, { color: C.gray, w: 2 });
+        txt(ctx, bad ? '功能异常时' : '功能正常时', X + 400, 560, { size: 32, bold: true, color: bad ? C.red : C.green });
+        if (bad) info[2].forEach((s, j) => txt(ctx, s, X + 400, 640 + j * 60, { size: 30, color: C.red, bold: true }));
+        else txt(ctx, ['病原体被及时清除', '内环境保持稳态', '突变细胞被及时清除'][i], X + 400, 650, { size: 30, color: C.green, bold: true });
+        txt(ctx, i === 0 ? '针对外来异物' : '针对体内的细胞', X + 400, 800, { size: 28, color: C.sub });
+        return;
+      }
+      const B = SG89_SB, g = sg89SbGap(P);
+      // 外界、皮肤、体内分层
+      txt(ctx, '外界', 80, 150, { size: 28, color: C.sub, align: 'left' });
+      swcSkin(ctx, B.x0 - 20, B.skinY, B.x1 - B.x0 + 40, B.skinH, { gap: P.wound > 0 ? g : null, cell: 60 });
+      rect(ctx, B.x0 - 20, B.skinY + B.skinH + 10, B.x1 - B.x0 + 40, 250, { fill: C.greenL, color: null, r: 12, alpha: .5 });
+      rect(ctx, B.x0 - 20, B.skinY + B.skinH + 270, B.x1 - B.x0 + 40, 230, { fill: C.blueL, color: null, r: 12, alpha: .5 });
+      txt(ctx, '第一道', 1290, B.skinY + 32, { size: 26, color: C.brown, bold: true, align: 'left' });
+      txt(ctx, '第二道', 1290, B.phY, { size: 26, color: C.green, bold: true, align: 'left' });
+      txt(ctx, '第三道', 1290, B.spY, { size: 26, color: C.blue, bold: true, align: 'left' });
+      rect(ctx, B.x0 - 20, B.botY - 4, B.x1 - B.x0 + 40, 40, { fill: C.grayL, color: C.gray, w: 3, r: 8 });
+      txt(ctx, '组织细胞', 1290, B.botY + 16, { size: 26, color: C.gray, bold: true, align: 'left' });
+      sg89SbPhag(P).forEach(([x, y]) => immCell(ctx, 'mac', x, y, 46, { rot: x * .01 }));
+      if (P.spec) [[260, B.spY + 70], [670, B.spY + 80], [1080, B.spY + 70]].forEach(([x, y]) => immCell(ctx, 'plasma', x, y, 34, {}));
+      else txt(ctx, '（尚未建立针对它的特异性免疫）', 670, B.spY + 80, { size: 26, color: C.sub });
+      (S.ps || []).forEach(p => {
+        if (p.d > 0) return;
+        let a = 1;
+        if (p.st === 'act' && p.fate === 'skin') a = 1 - clamp(p.tt / 1.2);
+        if (p.st === 'act' && p.fate === 'phago') a = 1 - clamp((p.tt - .6) / .6);
+        if (p.st === 'act' && p.fate === 'spec') a = 1 - clamp((p.tt - 1.2) / .8);
+        if (a <= 0) return;
+        immPathogen(ctx, p.x, p.y, 12, { rot: p.rot, alpha: a, n: 6 });
+        if (p.st === 'act' && p.fate === 'spec') [[-1, -1], [1, -1], [0, 1.3]].forEach(([dx, dy]) => immAntibody(ctx, p.x + dx * 26, p.y + dy * 22, 12, Math.atan2(-dy, -dx), { alpha: a * clamp(p.tt / .4) }));
+        if (p.st === 'act' && p.fate === 'escape') circle(ctx, p.x, p.y, 22, { color: C.red, w: 3 });
+      });
+      // 读数
+      const X = 1440, c = S.cnt || { skin: 0, phago: 0, spec: 0, escape: 0 };
+      card(ctx, X, 150, 420, 720, { title: '本批结果', titleFill: C.grayL });
+      const rows = [['被皮肤挡住', c.skin, C.brown], ['被吞噬细胞清除', c.phago, C.green], ['被特异性免疫清除', c.spec, C.blue], ['未被清除', c.escape, C.red]];
+      rows.forEach(([s, v, col], i) => {
+        txt(ctx, s, X + 30, 260 + i * 110, { size: 28, align: 'left', color: col, bold: true });
+        txt(ctx, v + ' / ' + S.n, X + 390, 305 + i * 110, { size: 30, align: 'right', font: 'math', color: C.ink });
+      });
+      txt(ctx, '伤口处可通过：' + Math.round(P.wound) + '%', X + 30, 720, { size: 26, align: 'left', color: C.sub });
+      txt(ctx, '已到达：' + (S.done || 0) + ' / ' + S.n, X + 30, 770, { size: 26, align: 'left', color: C.sub });
+      txt(ctx, '（第三道按清除 90% 估）', X + 30, 820, { size: 24, align: 'left', color: C.sub });
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

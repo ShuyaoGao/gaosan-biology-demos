@@ -1,0 +1,692 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>其他植物激素 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG092 其他植物激素及其相互作用（高中生物学 · 选择性必修 1《稳态与调节》）
+ * 结构：问题引入（袋里的青柿子 + 熟苹果）→ 赤霉素、细胞分裂素 → 脱落酸、乙烯（合成部位与主要作用）
+ *       → 协同与拮抗（细胞伸长、细胞分裂、种子萌发）→ 生长素与乙烯的相互调节（真模拟，示意参数）
+ *       → 激素接力与相对含量（黄瓜茎端脱落酸/赤霉素比值 → 雌花/雄花；组培比值一句带过）
+ *       → 例子检验（想多开雌花能否喷赤霉素）→ 基因、激素、环境共同调控 → 常见错误 → 小结
+ * 衔接 SWG120（生长素已讲，只复习定义）；SWG046 组织培养的比值轴只一句带过。环境因素（光敏色素等）留给 SWG-17.5。
+ * 部件：90-SWG120.js 的 sw120Plant（植株），90-SWG046.js 的 ptcRatioBar，新部件 90-SWG092.js。
+ * 激素配色：生长素红、赤霉素蓝、细胞分裂素青、脱落酸棕、乙烯紫（标签始终写名称）。 */
+
+/* ---------- 字幕自动排时 ---------- */
+function e92Caps(list, t0 = 0.6) {
+  let t = t0; const out = [];
+  list.forEach(it => {
+    const s = Array.isArray(it) ? it[0] : it, extra = Array.isArray(it) ? it[1] : 0;
+    const d = Math.max(1.9, capPlain(s).length / 4.7 + 0.6) + extra;
+    out.push([+t.toFixed(1), +(t + d).toFixed(1), s]); t += d + 0.2;
+  });
+  return out;
+}
+const e92End = caps => +(caps[caps.length - 1][1] + 0.7).toFixed(1);
+const e92T0 = (caps, i) => caps[i][0];
+const e92T1 = (caps, i) => caps[i][1];
+const e92Col = k => C[SW92_H[k].color];
+
+/* ---------- 预计算：生长素—乙烯相互调节（示意模型，Euler 步长 0.01） ---------- */
+// 生长素含量 a(t) 线性升高；a 超过阈值 θ 后促进乙烯合成：de/dt = kE·max(0, a−θ) − d·e；
+// 生长素的作用 = a / (1 + β·e)（乙烯抑制生长素的作用）。参数只为示意，不代表实测。
+const E92_TH = 0.5;
+const E92_SIM = (() => {
+  const out = []; let e = 0; const dt = .01, kE = 1.6, d = .35, beta = 3.2;
+  for (let i = 0; i <= 1000; i++) {
+    const t = i * dt, a = .12 + .088 * t;
+    if (i % 10 === 0) out.push([t, a, e, a / (1 + beta * e)]);
+    e += (kE * Math.max(0, a - E92_TH) - d * e) * dt;
+  }
+  return out;
+})();
+const E92_SIM_MAX = Math.max(...E92_SIM.map(r => Math.max(r[1], r[2], r[3])));
+const E92_TCROSS = (E92_TH - .12) / .088;   // 生长素达到阈值的时刻
+
+/* ---------- 预计算：激素接力（示意：四个高峰依次出现） ---------- */
+const E92_RELAY = [['ck', 1.6, .9], ['iaa', 3.6, 1.0], ['ga', 5.2, 1.0], ['aba', 8.0, 1.2]];   // [激素, 峰位, 峰宽]
+const e92Relay = (i, x) => Math.exp(-(((x - E92_RELAY[i][1]) / E92_RELAY[i][2]) ** 2));
+
+/* ---------- 预计算：检验题 ---------- */
+const E92_ABA = 3, E92_GA0 = 2, E92_GA1 = 6;
+const E92_R0 = E92_ABA / E92_GA0, E92_R1 = E92_ABA / E92_GA1;   // 1.5 → 0.5
+
+/* ---------- 预计算：沙盒 ---------- */
+// 每粒种子 / 每朵花芽的「门槛」：log10(比值) 的阈值，正态分布 N(0, 0.3²)，固定种子 rng(92) / rng(920)
+function e92Normals(seed, n, sd) {
+  const r = rng(seed), out = [];
+  for (let i = 0; i < n; i++) { const u = Math.max(1e-9, r()), v = r(); out.push(sd * Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v)); }
+  return out;
+}
+const E92_SEED_TH = e92Normals(92, 16, .3);
+const E92_FLOW_TH = e92Normals(920, 8, .3);
+
+/* ---------- 小部件 ---------- */
+// 激素卡片：标签 + 合成部位 + 作用条目（逐条出现）。rows: [[出现进度, 文字], …]
+function e92HCard(ctx, key, x, y, w, h, site, rows, a) {
+  if (a <= 0) return;
+  const col = e92Col(key);
+  ctx.save(); ctx.globalAlpha *= a;
+  rect(ctx, x, y, w, h, { fill: '#FFFFFF', color: col, w: 4, r: 16 });
+  ctx.restore();
+  sw92HTag(ctx, key, x + 30, y + 46, { size: 34, align: 'left', alpha: a });
+  txt(ctx, '合成：' + site, x + 30 + txtW(ctx, SW92_H[key].name, 34, true) + 70, y + 46, { size: 32, bold: true, align: 'left', color: col, alpha: a });
+  rows.forEach(([k, s], i) => { if (k > 0) txt(ctx, '● ' + s, x + 34, y + 116 + i * 56, { size: 32, align: 'left', alpha: a * k }); });
+}
+// 错误对比行
+function e92ErrRow(ctx, y, t, t0, t1, tg, wrong, right) {
+  const a = seg(t, t0, t0 + .6); if (a <= 0) return;
+  tag(ctx, tg, 200, y + 40, { color: C.red, size: 30, alpha: a });
+  txt(ctx, '✗ ' + wrong, 310, y + 40, { size: 34, bold: true, align: 'left', color: C.red, alpha: a });
+  const b = seg(t, t1, t1 + .6); if (b <= 0) return;
+  txt(ctx, '✓ ' + right, 310, y + 108, { size: 34, bold: true, align: 'left', color: C.green, alpha: b });
+}
+// 一个细胞（长方形 + 核）；split 0~1 核分开，plate 0~1 中间新壁长出
+function e92Cell(ctx, cx, cy, w, h, o = {}) {
+  const a = o.alpha == null ? 1 : o.alpha; if (a <= 0) return;
+  ctx.save(); ctx.globalAlpha *= a;
+  rect(ctx, cx - w / 2, cy - h / 2, w, h, { fill: C.greenL, color: C.green, w: 5, r: 10 });
+  const sp = clamp(o.split || 0), pl = clamp(o.plate || 0);
+  const nr = 26 - 6 * sp;
+  if (sp <= 0) circle(ctx, cx, cy, nr, { fill: C.purpleL, color: C.purple, w: 4 });
+  else [-1, 1].forEach(d => circle(ctx, cx + d * w * .25 * sp, cy, nr, { fill: C.purpleL, color: C.purple, w: 4 }));
+  if (pl > 0) line(ctx, cx, cy - h / 2 * pl, cx, cy + h / 2 * pl, { color: C.green, w: 6 });
+  ctx.restore();
+}
+// 抑制线（⊣）：从 p 到 q，末端短横
+function e92Block(ctx, p, q, o = {}) {
+  const col = o.color || C.red, a = o.alpha == null ? 1 : o.alpha;
+  line(ctx, p[0], p[1], q[0], q[1], { color: col, w: 5, dash: [12, 8], alpha: a });
+  const L = Math.hypot(q[0] - p[0], q[1] - p[1]), nx = -(q[1] - p[1]) / L, ny = (q[0] - p[0]) / L;
+  line(ctx, q[0] - nx * 22, q[1] - ny * 22, q[0] + nx * 22, q[1] + ny * 22, { color: col, w: 6, alpha: a });
+}
+// 雌雄花比值轴（对数刻度，分界 1 为示意）。返回 X(r)
+function e92SexBar(ctx, x, y, w, o = {}) {
+  const lo = -1, hi = 1, X = r => x + (Math.log10(r) - lo) / (hi - lo) * w, xm = X(1), a = o.alpha == null ? 1 : o.alpha;
+  const zh = 70, top = y - 10 - zh;
+  rect(ctx, x, top, xm - x, zh, { fill: C.orangeL, color: C.orange, w: 3, alpha: a });
+  rect(ctx, xm, top, x + w - xm, zh, { fill: C.greenL, color: C.green, w: 3, alpha: a });
+  txt(ctx, '比值较低：利于雄花', (x + xm) / 2, top + zh / 2, { size: 30, bold: true, color: C.orange, alpha: a });
+  txt(ctx, '比值较高：利于雌花', (xm + x + w) / 2, top + zh / 2, { size: 30, bold: true, color: C.green, alpha: a });
+  arrow(ctx, x, y, x + w + 30, y, { color: C.axis, w: 4, head: 20, alpha: a });
+  txt(ctx, o.axisLabel || '茎端 脱落酸 ÷ 赤霉素（相对含量，分界为示意）', x + w / 2, y + 38, { size: 28, color: C.sub, alpha: a });
+  if (o.val != null) {
+    const vx = clamp(X(o.val), x, x + w);
+    poly(ctx, [[vx, top - 4], [vx - 16, top - 30], [vx + 16, top - 30]], { close: true, fill: C.ink, color: null, alpha: a });
+    line(ctx, vx, top + zh, vx, y, { color: C.ink, w: 4, alpha: a });
+    if (o.valLabel) label(ctx, o.valLabel, vx, top - 56, { size: 30, bold: true, alpha: a });
+  }
+  return { X, top };
+}
+// 乙烯分子小点（示意）：从 src 向袋内散开
+const E92_GAS = (() => { const r = rng(17), a = []; for (let i = 0; i < 22; i++) a.push([r() * 2 - 1, r() * 2 - 1, r() * 6.28, .3 + r() * .7]); return a; })();
+function e92Gas(ctx, src, box, k, t, o = {}) {
+  if (k <= 0) return;
+  E92_GAS.forEach(([u, v, ph, d], i) => {
+    if (i / E92_GAS.length > k) return;
+    const tx = lerp(box[0], box[2], (u + 1) / 2), ty = lerp(box[1], box[3], (v + 1) / 2);
+    const f = clamp(k * 1.6 - i / E92_GAS.length);
+    const px = lerp(src[0], tx, f) + Math.sin(t * 1.3 + ph) * 6, py = lerp(src[1], ty, f) + Math.cos(t * 1.1 + ph) * 6;
+    dot(ctx, px, py, 7, { color: C.purple, alpha: o.alpha });
+  });
+}
+
+/* ---------- 字幕 ---------- */
+const CAP1 = e92Caps([
+  '两个袋子里，各装几个青柿子',
+  '其中一个袋子，再放进一个熟苹果',
+  '几天后，有苹果的那袋柿子先熟了',
+  '熟苹果放出了什么，催熟了柿子？',
+  '上一集讲了生长素，植物还有别的激素',
+  '今天看{其他植物激素}和它们的{相互作用}',
+]);
+const CAP2 = e92Caps([
+  '植物激素：由植物体内产生',
+  '能从产生部位运到作用部位',
+  '对生长发育有显著影响的{微量有机物}',
+  '{赤霉素}：主要在幼芽、幼根和未成熟的种子合成',
+  '促进细胞伸长，从而引起植株增高',
+  '促进细胞分裂与分化',
+  '促进种子萌发、开花和果实发育',
+  '{细胞分裂素}：合成部位主要是根尖',
+  '促进细胞分裂',
+  '促进芽的分化、侧枝发育、叶绿素合成',
+]);
+const CAP3 = e92Caps([
+  '{脱落酸}：合成部位有根冠、萎蔫的叶片等',
+  '抑制细胞分裂，促进气孔关闭',
+  '促进叶和果实的衰老和脱落',
+  '维持种子休眠',
+  '{乙烯}：植物体各个部位都能合成',
+  '促进果实成熟',
+  '促进开花；促进叶、花、果实脱落',
+  '袋里的熟苹果，放出的正是乙烯',
+  '此外，油菜素内酯被认定为第六类植物激素',
+]);
+const CAP4 = e92Caps([
+  '这些激素并不是孤立地起作用',
+  '生长素和赤霉素都能促进细胞伸长',
+  '作用效果相同，表现为{协同作用}',
+  '细胞分裂时，生长素主要促进细胞核分裂',
+  '细胞分裂素主要促进细胞质分裂',
+  '二者协调，促进细胞分裂的完成',
+  '种子萌发：赤霉素促进，脱落酸抑制',
+  '作用效果相反，表现为{拮抗作用}',
+  '细胞分裂：细胞分裂素促进，脱落酸抑制',
+]);
+const CAP5 = e92Caps([
+  '生长素和乙烯之间也会相互调节',
+  '生长素浓度升高到一定值时',
+  '就会促进{乙烯}的合成',
+  '乙烯含量升高，反过来{抑制}生长素的作用',
+  '一种激素会影响另一种激素的合成和作用',
+]);
+const CAP6 = e92Caps([
+  '果实发育中，多种激素的含量',
+  '像接力一样，按次序出现高峰',
+  '决定器官生长发育的，往往不是绝对含量',
+  '而是不同激素的{相对含量}',
+  '黄瓜茎端：脱落酸与赤霉素的比值较高',
+  '有利于分化形成{雌花}',
+  '比值较低，有利于分化形成{雄花}',
+  '组织培养中，生长素与细胞分裂素的比值也是这样',
+]);
+const CAP7 = e92Caps([
+  '检验：菜农想让黄瓜多开雌花',
+  '茎端脱落酸、赤霉素相对含量为 3 和 2',
+  '比值 1.5，较高，利于雌花',
+  '能不能再喷些赤霉素？先想一想',
+  '赤霉素升到 6，比值降为 0.5',
+  '比值变低，反而利于雄花',
+  '所以想多开雌花，不宜喷赤霉素',
+]);
+const CAP8 = e92Caps([
+  '植物生长发育，受多种激素组成的网络调控',
+  '激素的产生和分布，是{基因表达}调控的结果',
+  '也受到{环境因素}的影响',
+  '激素作为信息分子，又会影响细胞的基因表达',
+  '{基因、激素、环境}共同调控植物的生长发育',
+]);
+const CAP9 = e92Caps([
+  '错误一：乙烯只在成熟的果实里合成',
+  '植物体各个部位都能合成乙烯',
+  '错误二：乙烯促进果实发育',
+  '乙烯促进果实{成熟}，促进果实发育的是赤霉素等',
+  '错误三：激素的绝对含量决定器官发育',
+  '往往是不同激素的相对含量起决定作用',
+]);
+const CAP10 = e92Caps([
+  '赤霉素、细胞分裂素：促进伸长、分裂',
+  '脱落酸：抑制分裂、维持休眠；乙烯：催熟',
+  '相互作用：协同、拮抗，还有先后顺序',
+  '相对含量决定器官发育；基因、激素、环境共同调控',
+]);
+
+const EPISODE = {
+  id: 'SWG092', title: '其他植物激素', subtitle: '种类、作用与相互作用',
+  subject: '生物学', stage: '高中', grade: '高二·选择性必修1', outline: 'SWG-17.3',
+  std: '《普通高中生物学课程标准（2017 年版 2025 年修订）》选择性必修 1「稳态与调节」1.6 植物生命活动的调节：举例说明几种主要植物激素的作用，这些激素可通过协同、拮抗等方式共同实现对植物生命活动的调节（按通行表述摘要，原文措辞待核）',
+  music: { seed: 92 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '袋里的柿子', dur: e92End(CAP1), caps: CAP1,
+      ev: [[e92T0(CAP1, 1) + .4, 'pop'], [e92T0(CAP1, 2) + .3, 'whoosh', .5], [e92T1(CAP1, 2), 'ding'], [e92T0(CAP1, 5) + .2, 'chime']],
+      draw(ctx, u, t) {
+        const c = CAP1; note(ctx, '（示意）');
+        const a0 = seg(t, .3, 1);
+        const ripe = seg(t, e92T0(c, 2), e92T1(c, 2));
+        const bags = [[300, '甲：只有青柿子', false], [1120, '乙：青柿子 + 熟苹果', true]];
+        bags.forEach(([bx, lb, ap]) => {
+          const B = sw92Bag(ctx, bx, 250, 500, 420, { label: lb, alpha: a0, size: 32 });
+          const rp = ap ? ripe : ripe * .12;
+          [[B.cx - 140, 590], [B.cx, 590], [B.cx + 140, 590]].forEach(([fx, fy], i) => {
+            if (ap && i === 2) return;
+            sw92Fruit(ctx, fx, fy, 58, { kind: 'persimmon', ripe: rp, alpha: a0 });
+          });
+          if (ap) {
+            const aa = seg(t, e92T0(c, 1), e92T0(c, 1) + .7);
+            sw92Fruit(ctx, B.cx + 140, 590 - 260 * (1 - aa), 56, { kind: 'apple', alpha: aa });
+            if (t > e92T0(c, 2)) e92Gas(ctx, [B.cx + 140, 570], [B.x0 + 40, 330, B.x1 - 40, 520], seg(t, e92T0(c, 2), e92T1(c, 2) + 1), t);
+          }
+        });
+        const day = Math.round(lerp(0, 5, ripe));
+        if (t > e92T0(c, 2)) readout(ctx, '第', day + ' 天', 960, 180, { size: 34, alpha: seg(t, e92T0(c, 2), e92T0(c, 2) + .5) });
+        if (t > e92T0(c, 3) && t < e92T0(c, 4) + .3) bubble(ctx, '紫色小点是什么？', 1370, 160, 1450, 330, { size: 32, alpha: vis(t, e92T0(c, 3), e92T0(c, 4) + .3) });
+        if (t > e92T0(c, 4) && t < e92T0(c, 5)) tag(ctx, '已学：生长素（浓度较低时促进，过高时抑制）', 960, 840, { color: C.red, size: 30, alpha: vis(t, e92T0(c, 4), e92T0(c, 5)) });
+        if (t > e92T0(c, 5)) title(ctx, '其他植物激素及其相互作用', 960, 845, { size: 56, color: C.green, alpha: seg(t, e92T0(c, 5), e92T0(c, 5) + .8) });
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '赤霉素与细胞分裂素', dur: e92End(CAP2), caps: CAP2,
+      ev: [[e92T0(CAP2, 2) + .3, 'ding', .5], [e92T0(CAP2, 3) + .2, 'pop'], [e92T0(CAP2, 7) + .2, 'pop'], [e92T0(CAP2, 9) + .3, 'tick']],
+      draw(ctx, u, t) {
+        const c = CAP2; note(ctx, '（示意）');
+        const a0 = seg(t, .3, 1);
+        const ga = t > e92T0(c, 3) && t < e92T0(c, 7), ck = t > e92T0(c, 7);
+        const hl = ga ? ['apex', 'root', 'seed'] : ck ? ['root'] : [];
+        const P = sw120Plant(ctx, 400, 720, { h: 500, n: 4, pod: 1, alpha: a0, hl });
+        if (ga) {
+          const a = seg(t, e92T0(c, 3), e92T0(c, 3) + .5) * vis(t, 0, e92T0(c, 7));
+          leaderLabel(ctx, '幼芽', P.apex[0] + 30, P.apex[1] + 10, 620, 190, { size: 30, bold: true, color: C.blue, alpha: a });
+          leaderLabel(ctx, '未成熟的种子', P.pod[0] + 30, P.pod[1] + 30, 610, 640, { size: 30, bold: true, color: C.blue, alpha: a });
+          leaderLabel(ctx, '幼根', P.rootTip[0] + 24, P.rootTip[1], 620, 860, { size: 30, bold: true, color: C.blue, alpha: a });
+        }
+        if (ck) leaderLabel(ctx, '根尖', P.rootTip[0] + 24, P.rootTip[1], 620, 860, { size: 30, bold: true, color: C.teal, alpha: seg(t, e92T0(c, 7), e92T0(c, 7) + .5) });
+        const X = 820, Wd = 1030;
+        // 定义卡
+        if (t < e92T0(c, 3)) {
+          const a = seg(t, .3, 1) * (1 - seg(t, e92T0(c, 3) - .5, e92T0(c, 3)));
+          card(ctx, X, 200, Wd, 420, { title: '复习：植物激素', titleFill: C.goldL, alpha: a });
+          const rows = [[0, '由植物体内产生'], [1, '能从产生部位运送到作用部位'], [2, '对植物的生长发育有显著影响的微量有机物']];
+          rows.forEach(([i, s], k) => { const b = seg(t, e92T0(c, i), e92T0(c, i) + .6) * a; if (b > 0) txt(ctx, s, X + 40, 320 + k * 90, { size: 36, bold: true, align: 'left', alpha: b, color: i === 2 ? C.green : C.ink }); });
+        }
+        const kA = i => seg(t, e92T0(c, i), e92T0(c, i) + .6);
+        e92HCard(ctx, 'ga', X, 120, Wd, 300, '幼芽、幼根、未成熟的种子', [[kA(4), '促进细胞伸长，从而引起植株增高'], [kA(5), '促进细胞分裂与分化'], [kA(6), '促进种子萌发、开花和果实发育']], kA(3));
+        e92HCard(ctx, 'ck', X, 480, Wd, 250, '主要是根尖', [[kA(8), '促进细胞分裂'], [kA(9), '促进芽的分化、侧枝发育、叶绿素合成']], kA(7));
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '脱落酸与乙烯', dur: e92End(CAP3), caps: CAP3,
+      ev: [[e92T0(CAP3, 0) + .2, 'pop'], [e92T0(CAP3, 4) + .2, 'pop'], [e92T0(CAP3, 7) + .2, 'ding'], [e92T0(CAP3, 8) + .2, 'tick']],
+      draw(ctx, u, t) {
+        const c = CAP3; note(ctx, '（示意）');
+        const a0 = seg(t, .3, 1);
+        const aba = t < e92T0(c, 4), eth = !aba;
+        const P = sw120Plant(ctx, 400, 720, { h: 500, n: 4, pod: 1, alpha: a0, hl: aba ? ['root'] : [] });
+        if (aba) {
+          const a = seg(t, .6, 1.2);
+          leaderLabel(ctx, '根冠', P.rootTip[0] + 24, P.rootTip[1], 620, 860, { size: 30, bold: true, color: C.brown, alpha: a });
+          const lp = [P.node(3)[0] - 150, P.node(3)[1] - 50];
+          circle(ctx, lp[0], lp[1], 46, { color: C.orange, w: 4, dash: [10, 8], alpha: a });
+          leaderLabel(ctx, '萎蔫的叶片', lp[0] - 30, lp[1] + 40, 90, 800, { size: 30, bold: true, color: C.brown, alpha: a, align: 'left' });
+        } else {
+          const a = seg(t, e92T0(c, 4), e92T0(c, 4) + .6);
+          rect(ctx, 130, 150, 540, 770, { color: C.purple, w: 4, dash: [14, 10], r: 20, alpha: a });
+          label(ctx, '各个部位', 400, 160, { size: 30, bold: true, color: C.purple, border: C.purple, alpha: a });
+        }
+        const X = 820, Wd = 1030, kA = i => seg(t, e92T0(c, i), e92T0(c, i) + .6);
+        e92HCard(ctx, 'aba', X, 110, Wd, 330, '根冠、萎蔫的叶片等', [[kA(1), '抑制细胞分裂；促进气孔关闭'], [kA(2), '促进叶和果实的衰老和脱落'], [kA(3), '维持种子休眠']], kA(0));
+        e92HCard(ctx, 'eth', X, 480, Wd, 300, '植物体各个部位', [[kA(5), '促进果实成熟'], [kA(6), '促进开花；促进叶、花、果实脱落']], kA(4));
+        if (t > e92T0(c, 7)) {
+          const a = kA(7);
+          sw92Fruit(ctx, 1500, 700, 40, { kind: 'apple', alpha: a });
+          sw92Fruit(ctx, 1730, 700, 40, { kind: 'persimmon', ripe: seg(t, e92T0(c, 7) + .5, e92T1(c, 7)), alpha: a });
+          arrow(ctx, 1555, 700, 1675, 700, { color: C.purple, w: 5, alpha: a });
+          txt(ctx, '乙烯', 1615, 664, { size: 28, bold: true, color: C.purple, alpha: a });
+        }
+        if (t > e92T0(c, 8)) tag(ctx, '油菜素内酯：第六类植物激素（促进茎、叶细胞的扩展和分裂等）', 1335, 860, { color: C.gray, size: 28, alpha: kA(8) });
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '协同与拮抗', dur: e92End(CAP4), caps: CAP4,
+      ev: [[e92T0(CAP4, 1) + .4, 'swish'], [e92T0(CAP4, 2) + .2, 'ding', .6], [e92T0(CAP4, 3) + .3, 'pop'], [e92T0(CAP4, 4) + .3, 'pop'], [e92T0(CAP4, 6) + .5, 'tick'], [e92T0(CAP4, 7) + .2, 'ding', .6]],
+      draw(ctx, u, t) {
+        const c = CAP4; note(ctx, '（示意）');
+        const T = i => e92T0(c, i);
+        const cx = 620, cy = 500;
+        if (t < T(1)) {
+          const a = seg(t, .3, 1);
+          const keys = ['iaa', 'ga', 'ck', 'aba', 'eth'];
+          keys.forEach((k, i) => { const ang = -Math.PI / 2 + i * 2 * Math.PI / 5; sw92HTag(ctx, k, cx + Math.cos(ang) * 270, cy + Math.sin(ang) * 230, { size: 34, alpha: a }); });
+          for (let i = 0; i < 5; i++) for (let j = i + 1; j < 5; j++) {
+            const a1 = -Math.PI / 2 + i * 2 * Math.PI / 5, a2 = -Math.PI / 2 + j * 2 * Math.PI / 5;
+            line(ctx, cx + Math.cos(a1) * 200, cy + Math.sin(a1) * 165, cx + Math.cos(a2) * 200, cy + Math.sin(a2) * 165, { color: C.grid, w: 3, alpha: a * seg(t, 1, 2.2) });
+          }
+        } else if (t < T(3)) {
+          // 细胞伸长：生长素 + 赤霉素
+          const a = seg(t, T(1), T(1) + .5) * (1 - seg(t, T(3) - .4, T(3)));
+          const g = seg(t, T(1) + .5, T(2));
+          e92Cell(ctx, cx, cy + 40, lerp(200, 440, g), 150, { alpha: a });
+          sw92HTag(ctx, 'iaa', cx - 200, 250, { alpha: a }); sw92HTag(ctx, 'ga', cx + 200, 250, { alpha: a });
+          arrow(ctx, cx - 180, 285, cx - 70, 410, { color: C.green, w: 5, alpha: a }); arrow(ctx, cx + 180, 285, cx + 70, 410, { color: C.green, w: 5, alpha: a });
+          txt(ctx, '+', cx - 150, 360, { size: 44, bold: true, color: C.green, alpha: a }); txt(ctx, '+', cx + 150, 360, { size: 44, bold: true, color: C.green, alpha: a });
+          arrow(ctx, cx - 120, 680, cx - 260, 680, { color: C.ink, w: 4, alpha: a * g }); arrow(ctx, cx + 120, 680, cx + 260, 680, { color: C.ink, w: 4, alpha: a * g });
+          txt(ctx, '细胞伸长', cx, 680, { size: 34, bold: true, alpha: a });
+        } else if (t < T(6)) {
+          // 细胞分裂：核（生长素）→ 质（细胞分裂素）
+          const a = seg(t, T(3), T(3) + .5) * (1 - seg(t, T(6) - .4, T(6)));
+          const sp = seg(t, T(3) + .4, T(4)), pl = seg(t, T(4) + .4, T(5));
+          e92Cell(ctx, cx, cy + 40, 400, 220, { split: sp, plate: pl, alpha: a });
+          sw92HTag(ctx, 'iaa', cx - 260, 250, { alpha: a });
+          txt(ctx, '细胞核分裂', cx - 260, 310, { size: 30, bold: true, color: C.red, alpha: a });
+          arrow(ctx, cx - 220, 335, cx - 110, 470, { color: C.green, w: 5, alpha: a });
+          const b = seg(t, T(4), T(4) + .5) * a;
+          sw92HTag(ctx, 'ck', cx + 250, 250, { alpha: b });
+          txt(ctx, '细胞质分裂', cx + 250, 310, { size: 30, bold: true, color: C.teal, alpha: b });
+          arrow(ctx, cx + 220, 335, cx + 20, 440, { color: C.green, w: 5, alpha: b });
+          txt(ctx, pl > .95 ? '一个细胞 → 两个细胞' : '细胞分裂', cx, 720, { size: 34, bold: true, alpha: a });
+        } else if (t < T(8)) {
+          // 种子萌发：赤霉素 vs 脱落酸
+          const a = seg(t, T(6), T(6) + .5) * (1 - seg(t, T(8) - .4, T(8)));
+          const g = seg(t, T(6) + .6, T(7));
+          sw92Seed(ctx, cx - 230, 560, 110, { k: g, alpha: a });
+          sw92Seed(ctx, cx + 230, 560, 110, { k: 0, alpha: a });
+          sw92HTag(ctx, 'ga', cx - 230, 220, { alpha: a, text: '赤霉素多' });
+          sw92HTag(ctx, 'aba', cx + 230, 220, { alpha: a, text: '脱落酸多' });
+          txt(ctx, '萌发（促进）', cx - 230, 290, { size: 30, bold: true, color: C.green, alpha: a * g });
+          txt(ctx, '休眠（抑制萌发）', cx + 230, 290, { size: 30, bold: true, color: C.red, alpha: a * g });
+          line(ctx, 260, 760, 980, 760, { color: C.brown, w: 4, alpha: a });
+        } else {
+          // 细胞分裂：细胞分裂素 vs 脱落酸
+          const a = seg(t, T(8), T(8) + .5);
+          e92Cell(ctx, cx, cy + 60, 340, 200, { split: .9, plate: .5, alpha: a });
+          sw92HTag(ctx, 'ck', cx - 260, 260, { alpha: a }); sw92HTag(ctx, 'aba', cx + 260, 260, { alpha: a });
+          arrow(ctx, cx - 230, 300, cx - 110, 440, { color: C.green, w: 5, alpha: a });
+          txt(ctx, '+', cx - 200, 390, { size: 44, bold: true, color: C.green, alpha: a });
+          e92Block(ctx, [cx + 230, 300], [cx + 120, 435], { alpha: a });
+          txt(ctx, '−', cx + 214, 390, { size: 44, bold: true, color: C.red, alpha: a });
+          txt(ctx, '细胞分裂', cx, 740, { size: 34, bold: true, alpha: a });
+        }
+        // 右侧汇总
+        const X = 1200, a1 = seg(t, T(2), T(2) + .6);
+        if (a1 > 0) {
+          card(ctx, X, 130, 660, 760, { title: '相互作用', titleFill: C.goldL, alpha: a1 });
+          const rows = [
+            [2, '协同', C.green, '生长素、赤霉素', '都促进细胞伸长'],
+            [5, '协调', C.green, '生长素（核）、细胞分裂素（质）', '共同完成细胞分裂'],
+            [7, '拮抗', C.red, '赤霉素促进，脱落酸抑制', '种子萌发'],
+            [8, '拮抗', C.red, '细胞分裂素促进，脱落酸抑制', '细胞分裂'],
+          ];
+          rows.forEach(([i, tg, col, l1, l2], k) => {
+            const b = seg(t, T(i), T(i) + .6); if (b <= 0) return;
+            const y = 240 + k * 162;
+            tag(ctx, tg, X + 70, y, { color: col, size: 30, alpha: b });
+            txt(ctx, l1, X + 130, y, { size: 30, bold: true, align: 'left', alpha: b, maxW: 510 });
+            txt(ctx, l2, X + 130, y + 54, { size: 30, align: 'left', color: col, alpha: b });
+          });
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '生长素与乙烯', dur: e92End(CAP5), caps: CAP5,
+      ev: [[e92T0(CAP5, 1) + .3, 'tick'], [e92T0(CAP5, 2) + .3, 'pop'], [e92T0(CAP5, 3) + .3, 'thud', .5], [e92T0(CAP5, 4) + .2, 'ding']],
+      draw(ctx, u, t) {
+        const c = CAP5; note(ctx, '（示意）');
+        const a0 = seg(t, .3, 1), T = i => e92T0(c, i);
+        // 左：相互调节环
+        const A = [200, 300], B = [200, 700];
+        sw92HTag(ctx, 'iaa', A[0] + 60, A[1], { size: 40, alpha: a0 });
+        sw92HTag(ctx, 'eth', B[0] + 60, B[1], { size: 40, alpha: seg(t, T(2), T(2) + .5) });
+        if (t > T(2)) {
+          const a = seg(t, T(2), T(2) + .6);
+          curveArrow(ctx, [A[0] + 150, A[1] + 40], [A[0] + 420, 500], [B[0] + 130, B[1] - 40], { color: C.green, w: 5, alpha: a });
+          lines(ctx, ['浓度升高到一定值', '→ 促进合成'], A[0] + 330, 440, { size: 30, bold: true, color: C.green, align: 'left', alpha: a, lh: 46 });
+        }
+        if (t > T(3)) {
+          const a = seg(t, T(3), T(3) + .6);
+          e92Block(ctx, [B[0] + 10, B[1] - 50], [A[0] + 10, A[1] + 50], { alpha: a });
+          lines(ctx, ['抑制', '作用'], A[0] - 70, 500, { size: 30, bold: true, color: C.red, alpha: a, lh: 46 });
+        }
+        // 右：示意曲线
+        const gx = 920, gy = 180, gw = 880, gh = 560, X = v => gx + v / 10 * gw, Y = v => gy + gh - v / E92_SIM_MAX * gh * .9;
+        arrow(ctx, gx, gy + gh, gx + gw + 30, gy + gh, { color: C.axis, w: 4, head: 18, alpha: a0 });
+        arrow(ctx, gx, gy + gh, gx, gy - 20, { color: C.axis, w: 4, head: 18, alpha: a0 });
+        txt(ctx, '时间（生长素逐渐增多）', gx + gw / 2, gy + gh + 40, { size: 28, color: C.sub, alpha: a0 });
+        txt(ctx, '相对量', gx + 10, gy - 40, { size: 28, color: C.sub, align: 'left', alpha: a0 });
+        const kA = segL(t, T(1), T(2) + 1.5) * 10, kE = segL(t, T(2), T(3) + 1) * 10, kR = segL(t, T(3), T(4)) * 10;
+        const curve = (idx, kmax, col, dash) => { const pts = E92_SIM.filter(r => r[0] <= kmax).map(r => [X(r[0]), Y(r[idx])]); if (pts.length > 1) poly(ctx, pts, { color: col, w: 5, dash }); };
+        if (t > T(1)) {
+          const a = seg(t, T(1), T(1) + .5);
+          line(ctx, gx, Y(E92_TH), gx + gw, Y(E92_TH), { color: C.gray, w: 3, dash: [8, 8], alpha: a });
+          label(ctx, '一定值', gx + 70, Y(E92_TH) - 28, { size: 28, color: C.gray, alpha: a });
+          curve(1, kA, C.red, []);
+          if (kA >= 10) label(ctx, '生长素含量', X(4.4), Y(E92_SIM[44][1]) - 44, { size: 28, bold: true, color: C.red });
+        }
+        if (t > T(2)) {
+          curve(2, kE, C.purple, DASHES[1]);
+          if (t > T(2) + .5) dot(ctx, X(E92_TCROSS), Y(E92_TH), 9, { color: C.purple });
+          if (kE >= 10) label(ctx, '乙烯含量', X(9.6) - 30, Y(E92_SIM[97][2]), { align: 'right', size: 28, bold: true, color: C.purple });
+        }
+        if (t > T(3)) {
+          curve(3, kR, C.green, DASHES[2]);
+          if (kR >= 10) label(ctx, '生长素的作用', X(6.6), Y(E92_SIM[66][3]) - 40, { size: 28, bold: true, color: C.green });
+        }
+        if (t > T(4)) txt(ctx, '乙烯增多后，生长素的作用不再随含量一直增大', gx + gw / 2, 860, { size: 30, bold: true, color: C.ink, alpha: seg(t, T(4), T(4) + .6) });
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '激素的相对含量', dur: e92End(CAP6), caps: CAP6,
+      ev: [[e92T0(CAP6, 1) + .3, 'swish'], [e92T0(CAP6, 3) + .2, 'ding'], [e92T0(CAP6, 5) + .3, 'pop'], [e92T0(CAP6, 6) + .3, 'pop'], [e92T0(CAP6, 7) + .2, 'tick']],
+      draw(ctx, u, t) {
+        const c = CAP6; note(ctx, '（示意）');
+        const T = i => e92T0(c, i);
+        if (t < T(2)) {
+          const a = seg(t, .3, 1) * (1 - seg(t, T(2) - .5, T(2)));
+          const gx = 260, gy = 200, gw = 1400, gh = 500, X = v => gx + v / 10 * gw, Y = v => gy + gh - v * gh * .82;
+          arrow(ctx, gx, gy + gh, gx + gw + 30, gy + gh, { color: C.axis, w: 4, head: 18, alpha: a });
+          arrow(ctx, gx, gy + gh, gx, gy - 20, { color: C.axis, w: 4, head: 18, alpha: a });
+          txt(ctx, '果实发育时间 →', gx + gw / 2, gy + gh + 42, { size: 30, color: C.sub, alpha: a });
+          txt(ctx, '激素含量（相对）', gx + 10, gy - 44, { size: 28, color: C.sub, align: 'left', alpha: a });
+          const kk = segL(t, T(1), T(1) + 3.2) * 10;
+          E92_RELAY.forEach(([key, mu], i) => {
+            const col = e92Col(key), pts = [];
+            for (let v = 0; v <= Math.min(10, kk); v += .05) pts.push([X(v), Y(e92Relay(i, v))]);
+            if (pts.length > 1) { ctx.save(); ctx.globalAlpha *= a; poly(ctx, pts, { color: col, w: 5, dash: DASHES[i % 4] }); ctx.restore(); }
+            if (kk > mu + .3) sw92HTag(ctx, key, X(mu), Y(1) - 40, { size: 28, alpha: a });
+          });
+          txt(ctx, '各激素高峰依次出现（示意，不代表具体数值）', gx + gw / 2, 860, { size: 28, color: C.sub, alpha: a * seg(t, T(1), T(1) + .6) });
+          return;
+        }
+        const a0 = seg(t, T(2), T(2) + .6);
+        // 上：结论卡
+        rect(ctx, 160, 120, 1600, 120, { fill: C.goldL, color: C.gold, w: 4, r: 16, alpha: a0 });
+        txt(ctx, '✗ 某种激素的绝对含量', 220, 180, { size: 36, bold: true, align: 'left', color: C.red, alpha: a0 });
+        const b = seg(t, T(3), T(3) + .6);
+        txt(ctx, '✓ 不同激素的相对含量', 980, 180, { size: 36, bold: true, align: 'left', color: C.green, alpha: b });
+        // 中：黄瓜茎端
+        const a2 = seg(t, T(4), T(4) + .6);
+        if (a2 > 0) {
+          txt(ctx, '黄瓜茎端', 200, 300, { size: 32, bold: true, align: 'left', alpha: a2 });
+          const SB = e92SexBar(ctx, 200, 760, 1000, { alpha: a2 });
+          const f = seg(t, T(5), T(5) + .6), m = seg(t, T(6), T(6) + .6);
+          if (f > 0) sw92CukeFlower(ctx, SB.X(4), 360, 60, { female: true, label: '雌花（花下有幼瓜）', alpha: f });
+          if (m > 0) sw92CukeFlower(ctx, SB.X(.25), 380, 60, { female: false, label: '雄花', alpha: m });
+          if (f > 0) arrow(ctx, SB.X(4), SB.top - 10, SB.X(4), 600, { color: C.green, w: 4, alpha: f, head: 16 });
+          if (m > 0) arrow(ctx, SB.X(.25), SB.top - 10, SB.X(.25), 560, { color: C.orange, w: 4, alpha: m, head: 16 });
+        }
+        // 右：组织培养（一句带过）
+        if (t > T(7)) {
+          const a = seg(t, T(7), T(7) + .6);
+          card(ctx, 1290, 300, 570, 520, { title: '组织培养（已学）', titleFill: C.tealL, alpha: a });
+          txt(ctx, '生长素 ÷ 细胞分裂素', 1575, 410, { size: 32, bold: true, alpha: a });
+          ptcRatioBar(ctx, 1320, 620, 490, { texts: { shoot: '利于芽', callus: '愈伤组织', root: '利于根' }, axisLabel: '比值（示意）', alpha: a });
+          txt(ctx, '比值高利于根，低利于芽', 1575, 740, { size: 30, bold: true, color: C.teal, alpha: a });
+        }
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '检验：多开雌花', dur: e92End(CAP7), caps: CAP7,
+      ev: [[e92T0(CAP7, 1) + .3, 'pop'], [e92T0(CAP7, 2) + .2, 'tick'], [e92T0(CAP7, 4) + .3, 'swish'], [e92T0(CAP7, 5) + .2, 'tick'], [e92T0(CAP7, 6) + .2, 'ding']],
+      draw(ctx, u, t) {
+        const c = CAP7; note(ctx, '（示意）'); const T = i => e92T0(c, i);
+        const a0 = seg(t, .3, 1);
+        const kGa = seg(t, T(4), T(4) + 1.2), ga = lerp(E92_GA0, E92_GA1, kGa), ratio = E92_ABA / ga;
+        const base = 600, unit = 52;
+        const a1 = seg(t, T(1), T(1) + .6);
+        if (a1 > 0) {
+          [[300, E92_ABA, 'aba'], [520, ga, 'ga']].forEach(([x, v, key]) => {
+            const col = e92Col(key);
+            rect(ctx, x - 60, base - v * unit, 120, v * unit, { fill: C[SW92_H[key].color + 'L'], color: col, w: 4, alpha: a1 });
+            txt(ctx, (Math.round(v * 10) / 10).toString(), x, base - v * unit - 30, { size: 36, bold: true, color: col, alpha: a1 });
+            sw92HTag(ctx, key, x, base + 44, { size: 28, alpha: a1 });
+          });
+          line(ctx, 200, base, 640, base, { color: C.axis, w: 4, alpha: a1 });
+          txt(ctx, '相对含量', 420, 220, { size: 28, color: C.sub, alpha: a1 });
+        }
+        if (t > T(2)) {
+          const a = seg(t, T(2), T(2) + .6);
+          const src = kGa > 0 ? '比值 = 3 \\div 6 = 0.5' : '比值 = 3 \\div 2 = 1.5';
+          fml(ctx, src, 980, 360, { size: 48, align: 'center', alpha: a, color: kGa > .5 ? C.orange : C.green });
+        }
+        if (t > T(3) && t < T(4)) txt(ctx, '？', 980, 480, { size: 80, bold: true, color: C.purple, alpha: vis(t, T(3), T(4)) });
+        if (t > T(4)) txt(ctx, '喷施赤霉素', 760, base - E92_GA1 * unit + 10, { size: 30, bold: true, color: C.blue, alpha: seg(t, T(4), T(4) + .6) });
+        if (t > T(2)) e92SexBar(ctx, 200, 830, 1000, { val: ratio, valLabel: '比值 ' + (Math.round(ratio * 10) / 10), alpha: seg(t, T(2), T(2) + .6) });
+        // 右：推理
+        const X = 1340;
+        card(ctx, X, 150, 520, 640, { title: '推理', titleFill: C.tealL, alpha: a0 });
+        const steps = [[1, '脱落酸 3，赤霉素 2', C.ink], [2, '比值 1.5：利于雌花', C.green], [4, '喷赤霉素 → 赤霉素 6', C.blue], [5, '比值 0.5：利于雄花', C.orange], [6, '不宜喷赤霉素', C.red]];
+        steps.forEach(([i, s, col], k) => { const a = seg(t, T(i), T(i) + .6); if (a > 0) txt(ctx, s, X + 30, 250 + k * 100, { size: 34, bold: true, align: 'left', color: col, alpha: a }); });
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '共同调控', dur: e92End(CAP8), caps: CAP8,
+      ev: [[e92T0(CAP8, 1) + .3, 'pop'], [e92T0(CAP8, 2) + .3, 'pop'], [e92T0(CAP8, 3) + .3, 'pop'], [e92T0(CAP8, 4) + .3, 'chime', .6]],
+      draw(ctx, u, t) {
+        const c = CAP8; const T = i => e92T0(c, i);
+        const a0 = seg(t, .3, 1);
+        const G = [960, 220], Hh = [520, 640], E = [1400, 640];
+        const node = (p, s, col, fill, a, w = 380) => { if (a <= 0) return; rect(ctx, p[0] - w / 2, p[1] - 50, w, 100, { fill, color: col, w: 5, r: 18, alpha: a }); txt(ctx, s, p[0], p[1], { size: 38, bold: true, color: col, alpha: a }); };
+        node(Hh, '激素调节', C.red, C.redL, a0, 340);
+        // 激素网络小图
+        if (a0 > 0) ['iaa', 'ga', 'ck', 'aba', 'eth'].forEach((k, i) => sw92HTag(ctx, k, 160 + (i % 3) * 230 + (i >= 3 ? 115 : 0), 790 + Math.floor(i / 3) * 70, { size: 28, alpha: a0 }));
+        const a1 = seg(t, T(1), T(1) + .6), a2 = seg(t, T(2), T(2) + .6), a3 = seg(t, T(3), T(3) + .6), a4 = seg(t, T(4), T(4) + .6);
+        node(G, '基因表达调控', C.purple, C.purpleL, a1, 400);
+        if (a1 > 0) { arrow(ctx, G[0] - 140, G[1] + 55, Hh[0] + 60, Hh[1] - 60, { color: C.purple, w: 5, alpha: a1 }); label(ctx, '产生和分布', 620, 420, { size: 30, bold: true, color: C.purple, alpha: a1 }); }
+        node(E, '环境因素调节', C.green, C.greenL, a2, 400);
+        if (a2 > 0) { arrow(ctx, E[0] - 205, E[1], Hh[0] + 175, Hh[1], { color: C.green, w: 5, alpha: a2 }); label(ctx, '影响', 960, 600, { size: 30, bold: true, color: C.green, alpha: a2 }); txt(ctx, '光、温度、重力等（下一节）', E[0], E[1] + 90, { size: 28, color: C.sub, alpha: a2 }); }
+        if (a3 > 0) { arrow(ctx, Hh[0] + 130, Hh[1] - 55, G[0] - 40, G[1] + 55, { color: C.red, w: 5, alpha: a3, dash: [14, 8] }); label(ctx, '信息分子：影响基因表达', 950, 470, { size: 30, bold: true, color: C.red, alpha: a3 }); }
+        if (a4 > 0) {
+          arrow(ctx, E[0] - 60, E[1] - 55, G[0] + 140, G[1] + 55, { color: C.green, w: 5, alpha: a4 });
+          rect(ctx, 1080, 760, 680, 90, { fill: C.goldL, color: C.gold, w: 4, r: 16, alpha: a4 });
+          txt(ctx, '共同调控植物的生长发育', 1420, 805, { size: 36, bold: true, alpha: a4 });
+        }
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: e92End(CAP9), caps: CAP9,
+      ev: [[e92T0(CAP9, 0) + .2, 'pop'], [e92T0(CAP9, 1) + .2, 'tick'], [e92T0(CAP9, 2) + .1, 'pop'], [e92T0(CAP9, 3) + .2, 'tick'], [e92T0(CAP9, 4) + .1, 'pop'], [e92T0(CAP9, 5) + .2, 'tick']],
+      draw(ctx, u, t) {
+        const c = CAP9;
+        e92ErrRow(ctx, 140, t, e92T0(c, 0), e92T0(c, 1), '错误一', '乙烯只在成熟的果实里合成', '植物体各个部位都能合成乙烯');
+        e92ErrRow(ctx, 390, t, e92T0(c, 2), e92T0(c, 3), '错误二', '乙烯促进果实发育', '乙烯促进果实成熟；促进果实发育的是赤霉素等');
+        e92ErrRow(ctx, 640, t, e92T0(c, 4), e92T0(c, 5), '错误三', '某种激素的绝对含量决定器官发育', '往往是不同激素的相对含量起决定作用');
+      },
+    },
+    /* 10 ----------------------------------------------------------- */
+    {
+      name: '小结', dur: e92End(CAP10), caps: CAP10,
+      ev: [[0.8, 'chime']],
+      draw(ctx, u, t) {
+        const c = CAP10;
+        title(ctx, '其他植物激素及其相互作用', 960, 130, { size: 56, alpha: seg(t, .3, 1) });
+        const rows = [
+          [0, '促进', '赤霉素：伸长、萌发；细胞分裂素：细胞分裂、芽分化', C.blue],
+          [1, '抑制·催熟', '脱落酸：抑制分裂、维持休眠；乙烯：促进果实成熟', C.brown],
+          [2, '相互作用', '协同、拮抗；生长素促进乙烯合成，乙烯抑制其作用', C.purple],
+          [3, '调控', '相对含量决定器官发育；基因、激素、环境共同调控', C.green],
+        ];
+        rows.forEach(([i, h, s, col], k) => {
+          const a = seg(t, e92T0(c, i), e92T0(c, i) + .6); if (a <= 0) return;
+          tag(ctx, h, 250, 290 + k * 140, { color: col, size: 32, alpha: a });
+          txt(ctx, s, 390, 290 + k * 140, { size: 34, bold: true, align: 'left', alpha: a });
+        });
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: '激素的相对含量', hint: '「种子萌发」：调赤霉素和脱落酸，点「播种」看 16 粒种子有几粒萌发；「黄瓜花」：调茎端脱落酸和赤霉素，点「开花」看 8 个花芽分化成雌花还是雄花（定性示意）',
+    controls: [
+      { key: 'mode', label: '模式', type: 'select', reset: true, options: [['seed', '种子萌发'], ['flower', '黄瓜花']], value: 'seed' },
+      { key: 'ga', label: '赤霉素（相对）', min: 0.5, max: 10, step: 0.5, value: 4 },
+      { key: 'aba', label: '脱落酸（相对）', min: 0.5, max: 10, step: 0.5, value: 4 },
+    ],
+    buttons: [
+      { label: '播种 / 重来', action(P, S) { S.tau = 0; S.play = true; return S; }, hidden: P => P.mode !== 'seed' },
+      { label: '开花 / 重来', action(P, S) { S.tau = 0; S.play = true; return S; }, hidden: P => P.mode !== 'flower' },
+    ],
+    init(P) { return { tau: 1, play: false }; },
+    update(P, S, dt) {
+      if (S.play) { S.tau = Math.min(1, S.tau + Math.min(dt, .05) / 2.5); if (S.tau >= 1) S.play = false; }
+      return S;
+    },
+    draw(ctx, P, S) {
+      note(ctx, '（示意）');
+      const mode = String(P.mode), ga = +P.ga, aba = +P.aba;
+      // 右侧：两种激素的柱
+      const X = 1340;
+      card(ctx, X, 120, 520, 760, { title: '相对含量', titleFill: C.goldL });
+      [[X + 140, ga, 'ga'], [X + 380, aba, 'aba']].forEach(([x, v, key]) => {
+        const col = e92Col(key), base = 560, unit = 30;
+        rect(ctx, x - 55, base - v * unit, 110, v * unit, { fill: C[SW92_H[key].color + 'L'], color: col, w: 4 });
+        txt(ctx, String(v), x, base - v * unit - 28, { size: 32, bold: true, color: col });
+        sw92HTag(ctx, key, x, base + 40, { size: 28 });
+      });
+      line(ctx, X + 40, 560, X + 480, 560, { color: C.axis, w: 4 });
+      if (mode === 'flower') {
+        const r = aba / ga, lr = Math.log10(r);
+        const fem = E92_FLOW_TH.map(th => lr > th), nF = fem.filter(Boolean).length;
+        txt(ctx, '脱落酸 ÷ 赤霉素 = ' + (Math.round(r * 100) / 100), X + 260, 680, { size: 32, bold: true });
+        txt(ctx, '雌花 ' + nF + ' 朵，雄花 ' + (8 - nF) + ' 朵', X + 260, 750, { size: 34, bold: true, color: nF >= 4 ? C.green : C.orange });
+        txt(ctx, '每个花芽的门槛略有不同', X + 260, 820, { size: 26, color: C.sub });
+        // 藤蔓与花
+        line(ctx, 140, 220, 1240, 220, { color: C.green, w: 8 });
+        for (let i = 0; i < 8; i++) {
+          const x = 210 + i * 140;
+          line(ctx, x, 220, x, 270, { color: C.green, w: 5 });
+          sw92CukeFlower(ctx, x, 300, 44, { female: fem[i], k: S.tau, label: fem[i] ? '雌' : '雄', alpha: lerp(.35, 1, S.tau) });
+        }
+        e92SexBar(ctx, 180, 800, 1000, { val: r, valLabel: '比值 ' + (Math.round(r * 100) / 100) });
+        return;
+      }
+      const r = ga / aba, lr = Math.log10(r);
+      const ok = E92_SEED_TH.map(th => lr > th), n = ok.filter(Boolean).length;
+      txt(ctx, '赤霉素 ÷ 脱落酸 = ' + (Math.round(r * 100) / 100), X + 260, 680, { size: 32, bold: true });
+      txt(ctx, '萌发 ' + n + ' / 16 粒', X + 260, 750, { size: 36, bold: true, color: n >= 8 ? C.green : C.red });
+      txt(ctx, '每粒种子的门槛略有不同', X + 260, 820, { size: 26, color: C.sub });
+      [330, 710].forEach((gy, row) => {
+        line(ctx, 140, gy + 40, 1220, gy + 40, { color: C.brown, w: 4 });
+        for (let j = 0; j < 8; j++) {
+          const i = row * 8 + j;
+          sw92Seed(ctx, 220 + j * 132, gy + 70, 58, { k: ok[i] ? S.tau : 0 });
+        }
+      });
+      txt(ctx, '萌发：赤霉素促进，脱落酸抑制（拮抗）', 680, 160, { size: 30, bold: true, color: C.sub });
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

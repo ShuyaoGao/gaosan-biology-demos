@@ -1,0 +1,656 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>动植物细胞有丝分裂的区别 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG115 动植物细胞有丝分裂的区别；无丝分裂（高中生物学 · 必修1《分子与细胞》）
+ * 衔接 SWG001（有丝分裂各时期）：本集不再逐期讲染色体行为，只讲动物 / 高等植物的两处不同、怎样判断，以及无丝分裂。
+ * 结构：问题引入 → 相同之处 → 不同一：纺锤体 → 不同二：细胞质分裂 → 对比表 → 判断一下 → 无丝分裂 → 常见错误 → 小结
+ * 细胞画面：mitosisCellP（90-SWG001.js，p 0–5 连续时期坐标）；中心体放大：orgCentrosome（90-SWG033.js）；
+ * 无丝分裂：amitoFrogRBC（90-SWG115.js，k 0–1）。配色沿用 SWG001：母方红色实心，父方蓝色带白色虚线。 */
+
+/* ---------- 共用 ---------- */
+const S115_LX = 480, S115_RX = 1400, S115_Y = 470, S115_R = 210;
+/** 段内时间 → 参数：K = [[t, v]…]，段间缓动 */
+function s115K(t, K) {
+  if (t <= K[0][0]) return K[0][1];
+  for (let i = 1; i < K.length; i++) if (t <= K[i][0]) return lerp(K[i - 1][1], K[i][1], easeIO((t - K[i - 1][0]) / (K[i][0] - K[i - 1][0])));
+  return K[K.length - 1][1];
+}
+/** 一组中心粒（两个互相垂直的短柱），s 缩放 */
+function s115Centriole(ctx, x, y, s = 1, alpha = 1) {
+  if (alpha <= 0) return;
+  rect(ctx, x - 11 * s, y - 4.5 * s, 22 * s, 9 * s, { fill: C.ink, color: null, r: 2, alpha });
+  rect(ctx, x - 4.5 * s, y - 11 * s, 9 * s, 22 * s, { fill: C.ink, color: null, r: 2, alpha });
+}
+/** 在 mitosisCellP（plant:true）的返回上叠画中心粒与星射线 → 低等植物细胞（示意）。g 返回值，p 时期坐标，r 细胞半径 */
+function s115LowerCent(ctx, g, p, r, alpha = 1) {
+  if (alpha <= 0) return;
+  const [P1, P2] = g.poles, cx = P1[0], cy = (P1[1] + P2[1]) / 2;
+  if (p < 1.32) {
+    // 间期 / 前期早段：在核旁（间期后段已倍增成两组）
+    const a = [cx + r * 0.3, cy - r * 0.55];
+    s115Centriole(ctx, a[0], a[1], 0.9, alpha);
+    if (p > 0.8) s115Centriole(ctx, a[0] + 30, a[1] + 26, 0.9, alpha * seg(p, 0.8, 0.95));
+    return;
+  }
+  const rays = p < 4 ? seg(p, 1.33, 1.42) : 1 - seg(p, 4.0, 4.45);
+  [P1, P2].forEach(c => {
+    if (rays > 0) for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2 + 0.13, L = r * (0.13 + 0.03 * (i % 2)); line(ctx, c[0] + Math.cos(a) * 15, c[1] + Math.sin(a) * 15, c[0] + Math.cos(a) * L, c[1] + Math.sin(a) * L, { color: C.gray, w: 3, alpha: alpha * rays }); }
+    s115Centriole(ctx, c[0], c[1], 0.9, alpha);
+  });
+}
+/** 细胞板形成的放大图（示意）：两侧原有细胞壁，小囊泡向赤道板处汇集、融合成细胞板，再向两侧扩展到细胞壁。
+ *  x,y 左上角，w,h 大小，k 0~1：0–0.45 汇集，0.45–0.7 融合成中央一段，0.7–1 向两侧扩展 */
+function s115PlateZoom(ctx, x, y, w, h, k, o = {}) {
+  const al = o.alpha == null ? 1 : o.alpha;
+  if (al <= 0) return;
+  ctx.save(); ctx.globalAlpha *= al;
+  card(ctx, x, y, w, h, { title: '放大看细胞板（示意）' });
+  const top = y + 80, bot = y + h - 30, cy = (top + bot) / 2, wl = x + 34, wr = x + w - 34;
+  // 原有细胞壁（左右两侧，竖直）
+  [wl, wr].forEach(xx => rect(ctx, xx - 10, top, 20, bot - top, { fill: C.brownL, color: C.brown, w: 3 }));
+  const inL = wl + 10, inR = wr - 10, span = inR - inL;
+  // 赤道板位置（虚线）
+  line(ctx, inL, cy, inR, cy, { color: C.teal, w: 3, dash: [12, 10], alpha: 1 - seg(k, 0.45, 0.6) });
+  // 囊泡
+  const R = rng(115), N = 11, kg = seg(k, 0, 0.45, easeOut), kf = seg(k, 0.45, 0.7), ke = seg(k, 0.7, 1);
+  const cL = inL + span * 0.22, cR = inR - span * 0.22;
+  for (let i = 0; i < N; i++) {
+    const tx = cL + (cR - cL) * (i + 0.5) / N, s = i % 2 ? -1 : 1;
+    const sx = tx + (R() - 0.5) * 90, sy = cy + s * (60 + R() * (bot - top) * 0.32);
+    const px = lerp(sx, tx, kg), py = lerp(sy, cy, kg);
+    if (kf < 1) orgVesicle(ctx, px, py, lerp(14, 16, kg), { color: C.gold, alpha: 1 - kf });
+  }
+  // 融合 → 细胞板（棕色粗线），再向两侧扩展
+  if (kf > 0) {
+    const x0 = lerp(cL, inL, ke), x1 = lerp(cR, inR, ke);
+    rect(ctx, x0, cy - 9, x1 - x0, 18, { fill: C.brownL, color: C.brown, w: 3, r: 6, alpha: kf });
+    if (ke > 0) { arrow(ctx, x0 + 40, cy + 46, x0 - 4, cy + 46, { color: C.brown, w: 4, alpha: Math.min(1, ke * 3) * (1 - seg(k, 0.97, 1)) }); arrow(ctx, x1 - 40, cy + 46, x1 + 4, cy + 46, { color: C.brown, w: 4, alpha: Math.min(1, ke * 3) * (1 - seg(k, 0.97, 1)) }); }
+  }
+  // 标注
+  if (k < 0.45) label(ctx, '小囊泡', x + w / 2, top + 30, { size: 28, color: C.brown, bold: true });
+  else label(ctx, ke >= 1 ? '新的细胞壁' : '细胞板', x + w / 2, cy - 50, { size: 30, color: C.brown, bold: true });
+  txt(ctx, '原有细胞壁', wl + 18, bot + 0, { size: 24, color: C.sub, align: 'left', base: 'bottom' });
+  ctx.restore();
+}
+/** 赤道板（假想位置）：青色虚线 */
+function s115Plate(ctx, x, y, half, o = {}) {
+  const al = o.alpha == null ? 1 : o.alpha;
+  if (al <= 0) return;
+  line(ctx, x - half, y, x + half, y, { color: C.teal, w: 4, dash: [14, 10], alpha: al });
+}
+/** 判断用的三个细胞：甲 动物（后期），乙 高等植物（末期），丙 低等植物（中期） */
+const S115_JUDGE = [
+  { x: 360, p: 3.6, plant: false, lower: false, name: '甲', ans: '动物细胞', why: '无细胞壁；中心粒发出星射线', col: C.orange },
+  { x: 960, p: 4.85, plant: true, lower: false, name: '乙', ans: '高等植物细胞', why: '有细胞壁；无中心体；细胞板', col: C.green },
+  { x: 1560, p: 2.5, plant: true, lower: true, name: '丙', ans: '低等植物细胞', why: '有细胞壁；有中心体', col: C.teal },
+];
+/** 右侧步骤清单：items [[t0, 文字, 颜色]]，当前项加粗 */
+function s115Steps(ctx, x, y, items, t, o = {}) {
+  const dy = o.dy || 86;
+  items.forEach(([t0, s, col], i) => {
+    const a = seg(t, t0, t0 + 0.7);
+    if (a <= 0) return;
+    const now = i === items.length - 1 ? true : t < items[i + 1][0];
+    circle(ctx, x + 22, y + i * dy, 22, { fill: now ? col : '#FFFFFF', color: col, w: 3, alpha: a });
+    txt(ctx, String(i + 1), x + 22, y + i * dy, { size: 26, bold: true, color: now ? '#FFFFFF' : col, alpha: a });
+    txt(ctx, s, x + 62, y + i * dy, { size: 32, bold: now, color: C.ink, align: 'left', alpha: a });
+  });
+}
+
+const EPISODE = {
+  id: 'SWG115', title: '动植物细胞有丝分裂的区别', subtitle: '纺锤体、细胞质分裂与无丝分裂',
+  subject: '生物学', stage: '高中', grade: '高一·必修1', outline: 'SWG-6.2',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）必修 1 概念 2.3「细胞会经历生长、增殖、分化、衰老和死亡等生命进程」2.3.1：描述细胞通过不同的方式进行分裂，其中有丝分裂保证了遗传信息在亲代和子代细胞中的一致性',
+  music: { seed: 115 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 20,
+      caps: [
+        [0.6, 4.6, '有丝分裂把染色体平均分给两个子细胞'],
+        [4.8, 9.0, '动物细胞和植物细胞，分法完全一样吗？'],
+        [9.2, 14.0, '植物细胞{没有中心体}，纺锤体从哪来？'],
+        [14.2, 19.4, '植物细胞外有{细胞壁}，又怎样一分为二？'],
+      ],
+      ev: [[1.0, 'pop'], [5.0, 'tick'], [9.4, 'pop'], [14.4, 'pop']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const a = seg(t, 0.4, 1.2);
+        const p = s115K(t, [[0.6, 2.3], [4.6, 2.5]]);
+        mitosisCellP(ctx, S115_LX, S115_Y, S115_R, p, { alpha: a });
+        const gP = mitosisCellP(ctx, S115_RX, S115_Y, S115_R, p, { plant: true, alpha: seg(t, 4.8, 5.6) });
+        txt(ctx, '动物细胞', S115_LX, 780, { size: 34, bold: true, alpha: a });
+        txt(ctx, '高等植物细胞', S115_RX, 780, { size: 34, bold: true, color: C.green, alpha: seg(t, 4.8, 5.6) });
+        if (t > 4.8) txt(ctx, '？', 940, S115_Y, { size: 80, bold: true, color: C.blue, alpha: seg(t, 5.2, 6.0) * (1 - seg(t, 9.0, 9.4)) });
+        if (t > 9.2 && t < 14.2) {
+          const b = vis(t, 9.4, 14.2);
+          [gP.poles[0], gP.poles[1]].forEach(P => circle(ctx, P[0], P[1], 34, { color: C.red, w: 4, dash: [8, 6], alpha: b }));
+          label(ctx, '没有中心粒，两极靠什么？', S115_RX, 200, { size: 30, bold: true, color: C.red, alpha: b });
+        }
+        if (t > 14.2) {
+          const b = seg(t, 14.4, 15.2);
+          hlBox(ctx, S115_RX - gP.hw - 12, S115_Y - gP.hh - 12, gP.hw * 2 + 24, gP.hh * 2 + 24, { color: C.brown, alpha: b });
+          label(ctx, '细胞壁：不能向内凹陷？', S115_RX, 200, { size: 30, bold: true, color: C.brown, alpha: b });
+        }
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '相同之处', dur: 20,
+      caps: [
+        [0.6, 5.0, '先看相同之处：染色体的行为一样'],
+        [5.2, 10.0, '间期复制，前期出现染色体，中期排在赤道板'],
+        [10.2, 14.8, '后期着丝粒分裂，末期平均分到两极'],
+        [15.0, 19.4, '不同在两处：{纺锤体的形成}和{细胞质的分裂}'],
+      ],
+      ev: [[1.0, 'pop'], [5.4, 'swish', .5], [10.4, 'swish', .5], [15.2, 'ding', .6]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const p = s115K(t, [[0.6, 0.2], [5.2, 0.4], [7.2, 1.2], [10.0, 2.5], [12.4, 3.6], [14.8, 4.4]]);
+        mitosisCellP(ctx, S115_LX, S115_Y, S115_R, p);
+        mitosisCellP(ctx, S115_RX, S115_Y, S115_R, p, { plant: true });
+        txt(ctx, '动物细胞', S115_LX, 780, { size: 34, bold: true });
+        txt(ctx, '高等植物细胞', S115_RX, 780, { size: 34, bold: true, color: C.green });
+        tag(ctx, mitoStage(p), 940, 150, { color: C.blue, size: 34 });
+        if (t > 0.6 && t < 15.0) txt(ctx, '= 染色体行为 =', 940, S115_Y, { size: 30, bold: true, color: C.purple, alpha: vis(t, 1.0, 15.0) });
+        if (t > 15.0) {
+          const a = seg(t, 15.4, 16.2), b = seg(t, 16.6, 17.4);
+          tag(ctx, '① 纺锤体的形成（前期）', 560, 860, { color: C.orange, size: 32, alpha: a });
+          tag(ctx, '② 细胞质的分裂（末期）', 1320, 860, { color: C.brown, size: 32, alpha: b });
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '不同一：纺锤体', dur: 42,
+      caps: [
+        [0.6, 5.2, '动物细胞有{中心体}：一对中心粒和周围物质'],
+        [5.4, 9.8, '间期，中心粒倍增，成为{两组}'],
+        [10.0, 14.6, '前期，两组中心粒分别移向细胞两极'],
+        [14.8, 20.0, '周围发出放射状的{星射线}，形成纺锤体'],
+        [20.2, 24.6, '高等植物细胞{没有中心体}'],
+        [24.8, 30.0, '前期，从细胞的{两极}直接发出{纺锤丝}'],
+        [30.2, 35.0, '纺锤丝形成纺锤体，同样牵引染色体'],
+        [35.2, 41.4, '纺锤体来源不同，作用相同：牵引染色体移动'],
+      ],
+      ev: [[1.0, 'pop'], [5.6, 'pop'], [10.2, 'swish', .5], [15.0, 'ding', .6], [20.4, 'pop'], [25.0, 'swish', .5], [35.4, 'chime', .6]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        // 动物细胞（左）
+        const pA = s115K(t, [[5.4, 0.55], [9.8, 0.97], [10.0, 1.0], [14.6, 1.44], [20.0, 1.62]]);
+        const gA = mitosisCellP(ctx, S115_LX, S115_Y, S115_R, pA, { alpha: seg(t, 0.3, 1.0) });
+        txt(ctx, '动物细胞', S115_LX, 780, { size: 34, bold: true });
+        if (t > 0.6 && t < 10.0) leaderLabel(ctx, pA > 0.9 ? '两组中心粒' : '中心体', gA.cents[0][0] + 12, gA.cents[0][1] - 4, 760, 160, { size: 30, bold: true, alpha: vis(t, 1.0, 10.0) });
+        if (t > 10.0 && t < 20.2) {
+          const a = vis(t, 10.4, 20.2);
+          arrow(ctx, S115_LX + 110, S115_Y - 60, S115_LX + 20, gA.cents[0][1] + 40, { color: C.orange, w: 4, alpha: a * (1 - seg(t, 14.4, 14.8)) });
+          leaderLabel(ctx, '中心粒（移到一极）', gA.cents[0][0] + 14, gA.cents[0][1], 760, 160, { size: 30, alpha: a });
+        }
+        if (t > 14.8) {
+          const a = seg(t, 15.4, 16.2);
+          const c = gA.cents[1];
+          leaderLabel(ctx, '星射线', c[0] - S115_R * 0.11, c[1] + S115_R * 0.06, 150, 760, { size: 30, bold: true, color: C.orange, alpha: a });
+          if (t > 17.0) leaderLabel(ctx, '纺锤体', S115_LX + S115_R * 0.3, S115_Y - S115_R * 0.38, 760, 300, { size: 30, bold: true, alpha: seg(t, 17.2, 18.0) });
+        }
+        // 右侧：中心体放大（0.6–10），步骤清单（10–20）
+        const zA = vis(t, 0.6, 20.0, 0.5);
+        if (zA > 0 && t < 20.2) {
+          ctx.save(); ctx.globalAlpha *= zA;
+          card(ctx, 1040, 120, 800, 720, { title: t < 10 ? '放大看中心体（示意）' : '动物细胞：纺锤体怎样形成' });
+          if (t < 10) {
+            const k2 = seg(t, 5.6, 7.2);
+            orgCentrosome(ctx, lerp(1400, 1330, k2), 420, 120, { labels: k2 < 0.05 });
+            if (k2 > 0) {
+              orgCentrosome(ctx, 1560, lerp(420, 640, k2), 120, { alpha: k2 });
+              txt(ctx, '倍增 → 两组', 1440, 790, { size: 32, bold: true, color: C.red, alpha: seg(t, 7.0, 7.8) });
+            }
+          } else {
+            s115Steps(ctx, 1090, 260, [[10.2, '间期：中心粒倍增成两组', C.red], [10.6, '前期：两组移向细胞两极', C.orange], [14.8, '发出星射线', C.orange], [17.0, '星射线形成纺锤体', C.blue]], t, { dy: 120 });
+          }
+          ctx.restore();
+        }
+        // 高等植物细胞（右，20.2 起）
+        if (t > 20.0) {
+          const a = seg(t, 20.2, 21.0);
+          const pP = s115K(t, [[20.2, 0.9], [24.8, 1.0], [30.0, 1.56], [35.0, 1.9]]);
+          const gP = mitosisCellP(ctx, S115_RX, S115_Y, S115_R, pP, { plant: true, alpha: a });
+          txt(ctx, '高等植物细胞', S115_RX, 780, { size: 34, bold: true, color: C.green, alpha: a });
+          if (t < 24.8) label(ctx, '没有中心体', S115_RX, 170, { size: 32, bold: true, color: C.green, border: C.green, alpha: seg(t, 20.8, 21.6) });
+          if (t > 24.8 && t < 35.2) {
+            const b = vis(t, 26.4, 35.2);
+            [gP.poles[0], gP.poles[1]].forEach(P => circle(ctx, P[0], P[1], 26, { color: C.green, w: 4, dash: [8, 6], alpha: b }));
+            leaderLabel(ctx, '细胞两极', gP.poles[0][0] + 26, gP.poles[0][1] - 8, 1700, 170, { size: 30, bold: true, color: C.green, alpha: b });
+            leaderLabel(ctx, '纺锤丝', S115_RX + S115_R * 0.33, S115_Y + S115_R * 0.36, 1700, 760, { size: 30, bold: true, alpha: seg(t, 28.0, 28.8) });
+          }
+          if (t > 35.2) {
+            const b = seg(t, 35.4, 36.2);
+            label(ctx, '中心粒发出星射线', S115_LX, 170, { size: 30, bold: true, color: C.orange, border: C.orange, alpha: b });
+            label(ctx, '两极发出纺锤丝', S115_RX, 170, { size: 30, bold: true, color: C.green, border: C.green, alpha: b });
+            const c = seg(t, 37.0, 37.8);
+            label(ctx, '来源不同', 940, 380, { size: 32, bold: true, color: C.ink, alpha: c });
+            label(ctx, '作用相同', 940, 560, { size: 32, bold: true, color: C.purple, border: C.purple, alpha: seg(t, 38.4, 39.2) });
+          }
+        }
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '不同二：细胞质分裂', dur: 44,
+      caps: [
+        [0.6, 5.0, '到了末期，核膜、核仁重新出现'],
+        [5.2, 10.4, '动物细胞：细胞膜从中部{向内凹陷}'],
+        [10.6, 15.4, '最后把细胞{缢裂}成两部分，各含一个核'],
+        [15.6, 20.4, '植物细胞有细胞壁，不能这样缢裂'],
+        [20.6, 25.8, '末期，在{赤道板}的位置出现{细胞板}'],
+        [26.0, 31.0, '放大看：许多小囊泡在这里汇集、融合'],
+        [31.2, 36.2, '细胞板由中央{向四周扩展}，形成新的细胞壁'],
+        [36.4, 43.4, '一个细胞分成两个子细胞，各有一个核'],
+      ],
+      ev: [[1.0, 'pop'], [5.4, 'whoosh', .5], [10.8, 'success', .6], [15.8, 'thud', .4], [20.8, 'tick'], [26.2, 'bubble', .6], [31.4, 'swish', .5], [36.6, 'success', .6]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const pA = s115K(t, [[0.6, 4.0], [5.0, 4.6], [15.4, 5.0]]);
+        const gA = mitosisCellP(ctx, S115_LX, S115_Y, S115_R, pA);
+        txt(ctx, '动物细胞', S115_LX, 800, { size: 34, bold: true });
+        const pP = s115K(t, [[0.6, 4.0], [5.0, 4.5], [20.6, 4.55], [25.8, 4.79], [31.0, 4.8], [36.2, 5.0]]);
+        const plA = t < 15.6 ? 0.35 + 0.65 * (1 - seg(t, 4.6, 5.4)) : 1;
+        const gP = mitosisCellP(ctx, S115_RX, S115_Y, S115_R, pP, { plant: true, alpha: Math.max(plA, seg(t, 15.6, 16.4)) });
+        txt(ctx, '高等植物细胞', S115_RX, 800, { size: 34, bold: true, color: C.green });
+        if (t > 0.6 && t < 5.2) {
+          const a = vis(t, 1.6, 5.2);
+          leaderLabel(ctx, '新的核膜', gA.daughters[0][0] + gA.newR * 0.87, gA.daughters[0][1] - gA.newR * 0.5, 760, 220, { size: 30, alpha: a });
+        }
+        // 动物：凹陷箭头 → 缢裂
+        if (t > 5.2 && t < 15.6) {
+          const a = vis(t, 5.6, 15.6), w = gA.hw;
+          const kin = seg(t, 5.6, 14.0);
+          arrow(ctx, S115_LX - w - 70, S115_Y, S115_LX - lerp(w, 40, kin) - 6, S115_Y, { color: C.red, w: 5, alpha: a });
+          arrow(ctx, S115_LX + w + 70, S115_Y, S115_LX + lerp(w, 40, kin) + 6, S115_Y, { color: C.red, w: 5, alpha: a });
+          if (t < 10.6) label(ctx, '细胞膜向内凹陷', S115_LX, 180, { size: 30, bold: true, color: C.red, border: C.red, alpha: a });
+          else label(ctx, '缢裂成两个子细胞', S115_LX, 180, { size: 30, bold: true, color: C.red, border: C.red, alpha: a });
+        }
+        if (t > 15.6) label(ctx, '缢裂', S115_LX, 180, { size: 30, bold: true, color: C.red, border: C.red, alpha: seg(t, 15.6, 16.4) * 0.999 });
+        // 植物：细胞壁不能凹陷
+        if (t > 15.6 && t < 20.6) {
+          const a = vis(t, 15.8, 20.6);
+          const ww = gP.hw;
+          arrow(ctx, S115_RX - ww - 80, S115_Y, S115_RX - ww - 14, S115_Y, { color: C.sub, w: 5, alpha: a });
+          crossMark(ctx, S115_RX - ww - 50, S115_Y - 50, 36, { alpha: a });
+          leaderLabel(ctx, '细胞壁', S115_RX + ww - 4, S115_Y - gP.hh * 0.7, 1700, 200, { size: 30, bold: true, color: C.brown, alpha: a });
+        }
+        if (t > 20.6) {
+          const a = seg(t, 21.2, 22.0);
+          const lab = pP >= 4.99 ? '新的细胞壁' : '细胞板';
+          leaderLabel(ctx, lab, S115_RX + gP.hw * 0.55, S115_Y, 1700, 300, { size: 32, bold: true, color: C.brown, alpha: a });
+          if (t < 26.0) s115Plate(ctx, S115_RX, S115_Y, gP.hw - 12, { label: false, alpha: vis(t, 20.8, 23.0) });
+        }
+        // 中间：细胞板放大
+        if (t > 25.8 && t < 36.4) {
+          const zk = s115K(t, [[26.4, 0], [31.0, 0.7], [36.0, 1.0]]);
+          s115PlateZoom(ctx, 745, 200, 400, 560, zk, { alpha: vis(t, 26.0, 36.4) });
+        }
+        if (t > 36.4) {
+          const a = seg(t, 36.6, 37.4);
+          gA.daughters.forEach(d => label(ctx, '子细胞', d[0] + S115_R * 0.62, d[1], { size: 28, bold: true, align: 'left', color: C.purple, alpha: a }));
+          tag(ctx, '各含一个细胞核', 940, 470, { color: C.purple, size: 30, alpha: seg(t, 38.0, 38.8) });
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '对比表', dur: 24,
+      caps: [
+        [0.6, 4.8, '把两处不同整理成一张表'],
+        [5.0, 10.0, '前期：纺锤体的{形成方式}不同'],
+        [10.2, 15.2, '末期：{细胞质}的分裂方式不同'],
+        [15.4, 23.4, '染色体的变化完全相同，遗传物质都能平均分配'],
+      ],
+      ev: [[1.0, 'pop'], [5.2, 'tick'], [10.4, 'tick'], [15.6, 'chime', .6]],
+      draw(ctx, u, t) {
+        const rows = [
+          ['', '动物细胞', '高等植物细胞'],
+          ['前期：纺锤体', '中心粒发出星射线', '细胞两极发出纺锤丝'],
+          ['末期：细胞质分裂', '细胞膜向内凹陷缢裂', '细胞板扩展成细胞壁'],
+          ['染色体的行为', '相同', '相同'],
+        ];
+        const k = t < 5.0 ? 0.25 * seg(t, 0.6, 1.4) : t < 10.2 ? 0.25 + 0.25 * seg(t, 5.0, 5.8) : t < 15.4 ? 0.5 + 0.25 * seg(t, 10.2, 11.0) : 0.75 + 0.25 * seg(t, 15.4, 16.2);
+        table(ctx, 230, 170, rows, { colW: [400, 530, 530], rowH: 120, size: 36, k, hlRow: t > 5 && t < 10.2 ? 1 : t > 10.2 && t < 15.4 ? 2 : t > 15.4 ? 3 : null });
+        // 每行左侧的小图标
+        if (t > 5.0) { const a = seg(t, 5.0, 5.8); mitosisCellP(ctx, 140, 350, 46, 1.6, { alpha: a, chromo: false }); }
+        if (t > 10.2) { const a = seg(t, 10.2, 11.0); mitosisCellP(ctx, 140, 470, 40, 4.9, { plant: true, alpha: a, chromo: false }); }
+        if (t > 15.4) {
+          const a = seg(t, 16.4, 17.2);
+          tag(ctx, '有丝分裂的意义不变：亲子代细胞遗传信息一致', 960, 780, { color: C.purple, size: 32, alpha: a });
+        }
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '判断一下', dur: 34,
+      caps: [
+        [0.6, 4.8, '下面三个分裂中的细胞，各是哪类细胞？'],
+        [5.0, 10.2, '甲：无细胞壁，中心粒发出星射线：{动物细胞}'],
+        [10.4, 15.6, '乙：有细胞壁，出现细胞板：{高等植物细胞}'],
+        [15.8, 21.4, '丙：有细胞壁，又有中心体，是哪类？'],
+        [21.6, 27.0, '{低等植物细胞}：也有中心体'],
+        [27.2, 33.4, '判断时：先看有无细胞壁，再看有无中心体'],
+      ],
+      ev: [[1.0, 'pop'], [5.2, 'ding', .5], [10.6, 'ding', .5], [16.0, 'tick'], [21.8, 'ding', .6], [27.4, 'chime', .6]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const cA = 1 - seg(t, 26.8, 27.6);
+        if (cA > 0) {
+          ctx.save(); ctx.globalAlpha *= cA;
+          S115_JUDGE.forEach((J, i) => {
+            const a = seg(t, 0.6 + i * 0.5, 1.2 + i * 0.5);
+            const g = mitosisCellP(ctx, J.x, 440, 140, J.p, { plant: J.plant, alpha: a });
+            if (J.lower) s115LowerCent(ctx, g, J.p, 140, a);
+            txt(ctx, J.name, J.x, 220, { size: 44, bold: true, alpha: a });
+            const t0 = [5.0, 10.4, 21.6][i];
+            if (t > t0) {
+              const b = seg(t, t0, t0 + 0.8);
+              tag(ctx, J.ans, J.x, 660, { color: J.col, size: 34, alpha: b });
+              txt(ctx, J.why, J.x, 730, { size: 28, color: C.ink, alpha: seg(t, t0 + 0.8, t0 + 1.6) });
+            } else if (t > 1.6) txt(ctx, '？', J.x, 660, { size: 48, bold: true, color: C.sub, alpha: seg(t, 1.6, 2.4) });
+          });
+          if (t > 15.8 && t < 21.6) {
+            const g = S115_JUDGE[2];
+            const b = vis(t, 16.0, 21.6);
+            hlBox(ctx, g.x - 150, 440 - 168, 300, 336, { color: C.brown, alpha: b });
+            circle(ctx, g.x, 440 - 147 * 0.8, 30, { color: C.red, w: 4, dash: [8, 6], alpha: b });
+            circle(ctx, g.x, 440 + 147 * 0.8, 30, { color: C.red, w: 4, dash: [8, 6], alpha: b });
+          }
+          ctx.restore();
+        }
+        if (t > 27.2) {
+          const a = seg(t, 27.4, 28.2);
+          ctx.save(); ctx.globalAlpha *= a;
+          // 判断流程
+          const Q1 = [560, 300], Q2 = [1160, 520];
+          label(ctx, '有细胞壁吗？', Q1[0], Q1[1], { size: 34, bold: true, border: C.brown, color: C.brown });
+          arrow(ctx, Q1[0] - 10, Q1[1] + 40, 380, 500, { color: C.ink, w: 4 });
+          txt(ctx, '没有', 420, 420, { size: 30, color: C.sub, align: 'right' });
+          tag(ctx, '动物细胞', 340, 560, { color: C.orange, size: 34 });
+          arrow(ctx, Q1[0] + 130, Q1[1] + 20, Q2[0] - 120, Q2[1] - 40, { color: C.ink, w: 4, alpha: seg(t, 28.4, 29.0) });
+          txt(ctx, '有', 900, 380, { size: 30, color: C.sub, alpha: seg(t, 28.4, 29.0) });
+          label(ctx, '有中心体吗？', Q2[0], Q2[1], { size: 34, bold: true, border: C.red, color: C.red, alpha: seg(t, 28.8, 29.6) });
+          const b = seg(t, 30.0, 30.8);
+          arrow(ctx, Q2[0] - 60, Q2[1] + 40, 960, 700, { color: C.ink, w: 4, alpha: b });
+          arrow(ctx, Q2[0] + 60, Q2[1] + 40, 1380, 700, { color: C.ink, w: 4, alpha: b });
+          txt(ctx, '没有', 1030, 640, { size: 30, color: C.sub, align: 'right', alpha: b });
+          txt(ctx, '有', 1320, 640, { size: 30, color: C.sub, align: 'left', alpha: b });
+          tag(ctx, '高等植物细胞', 920, 760, { color: C.green, size: 34, alpha: b });
+          tag(ctx, '低等植物细胞', 1420, 760, { color: C.teal, size: 34, alpha: b });
+          ctx.restore();
+        }
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '无丝分裂', dur: 46,
+      caps: [
+        [0.6, 5.0, '真核细胞的分裂方式，不止有丝分裂一种'],
+        [5.2, 9.8, '蛙的{红细胞}：椭圆形，有细胞核'],
+        [10.0, 14.4, '无丝分裂时，细胞核先{延长}'],
+        [14.6, 19.4, '核的中部向内凹进，{缢裂}成两个细胞核'],
+        [19.6, 24.8, '接着，整个细胞从中部缢裂成两部分'],
+        [25.0, 29.4, '形成两个子细胞'],
+        [29.6, 35.4, '过程中没有出现{纺锤丝}和{染色体}的变化'],
+        [35.6, 40.4, '所以叫做{无丝分裂}'],
+        [40.6, 45.4, '整个过程中，核膜和核仁都不消失'],
+      ],
+      ev: [[1.0, 'pop'], [5.4, 'pop'], [10.2, 'swish', .5], [14.8, 'click'], [19.8, 'whoosh', .5], [25.2, 'success', .6], [29.8, 'tick'], [35.8, 'chime', .6], [40.8, 'ding', .5]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        if (t < 5.2) {
+          const a = vis(t, 0.4, 5.2);
+          txt(ctx, '真核细胞的分裂方式', 960, 300, { size: 44, bold: true, alpha: a });
+          [['有丝分裂', C.blue, 520], ['无丝分裂', C.red, 960], ['减数分裂', C.purple, 1400]].forEach(([s, col, x], i) => tag(ctx, s, x, 470, { color: col, size: 40, alpha: a * seg(t, 1.0 + i * 0.6, 1.6 + i * 0.6) }));
+          txt(ctx, '（必修 2 学习）', 1400, 550, { size: 28, color: C.sub, alpha: a * seg(t, 2.8, 3.4) });
+          txt(ctx, '本节', 960, 550, { size: 28, color: C.red, bold: true, alpha: a * seg(t, 3.0, 3.6) });
+          return;
+        }
+        const k = s115K(t, [[10.0, 0], [14.4, 0.3], [14.6, 0.3], [19.4, 0.55], [19.6, 0.55], [24.8, 0.92], [25.0, 0.92], [29.4, 1]]);
+        const X0 = 560, Y0 = 470, R0 = 300;
+        const g = amitoFrogRBC(ctx, X0, Y0, R0, k, { alpha: seg(t, 5.2, 6.0) });
+        txt(ctx, '蛙的红细胞（示意）', X0, 760, { size: 32, bold: true, alpha: seg(t, 5.2, 6.0) });
+        if (t > 5.4 && t < 10.0) {
+          const a = vis(t, 6.0, 10.0);
+          leaderLabel(ctx, '细胞核', g.nuclei[0][0] + g.nuclei[0][2] * 0.6, g.nuclei[0][1] - g.nuclei[0][3] * 0.6, 900, 200, { size: 30, bold: true, color: C.purple, alpha: a });
+          leaderLabel(ctx, '细胞膜', X0 - R0 * 0.7, Y0 + R0 * 0.62 * 0.71, 200, 760 - 80, { size: 30, alpha: a });
+          amphFrogDev(ctx, 1480, 420, 300, { k: 1, alpha: a });
+          txt(ctx, '蛙（示意）', 1480, 640, { size: 30, color: C.sub, alpha: a });
+        }
+        if (t > 14.6 && t < 19.6) leaderLabel(ctx, '核的中部向内凹进', g.nucNeck[0], g.nucNeck[1], 760, 200, { size: 30, bold: true, color: C.purple, alpha: vis(t, 15.0, 19.6) });
+        if (t > 19.6 && t < 25.0) {
+          const a = vis(t, 20.0, 25.0);
+          arrow(ctx, X0, Y0 - R0 * 0.62 - 90, X0, g.neck[1] - 10, { color: C.red, w: 5, alpha: a });
+          arrow(ctx, X0, Y0 + R0 * 0.62 + 90, X0, Y0 + (Y0 - g.neck[1]) + 10, { color: C.red, w: 5, alpha: a });
+          txt(ctx, '细胞从中部缢裂', X0 + 30, Y0 - R0 * 0.62 - 70, { size: 30, bold: true, color: C.red, align: 'left', alpha: a });
+        }
+        // 右侧：步骤
+        if (t > 10.0) {
+          const a = seg(t, 10.0, 10.8);
+          ctx.save(); ctx.globalAlpha *= a;
+          card(ctx, 1080, 130, 760, 740, { title: '无丝分裂的过程' });
+          s115Steps(ctx, 1120, 250, [[10.0, '细胞核延长', C.purple], [14.6, '核缢裂成两个细胞核', C.purple], [19.6, '整个细胞从中部缢裂', C.red], [25.0, '形成两个子细胞', C.red]], t);
+          if (t > 29.6) {
+            const b = seg(t, 29.8, 30.6), c = seg(t, 31.2, 32.0);
+            line(ctx, 1110, 580, 1810, 580, { color: C.grid, w: 2, alpha: b });
+            txt(ctx, '纺锤丝', 1190, 640, { size: 32, bold: true, align: 'left', alpha: b }); crossMark(ctx, 1150, 640, 34, { alpha: b });
+            txt(ctx, '染色体的变化', 1500, 640, { size: 32, bold: true, align: 'left', alpha: c }); crossMark(ctx, 1460, 640, 34, { alpha: c });
+          }
+          if (t > 40.6) {
+            const b = seg(t, 40.8, 41.6);
+            txt(ctx, '核膜、核仁不消失', 1190, 730, { size: 32, bold: true, align: 'left', alpha: b }); checkMark(ctx, 1150, 730, 34, { alpha: b });
+          }
+          if (t > 35.6) label(ctx, '无丝分裂', 1460, 810, { size: 36, bold: true, color: C.red, border: C.red, alpha: seg(t, 35.8, 36.6) });
+          ctx.restore();
+        }
+        if (t > 40.6) {
+          const a = seg(t, 41.0, 41.8);
+          g.nuclei.forEach((n, i) => leaderLabel(ctx, '核膜', n[0] + (i ? 1 : -1) * n[2] * 0.7, n[1] - n[3] * 0.7, n[0] + (i ? 120 : -120), 230, { size: 28, alpha: a }));
+        }
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 32,
+      caps: [
+        [0.6, 5.0, '错误一：有中心体的，一定是动物细胞？'],
+        [5.2, 10.0, '不对！低等植物细胞也有中心体'],
+        [10.2, 14.8, '错误二：人的成熟红细胞进行无丝分裂？'],
+        [15.0, 20.6, '不对！人的成熟红细胞没有细胞核，不再分裂'],
+        [20.8, 25.2, '错误三：无丝分裂不复制遗传物质？'],
+        [25.4, 31.4, '不对！分裂前遗传物质也要复制'],
+      ],
+      ev: [[0.8, 'pop'], [5.4, 'thud', .5], [10.4, 'pop'], [15.2, 'thud', .5], [21.0, 'pop'], [25.6, 'thud', .5]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        if (t < 10.1) {
+          const al = vis(t, 0, 10.1);
+          ctx.save(); ctx.globalAlpha *= al;
+          tag(ctx, '错误一', 160, 140, { color: C.red, size: 32 });
+          txt(ctx, '有中心体 ⇒ 动物细胞？', 560, 300, { size: 44, bold: true, color: C.sub });
+          const g = mitosisCellP(ctx, 1360, 470, 200, 2.5, { plant: true });
+          s115LowerCent(ctx, g, 2.5, 200, seg(t, 5.2, 6.0));
+          if (t > 5.2) {
+            const a = seg(t, 5.2, 5.8);
+            line(ctx, 330, 300, lerp(330, 790, a), 300, { color: C.red, w: 7 });
+            txt(ctx, '低等植物细胞：', 560, 440, { size: 38, bold: true, color: C.teal, alpha: seg(t, 5.8, 6.6) });
+            txt(ctx, '有细胞壁，也有中心体', 560, 510, { size: 36, color: C.ink, alpha: seg(t, 6.4, 7.2) });
+            leaderLabel(ctx, '中心体', g.poles[0][0] + 22, g.poles[0][1] - 6, 1660, 170, { size: 30, bold: true, color: C.red, alpha: seg(t, 6.0, 6.8) });
+            leaderLabel(ctx, '细胞壁', 1360 - g.hw, 470 + 120, 1080, 780, { size: 30, bold: true, color: C.brown, alpha: seg(t, 6.0, 6.8) });
+            txt(ctx, '动物细胞和低等植物细胞都有中心体', 560, 640, { size: 30, color: C.sub, alpha: seg(t, 7.6, 8.4) });
+          }
+          ctx.restore();
+        } else if (t < 20.7) {
+          const al = vis(t, 10.2, 20.7);
+          ctx.save(); ctx.globalAlpha *= al;
+          tag(ctx, '错误二', 160, 140, { color: C.red, size: 32 });
+          amitoFrogRBC(ctx, 520, 450, 200, 0);
+          txt(ctx, '蛙的红细胞', 520, 640, { size: 34, bold: true });
+          txt(ctx, '有细胞核 → 可以无丝分裂', 520, 700, { size: 30, color: C.green, bold: true, alpha: seg(t, 15.4, 16.2) });
+          checkMark(ctx, 520, 780, 44, { alpha: seg(t, 15.4, 16.2) });
+          [[1250, 380], [1440, 470], [1300, 560]].forEach(([x, y]) => mutRbc(ctx, x, y, 80, { k: 0 }));
+          txt(ctx, '人的成熟红细胞', 1340, 700 - 60, { size: 34, bold: true });
+          txt(ctx, '没有细胞核 → 不再分裂', 1340, 700, { size: 30, color: C.red, bold: true, alpha: seg(t, 15.4, 16.2) });
+          crossMark(ctx, 1340, 780, 44, { alpha: seg(t, 15.4, 16.2) });
+          ctx.restore();
+        } else {
+          const al = seg(t, 20.8, 21.4);
+          ctx.save(); ctx.globalAlpha *= al;
+          tag(ctx, '错误三', 160, 140, { color: C.red, size: 32 });
+          txt(ctx, '无丝分裂不复制遗传物质？', 960, 230, { size: 44, bold: true, color: C.sub });
+          if (t > 25.4) { const a = seg(t, 25.4, 26.0); line(ctx, 690, 230, lerp(690, 1230, a), 230, { color: C.red, w: 7 }); }
+          const ks = [0, 0.3, 0.55, 1];
+          ks.forEach((kk, i) => {
+            const x = 300 + i * 440;
+            amitoFrogRBC(ctx, x, 500, 150, kk, { alpha: seg(t, 21.2 + i * 0.4, 21.8 + i * 0.4) });
+            if (i < 3) arrow(ctx, x + 165, 500, x + 270, 500, { color: C.sub, w: 4, alpha: seg(t, 21.4 + i * 0.4, 22.0 + i * 0.4) });
+          });
+          if (t > 25.4) {
+            const a = seg(t, 26.2, 27.0);
+            tag(ctx, '遗传物质复制', 300, 700, { color: C.orange, size: 32, alpha: a });
+            txt(ctx, '再分配到两个子细胞', 1180, 700, { size: 32, bold: true, color: C.ink, alpha: seg(t, 27.4, 28.2) });
+            arrow(ctx, 470, 700, 900, 700, { color: C.orange, w: 4, alpha: seg(t, 27.0, 27.6) });
+          }
+          ctx.restore();
+        }
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 18,
+      caps: [
+        [0.6, 5.6, '动植物细胞有丝分裂：染色体行为相同'],
+        [5.8, 11.0, '不同：纺锤体怎样形成，细胞质怎样分裂'],
+        [11.2, 17.2, '无丝分裂：无纺锤丝和染色体变化，如蛙的红细胞'],
+      ],
+      ev: [[0.8, 'chime'], [6.0, 'pop'], [11.4, 'pop']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const a = seg(t, 0.6, 1.4), b = seg(t, 5.8, 6.6), c = seg(t, 11.2, 12.0);
+        card(ctx, 80, 120, 1140, 760, { title: '有丝分裂：动物 vs 高等植物', titleFill: C.blueL, alpha: a });
+        mitosisCellP(ctx, 330, 360, 130, 1.6, { alpha: a });
+        mitosisCellP(ctx, 330, 690, 130, 4.85, { alpha: a });
+        mitosisCellP(ctx, 960, 360, 120, 1.6, { plant: true, alpha: a });
+        mitosisCellP(ctx, 960, 690, 120, 4.85, { plant: true, alpha: a });
+        txt(ctx, '前期', 645, 360, { size: 32, bold: true, color: C.blue, alpha: a });
+        txt(ctx, '末期', 645, 690, { size: 32, bold: true, color: C.blue, alpha: a });
+        txt(ctx, '星射线', 645, 410, { size: 28, color: C.orange, alpha: b, align: 'right' });
+        txt(ctx, '纺锤丝', 665, 410, { size: 28, color: C.green, alpha: b, align: 'left' });
+        txt(ctx, '缢裂', 645, 740, { size: 28, color: C.red, alpha: b, align: 'right' });
+        txt(ctx, '细胞板', 665, 740, { size: 28, color: C.brown, alpha: b, align: 'left' });
+        card(ctx, 1260, 120, 580, 760, { title: '无丝分裂', titleFill: C.redL, alpha: c });
+        amitoFrogRBC(ctx, 1550, 340, 150, 0.45, { alpha: c });
+        amitoFrogRBC(ctx, 1550, 560, 150, 1, { alpha: c });
+        txt(ctx, '蛙的红细胞（示意）', 1550, 690, { size: 28, color: C.sub, alpha: c });
+        txt(ctx, '无纺锤丝、无染色体变化', 1550, 760, { size: 30, bold: true, color: C.red, alpha: c });
+      },
+    },
+  ],
+  sandbox: {
+    title: '动植物细胞分裂对比沙盒', hint: '「有丝分裂」模式：拖时期滑块，左右对比动物细胞与植物细胞（可切换高等 / 低等植物）；「无丝分裂」模式：拖进度看蛙的红细胞怎样一分为二',
+    controls: [
+      { key: 'mode', label: '模式', type: 'select', options: [['mit', '有丝分裂：动物 vs 植物'], ['ami', '无丝分裂：蛙的红细胞']], value: 'mit' },
+      { key: 'p', label: '时期', min: 0, max: 5, step: 0.01, value: 1.6, fmt: v => v >= 5 ? '末期结束' : mitoStage(v), hidden: P => P.mode !== 'mit' },
+      { key: 'right', label: '右侧细胞', type: 'select', options: [['high', '高等植物细胞'], ['low', '低等植物细胞']], value: 'high', hidden: P => P.mode !== 'mit' },
+      { key: 'k', label: '进度', min: 0, max: 1, step: 0.01, value: 0.4, fmt: v => v < 0.3 ? '核延长' : v < 0.55 ? '核缢裂' : v < 0.92 ? '细胞缢裂' : '两个子细胞', hidden: P => P.mode !== 'ami' },
+      { key: 'lab', label: '结构名称', type: 'toggle', value: true },
+    ],
+    buttons: [
+      { label: '播放 / 暂停', action(P, S) { S.run = !S.run; if (P.mode === 'mit' && S.run && P.p >= 5) P.p = 0; if (P.mode === 'ami' && S.run && P.k >= 1) P.k = 0; return S; } },
+      { label: '下一步', action(P, S) {
+        S.run = false;
+        if (P.mode === 'mit') P.p = P.p >= 5 ? 0 : Math.min(5, Math.floor(P.p + 1e-6) + 1);
+        else { const st = [0.3, 0.55, 0.92, 1]; const nx = st.find(v => v > P.k + 1e-6); P.k = nx == null ? 0 : nx; }
+        return S;
+      } },
+    ],
+    init(P) { return { run: false }; },
+    update(P, S, dt) {
+      if (!S.run) return S;
+      if (P.mode === 'mit') { P.p = Math.min(5, P.p + dt * 0.2); if (P.p >= 5) S.run = false; }
+      else { P.k = Math.min(1, P.k + dt * 0.08); if (P.k >= 1) S.run = false; }
+      return S;
+    },
+    draw(ctx, P, S) {
+      schematic(ctx);
+      if (P.mode === 'ami') {
+        const k = P.k, g = amitoFrogRBC(ctx, 960, 450, 330, k);
+        tag(ctx, g.stage, 960, 140, { color: C.red, size: 34 });
+        txt(ctx, '蛙的红细胞的无丝分裂', 960, 760, { size: 32, bold: true });
+        txt(ctx, '不出现纺锤丝和染色体的变化；核膜、核仁不消失', 960, 830, { size: 30, color: C.sub });
+        if (P.lab) {
+          g.nuclei.forEach((n, i) => leaderLabel(ctx, '细胞核', n[0], n[1] - n[3] * 0.6, i ? 1560 : 360, 220, { size: 28, color: C.purple, bold: true }));
+          if (k >= 0.3 && k < 0.55) leaderLabel(ctx, '核中部凹进', g.nucNeck[0], g.nucNeck[1], 1200, 660, { size: 28 });
+          if (k >= 0.55 && k < 0.92) leaderLabel(ctx, '细胞中部缢裂', g.neck[0], g.neck[1], 1200, 230, { size: 28, color: C.red, bold: true });
+          leaderLabel(ctx, '细胞膜', g.cells[0][0] - g.cells[0][2] * 0.7, g.cells[0][1] + g.cells[0][3] * 0.71, 300, 700, { size: 28 });
+        }
+        return;
+      }
+      const p = P.p, low = P.right === 'low', r = 220;
+      const gA = mitosisCellP(ctx, S115_LX, S115_Y, r, p);
+      const gP = mitosisCellP(ctx, S115_RX, S115_Y, r, p, { plant: true });
+      if (low) s115LowerCent(ctx, gP, p, r);
+      tag(ctx, p >= 5 ? '末期结束：两个子细胞' : mitoStage(p), 940, 130, { color: C.blue, size: 34 });
+      txt(ctx, '动物细胞', S115_LX, 800, { size: 32, bold: true });
+      txt(ctx, low ? '低等植物细胞' : '高等植物细胞', S115_RX, 800, { size: 32, bold: true, color: low ? C.teal : C.green });
+      let cmp = '染色体的行为：两者相同';
+      if (p >= 1 && p < 2) cmp = low ? '纺锤体：都由中心粒发出星射线形成' : '纺锤体：星射线（中心粒） vs 纺锤丝（两极）';
+      if (p >= 4.4) cmp = '细胞质分裂：细胞膜缢裂 vs 细胞板 → 细胞壁';
+      txt(ctx, cmp, 940, 870, { size: 30, bold: true, color: C.purple });
+      if (P.lab) {
+        const L = (s, ax, ay, lx, ly, o = {}) => leaderLabel(ctx, s, ax, ay, lx, ly, { size: 28, ...o });
+        if (p >= 1.35 && p < 4.2) {
+          L('中心粒', gA.cents[0][0] + 12, gA.cents[0][1], 760, 220);
+          L('星射线', gA.cents[1][0] - r * 0.11, gA.cents[1][1] + r * 0.06, 150, 760, { color: C.orange, bold: true });
+          if (low) L('中心粒', gP.poles[0][0] + 14, gP.poles[0][1], 1700, 200, { color: C.red });
+          else L('两极发出纺锤丝', gP.poles[0][0] + 10, gP.poles[0][1] + 20, 1640, 200, { color: C.green, bold: true });
+        }
+        if (p >= 2 && p < 3) { s115Plate(ctx, S115_LX, S115_Y, r * 0.98, { label: false }); s115Plate(ctx, S115_RX, S115_Y, gP.hw - 12, { label: false }); txt(ctx, '赤道板', 940, S115_Y, { size: 28, bold: true, color: C.teal }); }
+        if (p >= 4.7) L('缢裂', S115_LX + r * 0.1, S115_Y, 760, 560, { color: C.red, bold: true });
+        if (p >= 4.65) L(p >= 4.99 ? '新的细胞壁' : '细胞板', S115_RX + gP.hw * 0.5, S115_Y, 1700, 560, { color: C.brown, bold: true });
+        L('细胞壁', S115_RX - gP.hw + 4, S115_Y + gP.hh * 0.7, 1080, 740, { color: C.brown });
+      }
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

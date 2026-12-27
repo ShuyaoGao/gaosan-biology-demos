@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>群落的空间结构与生态位 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG096 群落的空间结构与生态位（高中生物学 · 选择性必修 2《生物与环境》）
+ * 结构：问题引入（走进森林）→ 垂直结构：植物分层与光照 → 动物分层 → 水平结构：镶嵌分布
+ *       → 生态位的概念 → 生态位重叠、竞争与分化 → 常见错误 → 小结
+ * 与 SWG041（物种组成、种间关系）衔接：种间竞争只一句带过；与 SWG042（演替）画风一致，植物复用 sucTree 等。
+ * 数字：
+ *   光照：分层遮光模型（示意）到达各层顶部的光 = exp(−0.6 × 上面各层叶面积指数之和)，
+ *         叶面积指数（编的）乔木层 2.8、灌木层 1.2、草本层 0.8、地被层 0.4。
+ *   生态位：两种鸟（甲、乙）觅食高度的利用曲线为 [0, 20] m 上归一化的正态曲线，重叠 = ∫min(f甲, f乙)（梯形法 800 段）；
+ *         分化前 甲 N(10, 2.6)、乙 N(12, 2.6)；分化后 甲 N(6.5, 2.0)、乙 N(15, 2.0)。参数为编的（示意）。 */
+
+/* ---------- 预计算 ---------- */
+const S96_LAI = [2.8, 1.2, 0.8, 0.4];
+const S96_LT = cspLight(S96_LAI, 0.6);                       // top[0..3]：乔木、灌木、草本、地被
+const S96_PCT = S96_LT.top.map(v => Math.round(v * 100));    // [100, 19, 9, 6]
+const S96_N0 = { A: { mu: 10, sd: 2.6 }, B: { mu: 12, sd: 2.6 } };
+const S96_N1 = { A: { mu: 6.5, sd: 2.0 }, B: { mu: 15, sd: 2.0 } };
+const S96_OV0 = Math.round(cspNicheOverlap(cspNicheDens(10, 2.6), cspNicheDens(12, 2.6)) * 100);
+const S96_OV1 = Math.round(cspNicheOverlap(cspNicheDens(6.5, 2.0), cspNicheDens(15, 2.0)) * 100);
+// 光线：12 条，到达第几层后停下（按比例真数：穿过乔木层的 round(12×19%) 条……）
+const S96_RAYS = (() => {
+  const n = 12, pass = S96_LT.top.slice(1).map(v => Math.round(n * v));   // 穿过乔木、灌木、草本层的条数
+  return Array.from({ length: n }, (_, i) => { let lv = 0; for (let j = 0; j < 3; j++) if (i < pass[j]) lv = j + 1; return lv; });
+})();
+// 水平结构：地形（侧视）
+const S96_TY = x => 650 + 62 * Math.exp(-(((x - 300) / 130) ** 2)) - 95 * Math.exp(-(((x - 900) / 150) ** 2));
+// 水平结构：俯视斑块 [cx, cy, r, 类型, 种子]
+const S96_PATCH = [
+  [1290, 260, 80, 'wet', 1], [1640, 600, 95, 'wet', 2],
+  [1720, 250, 85, 'dry', 3], [1420, 610, 70, 'dry', 4],
+  [1520, 380, 90, 'shade', 5], [1260, 520, 60, 'shade', 6],
+];
+const S96_PTYPE = {
+  wet: ['喜湿的草', 'teal'], dry: ['耐旱植物', 'gold'], shade: ['苔藓', 'green'], grass: ['一般草类', 'green'],
+};
+const S96_BLOB = S96_PATCH.map(([cx, cy, r, , sd]) => { const R = rng(sd * 7 + 1); const P = []; for (let i = 0; i < 16; i++) { const a = i / 16 * 2 * Math.PI, rr = r * (0.8 + 0.35 * R()); P.push([cx + Math.cos(a) * rr * 1.15, cy + Math.sin(a) * rr]); } return P; });
+// 一般草类的小记号：密度左疏右密（同一地段上种群密度也有差别）
+const S96_GRASS = (() => {
+  const R = rng(96), out = [];
+  for (let i = 0; i < 420 && out.length < 120; i++) {
+    const x = 1170 + R() * 660, y = 170 + R() * 510;
+    if (R() > 0.25 + 0.7 * (x - 1170) / 660) continue;
+    if (S96_PATCH.some(([cx, cy, r]) => Math.hypot((x - cx) / 1.15, y - cy) < r * 1.25)) continue;
+    out.push([x, y]);
+  }
+  return out;
+})();
+
+/* ---------- 共用小部件 ---------- */
+function s96Worm(ctx, x, y, L, ph) {
+  const pts = []; for (let i = 0; i <= 12; i++) { const u = i / 12; pts.push([x + u * L, y + Math.sin(u * 6 + ph) * 5]); }
+  poly(ctx, pts, { color: C.pink, w: 7 });
+}
+// 斑块里的符号：wet 竖短线、dry 小点、shade 小圆圈、grass 「v」
+function s96Sym(ctx, type, x, y, s = 1) {
+  const col = C[S96_PTYPE[type][1]];
+  if (type === 'wet') { for (const d of [-6, 0, 6]) line(ctx, x + d * s, y + 8 * s, x + d * s * 1.4, y - 9 * s, { color: col, w: 3 }); }
+  else if (type === 'dry') { dot(ctx, x - 6 * s, y, 4 * s, { fill: col }); dot(ctx, x + 6 * s, y - 4 * s, 4 * s, { fill: col }); dot(ctx, x + 3 * s, y + 6 * s, 4 * s, { fill: col }); }
+  else if (type === 'shade') circle(ctx, x, y, 7 * s, { color: col, w: 3 });
+  else poly(ctx, [[x - 7 * s, y - 6 * s], [x, y + 6 * s], [x + 7 * s, y - 6 * s]], { color: col, w: 3 });
+}
+// 俯视草地镶嵌图
+function s96TopView(ctx, o = {}) {
+  const a = o.alpha == null ? 1 : o.alpha; if (a <= 0) return;
+  ctx.save(); ctx.globalAlpha *= a;
+  rect(ctx, 1150, 150, 700, 550, { fill: '#FFFFFF', color: C.gray, w: 3 });
+  ctx.save(); ctx.beginPath(); ctx.rect(1152, 152, 696, 546); ctx.clip();
+  S96_GRASS.forEach(([x, y]) => s96Sym(ctx, 'grass', x, y, 0.9));
+  S96_PATCH.forEach((p, i) => {
+    const k = o.k == null ? 1 : clamp(o.k * S96_PATCH.length - i); if (k <= 0) return;
+    const type = p[3], col = C[S96_PTYPE[type][1]];
+    ctx.save(); ctx.globalAlpha *= k;
+    poly(ctx, S96_BLOB[i], { close: true, fill: bioLight(col), color: col, w: 4, dash: o.hl && o.hl !== type ? [8, 8] : [] });
+    if (type === 'shade') circle(ctx, p[0], p[1], p[2] * 1.1, { color: C.gray, w: 3, dash: [10, 8] });
+    const R = rng(p[4] * 13);
+    for (let j = 0; j < 9; j++) { const ang = R() * Math.PI * 2, rr = Math.sqrt(R()) * p[2] * 0.65; s96Sym(ctx, type, p[0] + Math.cos(ang) * rr * 1.1, p[1] + Math.sin(ang) * rr); }
+    if (o.hl === type) hlBox(ctx, p[0] - p[2] * 1.35, p[1] - p[2] * 1.2, p[2] * 2.7, p[2] * 2.4, { color: C.orange });
+    ctx.restore();
+  });
+  ctx.restore();
+  // 图例
+  const lg = [['wet', 1180, 745], ['dry', 1530, 745], ['shade', 1180, 800], ['grass', 1530, 800]];
+  lg.forEach(([ty, x, y]) => { s96Sym(ctx, ty, x + 14, y, 1.2); txt(ctx, S96_PTYPE[ty][0] + (ty === 'shade' ? '（树荫下）' : ''), x + 40, y, { size: 28, align: 'left', color: C.ink }); });
+  ctx.restore();
+}
+// 侧视地形 + 植物
+function s96Profile(ctx, t, o = {}) {
+  const x0 = 80, x1 = 1080, gp = [];
+  for (let x = x0; x <= x1; x += 10) gp.push([x, S96_TY(x)]);
+  poly(ctx, gp.concat([[x1, 800], [x0, 800]]), { close: true, fill: C.brownL, color: null });
+  // 积水
+  ctx.save(); ctx.beginPath(); gp.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); ctx.lineTo(x1, 800); ctx.lineTo(x0, 800); ctx.closePath(); ctx.clip();
+  rect(ctx, x0, 692, 600, 120, { fill: C.water, color: null });
+  ctx.restore();
+  // 树荫
+  const sh = [];
+  for (let x = 480; x <= 720; x += 10) sh.push([x, S96_TY(x) - 6]);
+  for (let x = 720; x >= 480; x -= 10) sh.push([x, S96_TY(x) + 14]);
+  poly(ctx, sh, { close: true, fill: C.grayL, color: C.gray, w: 2, dash: [8, 6] });
+  poly(ctx, gp, { color: C.brown, w: 4 });
+  // 植物
+  [140, 200, 260, 330, 390].forEach((x, i) => sucHerb(ctx, x, S96_TY(x) - 2, 120, { type: 'perennial', seed: 30 + i, t }));
+  [510, 560, 650, 700].forEach((x, i) => sucMoss(ctx, x, S96_TY(x), 50, { seed: 40 + i }));
+  sucTree(ctx, 600, S96_TY(600), 380, { seed: 7 });
+  [450, 780].forEach((x, i) => sucHerb(ctx, x, S96_TY(x), 80, { type: 'perennial', seed: 50 + i, t }));
+  [850, 900, 950, 1000].forEach((x, i) => sucHerb(ctx, x, S96_TY(x), 46, { type: 'annual', seed: 60 + i, t }));
+  return gp;
+}
+// 竹子（同一物种，高矮不一）
+function s96Bamboo(ctx, x, y, hs, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  hs.forEach((h, i) => {
+    const bx = x + i * 46;
+    rect(ctx, bx - 7, y - h, 14, h, { fill: C.greenL, color: C.green, w: 3 });
+    for (let yy = y - 34; yy > y - h; yy -= 34) line(ctx, bx - 9, yy, bx + 9, yy, { color: C.green, w: 3 });
+    ctx.beginPath(); ctx.ellipse(bx + 14, y - h + 6, 18, 6, -0.5, 0, Math.PI * 2); ctx.fillStyle = C.greenL; ctx.fill(); ctx.strokeStyle = C.green; ctx.lineWidth = 2.5; ctx.stroke();
+  });
+  ctx.restore();
+}
+// 分化过程的插值
+function s96NicheAt(k) {
+  const e = easeIO(clamp(k));
+  return { A: { mu: lerp(S96_N0.A.mu, S96_N1.A.mu, e), sd: lerp(S96_N0.A.sd, S96_N1.A.sd, e) }, B: { mu: lerp(S96_N0.B.mu, S96_N1.B.mu, e), sd: lerp(S96_N0.B.sd, S96_N1.B.sd, e) } };
+}
+function s96Birds(ctx, Yf, A, B, o = {}) {
+  organism(ctx, 'bird', 300, Yf(A.mu), 64, { dir: 1, alpha: o.alpha });
+  tag(ctx, '甲', 360, Yf(A.mu) - 4, { color: C.blue, size: 26, align: 'left', alpha: o.alpha });
+  organism(ctx, 'bird', 470, Yf(B.mu), 64, { dir: -1, alpha: o.alpha });
+  tag(ctx, '乙', 520, Yf(B.mu) - 4, { color: C.orange, size: 26, align: 'left', alpha: o.alpha });
+}
+function s96CompeteWord(ov) { return ov >= 0.5 ? '激烈' : ov >= 0.25 ? '较强' : ov >= 0.1 ? '较弱' : '很弱'; }
+
+const EPISODE = {
+  id: 'SWG096', title: '群落的空间结构与生态位', subtitle: '垂直结构、水平结构与生态位',
+  subject: '生物学', stage: '高中', grade: '高二·选择性必修2', outline: 'SWG-19.2',
+  std: '《普通高中生物学课程标准（2017 年版 2025 年修订）》选择性必修 2 概念 2.1：描述群落具有垂直结构和水平结构等特征，并可随时间而改变（按通行表述摘要，逐字原文待核）',
+  music: { seed: 96 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '走进森林', dur: 18,
+      caps: [
+        [0.6, 4.6, '走进一片森林，抬头看，再低头看'],
+        [4.8, 8.8, '高处是大树，低处是灌木和草'],
+        [9.0, 13.0, '鸟在树冠里，鼠在落叶间'],
+        [13.2, 17.6, '这种空间上的配置，叫{群落的空间结构}'],
+      ],
+      ev: [[1, 'whoosh', .5], [9.2, 'pop'], [13.4, 'chime']],
+      draw(ctx, u, t) {
+        cspForest(ctx, 80, 760, { t });
+        person(ctx, 1290, 760, { h: 160, color: C.blue, pose: 'think', dir: -1 });
+        if (t > 1.2 && t < 13.2) {
+          const a = vis(t, 1.2, 13.2), up = t < 3 ? seg(t, 1.2, 2.2) : 1 - seg(t, 3, 3.8), dn = seg(t, 3.2, 4.2);
+          arrow(ctx, 1290, 560, 1290, 400, { color: C.orange, w: 5, alpha: a * up });
+          txt(ctx, '抬头', 1340, 470, { size: 30, color: C.orange, bold: true, align: 'left', alpha: a * up });
+          if (dn > 0) { arrow(ctx, 1340, 640, 1340, 740, { color: C.orange, w: 5, alpha: a * dn * (1 - seg(t, 4.6, 5.2)) }); txt(ctx, '低头', 1380, 690, { size: 30, color: C.orange, bold: true, align: 'left', alpha: a * dn * (1 - seg(t, 4.6, 5.2)) }); }
+        }
+        if (t > 4.8) {
+          const rows = [['高处：乔木', 300], ['中间：灌木', 430], ['低处：草本、苔藓', 560]];
+          rows.forEach(([s, y], i) => { const a = seg(t, 5 + i * .6, 5.6 + i * .6) * (1 - seg(t, 12.8, 13.4)); txt(ctx, s, 1420, y, { size: 34, bold: true, color: C.green, align: 'left', alpha: a }); });
+        }
+        if (t > 9) {
+          const a = seg(t, 9, 9.8);
+          organism(ctx, 'bird', 420, 300, 70, { alpha: a });
+          organism(ctx, 'insect', 330, 250, 40, { alpha: a });
+          organism(ctx, 'mouse', 520, 738, 64, { alpha: a, dir: -1 });
+        }
+        if (t > 13.2) {
+          const a = seg(t, 13.2, 14);
+          card(ctx, 1380, 200, 480, 360, { color: C.green, w: 4, alpha: a });
+          txt(ctx, '群落的空间结构', 1620, 270, { size: 42, bold: true, color: C.green, alpha: a });
+          tag(ctx, '垂直结构', 1620, 380, { color: C.green, size: 34, alpha: seg(t, 14.4, 15) });
+          tag(ctx, '水平结构', 1620, 480, { color: C.teal, size: 34, alpha: seg(t, 15.2, 15.8) });
+        }
+        note(ctx, '（示意）');
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '垂直结构：植物分层', dur: 63,
+      caps: [
+        [0.6, 4.8, '在垂直方向上，群落有明显的{分层}现象'],
+        [5.0, 9.0, '最高的一层，是{乔木层}'],
+        [9.2, 12.8, '下面是{灌木层}'],
+        [13.0, 16.6, '再往下是{草本层}'],
+        [16.8, 20.8, '贴着地面的苔藓等，是{地被层}'],
+        [21.0, 25.4, '这就是群落的{垂直结构}'],
+        [25.6, 29.8, '为什么会分层？看看光照'],
+        [30.0, 34.6, '乔木层接受全部阳光'],
+        [34.8, 39.0, `到灌木层，只剩约 ${S96_PCT[1]}%`],
+        [39.2, 43.4, `到草本层约 ${S96_PCT[2]}%，地被层约 ${S96_PCT[3]}%`],
+        [43.6, 48.2, '不同植物适应不同光照，各占一层'],
+        [48.4, 52.6, '决定植物地上分层的，主要是{光照}'],
+        [52.8, 57.4, '还有温度等；地下分层看水分和无机盐'],
+        [57.6, 62.2, '分层提高了群落利用阳光等资源的能力'],
+      ],
+      ev: [[5.2, 'pop'], [9.4, 'pop'], [13.2, 'pop'], [17, 'pop'], [21.2, 'chime'], [30.2, 'tick'], [48.6, 'ding'], [57.8, 'success']],
+      draw(ctx, u, t) {
+        const keys = ['tree', 'shrub', 'herb', 'ground'], t0 = [5, 9.2, 13, 16.8];
+        let hl = null, hlA = 0;
+        keys.forEach((k, i) => { const e = i < 3 ? t0[i + 1] : 21; if (t > t0[i] && t < e) { hl = k; hlA = vis(t, t0[i], e); } });
+        const lt = t > 30 && t < 48.4 ? Math.min(3, Math.floor((t - 30) / 4.6)) : -1;   // 光照读到哪一层
+        if (t > 30 && t < 48.4) { hl = keys[t < 34.8 ? 0 : t < 39.2 ? 1 : t < 41.3 ? 2 : 3]; hlA = vis(t, 30, 48.4); }
+        const rk = t > 52.8 ? seg(t, 52.8, 53.8) : 0;
+        const F = cspForest(ctx, 80, 760, { hl, hlA, roots: rk, t });
+        // 分层括号（前 25.6 秒）
+        const br = 1 - seg(t, 25.2, 25.8);
+        if (br > 0) {
+          CSP_LAYERS.forEach(([k, nm, col], i) => {
+            const a = seg(t, t0[i], t0[i] + .6) * br; if (a <= 0) return;
+            const [y1, y2] = F.band(k);
+            if (k === 'ground') { leaderLabel(ctx, nm, 1120, 752, 1240, 820, { size: 32, color: C[col], bold: true, alpha: a, align: 'left' }); return; }
+            ctx.save(); ctx.globalAlpha *= a;
+            poly(ctx, [[1200, y1 + 4], [1216, y1 + 4], [1216, y2 - 4], [1200, y2 - 4]], { color: C[col], w: 4 });
+            txt(ctx, nm, 1236, (y1 + y2) / 2, { size: 34, bold: true, color: C[col], align: 'left' });
+            ctx.restore();
+          });
+          if (t > 21) { const a = seg(t, 21, 21.8) * br; card(ctx, 1440, 160, 420, 150, { color: C.green, w: 4, alpha: a }); txt(ctx, '垂直结构', 1650, 210, { size: 40, bold: true, color: C.green, alpha: a }); txt(ctx, '垂直方向上的分层', 1650, 268, { size: 30, color: C.ink, alpha: a }); }
+        }
+        // 光照
+        if (t > 25.6) {
+          const a = seg(t, 25.6, 26.4);
+          sun(ctx, 1240, 120, 30, { alpha: a });
+          const stopY = [F.band('tree')[0] + 30, F.band('shrub')[0] + 20, F.band('herb')[0] + 10, 756];
+          const rk2 = seg(t, 26.4, 29.4);
+          S96_RAYS.forEach((lv, i) => {
+            const x = 130 + i * 86, y0 = 96, y1 = stopY[lv];
+            const yy = lerp(y0, y1, rk2); if (yy < y0 + 10) return;
+            arrow(ctx, x, y0, x, yy, { color: C.gold, w: 4, dash: [12, 8], head: 14, alpha: a * (t < 57.6 ? 1 : 1 - seg(t, 57.6, 58.2)) });
+          });
+        }
+        if (t > 29.6) {
+          const a = seg(t, 29.6, 30.4);
+          ctx.save(); ctx.globalAlpha *= a;
+          card(ctx, 1230, 180, 640, 560, { color: C.gold, w: 4 });
+          txt(ctx, '到达各层的光（全光 = 100%）', 1550, 228, { size: 30, bold: true, color: C.gold });
+          CSP_LAYERS.forEach(([k, nm, col], i) => {
+            const y = 310 + i * 110, b = i <= lt || t > 48.4 ? 1 : 0;
+            txt(ctx, nm, 1260, y, { size: 32, bold: true, color: C[col], align: 'left' });
+            rect(ctx, 1400, y - 20, 330, 40, { color: C.gray, w: 2 });
+            if (b) { const w = 330 * S96_LT.top[i] * seg(t, 30 + i * 4.6 - (i === 3 ? 2.3 : 0), 30.8 + i * 4.6 - (i === 3 ? 2.3 : 0)); if (w > 0) rect(ctx, 1400, y - 20, Math.max(w, 4), 40, { fill: C.goldL, color: C.gold, w: 3 }); txt(ctx, S96_PCT[i] + '%', 1750, y, { size: 32, bold: true, color: C.ink, align: 'left', font: 'math' }); }
+          });
+          ctx.restore();
+          txt(ctx, '（分层遮光模型估算，示意）', 1550, 700, { size: 26, color: C.sub, alpha: a });
+        }
+        if (t > 43.6 && t < 57.6) {
+          const a = vis(t, 43.6, 57.6);
+          card(ctx, 1230, 760, 640, 150, { color: C.green, w: 4, alpha: a });
+          if (t < 48.4) lines(ctx, ['上层：{喜光}植物', '下层：{耐阴}植物'], 1260, 800, { size: 30, align: 'left', alpha: a, hl: C.green, lh: 50 });
+          else lines(ctx, ['地上分层：{光照}（还有温度等）', '地下分层：{水分、无机盐}等'], 1260, 800, { size: 30, align: 'left', alpha: a * seg(t, 48.4, 49), hl: C.green, lh: 50 });
+        }
+        if (t > 52.8 && t < 57.6) {
+          const a = vis(t, 52.8, 57.6);
+          leaderLabel(ctx, '乔木根深', 80 + 140 + 30, 850, 80 + 140 + 120, 880, { size: 28, color: C.brown, bold: true, alpha: a, align: 'left' });
+          leaderLabel(ctx, '草本根浅', 80 + 560 + 8, 786, 80 + 560 + 80, 880, { size: 28, color: C.gold, bold: true, alpha: a, align: 'left' });
+        }
+        if (t > 57.6) {
+          const a = seg(t, 57.6, 58.4);
+          dim(ctx, .8 * a);
+          rect(ctx, 360, 380, 1200, 200, { fill: '#FFFFFF', color: C.green, w: 5, r: 18, alpha: a });
+          lines(ctx, ['垂直分层显著提高了群落', '利用{阳光}等环境资源的能力'], 960, 440, { size: 44, align: 'center', alpha: a, hl: C.green, lh: 76 });
+        }
+        note(ctx, '（示意）');
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '垂直结构：动物分层', dur: 34,
+      caps: [
+        [0.6, 5.0, '植物分层，给动物提供了不同的家'],
+        [5.2, 9.6, '树冠层：采食树冠昆虫的鸟'],
+        [9.8, 14.0, '灌木层：在灌丛里筑巢的小鸟'],
+        [14.2, 18.4, '地面：鼠、蛇在落叶间活动'],
+        [18.6, 22.6, '土壤里：还有蚯蚓等小动物'],
+        [22.8, 27.6, '决定动物分层的，主要是{栖息空间}和{食物条件}'],
+        [27.8, 33.2, '湖泊里，生物也随光、温度、氧气分层'],
+      ],
+      ev: [[5.4, 'pop'], [10, 'pop'], [14.4, 'pop'], [18.8, 'pop'], [23, 'ding'], [28, 'bubble', .5]],
+      draw(ctx, u, t) {
+        const fa = 1 - seg(t, 27.4, 28);
+        const hl = t > 5.2 && t < 9.6 ? 'tree' : t > 9.8 && t < 14 ? 'shrub' : t > 14.2 && t < 18.4 ? 'ground' : null;
+        if (fa > 0) {
+          ctx.save(); ctx.globalAlpha *= fa;
+          cspForest(ctx, 80, 760, { hl, hlA: hl ? 1 : 0, t });
+          const A = [
+            [5.2, () => { organism(ctx, 'bird', 420, 290, 72); organism(ctx, 'insect', 330, 245, 40); organism(ctx, 'bird', 780, 330, 60, { dir: -1 }); organism(ctx, 'insect', 860, 260, 36); }],
+            [9.8, () => { swcBirdNest(ctx, 740, 600, 70, { eggs: 2 }); organism(ctx, 'bird', 410, 580, 52, { dir: -1 }); }],
+            [14.2, () => { organism(ctx, 'mouse', 520, 738, 62, { dir: -1 }); organism(ctx, 'snake', 950, 744, 110); }],
+            [18.6, () => { s96Worm(ctx, 290, 812, 70, t * 2); s96Worm(ctx, 840, 830, 64, t * 2 + 2); }],
+          ];
+          A.forEach(([t0, f]) => { if (t > t0) { ctx.save(); ctx.globalAlpha *= seg(t, t0, t0 + .6); f(); ctx.restore(); } });
+          // 右侧对照表
+          card(ctx, 1230, 140, 640, 520, { color: '#AEB5BF', alpha: seg(t, .4, 1) });
+          txt(ctx, '植物分层 → 动物分层', 1550, 190, { size: 32, bold: true, color: C.ink, alpha: seg(t, .4, 1) });
+          const R = [['树冠层', '采食昆虫的鸟', 'green', 5.2], ['灌木层', '筑巢的小鸟', 'teal', 9.8], ['地面', '鼠、蛇', 'brown', 14.2], ['土壤', '蚯蚓等', 'pink', 18.6]];
+          R.forEach(([a1, a2, col, t1], i) => { const a = seg(t, t1, t1 + .6); if (a <= 0) return; const y = 270 + i * 100; tag(ctx, a1, 1330, y, { color: C[col], size: 30, alpha: a }); txt(ctx, a2, 1450, y, { size: 32, color: C.ink, align: 'left', alpha: a }); });
+          if (t > 22.8) { const a = seg(t, 22.8, 23.6); card(ctx, 1230, 690, 640, 170, { color: C.orange, w: 4, alpha: a }); lines(ctx, ['植物为动物创造了多种多样的', '{栖息空间}和{食物条件}'], 1550, 740, { size: 32, align: 'center', alpha: a, hl: C.orange, lh: 56 }); }
+          ctx.restore();
+          note(ctx, '（示意）');
+        }
+        if (t > 27.8) {
+          const a = seg(t, 27.8, 28.6);
+          ctx.save(); ctx.globalAlpha *= a;
+          const X0 = 200, X1 = 1300, YS = 260, YB = 800;
+          rect(ctx, X0, YS, X1 - X0, YB - YS, { fill: C.water, color: null });
+          rect(ctx, X0, YB, X1 - X0, 60, { fill: C.brownL, color: null });
+          line(ctx, X0, YS, X1, YS, { color: C.waterEdge, w: 4 }); line(ctx, X0, YB, X1, YB, { color: C.brown, w: 4 });
+          const R = rng(28);
+          for (let i = 0; i < 40; i++) dot(ctx, X0 + 20 + R() * (X1 - X0 - 40), YS + 14 + R() * 110, 5, { fill: C.green });
+          organism(ctx, 'fish', 560, 470, 110, { dir: 1 }); organism(ctx, 'fish', 900, 600, 90, { dir: -1 });
+          for (let i = 0; i < 4; i++) s96Worm(ctx, 330 + i * 250, YB + 24, 50, t * 2 + i);
+          leaderLabel(ctx, '浮游植物多在上层', X0 + 380, YS + 60, X0 + 560, YS - 60, { size: 30, color: C.green, bold: true, align: 'left' });
+          leaderLabel(ctx, '底栖动物', 830, YB + 24, 960, YB + 90, { size: 30, color: C.pink, bold: true, align: 'left' });
+          sun(ctx, 1500, 200, 34);
+          arrow(ctx, 1420, 280, 1420, 780, { color: C.gold, w: 6, head: 20 });
+          lines(ctx, ['越往深处', '光越弱', '温度、氧气', '一般也越低'], 1460, 420, { size: 30, align: 'left', lh: 54, color: C.ink });
+          ctx.restore();
+          note(ctx, '（示意）');
+        }
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '水平结构：镶嵌分布', dur: 37,
+      caps: [
+        [0.6, 4.8, '再从高处往下看一片草地'],
+        [5.0, 9.2, '这儿一丛，那儿一片，并不均匀'],
+        [9.4, 13.6, '低洼处湿，长着喜湿的草'],
+        [13.8, 18.0, '高处干，耐旱植物多'],
+        [18.2, 22.4, '树荫下光弱，苔藓多'],
+        [22.6, 27.4, '地形、湿度、盐碱度、光照不同'],
+        [27.6, 32.2, '加上生物自身特点、人与动物的影响'],
+        [32.4, 36.6, '种群常呈{镶嵌分布}，这就是{水平结构}'],
+      ],
+      ev: [[1, 'whoosh', .5], [9.6, 'pop'], [14, 'pop'], [18.4, 'pop'], [32.6, 'chime']],
+      draw(ctx, u, t) {
+        const hl = t > 9.4 && t < 13.6 ? 'wet' : t > 13.8 && t < 18 ? 'dry' : t > 18.2 && t < 22.4 ? 'shade' : null;
+        txt(ctx, '俯视（示意）', 1500, 120, { size: 30, bold: true, color: C.sub, alpha: seg(t, .6, 1.2) });
+        s96TopView(ctx, { alpha: seg(t, .6, 1.4), k: seg(t, 5, 8.6), hl });
+        if (t > 9.2) {
+          const a = seg(t, 9.2, 10);
+          ctx.save(); ctx.globalAlpha *= a;
+          txt(ctx, '侧视（示意）', 580, 360, { size: 30, bold: true, color: C.sub });
+          sun(ctx, 860, 250, 28);
+          s96Profile(ctx, t);
+          const Z = [['低洼 · 潮湿', 270, 'teal', 9.4], ['树荫 · 光弱', 600, 'green', 18.2], ['高处 · 干燥', 925, 'gold', 13.8]];
+          Z.forEach(([s, x, col, t1]) => { const b = seg(t, t1, t1 + .6); if (b > 0) tag(ctx, s, x, 850, { color: C[col], size: 30, alpha: b }); });
+          ctx.restore();
+        }
+        if (t > 22.6) {
+          const F = [['地形', 22.8], ['土壤湿度', 23.4], ['盐碱度', 24], ['光照强度', 24.6], ['生物自身生长特点', 27.8], ['人与动物的影响', 28.6]];
+          let x = 90;
+          F.forEach(([s, t1], i) => { const a = seg(t, t1, t1 + .5); const w = txtW(ctx, s, 30, true) + 33; if (i === 4) x = 90; const y = i < 4 ? 130 : 200; if (a > 0) tag(ctx, s, x, y, { color: C.purple, size: 30, align: 'left', alpha: a }); x += w + 22; });
+        }
+        if (t > 32.4) {
+          const a = seg(t, 32.4, 33.2);
+          rect(ctx, 1150, 846, 700, 64, { fill: '#FFFFFF', color: C.teal, w: 4, r: 12, alpha: a });
+          rich(ctx, '水平结构：种群常呈{镶嵌分布}', 1500, 878, { size: 34, bold: true, align: 'center', alpha: a, hl: C.teal });
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '生态位', dur: 41,
+      caps: [
+        [0.6, 4.8, '同一片林子里，两种鸟都吃虫'],
+        [5.0, 9.2, '它们怎样相处？先看各自的位置'],
+        [9.4, 13.6, '一个物种在群落中的{地位或作用}'],
+        [13.8, 18.0, '叫作这个物种的{生态位}'],
+        [18.2, 22.6, '包括：所处的{空间位置}'],
+        [22.8, 26.8, '{占用资源}的情况'],
+        [27.0, 31.2, '以及与{其他物种的关系}等'],
+        [31.4, 35.8, '研究动物：看栖息地、食物、天敌等'],
+        [36.0, 40.6, '研究植物：看出现频率、密度、植株高度等'],
+      ],
+      ev: [[1, 'pop'], [13.9, 'chime'], [18.4, 'tick'], [23, 'tick'], [27.2, 'tick'], [31.6, 'ding'], [36.2, 'ding']],
+      draw(ctx, u, t) {
+        cspForest(ctx, 80, 780, { s: 0.75, w: 1000, t });
+        const bx = [[300, 340], [560, 400]];
+        organism(ctx, 'bird', bx[0][0], bx[0][1], 64, { alpha: seg(t, .6, 1.2) });
+        tag(ctx, '甲', bx[0][0], bx[0][1] - 60, { color: C.blue, size: 28, alpha: seg(t, .6, 1.2) });
+        organism(ctx, 'bird', bx[1][0], bx[1][1], 64, { dir: -1, alpha: seg(t, 1, 1.6) });
+        tag(ctx, '乙', bx[1][0], bx[1][1] - 60, { color: C.orange, size: 28, alpha: seg(t, 1, 1.6) });
+        organism(ctx, 'insect', 420, 330, 36, { alpha: seg(t, 1.4, 2) });
+        organism(ctx, 'insect', 680, 450, 34, { alpha: seg(t, 1.4, 2) });
+        if (t > 5 && t < 9.4) { const a = vis(t, 5, 9.4); hlBox(ctx, 220, 280, 160, 110, { color: C.blue, alpha: a }); hlBox(ctx, 480, 340, 160, 110, { color: C.orange, alpha: a }); }
+        if (t > 9.4) {
+          const a = seg(t, 9.4, 10.2);
+          card(ctx, 980, 110, 880, 500, { color: C.purple, w: 4, alpha: a });
+          txt(ctx, '生态位', 1420, 170, { size: 48, bold: true, color: C.purple, alpha: seg(t, 13.8, 14.6) });
+          rich(ctx, '一个物种在群落中的{地位或作用}，包括：', 1020, 250, { size: 32, align: 'left', alpha: a, hl: C.purple });
+          const R = [['所处的空间位置', '（在哪儿活动）', 18.2], ['占用资源的情况', '（吃什么、用什么）', 22.8], ['与其他物种的关系', '（与谁竞争、被谁捕食）', 27]];
+          R.forEach(([s1, s2, t1], i) => { const b = seg(t, t1, t1 + .6); if (b <= 0) return; const y = 340 + i * 82; tag(ctx, (i + 1) + '', 1050, y, { color: C.purple, size: 28, alpha: b }); txt(ctx, s1, 1090, y, { size: 34, bold: true, color: C.ink, align: 'left', alpha: b }); txt(ctx, s2, 1400, y, { size: 28, color: C.sub, align: 'left', alpha: b }); });
+          if (t > 29) txt(ctx, '等', 1090, 570, { size: 32, color: C.ink, align: 'left', alpha: seg(t, 29, 29.6) });
+        }
+        if (t > 31.4) {
+          const a = seg(t, 31.4, 32.2), b = seg(t, 36, 36.8);
+          card(ctx, 980, 640, 430, 250, { color: C.blue, w: 4, alpha: a, title: '研究动物的生态位' });
+          lines(ctx, ['栖息地、食物、天敌', '与其他物种的关系'], 1010, 740, { size: 30, align: 'left', alpha: a, lh: 52 });
+          card(ctx, 1430, 640, 430, 250, { color: C.green, w: 4, alpha: b, title: '研究植物的生态位' });
+          lines(ctx, ['出现频率、种群密度、', '植株高度等特征，', '与其他物种的关系'], 1460, 730, { size: 30, align: 'left', alpha: b, lh: 50 });
+        }
+        note(ctx, '（示意）');
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '生态位重叠与分化', dur: 51,
+      caps: [
+        [0.6, 4.8, '把两种鸟的觅食高度画成曲线'],
+        [5.0, 9.2, '曲线越靠右，在这个高度觅食越多'],
+        [9.4, 13.6, `两条曲线重叠了约 ${S96_OV0}%`],
+        [13.8, 18.0, '生态位重叠，就要争同样的资源'],
+        [18.2, 22.4, '重叠越多，竞争往往越激烈'],
+        [22.6, 27.0, '长期竞争下，可能出现{生态位分化}'],
+        [27.2, 31.6, '甲到较低处觅食，乙到较高处觅食'],
+        [31.8, 36.0, `重叠降到约 ${S96_OV1}%，竞争缓和`],
+        [36.2, 40.6, '每种生物都占据着相对稳定的生态位'],
+        [40.8, 45.0, '有利于不同生物充分利用环境资源'],
+        [45.2, 50.2, '是物种之间及生物与环境间{协同进化}的结果'],
+      ],
+      ev: [[1, 'swish'], [9.6, 'ding'], [18.4, 'zap', .4], [22.8, 'whoosh'], [32, 'success'], [45.4, 'chime']],
+      draw(ctx, u, t) {
+        const gy = 800, ppm = 28, k = seg(t, 23, 31.4), N = s96NicheAt(k);
+        cspForest(ctx, 80, gy, { s: 0.9, w: 560, soil: true, t });
+        const Yf = h => gy - h * ppm;
+        const P = cspNichePlot(ctx, 760, gy, ppm, { A: N.A, B: N.B, kA: seg(t, 1, 3.4), kB: seg(t, 1.8, 4.2), overlap: seg(t, 9.4, 10.2), axisW: 460 });
+        s96Birds(ctx, Yf, N.A, N.B, { alpha: seg(t, .6, 1.2) });
+        if (t > 5 && t < 9.4) { const a = vis(t, 5, 9.4); const px = 760 + P.fA(N.A.mu) * 2300; arrow(ctx, 760, Yf(N.A.mu), px - 8, Yf(N.A.mu), { color: C.blue, w: 4, dash: [10, 8], alpha: a }); }
+        const RX = 1330;
+        card(ctx, RX, 130, 540, 330, { color: C.purple, w: 4, alpha: seg(t, 9.4, 10.2) });
+        if (t > 9.4) {
+          const a = seg(t, 9.4, 10.2);
+          txt(ctx, '生态位重叠', RX + 270, 180, { size: 34, bold: true, color: C.purple, alpha: a });
+          txt(ctx, Math.round(P.ov * 100) + '%', RX + 270, 270, { size: 72, bold: true, color: C.purple, alpha: a, font: 'math' });
+          txt(ctx, '竞争：' + s96CompeteWord(P.ov), RX + 270, 380, { size: 36, bold: true, color: P.ov >= 0.25 ? C.red : C.green, alpha: seg(t, 18.2, 18.8) });
+        }
+        if (t > 13.8 && t < 22.6) {
+          const a = vis(t, 13.8, 22.6);
+          lines(ctx, ['同一高度、同样的虫', '甲、乙都要'], RX + 30, 540, { size: 32, align: 'left', alpha: a, lh: 56 });
+          rich(ctx, '重叠越多 → 竞争往往{越激烈}', RX + 30, 680, { size: 32, align: 'left', alpha: a * seg(t, 18.2, 18.8), hl: C.red });
+        }
+        if (t > 22.6 && t < 36.2) {
+          const a = vis(t, 22.6, 36.2);
+          tag(ctx, '生态位分化', RX + 270, 540, { color: C.green, size: 36, alpha: a });
+          lines(ctx, ['甲：较低处觅食', '乙：较高处觅食'], RX + 60, 630, { size: 32, align: 'left', alpha: a * seg(t, 27.2, 27.8), lh: 56 });
+          if (t > 31.8) rich(ctx, `重叠 ${S96_OV0}% → {${S96_OV1}%}`, RX + 60, 760, { size: 34, align: 'left', alpha: seg(t, 31.8, 32.4), hl: C.green, bold: true });
+        }
+        if (t > 36.2) {
+          const a = seg(t, 36.2, 37);
+          card(ctx, RX, 490, 540, 400, { color: C.green, w: 4, alpha: a });
+          lines(ctx, ['每种生物占据', '{相对稳定}的生态位'], RX + 30, 550, { size: 32, align: 'left', alpha: a, hl: C.green, lh: 52 });
+          lines(ctx, ['→ 充分利用环境资源'], RX + 30, 680, { size: 32, align: 'left', alpha: seg(t, 40.8, 41.4), lh: 52 });
+          lines(ctx, ['→ 物种之间、生物与环境', '　 {协同进化}的结果'], RX + 30, 770, { size: 32, align: 'left', alpha: seg(t, 45.2, 45.8), hl: C.green, lh: 52 });
+        }
+        note(ctx, '（示意数据）');
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 33,
+      caps: [
+        [0.6, 4.4, '这几种说法，对不对？'],
+        [4.6, 9.0, '竹林里竹子高低错落，是垂直结构？{不对}'],
+        [9.2, 13.6, '竹林里的竹子是一个种群，垂直结构说的是群落'],
+        [13.8, 18.0, '生态位就是生物住的地方？{不对}'],
+        [18.2, 22.6, '还包括占用资源、与其他物种的关系'],
+        [22.8, 27.4, '生态位重叠，一定有一方被淘汰？{不一定}'],
+        [27.6, 32.4, '还可能发生生态位分化，彼此共存'],
+      ],
+      ev: [[4.8, 'zap', .5], [14, 'zap', .5], [23, 'zap', .5]],
+      draw(ctx, u, t) {
+        const R = [
+          ['竹林中竹子高低错落，体现了群落的垂直结构', '竹子是同一物种（种群）；垂直结构是群落的特征', 4.6, 9.2],
+          ['生态位就是生物栖息的地方', '还包括占用资源的情况、与其他物种的关系等', 13.8, 18.2],
+          ['两个物种生态位重叠，一定有一方被淘汰', '不一定：可能发生生态位分化，彼此共存', 22.8, 27.6],
+        ];
+        R.forEach((r, i) => {
+          const y = 120 + i * 265, a = seg(t, r[2] - 0.2, r[2] + .5); if (a <= 0) return;
+          ctx.save(); ctx.globalAlpha *= a;
+          card(ctx, 90, y, 1740, 235, { color: '#AEB5BF' });
+          crossMark(ctx, 145, y + 64, 36);
+          txt(ctx, '“' + r[0] + '”', 190, y + 64, { size: 36, bold: true, align: 'left', color: C.ink });
+          ctx.restore();
+          if (t > r[3]) { const b = seg(t, r[3], r[3] + .6); checkMark(ctx, 145, y + 158, 36, { alpha: b }); txt(ctx, r[1], 190, y + 158, { size: 32, align: 'left', color: C.green, alpha: b }); }
+          if (i === 0) { s96Bamboo(ctx, 1450, y + 215, [150, 110, 175, 90, 135, 160, 100], { alpha: a }); if (t > r[3]) tag(ctx, '同一物种', 1590, y + 30, { color: C.orange, size: 28, alpha: seg(t, r[3], r[3] + .6) }); }
+        });
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 20,
+      caps: [
+        [0.6, 5.8, '垂直结构：分层，植物看光，动物看栖息和食物'],
+        [6.0, 9.8, '水平结构：种群呈镶嵌分布'],
+        [10.0, 14.2, '生态位：空间位置、资源、种间关系'],
+        [14.4, 19.0, '重叠引起竞争，分化有利于共存'],
+      ],
+      ev: [[0.8, 'chime'], [6.2, 'tick'], [10.2, 'tick'], [14.6, 'success']],
+      draw(ctx, u, t) {
+        title(ctx, '群落的空间结构与生态位', 960, 130, { size: 64, color: C.green, alpha: seg(t, .3, 1) });
+        const R = [
+          ['垂直结构', 'green', ['明显的{分层}现象：乔木层、灌木层、草本层、地被层', '植物分层：主要与{光照}有关；动物分层：{栖息空间}和{食物条件}'], 0.6],
+          ['水平结构', 'teal', ['地形、湿度、光照等不同 → 种群常呈{镶嵌分布}'], 6.0],
+          ['生态位', 'purple', ['空间位置、占用资源的情况、与其他物种的关系', '重叠 → 竞争；{生态位分化} → 充分利用资源、共存'], 10.0],
+        ];
+        let y = 250;
+        R.forEach(([nm, col, L, t1], i) => {
+          const a = seg(t, t1, t1 + .7);
+          if (a > 0) {
+            tag(ctx, nm, 240, y + (L.length - 1) * 30, { color: C[col], size: 36, alpha: a });
+            L.forEach((s, j) => rich(ctx, s, 400, y + j * 60, { size: 34, align: 'left', alpha: i === 2 && j === 1 ? seg(t, 14.4, 15) : a, hl: C[col] }));
+          }
+          y += L.length * 60 + 90;
+        });
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: '森林分层与生态位（示意模型）', hint: '「森林分层」：拖动各层叶面积指数，看到达下层的光怎么变；「生态位重叠」：调两种鸟的觅食高度与范围，或点「生态位分化」',
+    controls: [
+      { key: 'mode', label: '模式', type: 'select', options: [['light', '森林分层与光照'], ['niche', '生态位重叠']], value: 'light' },
+      { key: 'l0', label: '乔木层叶面积指数', min: 0, max: 5, step: 0.1, value: 2.8, hidden: P => P.mode !== 'light' },
+      { key: 'l1', label: '灌木层叶面积指数', min: 0, max: 3, step: 0.1, value: 1.2, hidden: P => P.mode !== 'light' },
+      { key: 'l2', label: '草本层叶面积指数', min: 0, max: 2, step: 0.1, value: 0.8, hidden: P => P.mode !== 'light' },
+      { key: 'muA', label: '甲：平均觅食高度/m', min: 1, max: 19, step: 0.5, value: 10, hidden: P => P.mode !== 'niche' },
+      { key: 'sdA', label: '甲：觅食范围（宽窄）', min: 1, max: 5, step: 0.1, value: 2.6, hidden: P => P.mode !== 'niche' },
+      { key: 'muB', label: '乙：平均觅食高度/m', min: 1, max: 19, step: 0.5, value: 12, hidden: P => P.mode !== 'niche' },
+      { key: 'sdB', label: '乙：觅食范围（宽窄）', min: 1, max: 5, step: 0.1, value: 2.6, hidden: P => P.mode !== 'niche' },
+    ],
+    buttons: [
+      { label: '生态位分化', hidden: P => P.mode !== 'niche', action(P, S) { S.split = true; return S; } },
+      { label: '回到分化前', hidden: P => P.mode !== 'niche', action(P, S) { P.muA = 10; P.muB = 12; P.sdA = 2.6; P.sdB = 2.6; S.split = false; return S; } },
+    ],
+    init(P) { return { split: false, t: 0 }; },
+    update(P, S, dt) {
+      S.t += dt;
+      if (P.mode === 'niche' && S.split) {
+        const ov = cspNicheOverlap(cspNicheDens(P.muA, P.sdA), cspNicheDens(P.muB, P.sdB));
+        if (ov < 0.05) { S.split = false; return S; }
+        const lo = P.muA <= P.muB, d = Math.min(dt, .1) * 3;
+        if (lo) { P.muA = Math.max(1, P.muA - d); P.muB = Math.min(19, P.muB + d); } else { P.muA = Math.min(19, P.muA + d); P.muB = Math.max(1, P.muB - d); }
+        P.sdA = Math.max(1.6, P.sdA - d * 0.15); P.sdB = Math.max(1.6, P.sdB - d * 0.15);
+        if ((P.muA <= 1 || P.muA >= 19) && (P.muB <= 1 || P.muB >= 19)) S.split = false;
+      }
+      return S;
+    },
+    draw(ctx, P, S) {
+      if (P.mode === 'light') {
+        const lai = [P.l0, P.l1, P.l2, 0.4], L = cspLight(lai, 0.6);
+        const n = v => Math.round(v);
+        const F = cspForest(ctx, 80, 780, { nTree: n(P.l0 / 5 * 3 + 0.49), nShrub: n(P.l1 / 3 * 3 + 0.49), nHerb: n(P.l2 / 2 * 7 + 0.49), t: S.t });
+        sun(ctx, 1240, 120, 30);
+        card(ctx, 1230, 180, 640, 600, { color: C.gold, w: 4 });
+        txt(ctx, '到达各层的光（全光 = 100%）', 1550, 228, { size: 30, bold: true, color: C.gold });
+        CSP_LAYERS.forEach(([k, nm, col], i) => {
+          const y = 310 + i * 110;
+          txt(ctx, nm, 1260, y, { size: 32, bold: true, color: C[col], align: 'left' });
+          rect(ctx, 1400, y - 20, 330, 40, { color: C.gray, w: 2 });
+          rect(ctx, 1400, y - 20, Math.max(4, 330 * L.top[i]), 40, { fill: C.goldL, color: C.gold, w: 3 });
+          txt(ctx, (L.top[i] * 100).toFixed(L.top[i] < 0.1 ? 1 : 0) + '%', 1750, y, { size: 32, bold: true, color: C.ink, align: 'left', font: 'math' });
+        });
+        txt(ctx, '地面：' + (L.bottom * 100).toFixed(1) + '%', 1260, 740, { size: 30, color: C.sub, align: 'left' });
+        txt(ctx, '模型：光 = e^(−0.6 × 上面各层叶面积指数之和)（示意，拓展）', 640, 880, { size: 26, color: C.sub });
+        note(ctx, '（示意）');
+      } else {
+        const gy = 800, ppm = 28;
+        cspForest(ctx, 80, gy, { s: 0.9, w: 560, t: S.t });
+        const A = { mu: P.muA, sd: P.sdA }, B = { mu: P.muB, sd: P.sdB };
+        const R = cspNichePlot(ctx, 760, gy, ppm, { A, B, axisW: 460, labels: Math.abs(P.muA - P.muB) >= 2 });
+        s96Birds(ctx, h => gy - h * ppm, A, B);
+        card(ctx, 1330, 130, 540, 400, { color: C.purple, w: 4 });
+        txt(ctx, '生态位重叠', 1600, 180, { size: 34, bold: true, color: C.purple });
+        txt(ctx, Math.round(R.ov * 100) + '%', 1600, 280, { size: 72, bold: true, color: C.purple, font: 'math' });
+        txt(ctx, '竞争：' + s96CompeteWord(R.ov), 1600, 390, { size: 36, bold: true, color: R.ov >= 0.25 ? C.red : C.green });
+        txt(ctx, '（重叠 = 两曲线下公共面积）', 1600, 470, { size: 26, color: C.sub });
+        isrLegend(ctx, 1360, 600, '甲', { color: C.blue });
+        isrLegend(ctx, 1360, 660, '乙', { color: C.orange, dash: DASHES[1] });
+        txt(ctx, '紫色斜线：重叠部分', 1360, 720, { size: 28, color: C.purple, align: 'left' });
+        note(ctx, '（示意数据）');
+      }
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

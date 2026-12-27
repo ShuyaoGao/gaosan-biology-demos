@@ -1,0 +1,595 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>细胞呼吸的原理 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG014 细胞呼吸的原理：有氧呼吸与无氧呼吸（高中生物学 · 必修 1《分子与细胞》）
+ * 结构：问题引入（冲刺后肌肉酸胀、酵母发面）→ 探究酵母菌细胞呼吸的方式 → 线粒体的结构
+ *       → 有氧呼吸的三个阶段 → 总反应式与能量去向 → 无氧呼吸 → 比一比（例子检验）→ 应用 → 常见错误 → 小结
+ * 术语、反应式按人教版 2019 版必修 1；[H] 为简化写法（还原型辅酶Ⅰ，NADH）。
+ * 能量数值按人教版 2019 版：1 mol 葡萄糖彻底氧化分解释放 2870 kJ，约 977.28 kJ 储存在 ATP 中；
+ * 分解成乳酸只释放 196.65 kJ，其中 61.08 kJ 储存在 ATP 中。
+ * 物质流动动画用 90-SWG014.js 的 respProcess（示意）；能量多少只画定性条。 */
+
+/* ---------- 预计算 ---------- */
+const E_AER = 2870, E_AER_ATP = 977.28, E_LAC = 196.65, E_LAC_ATP = 61.08;
+const PCT_AER = Math.round(E_AER_ATP / E_AER * 100);                 // 34
+const HEAT_AER = Math.round(E_AER - E_AER_ATP);                       // 1893
+const RATIO = Math.round(E_AER_ATP / E_LAC_ATP * 100) / 100;          // 16
+const CO2_AER = 6, CO2_ETH = 2;                                       // 每 1 mol 葡萄糖产生的 CO₂（mol），按反应式
+
+// 字幕自动排时：每句停留 ≈ 字数 ÷ 4.8 + 0.55 秒（≥1.9 秒），句间留 0.2 秒；项可写成 [句子, 额外停留秒数]
+function capsAuto(list, t0 = 0.6) {
+  let t = t0; const out = [];
+  list.forEach(it => {
+    const s = Array.isArray(it) ? it[0] : it, extra = Array.isArray(it) ? it[1] : 0;
+    const d = Math.max(1.9, capPlain(s).length / 4.8 + 0.55) + extra;
+    out.push([+t.toFixed(1), +(t + d).toFixed(1), s]); t += d + 0.2;
+  });
+  return out;
+}
+const capEnd = caps => caps[caps.length - 1][1];
+const T0 = (caps, i) => caps[i][0];
+
+const CAP1 = capsAuto([
+  '百米冲刺之后，腿部肌肉又酸又胀',
+  '面团里加点酵母，放一会儿就鼓起来了',
+  '两件事的背后，都是细胞在分解葡萄糖',
+  '有氧气和没有氧气，分解的方式一样吗？',
+  '今天学习：{细胞呼吸的原理}',
+]);
+const CAP2 = capsAuto([
+  '酵母菌是单细胞真菌，有氧无氧都能生存',
+  '有氧组：空气先经 NaOH 溶液，吸收其中的 CO₂',
+  '无氧组：瓶口先封住，放置一段时间',
+  '耗尽瓶中的氧气后，再连通澄清石灰水',
+  '检测 CO₂：澄清石灰水变混浊',
+  '也可用溴麝香草酚蓝溶液：由蓝变绿再变黄',
+  '两组都产生 CO₂，有氧组更多、更快',
+  '检测酒精：用橙色的酸性重铬酸钾溶液',
+  '只有无氧组的滤液，变成了灰绿色',
+  '有氧：大量 CO₂；无氧：酒精和少量 CO₂',
+]);
+const CAP3 = capsAuto([
+  '有氧呼吸的主要场所是{线粒体}',
+  '线粒体有两层膜：外膜和内膜',
+  '内膜向内折叠形成{嵴}，增大了内膜面积',
+  '内膜包围着的液态部分，叫做{线粒体基质}',
+  '内膜上和基质中，有与有氧呼吸有关的酶',
+]);
+const CAP4 = capsAuto([
+  '有氧呼吸分三个阶段；第一阶段在{细胞质基质}',
+  '1 分子葡萄糖分解成 2 分子丙酮酸',
+  '产生少量 [H]，释放少量能量',
+  '第二阶段：丙酮酸进入{线粒体基质}',
+  '丙酮酸和水彻底分解成 CO₂ 和 [H]',
+  '这一阶段也只释放少量能量',
+  '第三阶段在{线粒体内膜}上进行',
+  '前两个阶段产生的 [H]，与 O₂ 结合生成水',
+  ['这一阶段释放{大量能量}', .6],
+  '[H] 是简化写法，实际指还原型辅酶Ⅰ（NADH）',
+]);
+const CAP5 = capsAuto([
+  '合起来写总反应式：反应物是葡萄糖、水和氧气',
+  '生成物：二氧化碳和水，同时释放能量',
+  '注意：水既是反应物，又是生成物',
+  '1 mol 葡萄糖彻底氧化分解，释放 2870 kJ',
+  '约 977 kJ 储存在 ATP 中，约占 34%',
+  '其余的能量以{热能}的形式散失',
+]);
+const CAP6 = capsAuto([
+  '没有氧气时，细胞进行{无氧呼吸}',
+  '两个阶段都在{细胞质基质}中进行',
+  '第一阶段与有氧呼吸的第一阶段完全相同',
+  '第二阶段：丙酮酸转化成酒精和 CO₂',
+  '酵母菌、多数植物细胞，产生酒精',
+  '或者，丙酮酸转化成{乳酸}',
+  '人和动物的骨骼肌细胞、乳酸菌、马铃薯块茎',
+  '无氧呼吸只在第一阶段释放少量能量',
+  '大部分能量仍储存在酒精或乳酸中',
+]);
+const CAP7 = capsAuto([
+  '同样分解 1 mol 葡萄糖，比一比',
+  '有氧呼吸：约 977 kJ 储存在 ATP 中',
+  '产生乳酸的无氧呼吸：只有约 61 kJ',
+  '977.28 ÷ 61.08 = 16，是它的 16 倍',
+  ['再看 CO₂：有氧 6 mol，产生酒精时 2 mol', 1.2],
+]);
+const CAP8 = capsAuto([
+  '包扎伤口用透气的纱布，抑制厌氧菌繁殖',
+  '中耕松土，促进根的有氧呼吸，利于吸收无机盐',
+  '制作酸奶，利用的是乳酸菌的无氧呼吸',
+]);
+const CAP9 = capsAuto([
+  '错误一：有氧呼吸全部在线粒体中进行',
+  '第一阶段在细胞质基质，线粒体是主要场所',
+  '错误二：无氧呼吸两个阶段都释放能量',
+  '只有第一阶段释放少量能量，第二阶段不释放',
+  '错误三：人体无氧呼吸产生酒精和 CO₂',
+  '人体无氧呼吸只产生乳酸，不产生 CO₂',
+]);
+const CAP10 = capsAuto([
+  '有氧呼吸三个阶段，第三阶段释放大量能量',
+  '场所：细胞质基质、线粒体基质、线粒体内膜',
+  '无氧呼吸都在细胞质基质，产生酒精或乳酸',
+  '有机物中的能量，一部分储存到 ATP 中',
+]);
+
+/* ---------- 本集小部件 ---------- */
+const BTB = [chemMix(C.blue, '#FFFFFF', .35), chemMix(C.green, '#FFFFFF', .3), chemMix(C.gold, '#FFFFFF', .2)];
+const K2CR = chemMix(C.orange, '#FFFFFF', .35), CRGREEN = chemMix(chemMix(C.green, C.gray, .45), '#FFFFFF', .3);
+// 有氧阶段进度 p（0~3）随段内时间 t：按字幕时刻分段
+function aerP(t) {
+  const c = CAP4;
+  if (t < T0(c, 1)) return 0;
+  if (t < T0(c, 3)) return segL(t, T0(c, 1), c[2][1]);
+  if (t < T0(c, 6)) return 1 + segL(t, T0(c, 3), c[5][1]);
+  return 2 + segL(t, T0(c, 6), c[8][0] + 1.0);
+}
+// 小号面团（发面）：碗 + 面团穹顶，k 为膨大程度
+function doughBowl(ctx, x, y, k, t, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  const W = 380, hd = 50 + 90 * k;
+  ctx.beginPath(); ctx.ellipse(x, y - 4, W / 2 - 18, hd, 0, Math.PI, 2 * Math.PI); ctx.closePath();
+  ctx.fillStyle = C.goldL; ctx.fill(); ctx.strokeStyle = C.gold; ctx.lineWidth = 4; ctx.stroke();
+  const r = rng(5);
+  for (let i = 0; i < 14; i++) {
+    const a = Math.PI * (1.08 + .84 * r()), rr = .2 + .7 * r(), br = 5 + 7 * r();
+    const bx = x + Math.cos(a) * (W / 2 - 40) * rr, by = y - 4 + Math.sin(a) * (hd - 16) * rr;
+    if (i / 14 < k) circle(ctx, bx, by, br * (.6 + .4 * k), { color: C.gold, w: 3 });
+  }
+  ctx.beginPath(); ctx.moveTo(x - W / 2, y - 4); ctx.quadraticCurveTo(x - W / 2 + 10, y + 120, x, y + 120); ctx.quadraticCurveTo(x + W / 2 - 10, y + 120, x + W / 2, y - 4); ctx.closePath();
+  ctx.fillStyle = C.blueL; ctx.fill(); ctx.strokeStyle = C.blue; ctx.lineWidth = 5; ctx.stroke();
+  ctx.restore();
+}
+// 颜色条（溴麝香草酚蓝：蓝 → 绿 → 黄），pos 0~2 指针位置
+function btbStrip(ctx, x, y, pos, o = {}) {
+  const bw = 130, bh = 52, names = ['蓝', '绿', '黄'];
+  for (let i = 0; i < 3; i++) {
+    rect(ctx, x + i * (bw + 40), y, bw, bh, { fill: BTB[i], color: C.gray, w: 2, r: 8, alpha: o.alpha });
+    txt(ctx, names[i], x + i * (bw + 40) + bw / 2, y + bh / 2 + 1, { size: 28, bold: true, alpha: o.alpha });
+    if (i < 2) arrow(ctx, x + i * (bw + 40) + bw + 8, y + bh / 2, x + (i + 1) * (bw + 40) - 8, y + bh / 2, { color: C.gray, w: 3, head: 14, alpha: o.alpha });
+  }
+  const px = x + bw / 2 + clamp(pos, 0, 2) * (bw + 40);
+  poly(ctx, [[px, y - 6], [px - 14, y - 28], [px + 14, y - 28]], { close: true, fill: o.color || C.ink, color: null, alpha: o.alpha });
+}
+// 错误卡
+function errRow(ctx, y, t, t0, t1, tagS, bad, good) {
+  const a = seg(t, t0, t0 + .6); if (a <= 0) return;
+  ctx.save(); ctx.globalAlpha *= a; card(ctx, 100, y, 1720, 210, {}); ctx.restore();
+  tag(ctx, tagS, 200, y + 55, { color: C.red, size: 30, alpha: a });
+  txt(ctx, bad, 300, y + 55, { size: 36, bold: true, align: 'left', alpha: a });
+  okMark(ctx, 1740, y + 55, false, { alpha: a });
+  const b = seg(t, t1, t1 + .6); if (b <= 0) return;
+  okMark(ctx, 210, y + 150, true, { alpha: b });
+  txt(ctx, good, 300, y + 150, { size: 34, color: C.green, bold: true, align: 'left', alpha: b });
+}
+// 阶段卡（有氧三个阶段）
+function stageCard(ctx, i, x, y, info, a, cur) {
+  if (a <= 0) return;
+  const names = ['第一阶段', '第二阶段', '第三阶段'], cols = [C.orange, C.blue, C.red];
+  ctx.save(); ctx.globalAlpha *= a;
+  card(ctx, x, y, 560, 250, { title: names[i] + ' · ' + info.places[i], titleFill: [C.orangeL, C.blueL, C.redL][i], color: cur ? cols[i] : '#AEB5BF', w: cur ? 5 : 3 });
+  ctx.restore();
+  txt(ctx, info.reacts[i], x + 280, y + 112, { size: 30, bold: true, alpha: a });
+  txt(ctx, '能量', x + 30, y + 190, { size: 28, align: 'left', alpha: a });
+  rect(ctx, x + 110, y + 172, 300, 36, { fill: '#FFFFFF', color: C.gray, w: 2, r: 6, alpha: a });
+  const e = info.energy[i];
+  if (e > 0) rect(ctx, x + 110, y + 172, 300 * e, 36, { fill: C.orange, color: null, r: 6, alpha: a });
+  if (e > .02) txt(ctx, info.amt[i] >= .5 ? '大量' : '少量', x + 430, y + 190, { size: 30, bold: true, align: 'left', color: info.amt[i] >= .5 ? C.red : C.ink, alpha: a });
+}
+
+const EPISODE = {
+  id: 'SWG014', title: '细胞呼吸的原理', subtitle: '有氧呼吸与无氧呼吸',
+  subject: '生物学', stage: '高中', grade: '高一·必修1', outline: 'SWG-5.4,SWG-5.5',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）必修 1「分子与细胞」·细胞的代谢：说明生物通过细胞呼吸将储存在有机分子中的能量转化为生命活动可以利用的能量（按通行表述摘要，条目编号与原文措辞待核）',
+  music: { seed: 34 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '生活中的问题', dur: capEnd(CAP1) + .6, caps: CAP1,
+      ev: [[1.0, 'pop'], [T0(CAP1, 1) + .3, 'bubble', .5], [T0(CAP1, 2) + .3, 'tick'], [T0(CAP1, 3) + .2, 'tick'], [T0(CAP1, 4) + .1, 'chime']],
+      draw(ctx, u, t) {
+        const a1 = seg(t, .3, 1.1), a2 = seg(t, T0(CAP1, 1) - .2, T0(CAP1, 1) + .6);
+        // 左：冲刺的人
+        line(ctx, 120, 640, 760, 640, { color: C.gray, w: 4, alpha: a1 });
+        const run = t < T0(CAP1, 1) ? t : T0(CAP1, 1);
+        person(ctx, 360 + 60 * Math.min(1, run / 4), 640, { h: 340, pose: 'walk', t: run * 2.2, color: C.blue, alpha: a1 });
+        if (t > 2.2) {
+          const b = seg(t, 2.2, 3.0);
+          circle(ctx, 412, 520, 58, { color: C.red, w: 4, dash: [10, 8], alpha: b });
+          leaderLabel(ctx, '肌肉酸胀乏力', 460, 500, 600, 380, { size: 30, color: C.red, bold: true, alpha: b });
+        }
+        txt(ctx, '剧烈运动', 440, 700, { size: 32, bold: true, alpha: a1 });
+        // 右：发面
+        const k = seg(t, T0(CAP1, 1), T0(CAP1, 1) + 4.2, easeOut);
+        doughBowl(ctx, 1400, 560, k, t, { alpha: a2 });
+        txt(ctx, '酵母发面：面团膨大、多孔', 1400, 720, { size: 32, bold: true, alpha: a2 });
+        // 中下：共同点
+        if (t > T0(CAP1, 2)) {
+          const b = seg(t, T0(CAP1, 2), T0(CAP1, 2) + .7);
+          respChip(ctx, 'glu', 700, 820, { size: 30, alpha: b });
+          txt(ctx, '葡萄糖', 700, 870, { size: 26, color: C.sub, alpha: b });
+          arrow(ctx, 810, 820, 1000, 820, { color: C.gray, w: 5, alpha: b });
+          txt(ctx, '细胞分解', 905, 785, { size: 26, color: C.sub, alpha: b });
+          tag(ctx, '释放能量', 1110, 820, { color: C.orange, size: 30, alpha: b });
+        }
+        if (t > T0(CAP1, 3)) {
+          const b = seg(t, T0(CAP1, 3), T0(CAP1, 3) + .6);
+          tag(ctx, '有 O₂ ？', 1400, 140, { color: C.blue, size: 32, alpha: b });
+          tag(ctx, '无 O₂ ？', 1620, 140, { color: C.purple, size: 32, alpha: b });
+        }
+        if (t > T0(CAP1, 4)) title(ctx, '细胞呼吸的原理', 440, 180, { size: 64, color: C.orange, alpha: seg(t, T0(CAP1, 4), T0(CAP1, 4) + 1) });
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '探究酵母菌细胞呼吸的方式', dur: capEnd(CAP2) + .6, caps: CAP2,
+      ev: [[1.0, 'pop'], [T0(CAP2, 1) + .2, 'bubble', .5], [T0(CAP2, 2) + .2, 'tick'], [T0(CAP2, 4) + .2, 'ding', .5], [T0(CAP2, 8) + .2, 'ding', .6], [T0(CAP2, 9) + .1, 'chime']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const c = CAP2, a0 = seg(t, .3, 1.1);
+        const flowA = seg(t, T0(c, 1), T0(c, 1) + 1);
+        const conn = seg(t, T0(c, 3) + .6, T0(c, 3) + 2.2);
+        const tA = clamp((t - T0(c, 1) - 1) / 22), tN = clamp((t - T0(c, 3) - 2.2) / 40);
+        tag(ctx, '有氧组', 500, 120, { color: C.blue, size: 32, alpha: a0 });
+        tag(ctx, '无氧组', 1680, 120, { color: C.purple, size: 32, alpha: a0 });
+        yeastSetup(ctx, 60, 470, { mode: 'aer', t, flow: flowA, turbid: tA, alpha: a0 });
+        yeastSetup(ctx, 1060, 470, { mode: 'ana', t, flow: conn * .5, turbid: tN, connect: conn, alpha: a0 });
+        if (t > T0(c, 1) && t < T0(c, 2)) hlBox(ctx, 200, 230, 190, 330, { color: C.orange, w: 5, alpha: vis(t, T0(c, 1), T0(c, 2)) });
+        if (t > T0(c, 1)) label(ctx, '吸收 CO₂', 295, 590, { size: 28, color: C.orange, bold: true, alpha: seg(t, T0(c, 1), T0(c, 1) + .6) });
+        if (t > T0(c, 4)) {
+          const b = seg(t, T0(c, 4), T0(c, 4) + .6);
+          label(ctx, '变混浊', 835, 590, { size: 28, bold: true, color: C.ink, alpha: b });
+          label(ctx, tN > .25 ? '变混浊' : '稍后变混浊', 1455, 590, { size: 28, bold: true, color: C.ink, alpha: b });
+        }
+        // 下：两种检测
+        const d1 = seg(t, T0(c, 5), T0(c, 5) + .7);
+        if (d1 > 0) {
+          ctx.save(); ctx.globalAlpha *= d1;
+          card(ctx, 60, 630, 960, 270, { title: '检测 CO₂：溴麝香草酚蓝溶液（示意）', titleFill: C.blueL });
+          ctx.restore();
+          const pa = 2 * clamp((t - T0(c, 5) - .6) / 4.5), pn = 2 * clamp((t - T0(c, 5) - .6) / 9.5);
+          txt(ctx, '有氧组', 90, 740, { size: 30, bold: true, align: 'left', color: C.blue, alpha: d1 });
+          btbStrip(ctx, 260, 714, pa, { alpha: d1, color: C.blue });
+          txt(ctx, '无氧组', 90, 840, { size: 30, bold: true, align: 'left', color: C.purple, alpha: d1 });
+          btbStrip(ctx, 260, 814, pn, { alpha: d1, color: C.purple });
+          if (t > T0(c, 6)) tag(ctx, '有氧组变色更快', 880, 790, { color: C.blue, size: 26, alpha: seg(t, T0(c, 6), T0(c, 6) + .6) });
+        }
+        const d2 = seg(t, T0(c, 7), T0(c, 7) + .7);
+        if (d2 > 0) {
+          ctx.save(); ctx.globalAlpha *= d2;
+          card(ctx, 1080, 630, 780, 270, { title: '检测酒精：酸性重铬酸钾溶液', titleFill: C.orangeL });
+          ctx.restore();
+          const ch = seg(t, T0(c, 8), T0(c, 8) + 1.4);
+          testTube(ctx, 1260, 710, { len: 160, w: 52, level: .55, liquid: K2CR, edge: C.orange, alpha: d2 });
+          testTube(ctx, 1600, 710, { len: 160, w: 52, level: .55, liquid: chemMix(K2CR, CRGREEN, ch), edge: chemMix(C.orange, C.green, ch), alpha: d2 });
+          txt(ctx, 'B 瓶滤液', 1380, 740, { size: 28, align: 'left', alpha: d2 });
+          txt(ctx, 'D 瓶滤液', 1720, 740, { size: 28, align: 'left', alpha: d2 });
+          if (ch > 0) {
+            txt(ctx, '仍为橙色', 1380, 800, { size: 28, bold: true, color: C.orange, align: 'left', alpha: ch });
+            txt(ctx, '灰绿色', 1720, 800, { size: 28, bold: true, color: C.green, align: 'left', alpha: ch });
+          }
+        }
+        if (t > T0(c, 9)) {
+          const b = seg(t, T0(c, 9), T0(c, 9) + .6);
+          ctx.save(); ctx.globalAlpha *= b; dim(ctx, .8); ctx.restore();
+          fmlCard(ctx, '\\text{有氧：大量 }\\ce{CO2}\\quad\\text{无氧：酒精 + 少量 }\\ce{CO2}', 960, 470, { size: 48, alpha: b });
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '线粒体的结构', dur: capEnd(CAP3) + .6, caps: CAP3,
+      ev: [[1.0, 'pop'], [T0(CAP3, 1) + .2, 'tick'], [T0(CAP3, 2) + .2, 'tick'], [T0(CAP3, 3) + .2, 'tick'], [T0(CAP3, 4) + .2, 'ding', .5]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const c = CAP3, a0 = seg(t, .3, 1.1);
+        const X = 700, Y = 500, Wm = 1040, Hm = 460;
+        const hl = t > T0(c, 3) ? 'matrix' : (t > T0(c, 1) + 1.6 && t < T0(c, 3)) ? 'inner' : null;
+        const M = respMitoBig(ctx, X, Y, Wm, Hm, { hl, alpha: a0 });
+        const la = i => seg(t, T0(c, i), T0(c, i) + .6);
+        if (t > T0(c, 1)) {
+          leaderLabel(ctx, '外膜', X - 300, Y - Hm / 2 + 8, X - 380, 160, { size: 32, alpha: la(1), align: 'center' });
+          leaderLabel(ctx, '内膜', X + 120, M.inTop + 2, X + 200, 160, { size: 32, color: hl === 'inner' ? C.red : C.ink, bold: hl === 'inner', alpha: seg(t, T0(c, 1) + 1.6, T0(c, 1) + 2.2), align: 'center' });
+        }
+        if (t > T0(c, 2)) {
+          const s = 1.6, g = _respMitoGeo(Wm / s, Hm / s), cx = X + g.fx[3] * s;
+          leaderLabel(ctx, '嵴', cx, Y + 40, cx - 60, 840, { size: 32, alpha: la(2), align: 'center' });
+        }
+        if (t > T0(c, 3)) {
+          const p = M.mat(.55, .1);
+          leaderLabel(ctx, '线粒体基质', p[0], p[1], X + 440, 840, { size: 32, color: C.blue, bold: true, alpha: la(3), align: 'center' });
+        }
+        // 右：细胞中的线粒体
+        const b = seg(t, .8, 1.6);
+        const A = animalCell(ctx, 1600, 430, 360, 280, { labels: false, hl: 'mitochondrion', alpha: b });
+        txt(ctx, '动物细胞（示意）', 1600, 620, { size: 28, color: C.sub, alpha: b });
+        line(ctx, A.mitochondrion[0], A.mitochondrion[1], X + Wm / 2 - 20, Y - 60, { color: C.gray, w: 3, dash: [10, 8], alpha: b });
+        if (t > T0(c, 4)) label(ctx, '酶：线粒体内膜上 + 线粒体基质中', 1500, 760, { size: 30, bold: true, color: C.purple, border: C.purple, alpha: la(4) });
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '有氧呼吸的三个阶段', dur: capEnd(CAP4) + .6, caps: CAP4,
+      ev: [[1.0, 'pop'], [T0(CAP4, 1) + 1.5, 'pop'], [T0(CAP4, 2) + .4, 'tick'], [T0(CAP4, 3) + .2, 'whoosh', .4], [T0(CAP4, 5) + .2, 'tick'], [T0(CAP4, 7) + 1.5, 'ding', .6], [T0(CAP4, 8) + .1, 'success', .5]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const c = CAP4, a0 = seg(t, .3, 1.1), p = aerP(t);
+        const R = respProcess(ctx, 'aer', p, { hl: t > T0(c, 0), alpha: a0 });
+        const info = R.info;
+        const st = t < T0(c, 0) ? 0 : info.stage;
+        [T0(c, 0), T0(c, 3), T0(c, 6)].forEach((t0, i) => stageCard(ctx, i, 80 + i * 600, 640, info, seg(t, t0, t0 + .7), st === i + 1));
+        if (t > T0(c, 9)) {
+          const b = seg(t, T0(c, 9), T0(c, 9) + .6);
+          label(ctx, '[H]：还原型辅酶Ⅰ（NADH）的简化写法', 960, 100, { size: 28, bold: true, color: C.purple, border: C.purple, alpha: b });
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '总反应式与能量去向', dur: capEnd(CAP5) + .6, caps: CAP5,
+      ev: [[1.0, 'pop'], [T0(CAP5, 0) + .3, 'tick'], [T0(CAP5, 1) + .3, 'tick'], [T0(CAP5, 2) + .2, 'ding', .5], [T0(CAP5, 3) + .2, 'pop'], [T0(CAP5, 5) + .2, 'swish', .4]],
+      draw(ctx, u, t) {
+        const c = CAP5;
+        const parts = ['\\ce{C6H12O6}', '+', '\\ce{6H2O}', '+', '\\ce{6O2}', '\\ce{->[酶]}', '\\ce{6CO2}', '+', '\\ce{12H2O}', '+', '\\text{能量}'];
+        let show = 0;
+        if (t > T0(c, 0)) show = lerp(0, 6, segL(t, T0(c, 0), T0(c, 0) + 3.2));
+        if (t > T0(c, 1)) show = lerp(6, 11, segL(t, T0(c, 1), T0(c, 1) + 3));
+        if (t > T0(c, 0)) title(ctx, '有氧呼吸的总反应式', 960, 120, { size: 44, alpha: seg(t, T0(c, 0), T0(c, 0) + .8) });
+        const E = ceSteps(ctx, parts, 960, 250, { size: 56, show });
+        const under = [[2, C.teal, '第二阶段参与'], [4, C.blue, '第三阶段参与'], [6, C.gray, '第二阶段产生'], [8, C.teal, '第三阶段产生']];
+        under.forEach(([i, col, s]) => {
+          const a = clamp(show - i); if (a <= 0 || t < T0(c, 0)) return;
+          const it = E.items[i];
+          line(ctx, it.x, 300, it.x + it.w, 300, { color: col, w: 5, alpha: a });
+          txt(ctx, s, it.cx, 336, { size: 26, color: col, bold: true, alpha: a });
+        });
+        if (t > T0(c, 2) && t < T0(c, 3)) {
+          const a = vis(t, T0(c, 2), T0(c, 3));
+          [2, 8].forEach(i => { const it = E.items[i]; hlBox(ctx, it.x - 12, 200, it.w + 24, 160, { color: C.orange, w: 5, alpha: a }); });
+        }
+        // 能量去向
+        const b = seg(t, T0(c, 3), T0(c, 3) + .8);
+        if (b > 0) {
+          const X = 210, Y = 560, BW = 1500, BH = 100;
+          txt(ctx, '1 mol 葡萄糖彻底氧化分解，共释放 ' + E_AER + ' kJ', 960, 490, { size: 34, bold: true, alpha: b });
+          rect(ctx, X, Y, BW * b, BH, { fill: C.redL, color: C.red, w: 3, r: 10 });
+          const k = seg(t, T0(c, 4), T0(c, 4) + 1);
+          if (k > 0) {
+            const w1 = BW * E_AER_ATP / E_AER;
+            rect(ctx, X, Y, w1 * k, BH, { fill: C.orange, color: null, r: 10 });
+            txt(ctx, '储存在 ATP 中', X + w1 / 2, Y + 34, { size: 30, bold: true, color: '#FFFFFF', alpha: k });
+            txt(ctx, '约 ' + Math.round(E_AER_ATP) + ' kJ（约 ' + PCT_AER + '%）', X + w1 / 2, Y + 72, { size: 28, bold: true, color: '#FFFFFF', alpha: k });
+            line(ctx, X + w1, Y - 20, X + w1, Y + BH + 20, { color: C.ink, w: 3, dash: [8, 6], alpha: k });
+          }
+          const h = seg(t, T0(c, 5), T0(c, 5) + .8);
+          if (h > 0) {
+            const x2 = X + BW * E_AER_ATP / E_AER, mid = (x2 + X + BW) / 2;
+            txt(ctx, '以热能形式散失  约 ' + HEAT_AER + ' kJ', mid, Y + BH / 2, { size: 30, bold: true, color: C.red, alpha: h });
+            for (let i = 0; i < 4; i++) ecoHeatArrow(ctx, x2 + 160 + i * 220, Y + BH + 150, Y + BH + 30, { t, alpha: h });
+            txt(ctx, '热能', mid, Y + BH + 190, { size: 28, color: C.red, alpha: h });
+          }
+        }
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '无氧呼吸', dur: capEnd(CAP6) + .6, caps: CAP6,
+      ev: [[1.0, 'pop'], [T0(CAP6, 2) + 1.4, 'pop'], [T0(CAP6, 3) + 1.4, 'bubble', .5], [T0(CAP6, 5) + 1.4, 'pop'], [T0(CAP6, 7) + .2, 'ding', .5]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const c = CAP6, a0 = seg(t, .3, 1.1);
+        const sw0 = T0(c, 5) - .5, sw1 = T0(c, 5) + .1;
+        let p;
+        if (t < T0(c, 2)) p = 0;
+        else if (t < T0(c, 3)) p = segL(t, T0(c, 2), c[2][1]);
+        else if (t < sw0) p = 1 + segL(t, T0(c, 3), c[3][1]);
+        else p = 1 + segL(t, sw1, c[5][1]);
+        const box = { y: 110, h: 400, hl: t > T0(c, 1) };
+        if (t < sw1) respProcess(ctx, 'eth', t < sw0 ? p : 2, Object.assign({ alpha: a0 * (t < sw0 ? 1 : 1 - segL(t, sw0, sw1)), cellName: '酵母菌细胞（示意）' }, box));
+        if (t > sw0) respProcess(ctx, 'lac', t < sw1 ? 1 : p, Object.assign({ alpha: segL(t, sw0, sw1), cellName: '骨骼肌细胞（示意）' }, box));
+        // 方程式
+        const e1 = ['\\ce{C6H12O6}', '\\ce{->[酶]}', '\\ce{2C2H5OH}', '+', '\\ce{2CO2}', '+', '\\text{少量能量}'];
+        const e2 = ['\\ce{C6H12O6}', '\\ce{->[酶]}', '\\ce{2C3H6O3}', '+', '\\text{少量能量}'];
+        const s1 = t > T0(c, 3) ? 7 * seg(t, T0(c, 3) + 1.4, T0(c, 3) + 3.6) : 0;
+        const s2 = t > T0(c, 5) ? 5 * seg(t, T0(c, 5) + 1.2, T0(c, 5) + 3.2) : 0;
+        if (s1 > 0) {
+          const R1 = ceSteps(ctx, e1, 110, 620, { size: 46, align: 'left', show: s1 });
+          if (s1 > 2.5) txt(ctx, '（酒精）', R1.items[2].cx, 680, { size: 26, color: C.pink, bold: true });
+        }
+        if (s2 > 0) {
+          const R2 = ceSteps(ctx, e2, 110, 790, { size: 46, align: 'left', show: s2 });
+          if (s2 > 2.5) txt(ctx, '（乳酸）', R2.items[2].cx, 850, { size: 26, color: C.red, bold: true });
+        }
+        if (t > T0(c, 4)) txt(ctx, '酵母菌、多数植物细胞', 1240, 620, { size: 30, bold: true, align: 'left', color: C.pink, alpha: seg(t, T0(c, 4), T0(c, 4) + .6) });
+        if (t > T0(c, 6)) {
+          const b = seg(t, T0(c, 6), T0(c, 6) + .6);
+          txt(ctx, '人和动物的骨骼肌细胞、乳酸菌、', 1080, 772, { size: 30, bold: true, align: 'left', color: C.red, alpha: b });
+          txt(ctx, '马铃薯块茎、甜菜块根、玉米胚等', 1080, 816, { size: 30, bold: true, align: 'left', color: C.red, alpha: b });
+        }
+        if (t > T0(c, 7)) {
+          const b = seg(t, T0(c, 7), T0(c, 7) + .6);
+          hlBox(ctx, 1500, 524, 330, 56, { color: C.orange, w: 4, alpha: b });
+          txt(ctx, '能量：仅第一阶段', 1665, 552, { size: 28, bold: true, color: C.orange, alpha: b });
+        }
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '比一比：同样 1 mol 葡萄糖', dur: capEnd(CAP7) + .6, caps: CAP7,
+      ev: [[1.0, 'pop'], [T0(CAP7, 1) + .3, 'tick'], [T0(CAP7, 2) + .3, 'tick'], [T0(CAP7, 3) + .3, 'ding', .6], [T0(CAP7, 4) + .3, 'pop']],
+      draw(ctx, u, t) {
+        const c = CAP7;
+        txt(ctx, '储存在 ATP 中的能量（每 1 mol 葡萄糖）', 120, 150, { size: 32, bold: true, align: 'left', alpha: seg(t, .3, 1) });
+        const X = 520, BW = 1100, sc = BW / E_AER_ATP;
+        const b1 = seg(t, T0(c, 1), T0(c, 1) + 1.2), b2 = seg(t, T0(c, 2), T0(c, 2) + 1.2);
+        if (b1 > 0) {
+          txt(ctx, '有氧呼吸', X - 30, 240, { size: 32, bold: true, align: 'right', color: C.orange });
+          rect(ctx, X, 210, E_AER_ATP * sc * b1, 60, { fill: C.orange, color: null, r: 8 });
+          txt(ctx, '约 ' + E_AER_ATP + ' kJ', X + 1000, 240, { size: 30, bold: true, color: '#FFFFFF', align: 'right', alpha: b1 });
+        }
+        if (b2 > 0) {
+          txt(ctx, '无氧呼吸（乳酸）', X - 30, 330, { size: 32, bold: true, align: 'right', color: C.red });
+          rect(ctx, X, 300, E_LAC_ATP * sc * b2, 60, { fill: C.red, color: null, r: 8 });
+          txt(ctx, '约 ' + E_LAC_ATP + ' kJ', X + E_LAC_ATP * sc + 20, 330, { size: 30, bold: true, align: 'left', color: C.red, alpha: b2 });
+        }
+        if (t > T0(c, 3)) {
+          const k = fmlCount('977.28\\div 61.08=16');
+          fml(ctx, E_AER_ATP + '\\div ' + E_LAC_ATP + '=' + RATIO, 960, 450, { size: 52, align: 'center', show: lerp(0, k, segL(t, T0(c, 3), T0(c, 3) + 2.4)) });
+        }
+        if (t > T0(c, 4)) {
+          const a = seg(t, T0(c, 4), T0(c, 4) + .6);
+          txt(ctx, '产生的 CO₂（每 1 mol 葡萄糖，按反应式）', 120, 560, { size: 32, bold: true, align: 'left', alpha: a });
+          txt(ctx, '有氧呼吸', X - 30, 650, { size: 32, bold: true, align: 'right', color: C.orange, alpha: a });
+          txt(ctx, '无氧呼吸（酒精）', X - 30, 760, { size: 32, bold: true, align: 'right', color: C.pink, alpha: a });
+          for (let i = 0; i < CO2_AER; i++) respChip(ctx, 'co2', X + 60 + i * 120, 650, { size: 30, alpha: stagger(t, T0(c, 4) + .3, i, .25) });
+          for (let i = 0; i < CO2_ETH; i++) respChip(ctx, 'co2', X + 60 + i * 120, 760, { size: 30, alpha: stagger(t, T0(c, 4) + .3, i, .25) });
+          txt(ctx, CO2_AER + ' mol', X + 60 + CO2_AER * 120, 650, { size: 32, bold: true, align: 'left', alpha: a });
+          txt(ctx, CO2_ETH + ' mol', X + 60 + CO2_ETH * 120, 760, { size: 32, bold: true, align: 'left', alpha: a });
+        }
+        if (t > T0(c, 4) + 2.6) label(ctx, '与实验相符：有氧组产生的 CO₂ 更多', 1360, 860, { size: 30, bold: true, color: C.blue, border: C.blue, alpha: seg(t, T0(c, 4) + 2.6, T0(c, 4) + 3.2) });
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '生活中的应用', dur: capEnd(CAP8) + .6, caps: CAP8,
+      ev: [[1.0, 'pop'], [T0(CAP8, 1) + .2, 'pop'], [T0(CAP8, 2) + .2, 'pop']],
+      draw(ctx, u, t) {
+        const c = CAP8;
+        const cards = [['透气纱布包扎伤口', '抑制厌氧菌（如破伤风芽孢杆菌）'], ['中耕松土', '根细胞有氧呼吸，吸收无机盐'], ['制作酸奶', '乳酸菌无氧呼吸产生乳酸']];
+        cards.forEach(([h, s], i) => {
+          const a = seg(t, T0(c, i), T0(c, i) + .7); if (a <= 0) return;
+          const x = 80 + i * 600, cx = x + 280;
+          ctx.save(); ctx.globalAlpha *= a; card(ctx, x, 160, 560, 680, { title: h, titleFill: [C.blueL, C.greenL, C.purpleL][i] }); ctx.restore();
+          if (i === 0) {
+            rect(ctx, cx - 170, 330, 340, 200, { fill: '#FFFFFF', color: C.gray, w: 4, r: 12, alpha: a });
+            for (let k = 1; k < 8; k++) { line(ctx, cx - 170 + k * 42.5, 336, cx - 170 + k * 42.5, 524, { color: C.grid, w: 2, alpha: a }); }
+            for (let k = 1; k < 5; k++) line(ctx, cx - 164, 330 + k * 40, cx + 164, 330 + k * 40, { color: C.grid, w: 2, alpha: a });
+            for (let k = 0; k < 3; k++) arrow(ctx, cx - 100 + k * 100, 290, cx - 100 + k * 100, 345, { color: C.blue, w: 4, head: 14, alpha: a });
+            txt(ctx, 'O₂', cx + 200, 300, { size: 30, bold: true, color: C.blue, alpha: a });
+            organism(ctx, 'bacteria', cx, 640, 110, { alpha: a });
+            okMark(ctx, cx + 90, 640, false, { alpha: a });
+          } else if (i === 1) {
+            ground(ctx, cx - 230, 420, cx + 230, 420, { color: C.brown, hatch: false, alpha: a });
+            rootSystem(ctx, cx, 420, { type: 'fibrous', len: 220, ground: false, alpha: a });
+            const r = rng(9);
+            for (let k = 0; k < 18; k++) circle(ctx, cx - 210 + 420 * r(), 450 + 180 * r(), 6, { color: C.brown, w: 3, alpha: a * .8 });
+            for (let k = 0; k < 3; k++) arrow(ctx, cx - 150 + k * 150, 300, cx - 150 + k * 150, 380, { color: C.blue, w: 4, head: 14, alpha: a });
+            txt(ctx, '空气（O₂）', cx, 270, { size: 28, bold: true, color: C.blue, alpha: a });
+          } else {
+            beaker(ctx, cx, 600, { w: 220, h: 260, level: .7, liquid: C.grayL, edge: C.gray, alpha: a });
+            organism(ctx, 'bacteria', cx - 40, 520, 70, { alpha: a });
+            organism(ctx, 'bacteria', cx + 50, 560, 60, { alpha: a });
+            txt(ctx, '密封、无氧', cx, 300, { size: 28, bold: true, color: C.purple, alpha: a });
+          }
+          txt(ctx, s, cx, 760, { size: 28, bold: true, alpha: a, maxW: 520 });
+        });
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: capEnd(CAP9) + .6, caps: CAP9,
+      ev: [[0.8, 'pop'], [T0(CAP9, 1) + .2, 'tick'], [T0(CAP9, 2) + .1, 'pop'], [T0(CAP9, 3) + .2, 'tick'], [T0(CAP9, 4) + .1, 'pop'], [T0(CAP9, 5) + .2, 'tick']],
+      draw(ctx, u, t) {
+        const c = CAP9;
+        errRow(ctx, 140, t, T0(c, 0), T0(c, 1), '错误一', '有氧呼吸全部在线粒体中进行', '第一阶段在细胞质基质中；线粒体是主要场所');
+        errRow(ctx, 390, t, T0(c, 2), T0(c, 3), '错误二', '无氧呼吸的两个阶段都释放能量', '只在第一阶段释放少量能量，第二阶段不释放');
+        errRow(ctx, 640, t, T0(c, 4), T0(c, 5), '错误三', '人体无氧呼吸产生酒精和 CO₂', '人体无氧呼吸只产生乳酸；人体的 CO₂ 来自有氧呼吸');
+      },
+    },
+    /* 10 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: capEnd(CAP10) + .6, caps: CAP10,
+      ev: [[0.8, 'chime']],
+      draw(ctx, u, t) {
+        const c = CAP10;
+        title(ctx, '细胞呼吸的原理', 960, 130, { size: 56, alpha: seg(t, .3, 1) });
+        const rows = [['', '有氧呼吸', '无氧呼吸'],
+          ['场所', '细胞质基质、线粒体', '细胞质基质'],
+          ['是否需要 O₂', '需要', '不需要'],
+          ['产物', 'CO₂ 和 H₂O', '酒精和 CO₂，或乳酸'],
+          ['释放能量', '大量（第三阶段最多）', '少量（只在第一阶段）']];
+        const k = t < T0(c, 2) ? lerp(.2, .6, seg(t, T0(c, 0), T0(c, 1) + 1)) : lerp(.6, 1, seg(t, T0(c, 2), T0(c, 2) + 2));
+        table(ctx, 260, 220, rows, { colW: [280, 560, 560], rowH: 96, size: 32, k });
+        if (t > T0(c, 1)) hlBox(ctx, 540, 316, 560, 96, { color: C.orange, w: 4, alpha: vis(t, T0(c, 1), T0(c, 2)) });
+        if (t > T0(c, 3)) fmlCard(ctx, '\\text{有机物中的化学能} \\to \\text{ATP 中的化学能 + 热能}', 960, 800, { size: 44, alpha: seg(t, T0(c, 3), T0(c, 3) + .7) });
+      },
+    },
+  ],
+
+  sandbox: {
+    title: '有氧呼吸与无氧呼吸：物质在哪里变化', hint: '选择呼吸方式，拖动进度或点「自动播放」，看物质在细胞质基质、线粒体基质、线粒体内膜之间怎样流动（示意）',
+    controls: [
+      { key: 'mode', label: '呼吸方式', type: 'select', options: [['aer', '有氧呼吸'], ['eth', '无氧呼吸（酒精）'], ['lac', '无氧呼吸（乳酸）']], value: 'aer' },
+      { key: 'prog', label: '进程（%）', min: 0, max: 100, step: 1, value: 0 },
+      { key: 'speed', label: '播放速度', min: .5, max: 3, step: .5, value: 1 },
+    ],
+    buttons: [
+      { label: '自动播放 / 暂停', action(P, S) { if (P.prog >= 100) P.prog = 0; S.play = !S.play; return S; } },
+      { label: '回到开始', action(P, S) { P.prog = 0; S.play = false; return S; } },
+    ],
+    init(P) { return { play: false }; },
+    update(P, S, dt) {
+      if (S.play) {
+        const n = P.mode === 'aer' ? 3 : 2;
+        P.prog = Math.min(100, P.prog + Math.min(dt, .05) * (P.speed || 1) * 100 / (n * 6));
+        if (P.prog >= 100) S.play = false;
+      }
+      return S;
+    },
+    draw(ctx, P, S) {
+      note(ctx, '（示意）');
+      const mode = String(P.mode), n = mode === 'aer' ? 3 : 2, p = n * P.prog / 100;
+      const R = respProcess(ctx, mode, p, { cellName: mode === 'aer' ? '' : mode === 'eth' ? '酵母菌细胞（示意）' : '骨骼肌细胞（示意）' });
+      const info = R.info;
+      const done = P.prog >= 100;
+      card(ctx, 80, 640, 860, 260, { title: done ? '全部完成' : '当前：第' + '一二三'[info.stage - 1] + '阶段', titleFill: C.goldL });
+      if (!done) {
+        txt(ctx, '场所：' + info.place, 110, 740, { size: 32, bold: true, align: 'left', color: C.orange });
+        txt(ctx, info.react, 110, 810, { size: 32, bold: true, align: 'left' });
+      } else {
+        txt(ctx, mode === 'aer' ? '产物：CO₂ 和 H₂O' : mode === 'eth' ? '产物：酒精和 CO₂' : '产物：乳酸', 110, 740, { size: 32, bold: true, align: 'left' });
+        txt(ctx, mode === 'aer' ? '能量：大量（第三阶段最多）' : '能量：少量，大部分留在' + (mode === 'eth' ? '酒精' : '乳酸') + '中', 110, 810, { size: 32, bold: true, align: 'left' });
+      }
+      txt(ctx, S.play ? '播放中…' : '已暂停', 910, 668, { size: 24, color: C.sub, align: 'right' });
+      card(ctx, 980, 640, 860, 260, { title: '各阶段释放的能量（定性）', titleFill: C.orangeL });
+      respEnergyBars(ctx, 1010, n === 3 ? 716 : 740, info.energy, { w: 380, gap: n === 3 ? 60 : 72, amt: info.amt, size: 28 });
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

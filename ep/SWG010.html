@@ -1,0 +1,571 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>血糖平衡的调节 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG010 血糖平衡的调节（高中生物学 · 选择性必修 1《稳态与调节》）
+ * 结构：问题引入 → 血糖与正常范围 → 血糖的来源和去路 → 胰岛与两种激素 → 进食后的曲线（示意）
+ *       → 反馈调节 → 神经调节与其他激素 → 想一想（饥饿、运动） → 常见错误 → 小结
+ * 术语按人教版 2019 版选择性必修 1：胰岛 A 细胞、胰岛 B 细胞；胰岛素、胰高血糖素；肝糖原、肌糖原；
+ * 非糖物质转变成葡萄糖；甘油三酯；反馈调节；下丘脑、交感神经；肾上腺素。正常血糖浓度 3.9～6.1 mmol/L。
+ * 曲线来自 glucoseRun（90-SWG010.js）的定性简化模型：只保证升降方向和先后关系与教材一致，数值无意义（画面标「示意」）。 */
+
+/* ---------- 预计算：三种情境（时间单位：分钟，模型时间） ---------- */
+const RUN_MEAL = glucoseRun([{ t: 20, type: 'meal' }], 240);
+const RUN_FAST = glucoseRun([{ t: 10, type: 'fast' }], 300);
+const RUN_EX = glucoseRun([{ t: 20, type: 'ex' }], 160);
+// 分段线性映射：场景时间 → 模型时间
+function knots(t, K) {
+  if (t <= K[0][0]) return K[0][1];
+  for (let i = 1; i < K.length; i++) if (t <= K[i][0]) return lerp(K[i - 1][1], K[i][1], (t - K[i - 1][0]) / (K[i][0] - K[i - 1][0]));
+  return K[K.length - 1][1];
+}
+const SB_T = 360;
+const SB_NAME = { meal: '进食', ex: '运动', fast: '饥饿' };
+const MEAL_K = [[0, 0], [2, 0], [4.8, 22], [19.2, 90], [24.2, 150], [29, 240]];
+
+/* ---------- 本集小部件 ---------- */
+function ep_okMark(ctx, x, y, s = 26, o = {}) { poly(ctx, [[x - s, y], [x - s * 0.3, y + s * 0.7], [x + s, y - s * 0.8]], { color: o.color || C.green, w: o.w || 7, alpha: o.alpha }); }
+function noMark(ctx, x, y, s = 22, o = {}) { const c = o.color || C.red; line(ctx, x - s, y - s, x + s, y + s, { color: c, w: o.w || 7, alpha: o.alpha }); line(ctx, x + s, y - s, x - s, y + s, { color: c, w: o.w || 7, alpha: o.alpha }); }
+// 升降小箭头（不用字体里的 ↑↓）
+function updown(ctx, x, y, up, o = {}) {
+  const c = o.color || (up ? C.red : C.blue), h = o.h || 34;
+  if (up) arrow(ctx, x, y + h / 2, x, y - h / 2, { color: c, w: 6, head: 18, alpha: o.alpha });
+  else arrow(ctx, x, y - h / 2, x, y + h / 2, { color: c, w: 6, head: 18, alpha: o.alpha });
+}
+// 推理链：items = [{s, t0, color, tcolor, bold}]；从 (x, y0) 向下，每格 dy
+function reasonChain(ctx, items, x, y0, dy, t, o = {}) {
+  const w = o.w || 560, size = o.size || 32;
+  items.forEach((it, i) => {
+    const a = seg(t, it.t0, it.t0 + .6); if (a <= 0) return;
+    const y = y0 + i * dy;
+    if (i > 0) arrow(ctx, x, y - dy + 38, x, y - 38, { color: C.gray, w: 4, head: 18, alpha: a });
+    ctx.save(); ctx.globalAlpha *= a;
+    rect(ctx, x - w / 2, y - 34, w, 68, { fill: '#FFFFFF', color: it.color || C.gray, w: it.bold ? 5 : 3, r: 12 });
+    ctx.restore();
+    txt(ctx, it.s, x, y, { size, bold: !!it.bold, color: it.tcolor || C.ink, alpha: a });
+  });
+}
+// 竖直的血糖「刻度条」：v 为当前血糖值（mmol/L）
+function glucoseGauge(ctx, x, y0, y1, v, o = {}) {
+  const lo = 3, hi = 8, Y = g => y1 - (g - lo) / (hi - lo) * (y1 - y0);
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  rect(ctx, x - 40, y0, 80, y1 - y0, { fill: '#FFFFFF', color: C.gray, w: 4, r: 12 });
+  rect(ctx, x - 36, Y(6.1), 72, Y(3.9) - Y(6.1), { fill: C.greenL, color: null });
+  line(ctx, x - 40, Y(6.1), x + 40, Y(6.1), { color: C.green, w: 3, dash: [8, 6] });
+  line(ctx, x - 40, Y(3.9), x + 40, Y(3.9), { color: C.green, w: 3, dash: [8, 6] });
+  txt(ctx, '6.1', x + 52, Y(6.1), { size: 26, color: C.green, bold: true, align: 'left' });
+  txt(ctx, '3.9', x + 52, Y(3.9), { size: 26, color: C.green, bold: true, align: 'left' });
+  const py = Y(clamp(v, lo, hi));
+  poly(ctx, [[x - 46, py], [x - 76, py - 18], [x - 76, py + 18]], { fill: C.red, color: C.red, w: 3, close: true });
+  if (o.hl) hlBox(ctx, x - 52, Y(6.1) - 8, 104, Y(3.9) - Y(6.1) + 16, { color: C.orange, w: 5 });
+  txt(ctx, '血糖', x, y1 + 40, { size: 30, bold: true, color: C.red });
+  ctx.restore();
+}
+// 简笔碗（饭）
+function riceBowl(ctx, x, y, s, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  ctx.beginPath(); ctx.arc(x, y - s * .15, s * .6, Math.PI * 1.08, Math.PI * 1.92); ctx.closePath();
+  ctx.fillStyle = '#FFFFFF'; ctx.fill(); ctx.strokeStyle = C.gray; ctx.lineWidth = 4; ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x - s * .6, y - s * .15); ctx.lineTo(x + s * .6, y - s * .15); ctx.arc(x, y - s * .15, s * .6, 0, Math.PI); ctx.closePath();
+  ctx.fillStyle = C.orangeL; ctx.fill(); ctx.strokeStyle = C.orange; ctx.lineWidth = 5; ctx.stroke();
+  ctx.restore();
+}
+// 一个流程框
+function box(ctx, s, x, y, w, o = {}) {
+  const h = o.h || 76, a = o.alpha == null ? 1 : o.alpha; if (a <= 0) return;
+  ctx.save(); ctx.globalAlpha *= a;
+  rect(ctx, x - w / 2, y - h / 2, w, h, { fill: o.fill || '#FFFFFF', color: o.color || C.gray, w: o.bw || 4, r: 14 });
+  ctx.restore();
+  txt(ctx, s, x, y, { size: o.size || 32, bold: true, color: o.tcolor || C.ink, alpha: a });
+}
+
+const EPISODE = {
+  id: 'SWG010', title: '血糖平衡的调节', subtitle: '胰岛素、胰高血糖素与反馈调节',
+  subject: '生物学', stage: '高中', grade: '高二·选择性必修1', outline: 'SWG-15.2',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）选择性必修 1「稳态与调节」：举例说明激素通过分级调节、反馈调节等机制维持机体的稳态，如甲状腺激素分泌的调节和血糖平衡的调节等（按通行表述摘要，条目编号与原文措辞待核）',
+  music: { seed: 31 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 20,
+      caps: [
+        [0.6, 4.4, '刚吃完饭，大量糖类被吸收进入血液'],
+        [4.6, 8.4, '饿了大半天，没有糖类从食物中来'],
+        [8.6, 13.2, '可血糖浓度都保持在{相对稳定}的范围'],
+        [13.4, 19.0, '身体是怎样做到的？今天学习{血糖平衡的调节}'],
+      ],
+      ev: [[1.0, 'pop'], [4.8, 'pop'], [8.8, 'ding', .6], [13.6, 'chime']],
+      draw(ctx, u, t) {
+        const a1 = seg(t, .4, 1.2), a2 = seg(t, 4.6, 5.4);
+        // 左：刚吃完饭
+        card(ctx, 120, 150, 560, 600, { title: '刚吃完饭', titleFill: C.orangeL, alpha: a1 });
+        person(ctx, 300, 680, { h: 340, pose: 'stand', color: C.blue, alpha: a1 });
+        riceBowl(ctx, 520, 560, 150, { alpha: a1 });
+        // 右：饿了大半天
+        card(ctx, 1240, 150, 560, 600, { title: '饿了大半天', titleFill: C.blueL, alpha: a2 });
+        person(ctx, 1520, 680, { h: 340, pose: 'think', color: C.purple, t, alpha: a2 });
+        // 中：血糖刻度条
+        let v = 5;
+        if (t < 4.6) v = RUN_MEAL.at(knots(t, [[0, 0], [1, 20], [4.4, 70]])).G;
+        else if (t < 8.6) v = lerp(RUN_MEAL.at(70).G, RUN_FAST.at(300).G, seg(t, 4.6, 7.6));
+        else v = RUN_FAST.at(300).G;
+        glucoseGauge(ctx, 960, 200, 700, v, { alpha: seg(t, .4, 1.2), hl: t > 8.6 && t < 13.4 });
+        if (t > 8.6) txt(ctx, '3.9～6.1 mmol/L', 960, 800, { size: 34, bold: true, color: C.green, alpha: seg(t, 8.6, 9.4) });
+        if (t > 13.4) title(ctx, '血糖平衡的调节', 960, 880, { size: 60, color: C.red, alpha: seg(t, 13.4, 14.4) });
+        note(ctx, '（示意）');
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '血糖与正常范围', dur: 20,
+      caps: [
+        [0.6, 4.4, '血糖，指血液中的{葡萄糖}'],
+        [4.6, 9.4, '正常人的血糖浓度为 3.9～6.1 mmol/L'],
+        [9.6, 14.2, '饭后会暂时升高，随后又回落下来'],
+        [14.4, 19.4, '要维持平衡，就得看血糖的{来源}和{去路}'],
+      ],
+      ev: [[1.0, 'pop'], [4.8, 'ding', .6], [9.8, 'whoosh', .4], [14.6, 'tick']],
+      draw(ctx, u, t) {
+        const a0 = seg(t, .3, 1.1);
+        bloodVessel(ctx, 260, 260, 1660, 260, { type: 'artery', r: 70, t, n: 10, alpha: a0 });
+        for (let i = 0; i < 7; i++) {
+          const xx = 300 + ((i * 210 + t * 90) % 1320);
+          solute(ctx, xx, 260 + (i % 2 ? 26 : -26), 'hex', 16, { color: C.red, alpha: a0 });
+        }
+        label(ctx, '血管中的葡萄糖（示意）', 960, 370, { size: 28, color: C.red, bold: true, alpha: a0 });
+        const nl = numberLine({ x: 260, y: 640, w: 1360, from: 2, to: 9, step: 1, numSize: 30 });
+        const a1 = seg(t, 4.6, 5.4);
+        if (a1 > 0) {
+          ctx.save(); ctx.globalAlpha *= a1;
+          rect(ctx, nl.X(3.9), 560, nl.X(6.1) - nl.X(3.9), 80, { fill: C.greenL, color: C.green, w: 4 });
+          txt(ctx, '3.9', nl.X(3.9), 530, { size: 32, bold: true, color: C.green });
+          txt(ctx, '6.1', nl.X(6.1), 530, { size: 32, bold: true, color: C.green });
+          txt(ctx, '正常范围', (nl.X(3.9) + nl.X(6.1)) / 2, 600, { size: 30, bold: true, color: C.green });
+          ctx.restore();
+        }
+        nl.draw(ctx, { alpha: seg(t, 4.6, 5.2) });
+        txt(ctx, 'mmol/L', 1700, 690, { size: 28, color: C.sub, alpha: a1 });
+        if (t > 9.6) {
+          const g = RUN_MEAL.at(knots(t, [[9.6, 20], [12, 70], [14.2, 200]])).G;
+          const px = nl.X(g), a = seg(t, 9.6, 10.2);
+          poly(ctx, [[px, 660], [px - 18, 690], [px + 18, 690]], { fill: C.red, color: C.red, w: 3, close: true, alpha: a });
+          label(ctx, '饭后血糖（示意）', px, 730, { size: 28, color: C.red, bold: true, alpha: a });
+        }
+        if (t > 14.4) {
+          const a = seg(t, 14.4, 15.2);
+          tag(ctx, '来源', 720, 840, { color: C.teal, size: 36, alpha: a });
+          arrow(ctx, 790, 840, 880, 840, { color: C.teal, w: 6, alpha: a });
+          txt(ctx, '血糖', 960, 840, { size: 40, bold: true, color: C.red, alpha: a });
+          arrow(ctx, 1040, 840, 1130, 840, { color: C.purple, w: 6, alpha: a });
+          tag(ctx, '去路', 1200, 840, { color: C.purple, size: 36, alpha: a });
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '血糖的来源和去路', dur: 37,
+      caps: [
+        [0.6, 4.6, '血糖的来源有三条'],
+        [4.8, 9.4, '主要来源：食物中的糖类经消化、吸收'],
+        [9.6, 13.6, '第二条：{肝糖原}分解成葡萄糖'],
+        [13.8, 18.2, '第三条：脂肪等{非糖物质}转变成葡萄糖'],
+        [18.4, 22.2, '血糖的去路也有三条'],
+        [22.4, 27.2, '主要去路：在组织细胞中{氧化分解}，释放能量'],
+        [27.4, 32.0, '第二条：合成{肝糖原}和{肌糖原}储存起来'],
+        [32.2, 36.4, '第三条：转变为{甘油三酯}等'],
+      ],
+      ev: [[0.8, 'pop'], [5.0, 'tick'], [9.8, 'tick'], [14.0, 'tick'], [18.6, 'pop'], [22.6, 'tick'], [27.6, 'tick'], [32.4, 'tick']],
+      draw(ctx, u, t) {
+        const k = seg(t, 4.8, 5.6) + seg(t, 9.6, 10.4) + seg(t, 13.8, 14.6) + seg(t, 22.4, 23.2) + seg(t, 27.4, 28.2) + seg(t, 32.2, 33);
+        glucoseMap(ctx, 960, 520, { k, heads: false, alpha: seg(t, .3, 1) });
+        txt(ctx, '来源', 400, 230, { size: 36, bold: true, color: C.teal, alpha: seg(t, .6, 1.2) });
+        txt(ctx, '去路', 1520, 230, { size: 36, bold: true, color: C.purple, alpha: seg(t, 18.4, 19) });
+        if (t > 4.8) tag(ctx, '主要来源', 400, 410, { color: C.teal, size: 26, alpha: seg(t, 5.6, 6.2) });
+        if (t > 22.4) tag(ctx, '主要去路', 1520, 410, { color: C.purple, size: 26, alpha: seg(t, 23.2, 23.8) });
+        if (t > 9.6 && t < 13.8) hlBox(ctx, 190, 460, 420, 120, { color: C.orange, w: 5, alpha: vis(t, 9.6, 13.8) });
+        if (t > 27.4 && t < 32.2) hlBox(ctx, 1310, 460, 420, 120, { color: C.orange, w: 5, alpha: vis(t, 27.4, 32.2) });
+        if (t > 27.4) txt(ctx, '肝糖原能分解补充血糖，肌糖原不能直接分解成葡萄糖', 960, 870, { size: 28, color: C.sub, alpha: seg(t, 28.4, 29.2) });
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '胰岛与两种激素', dur: 38,
+      caps: [
+        [0.6, 4.6, '调节血糖的激素，主要来自{胰岛}'],
+        [4.8, 9.4, '胰岛 B 细胞分泌{胰岛素}，能降低血糖'],
+        [9.6, 14.4, '胰岛素促进血糖进入组织细胞氧化分解'],
+        [14.6, 19.2, '促进合成糖原、转变为甘油三酯'],
+        [19.4, 24.6, '还能抑制肝糖原分解和非糖物质转变成葡萄糖'],
+        [24.8, 29.4, '胰岛 A 细胞分泌{胰高血糖素}，能升高血糖'],
+        [29.6, 33.4, '它主要作用于肝，促进肝糖原分解'],
+        [33.6, 37.6, '并促进非糖物质转变成葡萄糖'],
+      ],
+      ev: [[0.8, 'pop'], [5.0, 'bubble', .5], [9.8, 'tick'], [14.8, 'tick'], [19.6, 'tick'], [25.0, 'bubble', .5], [29.8, 'tick'], [33.8, 'tick']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const a0 = seg(t, .3, 1.1);
+        const insP = t >= 4.8 && t < 24.8, gluP = t >= 24.8;
+        const hl = insP ? 'B' : gluP ? 'A' : null;
+        isletCells(ctx, 250, 470, 130, { alpha: a0, hl, t, secB: insP ? seg(t, 4.8, 5.6) : 0, secA: gluP ? seg(t, 24.8, 25.6) : 0, size: 28 });
+        txt(ctx, '胰岛（示意）', 250, 680, { size: 28, color: C.sub, alpha: a0 });
+        if (t > 4.8) {
+          const a = seg(t, 4.8, 5.6) * (gluP ? .45 : 1);
+          tag(ctx, '胰岛素：降血糖', 330, 770, { color: C.blue, size: 30, alpha: a });
+        }
+        if (t > 24.8) tag(ctx, '胰高血糖素：升血糖', 330, 850, { color: C.orange, size: 30, alpha: seg(t, 24.8, 25.6) });
+        // 右：来源与去路图 + 徽标
+        const B = [];
+        if (insP) {
+          const fa = 1 - seg(t, 24.2, 24.8);
+          const b1 = seg(t, 9.6, 10.4) * fa, b2 = seg(t, 14.6, 15.4) * fa, b3 = seg(t, 19.4, 20.2) * fa;
+          if (b1 > 0) B.push({ at: 'd0', sign: '+', color: C.blue, alpha: b1 });
+          if (b2 > 0) B.push({ at: 'd1', sign: '+', color: C.blue, alpha: b2 }, { at: 'd2', sign: '+', color: C.blue, alpha: b2 });
+          if (b3 > 0) B.push({ at: 's1', sign: '−', color: C.blue, alpha: b3 }, { at: 's2', sign: '−', color: C.blue, alpha: b3 });
+        }
+        if (gluP) {
+          const b1 = seg(t, 29.6, 30.4), b2 = seg(t, 33.6, 34.4);
+          if (b1 > 0) B.push({ at: 's1', sign: '+', color: C.orange, alpha: b1 });
+          if (b2 > 0) B.push({ at: 's2', sign: '+', color: C.orange, alpha: b2 });
+        }
+        glucoseMap(ctx, 1290, 470, { dx: 420, bw: 340, bh: 104, gapY: 180, cw: 220, ch: 150, size: 27, badges: B, dimOthers: B.length > 0, alpha: a0, heads: false });
+        txt(ctx, '来源', 870, 180, { size: 32, bold: true, color: C.teal, alpha: a0 });
+        txt(ctx, '去路', 1710, 180, { size: 32, bold: true, color: C.purple, alpha: a0 });
+        // 图例
+        if (t > 9.6) {
+          const a = seg(t, 9.6, 10.4);
+          ctx.save(); ctx.globalAlpha *= a;
+          circle(ctx, 1080, 820, 20, { fill: C.gray, color: '#FFFFFF', w: 2 });
+          line(ctx, 1070, 820, 1090, 820, { color: '#FFFFFF', w: 5 }); line(ctx, 1080, 810, 1080, 830, { color: '#FFFFFF', w: 5 });
+          txt(ctx, '促进', 1112, 820, { size: 28, align: 'left', bold: true });
+          circle(ctx, 1260, 820, 20, { fill: C.gray, color: '#FFFFFF', w: 2 });
+          line(ctx, 1250, 820, 1270, 820, { color: '#FFFFFF', w: 5 });
+          txt(ctx, '抑制', 1292, 820, { size: 28, align: 'left', bold: true });
+          txt(ctx, '徽标颜色 = 哪种激素', 1420, 820, { size: 28, align: 'left', color: C.sub });
+          ctx.restore();
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '进食后的变化', dur: 36,
+      caps: [
+        [0.6, 4.6, '把一次进食前后的变化画成曲线（示意）'],
+        [4.8, 9.4, '进食后，糖类被吸收，血糖{升高}'],
+        [9.6, 14.2, '胰岛 B 细胞随即分泌更多{胰岛素}'],
+        [14.4, 19.0, '同时，胰高血糖素的分泌{减少}'],
+        [19.2, 24.0, '血糖被组织细胞摄取、利用和储存，逐渐回落'],
+        [24.2, 29.0, '血糖回落后，胰岛素减少，胰高血糖素回升'],
+        [29.2, 35.0, '注意：进食前胰岛素也在分泌，只是较少'],
+      ],
+      ev: [[0.8, 'pop'], [5.0, 'whoosh', .4], [9.8, 'tick'], [14.6, 'tick'], [19.4, 'tick'], [24.4, 'tick'], [29.4, 'ding', .6]],
+      draw(ctx, u, t) {
+        note(ctx, '（示意：简化模型）');
+        const tm = knots(t, MEAL_K);
+        const CH = glucoseChart(ctx, RUN_MEAL, tm, 200, 200, 1060, 620, { T: 240, cursor: t > 2 && t < 29, marks: [{ t: 20, s: '进食' }], alpha: seg(t, .3, 1.1), labelMaxX: 1400 });
+        const rows = [
+          [4.8, '血糖升高', C.red],
+          [9.6, '胰岛素分泌增加', C.blue],
+          [14.4, '胰高血糖素分泌减少', C.orange],
+          [19.2, '血糖回落', C.red],
+          [24.2, '胰岛素减少，胰高血糖素回升', C.ink],
+        ];
+        rows.forEach(([t0, s, c], i) => {
+          const a = seg(t, t0, t0 + .6); if (a <= 0) return;
+          const y = 230 + i * 120;
+          if (i > 0) arrow(ctx, 1640, y - 84, 1640, y - 36, { color: C.gray, w: 4, head: 16, alpha: a });
+          ctx.save(); ctx.globalAlpha *= a;
+          rect(ctx, 1440, y - 32, 400, 64, { fill: '#FFFFFF', color: c, w: 4, r: 12 });
+          ctx.restore();
+          txt(ctx, s, 1640, y, { size: i === 4 ? 26 : 30, bold: true, color: c, alpha: a });
+        });
+        if (t > 29.2) {
+          const a = seg(t, 29.2, 30);
+          const x0 = CH.X(0), x1 = CH.X(20), yy = CH.YH(1);
+          hlBox(ctx, x0 + 4, yy - 40, x1 - x0 + 10, 80, { color: C.purple, w: 5, alpha: a });
+          label(ctx, '基础分泌', (x0 + x1) / 2 + 60, yy + 70, { size: 28, color: C.purple, bold: true, alpha: a });
+        }
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '反馈调节', dur: 32,
+      caps: [
+        [0.6, 4.6, '仔细看这个过程，它形成了一个{环}'],
+        [4.8, 8.8, '血糖升高 → 胰岛素分泌增加'],
+        [9.0, 12.8, '胰岛素使血糖降低'],
+        [13.0, 17.4, '血糖降低 → 胰岛素分泌减少'],
+        [17.6, 23.0, '调节的效果，反过来又作为信息调节这一过程'],
+        [23.2, 27.4, '这种调节方式叫做{反馈调节}'],
+        [27.6, 31.6, '胰高血糖素的分泌，也受这样的调节'],
+      ],
+      ev: [[0.8, 'pop'], [5.0, 'tick'], [9.2, 'tick'], [13.2, 'tick'], [17.8, 'whoosh', .4], [23.4, 'ding'], [27.8, 'tick']],
+      draw(ctx, u, t) {
+        const cx = 700, cy = 500;
+        const P = { T: [cx, 250], R: [cx + 360, cy], B: [cx, 750], L: [cx - 380, cy] };
+        const aT = seg(t, .6, 1.2), aR = seg(t, 4.8, 5.4), aB = seg(t, 9, 9.6), aL = seg(t, 13, 13.6);
+        box(ctx, '血糖升高', P.T[0], P.T[1], 260, { color: C.red, tcolor: C.red, alpha: aT });
+        box(ctx, '胰岛 B 细胞分泌胰岛素增加', P.R[0], P.R[1], 460, { color: C.blue, tcolor: C.blue, size: 30, alpha: aR });
+        box(ctx, '血糖降低', P.B[0], P.B[1], 260, { color: C.red, tcolor: C.red, alpha: aB });
+        box(ctx, '胰岛素分泌减少', P.L[0], P.L[1], 290, { color: C.blue, tcolor: C.blue, size: 30, alpha: aL });
+        const ca = (p, c, q, a, col) => { if (a > 0) curveArrow(ctx, p, c, q, { color: col || C.gray, w: 5, alpha: a }); };
+        ca([P.T[0] + 140, P.T[1]], [P.R[0] - 30, P.T[1] + 10], [P.R[0] - 30, P.R[1] - 46], seg(t, 4.8, 5.6));
+        ca([P.R[0] - 30, P.R[1] + 46], [P.R[0] - 30, P.B[1] - 10], [P.B[0] + 140, P.B[1]], seg(t, 9, 9.8));
+        ca([P.B[0] - 140, P.B[1]], [P.L[0] + 20, P.B[1] - 10], [P.L[0] + 20, P.L[1] + 46], seg(t, 13, 13.8));
+        ca([P.L[0] + 20, P.L[1] - 46], [P.L[0] + 20, P.T[1] + 10], [P.T[0] - 140, P.T[1]], seg(t, 17.6, 18.4), C.purple);
+        if (t > 17.6) txt(ctx, '效果反过来调节', cx, cy - 30, { size: 30, color: C.purple, bold: true, alpha: seg(t, 17.6, 18.4) });
+        if (t > 23.2) txt(ctx, '反馈调节', cx, cy + 30, { size: 46, color: C.purple, bold: true, alpha: seg(t, 23.2, 24) });
+        // 右：定义卡
+        if (t > 17.6) {
+          const a = seg(t, 17.6, 18.4);
+          card(ctx, 1360, 230, 500, 520, { title: '反馈调节', titleFill: C.purpleL, alpha: a });
+          lines(ctx, ['在一个系统中，', '系统本身工作的效果，', '反过来又作为信息', '调节该系统的工作，', '这种调节方式叫做', '{反馈调节}。'], 1400, 350, { size: 32, align: 'left', hl: C.purple, lh: 62, alpha: a });
+        }
+        if (t > 27.6) label(ctx, '胰高血糖素：血糖降低 → 分泌增加 → 血糖升高 → 分泌减少', 960, 870, { size: 30, bold: true, color: C.orange, border: C.orange, alpha: seg(t, 27.6, 28.4) });
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '神经调节与其他激素', dur: 34,
+      caps: [
+        [0.6, 4.6, '血糖平衡还有{神经系统}参与'],
+        [4.8, 9.8, '血糖含量降低时，下丘脑的某个区域兴奋'],
+        [10.0, 15.2, '通过{交感神经}使胰岛 A 细胞分泌胰高血糖素'],
+        [15.4, 19.6, '{肾上腺素}等激素也能升高血糖'],
+        [19.8, 25.0, '神经系统还通过控制甲状腺、肾上腺的分泌来调节'],
+        [25.2, 29.4, '血糖调节出了问题，可能出现{糖尿病}'],
+        [29.6, 33.6, '糖尿病以高血糖为特征，这里不展开'],
+      ],
+      ev: [[0.8, 'pop'], [5.0, 'zap', .4], [10.2, 'tick'], [15.6, 'tick'], [20.0, 'tick'], [25.4, 'pop']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const Y1 = 330, Y2 = 560;
+        const a1 = seg(t, 4.8, 5.6), a2 = seg(t, 10, 10.8), a3 = seg(t, 15.4, 16.2);
+        tag(ctx, '血糖含量降低', 250, 190, { color: C.red, size: 30, alpha: a1 });
+        if (a1 > 0) arrow(ctx, 250, 222, 250, Y1 - 46, { color: C.gray, w: 5, alpha: a1 });
+        box(ctx, '下丘脑', 250, Y1, 220, { color: C.purple, tcolor: C.purple, alpha: a1 });
+        if (a2 > 0) {
+          arrow(ctx, 370, Y1, lerp(370, 610, a2), Y1, { color: C.purple, w: 6, dash: [16, 10], alpha: a2 });
+          txt(ctx, '交感神经', 490, Y1 - 44, { size: 30, bold: true, color: C.purple, alpha: a2 });
+        }
+        box(ctx, '胰岛 A 细胞', 780, Y1, 320, { color: C.orange, tcolor: C.orange, alpha: a2 });
+        if (a2 > 0) {
+          arrow(ctx, 950, Y1, lerp(950, 1260, a2), Y1, { color: C.orange, w: 6, alpha: a2 });
+          txt(ctx, '胰高血糖素', 1105, Y1 - 44, { size: 30, bold: true, color: C.orange, alpha: a2 });
+        }
+        const aG = Math.max(a2, a3);
+        if (aG > 0) {
+          box(ctx, '血糖', 1400, Y1, 240, { color: C.red, tcolor: C.red, fill: C.redL, alpha: aG });
+          txt(ctx, '升高', 1400, Y1 + 76, { size: 30, bold: true, color: C.red, alpha: aG });
+          updown(ctx, 1470, Y1 + 76, true, { alpha: aG });
+        }
+        if (a3 > 0) {
+          box(ctx, '肾上腺', 780, Y2, 260, { color: C.brown, tcolor: C.brown, alpha: a3 });
+          curveArrow(ctx, [920, Y2], [1400, Y2], [1400, Y1 + 120], { color: C.brown, w: 6, alpha: a3 });
+          txt(ctx, '肾上腺素', 1170, Y2 + 44, { size: 30, bold: true, color: C.brown, alpha: a3 });
+        }
+        if (t > 19.8) {
+          const a = seg(t, 19.8, 20.6);
+          label(ctx, '神经系统 → 控制甲状腺、肾上腺的分泌 → 调节血糖', 800, 700, { size: 30, bold: true, color: C.purple, border: C.purple, alpha: a });
+        }
+        if (t > 25.2) {
+          const a = seg(t, 25.2, 26);
+          card(ctx, 1450, 520, 400, 250, { title: '糖尿病', titleFill: C.redL, alpha: a });
+          lines(ctx, ['以{高血糖}为特征', '（本节不展开）'], 1650, 640, { size: 30, align: 'center', hl: C.red, lh: 56, alpha: a });
+        }
+        if (t > 4.8) txt(ctx, '虚线：神经　实线：激素', 250, 830, { size: 28, color: C.sub, align: 'center', alpha: a1 });
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '想一想', dur: 28,
+      caps: [
+        [0.6, 5.0, '想一想：很久没吃饭，血糖会怎样变化？'],
+        [5.2, 9.6, '食物中的糖类吸收殆尽，血糖略有下降'],
+        [9.8, 14.4, '胰高血糖素分泌增加，胰岛素分泌减少'],
+        [14.6, 19.4, '肝糖原分解、非糖物质转变成葡萄糖加快'],
+        [19.6, 23.4, '血糖仍保持在正常范围内（示意）'],
+        [23.6, 27.6, '长时间运动时，也会出现类似的变化'],
+      ],
+      ev: [[0.8, 'pop'], [5.4, 'tick'], [10.0, 'tick'], [14.8, 'tick'], [19.8, 'ding', .6], [23.8, 'whoosh', .4]],
+      draw(ctx, u, t) {
+        note(ctx, '（示意：简化模型）');
+        const exP = t >= 23.6;
+        reasonChain(ctx, exP ? [
+          { s: '长时间运动', t0: 23.6, color: C.red, tcolor: C.red, bold: true },
+          { s: '肌肉消耗葡萄糖增多', t0: 24.2 },
+          { s: '胰高血糖素增加、胰岛素减少', t0: 24.8 },
+          { s: '血糖仍在正常范围', t0: 25.4, color: C.green, bold: true },
+        ] : [
+          { s: '很久没有进食', t0: .6, color: C.red, tcolor: C.red, bold: true },
+          { s: '血糖略有下降', t0: 5.2 },
+          { s: '胰高血糖素增加、胰岛素减少', t0: 9.8 },
+          { s: '肝糖原分解、非糖物质转化加快', t0: 14.6 },
+          { s: '血糖保持在正常范围', t0: 19.6, color: C.green, bold: true },
+        ], 400, 220, 150, t, { size: 30, w: 580 });
+        if (!exP) {
+          const tm = knots(t, [[0, 0], [1.2, 0], [5.2, 60], [19.6, 300]]);
+          glucoseChart(ctx, RUN_FAST, tm, 860, 220, 860, 580, { T: 300, cursor: t > 1.2 && t < 19.6, marks: [{ t: 10, s: '不再进食' }], alpha: seg(t, .6, 1.4) * (1 - seg(t, 23, 23.6)), labelMaxX: 1890 });
+        } else {
+          const tm = knots(t, [[23.6, 0], [27.6, 160]]);
+          glucoseChart(ctx, RUN_EX, tm, 860, 220, 860, 580, { T: 160, cursor: t < 27.6, marks: [{ t: 20, s: '开始运动' }], alpha: seg(t, 23.6, 24.2), labelMaxX: 1890 });
+        }
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 32,
+      caps: [
+        [0.6, 5.0, '错误一：胰高血糖素能促进肌糖原分解'],
+        [5.2, 10.4, '肌糖原不能直接分解成葡萄糖补充血糖'],
+        [10.6, 14.4, '胰高血糖素主要作用于{肝}'],
+        [14.6, 18.6, '错误二：胰岛素只在饭后才分泌'],
+        [18.8, 23.2, '空腹时也在分泌，饭后分泌明显增加'],
+        [23.4, 27.0, '错误三：把胰岛 A、B 细胞弄反'],
+        [27.2, 31.6, 'B 细胞分泌胰岛素，A 细胞分泌胰高血糖素'],
+      ],
+      ev: [[0.8, 'pop'], [5.4, 'tick'], [14.8, 'pop'], [19.0, 'tick'], [23.6, 'pop'], [27.4, 'tick']],
+      draw(ctx, u, t) {
+        const rows = [
+          { y: 140, t0: .6, t1: 5.2, tag: '错误一', bad: '胰高血糖素能促进肌糖原分解成葡萄糖', good: '肌糖原不能直接分解成葡萄糖补充血糖；胰高血糖素主要作用于肝' },
+          { y: 400, t0: 14.6, t1: 18.8, tag: '错误二', bad: '胰岛素只在饭后才分泌', good: '空腹时也有基础分泌；饭后血糖升高，分泌明显增加' },
+          { y: 660, t0: 23.4, t1: 27.2, tag: '错误三', bad: '胰岛 A 细胞分泌胰岛素', good: 'B 细胞 → 胰岛素（降血糖）；A 细胞 → 胰高血糖素（升血糖）' },
+        ];
+        rows.forEach(r => {
+          const a = seg(t, r.t0, r.t0 + .6); if (a <= 0) return;
+          ctx.save(); ctx.globalAlpha *= a;
+          card(ctx, 100, r.y, 1720, 210, {});
+          ctx.restore();
+          tag(ctx, r.tag, 200, r.y + 55, { color: C.red, size: 30, alpha: a });
+          txt(ctx, r.bad, 300, r.y + 55, { size: 36, bold: true, align: 'left', alpha: a });
+          noMark(ctx, 1740, r.y + 55, 22, { alpha: a });
+          const b = seg(t, r.t1, r.t1 + .6); if (b <= 0) return;
+          ep_okMark(ctx, 210, r.y + 150, 24, { alpha: b });
+          txt(ctx, r.good, 300, r.y + 150, { size: 34, color: C.green, bold: true, align: 'left', alpha: b });
+        });
+        if (t > 10.6 && t < 14.6) { const hx = 300 + txtW(ctx, '肌糖原不能直接分解成葡萄糖补充血糖；', 34, true); hlBox(ctx, hx - 10, 140 + 115, txtW(ctx, '胰高血糖素主要作用于肝', 34, true) + 20, 72, { color: C.orange, w: 4, alpha: vis(t, 10.6, 14.6) }); }
+      },
+    },
+    /* 10 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 20,
+      caps: [
+        [0.6, 4.8, '血糖有三条来源、三条去路'],
+        [5.0, 9.4, '胰岛素降血糖，胰高血糖素升血糖'],
+        [9.6, 14.0, '通过反馈调节，维持血糖的相对稳定'],
+        [14.2, 19.2, '神经系统也参与调节，肾上腺素也能升血糖'],
+      ],
+      ev: [[0.8, 'chime']],
+      draw(ctx, u, t) {
+        title(ctx, '血糖平衡的调节', 960, 140, { size: 60, alpha: seg(t, .3, 1) });
+        const rows = [
+          [0.6, '来源', C.teal, '食物中糖类的消化吸收、肝糖原分解、非糖物质转化'],
+          [0.6, '去路', C.purple, '氧化分解、合成肝糖原和肌糖原、转变为甘油三酯等'],
+          [5.0, '胰岛 B', C.blue, '胰岛素：增加去路、减少来源 → 降血糖'],
+          [5.0, '胰岛 A', C.orange, '胰高血糖素：促进肝糖原分解、非糖物质转化 → 升血糖'],
+          [9.6, '反馈', C.purple, '血糖的变化反过来调节激素的分泌'],
+          [14.2, '神经', C.brown, '下丘脑 → 交感神经 → 胰岛 A 细胞；肾上腺素也升血糖'],
+        ];
+        rows.forEach(([t0, k, c, s], i) => {
+          const a = seg(t, t0 + (i % 2) * .4, t0 + (i % 2) * .4 + .7); if (a <= 0) return;
+          tag(ctx, k, 250, 270 + i * 100, { color: c, size: 32, alpha: a });
+          txt(ctx, s, 380, 270 + i * 100, { size: 34, align: 'left', alpha: a });
+        });
+      },
+    },
+  ],
+
+  sandbox: {
+    title: '进食、运动、饥饿时的血糖调节', hint: '点按钮在当前时刻加入事件，拖动「时间」滑块或打开自动播放，看三条曲线与当前的调节方向（简化模型，示意）',
+    controls: [
+      { key: 't', label: '时间（模型分钟）', min: 0, max: SB_T, step: 1, value: 0 },
+      { key: 'play', label: '自动播放', type: 'toggle', value: true },
+      { key: 'speed', label: '播放速度（模型分钟/秒）', min: 5, max: 40, step: 5, value: 20 },
+    ],
+    buttons: [
+      { label: '进食', action(P, S) { return sbAdd(P, S, 'meal'); } },
+      { label: '运动', action(P, S) { return sbAdd(P, S, 'ex'); } },
+      { label: '饥饿（不再进食）', action(P, S) { return sbAdd(P, S, 'fast'); } },
+      { label: '清除事件、从头开始', action(P, S) { P.t = 0; return sbState([]); } },
+    ],
+    init(P) { return sbState([{ t: 30, type: 'meal' }]); },
+    update(P, S, dt) {
+      if (P.play) {
+        P.t = Math.min(SB_T, P.t + Math.min(dt, .1) * P.speed);
+        if (P.t >= SB_T) P.play = false;
+      }
+      return S;
+    },
+    draw(ctx, P, S) {
+      note(ctx, '（示意：简化模型）');
+      const marks = []; let lastT = -1e9, row = 0;
+      S.events.forEach(e => { row = e.t - lastT < 45 ? (row + 1) % 2 : 0; lastT = e.t; marks.push({ t: e.t, s: SB_NAME[e.type], row }); });
+      glucoseChart(ctx, S.run, P.t, 150, 190, 1050, 600, { T: SB_T, cursor: true, marks, labelMaxX: 1290, gr: [3, 11], hr: 4.5 });
+      const v = S.run.at(P.t), X = 1320;
+      card(ctx, X, 140, 540, 760, { title: '当前状态（示意）', titleFill: C.redL });
+      txt(ctx, '血糖 ' + v.G.toFixed(1) + ' mmol/L', X + 30, 240, { size: 36, bold: true, color: C.red, align: 'left' });
+      const inBand = v.G >= 3.9 && v.G <= 6.1;
+      txt(ctx, inBand ? '在 3.9～6.1 之间' : v.G > 6.1 ? '高于 6.1（饭后暂时升高）' : '低于 3.9', X + 30, 290, { size: 26, color: inBand ? C.green : C.orange, bold: true, align: 'left' });
+      [['胰岛素', v.I, C.blue], ['胰高血糖素', v.N, C.orange]].forEach(([n, val, c], i) => {
+        const y = 350 + i * 80;
+        txt(ctx, n, X + 30, y, { size: 28, bold: true, color: c, align: 'left' });
+        rect(ctx, X + 190, y - 16, 310, 32, { fill: '#FFFFFF', color: C.gray, w: 2, r: 6 });
+        rect(ctx, X + 190, y - 16, 310 * clamp(val / 4.5), 32, { fill: c, color: null, r: 6 });
+      });
+      txt(ctx, '当前的调节', X + 270, 520, { size: 30, bold: true });
+      const d = v.G - 5;
+      const chain = d > .25 ? [['血糖高于基础水平', C.red], ['胰岛 B 细胞：胰岛素分泌增加', C.blue], ['促进摄取、利用和储存葡萄糖', C.blue], ['血糖下降', C.red]]
+        : d < -.25 ? [['血糖低于基础水平', C.red], ['胰岛 A 细胞：胰高血糖素增加', C.orange], ['促进肝糖原分解、非糖物质转化', C.orange], ['血糖回升', C.red]]
+        : [['血糖基本平衡', C.green], ['两种激素保持基础分泌', C.sub]];
+      chain.forEach(([s, c], i) => {
+        const y = 580 + i * 80;
+        if (i > 0) arrow(ctx, X + 270, y - 56, X + 270, y - 24, { color: C.gray, w: 4, head: 14 });
+        txt(ctx, s, X + 270, y, { size: 27, bold: true, color: c });
+      });
+      if (v.fast) tag(ctx, '饥饿中', X + 450, 240, { color: C.purple, size: 26 });
+    },
+  },
+};
+
+function sbState(events) { return { events, run: glucoseRun(events, SB_T) }; }
+function sbAdd(P, S, type) {
+  const t = Math.round(P.t);
+  const ev = S.events.filter(e => !(e.type === type && Math.abs(e.t - t) < 1)).concat([{ t, type }]).sort((a, b) => a.t - b.t);
+  if (P.t >= SB_T) P.t = Math.max(0, SB_T - 1);
+  return sbState(ev);
+}
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

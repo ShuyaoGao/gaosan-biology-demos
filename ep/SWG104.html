@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>使用高倍显微镜观察几种细胞 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG104 使用高倍显微镜观察几种细胞（高中生物学 · 必修 1 第 1 章第 2 节 探究·实践）
+ * 结构：问题引入 → 为什么先用低倍镜 → 高倍镜的操作步骤 → 高倍镜下的变化 → 观察几种细胞 → 比较异同（统一性）
+ *       → 例子检验 → 常见错误 → 小结
+ * 衔接：显微镜结构、对光、调焦、倒像、放大倍数在初中 SWC077 讲过，本集复用其部件（90-SWC077.js），侧重高倍镜操作；
+ *       原核细胞与真核细胞的比较留给 SWG069，这里一句带过。
+ * 真算：视野里的像按倒像映射算（90-SWG104.js hpsField），细胞数由画出的细胞实际数出；例子里 64 ÷ 4² 在顶部算。
+ * 示意：显微镜外形、亮度与模糊模型、细胞形状与大小比例。 */
+
+/* ---------------- 预计算 ---------------- */
+const H104_OBJ = SWC_MS_OBJLEN;                                     // 物镜长（示意）
+const H104_FOCUS = { 4: 44, 10: 26, 40: 7 };                         // 清晰时物镜下端到装片的距离（示意，px）
+function h104Lift(obj) { return H104_FOCUS[obj] - 61 + H104_OBJ[obj]; }   // 让该物镜对好焦的镜筒高度（同 SWC077 的几何）
+const H104_FOFF = { 4: 0, 10: 0, 40: 1.6 };                          // 沙盒：换物镜后细准焦螺旋还需微调的量（示意）
+// 装片：人口腔上皮细胞，目标细胞取离 (0,0) 最近的一个
+const H104_CHEEK = hpsSpecimen('cheek', { seed: 104 });
+const H104_T = H104_CHEEK.items[H104_CHEEK.target];
+const H104_CENTER = [-H104_T.x, -H104_T.y];                          // 装片位移：目标细胞正对光轴
+// 第 3 段：开始时目标的像在视野左下方 → 装片点在光轴右上方 (32,−28) 格
+const H104_Q0 = [32, -28];
+const H104_D0 = [H104_Q0[0] - H104_T.x, H104_Q0[1] - H104_T.y];
+// 第 4 段：两种倍数下视野里的细胞数（真数）
+const H104_N100 = hpsCount(H104_CHEEK, 100, H104_CENTER), H104_N400 = hpsCount(H104_CHEEK, 400, H104_CENTER);
+// 亮度（示意模型，90-SWC077 swcMsBright）
+const H104_B = {
+  low: swcMsBright({ obj: 10, ap: 'small' }).L, highS: swcMsBright({ obj: 40, ap: 'small' }).L,
+  highB: swcMsBright({ obj: 40, ap: 'big' }).L, low2: swcMsBright({ obj: 10, ap: 'big' }).L,
+};
+// 第 5、6 段：四种细胞
+const H104_KINDS = ['yeast', 'spiro', 'leaf', 'cheek'];
+const H104_SPECS = {};
+H104_KINDS.forEach(k => { H104_SPECS[k] = k === 'cheek' ? H104_CHEEK : hpsSpecimen(k, { seed: 104 }); });
+const H104_CTR = {};
+H104_KINDS.forEach(k => { const it = H104_SPECS[k].items[H104_SPECS[k].target]; H104_CTR[k] = [-it.x, -it.y]; });
+const H104_TAB = {   // 高倍镜下能看到的结构（教材常见材料；√ 有，× 无）
+  rows: ['细胞膜', '细胞质', '细胞核', '细胞壁', '叶绿体'],
+  yeast: [1, 1, 1, 1, 0], spiro: [1, 1, 1, 1, 1], leaf: [1, 1, 1, 1, 1], cheek: [1, 1, 1, 0, 0],
+};
+H104_TAB.common = H104_TAB.rows.map((_, i) => H104_KINDS.every(k => H104_TAB[k][i]));   // 共有的结构
+// 第 7 段例子：10×10 时视野布满 64 个细胞，换 40× 物镜
+const H104_EX = { n1: 64, e: 10, o1: 10, o2: 40, r: 210 };
+H104_EX.m1 = H104_EX.e * H104_EX.o1; H104_EX.m2 = H104_EX.e * H104_EX.o2;
+H104_EX.k = H104_EX.m2 / H104_EX.m1;                                 // 4
+H104_EX.area = H104_EX.k * H104_EX.k;                                // 16
+H104_EX.n2 = H104_EX.n1 / H104_EX.area;                              // 4
+H104_EX.L1 = H104_EX.r * Math.sqrt(Math.PI / H104_EX.n1);            // 每个细胞边长：圆面积 = 64 个方格
+H104_EX.L2 = H104_EX.L1 * H104_EX.k;
+// 第 7 段第二问：像在右上方
+const H104_QUR = [-30, 26];
+const H104_DUR = [H104_QUR[0] - H104_T.x, H104_QUR[1] - H104_T.y];
+// 第 8 段错误二：目标的像在低倍视野边缘（距中心 0.8r），高倍下跑出视野
+const H104_QE = [-70, 10];
+const H104_DE = [H104_QE[0] - H104_T.x, H104_QE[1] - H104_T.y];
+
+/* ---------------- 小部件 ---------------- */
+/** 物镜与装片的距离（示意）：x 物镜中线，y 装片上表面 */
+function h104ObjGap(ctx, x, y, mag, gap, o = {}) {
+  const L = H104_OBJ[mag] * 2.4, w0 = (mag === 40 ? 28 : 32) * 2.4, top = y - gap - L;
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  rect(ctx, x - w0 / 2 - 8, top - 22, w0 + 16, 22, { fill: '#C9CED6', color: C.ink, w: 4 });
+  poly(ctx, [[x - w0 / 2, top], [x + w0 / 2, top], [x + w0 / 2, top + L * 0.72], [x + w0 / 2 - 14, top + L], [x - w0 / 2 + 14, top + L], [x - w0 / 2, top + L * 0.72]], { close: true, fill: C.grayL, color: C.ink, w: 4 });
+  line(ctx, x - w0 / 2, top + L * 0.45, x + w0 / 2, top + L * 0.45, { color: mag === 40 ? C.red : C.gold, w: 7 });
+  txt(ctx, mag + '×', x, top + L * 0.25, { size: 32, bold: true });
+  rect(ctx, x - 150, y, 300, 14, { fill: C.tealL, color: C.teal, w: 3 });
+  line(ctx, x + w0 / 2 + 24, top + L, x + w0 / 2 + 24, y, { color: o.color || C.blue, w: 4 });
+  line(ctx, x + w0 / 2 + 12, top + L, x + w0 / 2 + 36, top + L, { color: o.color || C.blue, w: 3 });
+  line(ctx, x + w0 / 2 + 12, y, x + w0 / 2 + 36, y, { color: o.color || C.blue, w: 3 });
+  ctx.restore();
+  txt(ctx, '装片', x - 190, y + 8, { size: 28, color: C.teal, bold: true, alpha: o.alpha });
+}
+/** 例子里的方格细胞视野 */
+function h104GridField(ctx, cx, cy, r, L, o = {}) {
+  microscopeView(ctx, cx, cy, r, c => {
+    const n = Math.ceil(r / L) + 1;
+    for (let i = -n; i < n; i++) for (let j = -n; j < n; j++) {
+      rect(c, cx + i * L, cy + j * L, L, L, { fill: C.goldL, color: C.brown, w: 3 });
+      circle(c, cx + (i + 0.5) * L, cy + (j + 0.5) * L, Math.max(4, L * 0.12), { fill: C.brownL, color: C.brown, w: 2 });
+    }
+  }, { alpha: o.alpha, label: o.label });
+}
+/** 小结与表格用：一种细胞的名称色 */
+const H104_COL = { yeast: C.brown, spiro: C.green, leaf: C.teal, cheek: C.purple };
+const H104_SA = [960, 300];   // 沙盒：载物台俯视图中心（光轴）
+const H104_SHORT = { yeast: '酵母菌', spiro: '水绵', leaf: '保卫细胞', cheek: '口腔上皮细胞' };
+
+/* ================= 分集 ================= */
+const EPISODE = {
+  id: 'SWG104', title: '使用高倍显微镜观察几种细胞', subtitle: '先低倍、后高倍；比较细胞的异同',
+  subject: '生物学', stage: '高中', grade: '高一·必修1', outline: 'SWG-E1',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）必修 1「分子与细胞」概念 1：细胞是生物体结构与生命活动的基本单位；学生实验：使用高倍显微镜观察几种细胞，比较不同细胞的异同点（摘要，原文措辞待核）',
+  music: { seed: 104 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 20,
+      caps: [
+        [0.6, 4.4, '初中时，我们用低倍镜看过细胞'],
+        [4.6, 8.6, '想看清细胞内部，得换{高倍物镜}'],
+        [8.8, 13.0, '能不能一上来就用高倍镜？'],
+        [13.2, 17.6, '不同生物的细胞，又有什么{异同}？'],
+      ],
+      ev: [[0.8, 'pop'], [4.8, 'whoosh', .6], [9, 'pop'], [13.4, 'chime', .6]],
+      draw(ctx, u, t) {
+        const a0 = seg(t, .4, 1.2) * (1 - seg(t, 12.6, 13.2));
+        if (a0 > 0) {
+          hpsField(ctx, 560, 470, 230, H104_CHEEK, { mag: 100, d: H104_CENTER, bright: H104_B.low2, alpha: a0, label: '低倍镜（100 倍）' });
+          if (t > 4.6) {
+            const a = seg(t, 4.6, 5.4) * a0;
+            arrow(ctx, 830, 470, 1090, 470, { color: C.blue, w: 6, head: 22, alpha: a });
+            txt(ctx, '换高倍物镜', 960, 420, { size: 30, bold: true, color: C.blue, alpha: a });
+            hpsField(ctx, 1360, 470, 230, H104_CHEEK, { mag: 400, d: H104_CENTER, bright: H104_B.highB, alpha: a, label: '高倍镜（400 倍）' });
+          }
+          if (t > 8.8) tag(ctx, '直接用高倍镜？', 960, 790, { color: C.orange, size: 34, alpha: seg(t, 8.8, 9.6) * a0 });
+        }
+        if (t > 13.2) {
+          const a = seg(t, 13.2, 14.2);
+          H104_KINDS.forEach((k, i) => {
+            const x = 300 + i * 440;
+            hpsField(ctx, x, 460, 170, H104_SPECS[k], { mag: 400, d: H104_CTR[k], bright: 1.2, alpha: a * seg(t, 13.2 + i * .4, 14.2 + i * .4) });
+            txt(ctx, H104_SHORT[k], x, 690, { size: 32, bold: true, color: H104_COL[k], alpha: a * seg(t, 13.2 + i * .4, 14.2 + i * .4) });
+          });
+          tag(ctx, '有什么相同？有什么不同？', 960, 790, { color: C.purple, size: 32, alpha: seg(t, 15, 15.8) });
+        }
+        note(ctx, '（示意）');
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '为什么先用低倍镜', dur: 30,
+      caps: [
+        [0.6, 4.6, '同一张装片，低倍镜和高倍镜比一比'],
+        [4.8, 9.0, '物镜 10× 换成 40×，放大到 {4 倍}'],
+        [9.2, 13.6, '能看到的装片范围，直径只剩 {1/4}'],
+        [13.8, 18.0, '低倍镜视野范围大，容易{找到目标}'],
+        [18.2, 22.4, '高倍物镜更长，离装片{很近}'],
+        [22.6, 26.8, '所以先低倍找到、移到中央，再换高倍'],
+      ],
+      ev: [[0.8, 'pop'], [5, 'click'], [9.4, 'tick'], [14, 'ding', .6], [18.4, 'pop'], [22.8, 'chime', .6]],
+      draw(ctx, u, t) {
+        const a = seg(t, .4, 1.2);
+        const R1 = 290, X1 = 520, Y1 = 470;
+        hpsField(ctx, X1, Y1, R1, H104_CHEEK, { mag: 100, d: H104_CENTER, bright: H104_B.low2, alpha: a });
+        txt(ctx, '物镜 10×（共 100 倍）', X1, 130, { size: 32, bold: true, color: C.blue, alpha: a });
+        if (t > 9.2) {
+          const b = seg(t, 9.2, 10.2);
+          circle(ctx, X1, Y1, R1 / 4, { color: C.orange, w: 5, dash: [12, 8], alpha: b });
+          leaderLabel(ctx, '40× 只能看到这一块', X1 + R1 / 4 * 0.72, Y1 - R1 / 4 * 0.72, X1 + R1 + 30, Y1 - 150, { size: 28, color: C.orange, bold: true, alpha: b, align: 'left' });
+          txt(ctx, '直径：1/4', X1, Y1 + R1 + 50, { size: 30, bold: true, color: C.orange, alpha: b });
+        }
+        if (t < 18.2) {
+          const b = seg(t, 4.8, 5.6) * (1 - seg(t, 17.6, 18.2));
+          hpsField(ctx, 1380, 440, 230, H104_CHEEK, { mag: 400, d: H104_CENTER, bright: H104_B.highB, alpha: b, ringW: 12 });
+          txt(ctx, '物镜 40×（共 400 倍）', 1380, 150, { size: 32, bold: true, color: C.orange, alpha: b });
+          if (t > 13.8) {
+            const c = seg(t, 13.8, 14.6) * b;
+            tag(ctx, '低倍：范围大，好找', 1380, 760, { color: C.blue, size: 30, alpha: c });
+            tag(ctx, '高倍：范围小，难找', 1380, 840, { color: C.orange, size: 30, alpha: c });
+          }
+        } else {
+          const b = seg(t, 18.2, 19);
+          h104ObjGap(ctx, 1130, 700, 10, 62, { alpha: b, color: C.blue });
+          h104ObjGap(ctx, 1560, 700, 40, 16, { alpha: b, color: C.orange });
+          txt(ctx, '离装片较远', 1130, 780, { size: 30, bold: true, color: C.blue, alpha: b });
+          txt(ctx, '离装片很近', 1560, 780, { size: 30, bold: true, color: C.orange, alpha: b });
+          txt(ctx, '物镜与装片的距离（示意）', 1345, 200, { size: 30, bold: true, color: C.sub, alpha: b });
+          if (t > 22.6) {
+            const c = seg(t, 22.6, 23.4);
+            tag(ctx, '先低倍 → 后高倍', 1345, 860, { color: C.green, size: 34, alpha: c });
+          }
+        }
+        note(ctx, '（示意）');
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '高倍镜的操作步骤', dur: 51,
+      caps: [
+        [0.6, 4.6, '第一步：在{低倍镜}下找到物像，调清晰'],
+        [4.8, 9.0, '要观察的细胞，偏在视野{左下方}'],
+        [9.2, 13.6, '像偏哪儿，装片往哪儿移：向{左下方}'],
+        [13.8, 17.8, '第二步：把物像移到{视野中央}'],
+        [18.0, 22.4, '第三步：转动{转换器}，换上高倍物镜'],
+        [22.6, 27.0, '直接转动转换器，不要升降镜筒'],
+        [27.2, 31.4, '换上后，视野{变暗}，物像略模糊'],
+        [31.6, 35.8, '第四步：换{大光圈}、{凹面镜}，调亮视野'],
+        [36.0, 40.4, '再转{细准焦螺旋}，物像就清晰了'],
+        [40.6, 45.0, '高倍镜下，{只用细准焦螺旋}调焦'],
+        [45.2, 49.6, '现在能看清细胞核和细胞质了'],
+      ],
+      ev: [[0.8, 'pop'], [5, 'pop'], [9.6, 'swish', .5], [14, 'ding', .6], [18.6, 'click'], [27.4, 'tick'], [32.2, 'click'], [34.2, 'swish', .4], [36.4, 'swish', .4], [38.6, 'ding'], [45.4, 'chime', .6]],
+      draw(ctx, u, t) {
+        // 状态
+        const turn = seg(t, 18.6, 21.0), high = turn >= 0.5;
+        const ap = t < 32.2 ? 'small' : 'big', mirror = t < 34 ? 'flat' : 'concave';
+        const kMove = seg(t, 9.8, 13.4);
+        const d = [lerp(H104_D0[0], H104_CENTER[0], kMove), lerp(H104_D0[1], H104_CENTER[1], kMove)];
+        const fineK = seg(t, 36.4, 38.6);
+        const blur = t < 4 ? lerp(9, 0, seg(t, 1.4, 3.8)) : high ? lerp(7, 0, fineK) : 0;
+        const lift = h104Lift(10) + (high ? fineK * 3 : 0) + (t < 4 ? lerp(-2, 0, seg(t, 1.4, 3.8)) : 0);
+        let hl = [];
+        if (t < 4.8) hl = ['fine']; else if (t < 18) hl = ['stage']; else if (t < 27.2) hl = ['nosepiece']; else if (t < 36) hl = t > 31.6 ? (t < 34 ? ['diaphragm'] : ['mirror']) : []; else if (t < 45.2) hl = ['fine'];
+        const labels = { fine: vis(t, .6, 4.8) + vis(t, 36, 45.2), stage: vis(t, 4.8, 18), nosepiece: vis(t, 18, 27.2), diaphragm: vis(t, 31.6, 34), mirror: vis(t, 34, 36) };
+        const ms = swcMicroscope(ctx, 480, 900, { s: 0.95, obj: 40, others: [10, 4], objTurn: turn, slide: true, ap, mirror, lift, labels, hl });
+        if (t > 18.4 && t < 22.4) arcArrow(ctx, ms.ax, ms.objTip[1] - 80, 100, Math.PI * 0.8, Math.PI * 0.2, { color: C.orange, w: 5, alpha: vis(t, 18.4, 22.4) });
+        if (t > 36.2 && t < 40.4) arcArrow(ctx, ms.fine[0], ms.fine[1], 40, -0.7, -2.4, { color: C.green, w: 5, alpha: vis(t, 36.2, 40.4) });
+        // 视野
+        const obj = high ? 40 : 10, mag = 10 * obj;
+        const B = swcMsBright({ obj, ap, mirror }).L;
+        const fa = turn > 0 && turn < 1 ? 0.25 : 1;
+        const V = [1400, 410], R = 230;
+        const res = hpsField(ctx, V[0], V[1], R, H104_CHEEK, { mag, d, bright: B, blur, alpha: fa, ring: t > 4.8 && t < 18, cross: t > 4.8 && t < 18 });
+        txt(ctx, `视野（目镜 10× · 物镜 ${obj}×）`, V[0], 135, { size: 30, bold: true, color: C.sub });
+        // 移动箭头
+        if (t > 9.2 && t < 13.6 && Math.hypot(res.target[0] - V[0], res.target[1] - V[1]) > 20) {
+          const a = vis(t, 9.2, 13.6);
+          arrow(ctx, res.target[0], res.target[1], V[0], V[1], { color: C.orange, w: 5, head: 18, alpha: a });
+        }
+        // 当前步骤
+        const steps = [[0.6, '① 低倍镜下找到物像', C.blue], [13.8, '② 移到视野中央', C.orange], [18.0, '③ 转动转换器，换高倍物镜', C.purple], [31.6, '④ 调亮视野，细准焦螺旋调清晰', C.green]];
+        let cur = 0; steps.forEach((s, i) => { if (t >= s[0]) cur = i; });
+        const sa = seg(t, steps[cur][0], steps[cur][0] + .6);
+        tag(ctx, steps[cur][1], V[0], 720, { color: steps[cur][2], size: 32, alpha: sa });
+        let sub = '';
+        if (t > 4.8 && t < 13.8) sub = t < 9.2 ? '像在视野左下方' : '装片向左下方移，像向中央移';
+        else if (t > 22.6 && t < 27.2) sub = '镜筒高度不变';
+        else if (t > 27.2 && t < 31.6) sub = '视野变暗，物像略模糊';
+        else if (t > 40.6 && t < 45.2) sub = '高倍镜下不转粗准焦螺旋';
+        if (sub) txt(ctx, sub, V[0], 800, { size: 30, bold: true, color: t > 40.6 && t < 45.2 ? C.red : C.ink });
+        if (t > 27.2 && t < 31.6) tag(ctx, '变暗', V[0] + R + 40, V[1] - R + 20, { color: C.gray, size: 28, align: 'left', alpha: seg(t, 27.4, 28) });
+        // 标结构
+        if (t > 45.2 && res.nucleus && res.cell) {
+          const a = seg(t, 45.2, 46.2), [ccx, ccy, rx] = res.cell;
+          leaderLabel(ctx, '细胞核', res.nucleus[0], res.nucleus[1], V[0] + R + 50, V[1] - 90, { size: 30, bold: true, color: C.purple, alpha: a, align: 'left' });
+          leaderLabel(ctx, '细胞质', ccx + rx * 0.45, ccy + rx * 0.3, V[0] + R + 50, V[1] + 40, { size: 30, bold: true, alpha: a, align: 'left' });
+          leaderLabel(ctx, '细胞边界', ccx + rx * 0.9, ccy - rx * 0.25, V[0] + R + 50, V[1] - 200, { size: 30, bold: true, alpha: a, align: 'left' });
+        }
+        note(ctx, '（示意）');
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '高倍镜下的变化', dur: 29,
+      caps: [
+        [0.6, 4.6, '比一比：低倍镜和高倍镜下的视野'],
+        [4.8, 9.0, '高倍镜下，细胞{变大}，数目{变少}'],
+        [9.2, 13.4, '视野范围{变小}，视野{变暗}'],
+        [13.6, 18.0, '直径 1/4，看到的面积只有 {1/16}'],
+        [18.2, 22.6, '所以细胞数目也大约变为 1/16'],
+        [22.8, 27.6, '记住：像大、数少、视野暗、范围小'],
+      ],
+      ev: [[0.8, 'pop'], [5, 'tick'], [9.4, 'tick'], [13.8, 'ding', .6], [18.4, 'tick'], [23, 'chime', .6]],
+      draw(ctx, u, t) {
+        const a = seg(t, .4, 1.2), R = 220, X1 = 500, X2 = 1420, Y = 390;
+        hpsField(ctx, X1, Y, R, H104_CHEEK, { mag: 100, d: H104_CENTER, bright: H104_B.low2, alpha: a });
+        hpsField(ctx, X2, Y, R, H104_CHEEK, { mag: 400, d: H104_CENTER, bright: t > 9.2 ? H104_B.highB : H104_B.low2, alpha: a });
+        txt(ctx, '低倍（10×10 = 100 倍）', X1, 120, { size: 30, bold: true, color: C.blue, alpha: a });
+        txt(ctx, '高倍（10×40 = 400 倍）', X2, 120, { size: 30, bold: true, color: C.orange, alpha: a });
+        const rows = [[4.8, '细胞大小', '小', '大'], [4.8, '细胞数目', `约 ${H104_N100} 个`, `约 ${H104_N400} 个`], [9.2, '视野亮度', '较亮', '较暗'], [9.2, '视野范围', '大', '小']];
+        rows.forEach(([t0, h, l, r2], i) => {
+          if (t < t0) return;
+          const b = seg(t, t0 + i % 2 * .4, t0 + .8 + i % 2 * .4), y = 680 + i * 58;
+          txt(ctx, h, 960, y, { size: 30, bold: true, color: C.sub, alpha: b });
+          txt(ctx, l, X1, y, { size: 30, bold: true, color: C.blue, alpha: b });
+          txt(ctx, r2, X2, y, { size: 30, bold: true, color: C.orange, alpha: b });
+        });
+        if (t > 13.6) {
+          const b = seg(t, 13.6, 14.4);
+          fml(ctx, '(\\frac{1}{4})^{2}=\\frac{1}{16}', 960, 360, { size: 48, align: 'center', alpha: b, show: lerp(0, fmlCount('(\\frac{1}{4})^{2}=\\frac{1}{16}'), seg(t, 13.8, 15.4)) });
+          txt(ctx, '面积之比', 960, 280, { size: 28, color: C.sub, alpha: b });
+        }
+        if (t > 18.2) {
+          const b = seg(t, 18.2, 19);
+          txt(ctx, `${H104_N100} ÷ 16 ≈ ${(H104_N100 / 16).toFixed(1)}`, 960, 470, { size: 30, bold: true, alpha: b });
+          txt(ctx, `实际数到 ${H104_N400} 个`, 960, 520, { size: 28, color: C.sub, alpha: b });
+        }
+        if (t > 22.8) hlBox(ctx, 250, 650, 1420, 240, { color: C.green, alpha: seg(t, 22.8, 23.6) });
+        note(ctx, '（示意）');
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '观察几种细胞', dur: 37.5,
+      caps: [
+        [0.6, 4.6, '用高倍镜观察几种生物的细胞'],
+        [4.8, 9.0, '{酵母菌}：单细胞真菌，卵圆形'],
+        [9.2, 13.4, '{水绵}：丝状绿藻，叶绿体呈{螺旋带状}'],
+        [13.6, 18.0, '{叶下表皮}：两个保卫细胞围成气孔'],
+        [18.2, 22.4, '保卫细胞里有{叶绿体}'],
+        [22.6, 27.0, '{人的口腔上皮细胞}：扁平，形状不规则'],
+        [27.2, 31.6, '动物细胞没有{细胞壁}'],
+        [31.8, 36.4, '形态各不相同，体现了细胞的{多样性}'],
+      ],
+      ev: [[0.8, 'pop'], [5, 'pop'], [9.4, 'pop'], [13.8, 'pop'], [22.8, 'pop'], [32, 'chime', .6]],
+      draw(ctx, u, t) {
+        const T0 = [4.8, 9.2, 13.6, 22.6], T1 = [9.2, 13.6, 22.6, 31.8];
+        const desc = { yeast: ['单细胞真菌', '卵圆形，有的在出芽'], spiro: ['丝状绿藻', '带状叶绿体'], leaf: ['保卫细胞成对', '含叶绿体'], cheek: ['扁平、不规则', '无细胞壁'] };
+        H104_KINDS.forEach((k, i) => {
+          const x = 260 + i * 466, a = seg(t, .4 + i * .3, 1.2 + i * .3), cur = t >= T0[i] && t < T1[i];
+          const shown = t >= T0[i] || t >= 31.8;
+          const res = hpsField(ctx, x, 390, 185, H104_SPECS[k], { mag: 400, d: H104_CTR[k], bright: 1.2, alpha: a });
+          txt(ctx, H104_SHORT[k], x, 630, { size: 32, bold: true, color: H104_COL[k], alpha: a });
+          if (shown) {
+            const b = seg(t, T0[i], T0[i] + .8);
+            lines(ctx, desc[k], x, 700, { size: 28, lh: 46, alpha: b });
+          }
+          if (cur) hlBox(ctx, x - 215, 175, 430, 640, { color: H104_COL[k], alpha: seg(t, T0[i], T0[i] + .5) });
+          if (k === 'leaf' && t > 18.2 && t < 22.6) {
+            const p = res.target, s = H104_SPECS.leaf.items[H104_SPECS.leaf.target].s * res.M;
+            circle(ctx, p[0], p[1], s * 1.25, { color: C.orange, w: 5, dash: [10, 8], alpha: vis(t, 18.2, 22.6) });
+          }
+        });
+        if (t > 31.8) tag(ctx, '形态多种多样', 960, 880, { color: C.purple, size: 32, alpha: seg(t, 31.8, 32.6) });
+        txt(ctx, '高倍镜下（放大 400 倍，示意）', 960, 130, { size: 30, color: C.sub, bold: true });
+        note(ctx, '（示意）');
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '比较异同', dur: 33,
+      caps: [
+        [0.6, 4.6, '把看到的结构列成表，比一比'],
+        [4.8, 9.2, '都有{细胞膜}、{细胞质}和{细胞核}'],
+        [9.4, 13.6, '这些共同点体现了细胞的{统一性}'],
+        [13.8, 18.0, '酵母菌、水绵、保卫细胞有{细胞壁}'],
+        [18.2, 22.4, '水绵和保卫细胞还有{叶绿体}'],
+        [22.6, 27.0, '细胞膜很薄，光镜下看到的是{细胞边界}'],
+        [27.2, 32.0, '细菌等原核细胞，没有以核膜为界的细胞核'],
+      ],
+      ev: [[0.8, 'pop'], [5, 'tick'], [9.6, 'ding', .6], [14, 'tick'], [18.4, 'tick'], [27.4, 'pop']],
+      draw(ctx, u, t) {
+        const X0 = 230, colW = [240, 300, 300, 300, 320], Y0 = 150, RH = 92;
+        const xs = []; let acc = X0; colW.forEach(w => { xs.push(acc + w / 2); acc += w; });
+        const a = seg(t, .4, 1.2);
+        ctx.save(); ctx.globalAlpha *= a;
+        rect(ctx, X0, Y0, acc - X0, RH, { fill: C.grayL, color: null });
+        txt(ctx, '结构', xs[0], Y0 + RH / 2, { size: 30, bold: true });
+        H104_KINDS.forEach((k, i) => txt(ctx, H104_SHORT[k], xs[i + 1], Y0 + RH / 2, { size: 30, bold: true, color: H104_COL[k] }));
+        for (let j = 0; j <= H104_TAB.rows.length + 1; j++) line(ctx, X0, Y0 + j * RH, acc, Y0 + j * RH, { color: C.gray, w: 2 });
+        ctx.restore();
+        const rowT = [4.8, 4.8, 4.8, 13.8, 18.2];
+        H104_TAB.rows.forEach((nm, j) => {
+          const b = seg(t, rowT[j] + j % 3 * .3, rowT[j] + .8 + j % 3 * .3) * a, y = Y0 + (j + 1.5) * RH;
+          if (j < 3 && t > 9.4) rect(ctx, X0, Y0 + (j + 1) * RH, acc - X0, RH, { fill: C.greenL, color: null, alpha: seg(t, 9.4, 10.2) * 0.6 });
+          txt(ctx, nm, xs[0], y, { size: 30, bold: true, alpha: a, color: j === 0 && t > 22.6 ? C.orange : C.ink });
+          if (b <= 0) return;
+          H104_KINDS.forEach((k, i) => {
+            if (H104_TAB[k][j]) checkMark(ctx, xs[i + 1], y, 36, { alpha: b, k: b });
+            else crossMark(ctx, xs[i + 1], y, 30, { alpha: b });
+          });
+        });
+        if (t > 9.4) {
+          const b = seg(t, 9.4, 10.2), yb = Y0 + RH, h = 3 * RH;
+          hlBox(ctx, X0 - 6, yb, acc - X0 + 12, h, { color: C.green, alpha: b });
+          tag(ctx, '统一性', acc + 20, yb + h / 2, { color: C.green, size: 30, alpha: b, align: 'left' });
+        }
+        if (t > 13.8) tag(ctx, '多样性', acc + 20, Y0 + 5 * RH, { color: C.purple, size: 30, alpha: seg(t, 13.8, 14.6), align: 'left' });
+        const yN = Y0 + 7 * RH + 20;
+        if (t > 22.6 && t < 27.2) txt(ctx, '细胞膜紧贴细胞壁或很薄，光学显微镜下不易单独看清', 960, yN, { size: 30, color: C.orange, bold: true, alpha: vis(t, 22.6, 27.2) });
+        if (t > 27.2) txt(ctx, '原核细胞与真核细胞的比较，见《原核细胞与真核细胞》一集', 960, yN, { size: 30, color: C.sub, bold: true, alpha: seg(t, 27.2, 28) });
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '例子检验', dur: 28.5,
+      caps: [
+        [0.6, 5.0, '例：10×10 时，视野里布满 64 个细胞'],
+        [5.2, 9.4, '换成 40× 物镜，能看到几个？'],
+        [9.6, 13.8, '长、宽各放大到 4 倍，面积是 16 倍'],
+        [14.0, 18.2, '64 ÷ 16 = {4} 个'],
+        [18.4, 22.8, '例：像在视野{右上方}，怎样移到中央？'],
+        [23.0, 27.4, '装片向{右上方}移，再换高倍物镜'],
+      ],
+      ev: [[0.8, 'pop'], [5.4, 'pop'], [9.8, 'tick'], [14.2, 'ding'], [18.6, 'pop'], [23.2, 'success']],
+      draw(ctx, u, t) {
+        const E = H104_EX;
+        if (t < 18.3) {
+          const a = seg(t, .4, 1.2) * (1 - seg(t, 17.8, 18.3));
+          h104GridField(ctx, 520, 450, E.r, E.L1, { alpha: a });
+          txt(ctx, `${E.e}×${E.o1} = ${E.m1} 倍：${E.n1} 个`, 520, 740, { size: 32, bold: true, color: C.blue, alpha: a });
+          if (t > 5.2) {
+            const b = seg(t, 5.2, 6) * a;
+            if (t < 14) microscopeView(ctx, 1400, 450, E.r, c => txt(c, '？', 1400, 450, { size: 110, bold: true, color: C.orange }), { alpha: b });
+            else h104GridField(ctx, 1400, 450, E.r, E.L2, { alpha: a });
+            txt(ctx, `${E.e}×${E.o2} = ${E.m2} 倍：？`, 1400, 740, { size: 32, bold: true, color: C.orange, alpha: b * (t < 14 ? 1 : 0) });
+            if (t >= 14) txt(ctx, `${E.e}×${E.o2} = ${E.m2} 倍：${E.n2} 个`, 1400, 740, { size: 32, bold: true, color: C.orange, alpha: a * seg(t, 14, 14.8) });
+          }
+          if (t > 9.6) {
+            const b = seg(t, 9.6, 10.4) * a;
+            fml(ctx, `${E.m2}\\div${E.m1}=${E.k}`, 960, 180, { size: 46, align: 'center', alpha: b });
+            fml(ctx, `${E.k}^{2}=${E.area}`, 960, 270, { size: 46, align: 'center', alpha: seg(t, 11, 11.8) * a, color: C.purple });
+          }
+          if (t > 14) fml(ctx, `${E.n1}\\div${E.area}=${E.n2}`, 960, 850, { size: 52, align: 'center', color: C.green, alpha: seg(t, 14, 14.8) * a });
+        } else {
+          const a = seg(t, 18.4, 19.2), k = seg(t, 23.4, 26);
+          const d = [lerp(H104_DUR[0], H104_CENTER[0], k), lerp(H104_DUR[1], H104_CENTER[1], k)];
+          const V = [1180, 470], R = 280;
+          const res = hpsField(ctx, V[0], V[1], R, H104_CHEEK, { mag: 100, d, bright: H104_B.low2, alpha: a, ring: true, cross: true });
+          txt(ctx, '低倍镜视野', V[0], V[1] - R - 40, { size: 30, bold: true, color: C.sub, alpha: a });
+          if (t > 23 && Math.hypot(res.target[0] - V[0], res.target[1] - V[1]) > 20) arrow(ctx, res.target[0], res.target[1], V[0], V[1], { color: C.orange, w: 5, head: 18, alpha: a });
+          if (t > 23) {
+            const b = seg(t, 23, 23.8);
+            const sh = [H104_DUR[0] - H104_CENTER[0], H104_DUR[1] - H104_CENTER[1]];   // 装片要移动的方向 = −(d0 − dc)，屏幕方向
+            const mv = [-sh[0], -sh[1]];
+            arrow(ctx, 420, 520, 420 + mv[0] * 2.4, 520 + mv[1] * 2.4, { color: C.blue, w: 6, head: 22, alpha: b });
+            tag(ctx, '装片向' + swcDirWord(mv[0], mv[1]) + '方移', 420, 650, { color: C.blue, size: 32, alpha: b });
+            txt(ctx, '（像偏哪儿，装片往哪儿移）', 420, 720, { size: 28, color: C.sub, alpha: b });
+          }
+        }
+        note(ctx, '（示意）');
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 31.5,
+      caps: [
+        [0.6, 4.8, '错误一：换高倍物镜后，转{粗准焦螺旋}'],
+        [5.0, 9.2, '镜筒升降太多，可能{压坏玻片和镜头}'],
+        [9.4, 13.6, '高倍镜下只能用{细准焦螺旋}'],
+        [13.8, 18.0, '错误二：没把物像移到中央就换高倍'],
+        [18.2, 22.4, '物像跑出视野，高倍镜下{找不到}了'],
+        [22.6, 26.4, '错误三：视野暗了，就去转准焦螺旋'],
+        [26.6, 30.8, '亮度要调{光圈}或{反光镜}'],
+      ],
+      ev: [[1, 'thud', .5], [5.2, 'tick'], [9.6, 'ding', .5], [14, 'thud', .5], [18.4, 'tick'], [22.8, 'thud', .5], [26.8, 'ding', .5]],
+      draw(ctx, u, t) {
+        if (t < 13.7) {
+          const a = vis(t, .3, 13.7);
+          const down = seg(t, 1.4, 4.6), gap0 = H104_FOCUS[40];
+          const lift = h104Lift(40) - (gap0 + 1) * down;
+          const ms = swcMicroscope(ctx, 560, 900, { s: 0.95, obj: 40, others: [10, 4], slide: true, lift, labels: { coarse: a }, hl: ['coarse'], alpha: a });
+          if (t > 1.4 && t < 9.4) arcArrow(ctx, ms.coarse[0], ms.coarse[1], 60, -2.4, -0.7, { color: C.red, w: 5, alpha: vis(t, 1.4, 9.4) });
+          if (t > 5) tag(ctx, '压到玻片！', ms.ax + 190, ms.objTip[1] - 10, { color: C.red, size: 30, alpha: seg(t, 5, 5.6) * a, align: 'left' });
+          crossMark(ctx, 900, 220, 56, { alpha: a * seg(t, 1, 1.6) });
+          if (t > 9.4) {
+            const b = seg(t, 9.4, 10.2) * a;
+            card(ctx, 1150, 260, 640, 400, { title: '高倍镜下', alpha: b });
+            lines(ctx, ['不转粗准焦螺旋', '只转细准焦螺旋', '（升降幅度小，用来微调）'], 1470, 420, { size: 32, lh: 70, alpha: b, bold: true });
+            checkMark(ctx, 1730, 560, 50, { alpha: b, k: seg(t, 9.8, 10.6) });
+          }
+        } else if (t < 22.5) {
+          const a = vis(t, 13.8, 22.5);
+          const r1 = hpsField(ctx, 560, 460, 240, H104_CHEEK, { mag: 100, d: H104_DE, bright: H104_B.low2, alpha: a, ring: true });
+          txt(ctx, '低倍：目标在边缘', 560, 160, { size: 30, bold: true, color: C.blue, alpha: a });
+          if (t > 15.4) {
+            const b = seg(t, 15.4, 16.2) * a;
+            arrow(ctx, 850, 460, 1070, 460, { color: C.ink, w: 5, head: 20, alpha: b });
+            txt(ctx, '直接换高倍', 960, 410, { size: 28, bold: true, alpha: b });
+            const r2 = hpsField(ctx, 1360, 460, 240, H104_CHEEK, { mag: 400, d: H104_DE, bright: H104_B.highB, alpha: b, ring: true });
+            txt(ctx, '高倍：' + (r2.inView ? '还在视野里' : '目标不见了'), 1360, 160, { size: 30, bold: true, color: C.red, alpha: b });
+          }
+          if (t > 18.2) {
+            const b = seg(t, 18.2, 19) * a;
+            tag(ctx, '先移到视野中央，再换高倍', 960, 820, { color: C.green, size: 32, alpha: b });
+          }
+          void r1;
+        } else {
+          const a = seg(t, 22.6, 23.4);
+          card(ctx, 220, 220, 680, 460, { title: '视野暗了', alpha: a });
+          txt(ctx, '转准焦螺旋', 560, 400, { size: 36, bold: true, color: C.red, alpha: a });
+          txt(ctx, '（只改变清晰度）', 560, 470, { size: 30, color: C.sub, alpha: a });
+          crossMark(ctx, 560, 580, 56, { alpha: a * seg(t, 23.4, 24) });
+          if (t > 26.6) {
+            const b = seg(t, 26.6, 27.4);
+            card(ctx, 1020, 220, 680, 460, { title: '视野暗了', alpha: b });
+            txt(ctx, '换大光圈、凹面镜', 1360, 400, { size: 36, bold: true, color: C.green, alpha: b });
+            txt(ctx, '（改变亮度）', 1360, 470, { size: 30, color: C.sub, alpha: b });
+            checkMark(ctx, 1360, 580, 56, { alpha: b, k: seg(t, 26.8, 27.6) });
+          }
+        }
+        note(ctx, '（示意）');
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 19,
+      caps: [
+        [0.6, 4.6, '先低倍：找到物像，移到视野中央'],
+        [4.8, 9.0, '再高倍：转动转换器，换高倍物镜'],
+        [9.2, 13.4, '调亮视野，只用细准焦螺旋调清晰'],
+        [13.6, 18.2, '几种细胞：有统一性，也有多样性'],
+      ],
+      ev: [[0.8, 'pop'], [5, 'pop'], [9.4, 'pop'], [13.8, 'chime']],
+      draw(ctx, u, t) {
+        title(ctx, '使用高倍显微镜观察几种细胞', 960, 150, { size: 60, color: C.blue });
+        const rows = [
+          [0.6, '先低倍', '找到物像 → 像偏哪儿，装片往哪儿移 → 移到中央', C.blue],
+          [4.8, '换高倍', '转动转换器换高倍物镜，不升降镜筒', C.purple],
+          [9.2, '再调节', '光圈、反光镜调亮度；只用细准焦螺旋调清晰', C.green],
+          [13.6, '比异同', '都有细胞膜、细胞质、细胞核；形态各不相同', C.orange],
+        ];
+        rows.forEach(([t0, h, s, col], i) => {
+          const a = seg(t, t0, t0 + .8), y = 320 + i * 140;
+          tag(ctx, h, 310, y, { color: col, size: 34, alpha: a });
+          txt(ctx, s, 420, y, { size: 36, align: 'left', alpha: a });
+        });
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: '高倍镜观察', hint: '拖动载物台上的装片，把橙色目标移到中央；再换物镜、调光圈和细准焦螺旋，看视野怎么变',
+    controls: [
+      { key: 'kind', label: '材料', type: 'select', options: [['cheek', '人的口腔上皮细胞'], ['yeast', '酵母菌'], ['spiro', '水绵'], ['leaf', '叶下表皮']], value: 'cheek' },
+      { key: 'obj', label: '物镜', type: 'select', options: [['4', '4×'], ['10', '10×'], ['40', '40×']], value: '10' },
+      { key: 'ap', label: '光圈', type: 'select', options: [['small', '小光圈'], ['big', '大光圈']], value: 'small' },
+      { key: 'mirror', label: '反光镜', type: 'select', options: [['flat', '平面镜'], ['concave', '凹面镜']], value: 'flat' },
+      { key: 'fine', label: '细准焦螺旋', min: -4, max: 4, step: 0.1, value: 0 },
+    ],
+    buttons: [
+      { label: '示例：目标偏在左下方', action(P, S) { const sp = H104_SPECS[P.kind], it = sp.items[sp.target]; P.S = [H104_SA[0] + (32 - it.x) * 0.45, H104_SA[1] + (-28 - it.y) * 0.45]; return S; } },
+      { label: '把目标移到中央', action(P, S) { const sp = H104_SPECS[P.kind], it = sp.items[sp.target]; P.S = [H104_SA[0] - it.x * 0.45, H104_SA[1] - it.y * 0.45]; return S; } },
+      { label: '细准焦对好焦', action(P, S) { P.fine = H104_FOFF[+P.obj]; return S; } },
+    ],
+    handles: [{ key: 'S', x: H104_SA[0] - H104_T.x * 0.45, y: H104_SA[1] - H104_T.y * 0.45, r: 60, constrain(x, y) { return [clamp(x, H104_SA[0] - 170, H104_SA[0] + 170), clamp(y, H104_SA[1] - 110, H104_SA[1] + 110)]; } }],
+    init(P) { return {}; },
+    draw(ctx, P) {
+      const obj = +P.obj, mag = obj * 10, sp = H104_SPECS[P.kind];
+      const S = P.S || H104_SA, d = [(S[0] - H104_SA[0]) / 0.45, (S[1] - H104_SA[1]) / 0.45];
+      const off = P.fine - H104_FOFF[obj], blur = Math.abs(off) * 2.5;
+      swcMicroscope(ctx, 430, 930, { s: 0.85, obj, eye: 10, mirror: P.mirror, ap: P.ap, slide: true, lift: h104Lift(obj) + off * 1.5,
+        labels: ['nosepiece', 'diaphragm', 'mirror', 'fine'], hl: [] , size: 28 });
+      hpsSlideTop(ctx, H104_SA[0], H104_SA[1], sp, { d, label: '载物台（俯视）：拖动装片' });
+      const B = swcMsBright({ obj, ap: P.ap, mirror: P.mirror });
+      const V = [1480, 410], R = 250;
+      const res = hpsField(ctx, V[0], V[1], R, sp, { mag, d, bright: B.L, blur, ring: true, cross: true });
+      txt(ctx, `视野（目镜 10× · 物镜 ${obj}×）`, V[0], 120, { size: 30, bold: true, color: C.sub });
+      const clr = blur < 1.5 ? '清晰' : blur < 6 ? '略模糊' : '模糊';
+      const lvC = B.level === '暗' ? C.gray : B.level === '刺眼' ? C.red : C.gold;
+      const unit = P.kind === 'leaf' ? '个气孔' : '个细胞';
+      const X = H104_SA[0];
+      txt(ctx, `放大 10×${obj} = ${mag} 倍`, X, 540, { size: 32, bold: true });
+      txt(ctx, `视野中约 ${res.count} ${unit}`, X, 600, { size: 30, bold: true, color: C.blue });
+      tag(ctx, '亮度：' + B.level, X - 120, 670, { color: lvC, size: 28 });
+      tag(ctx, '物像：' + clr, X + 120, 670, { color: clr === '清晰' ? C.green : C.orange, size: 28 });
+      let msg = res.inView ? (Math.hypot(res.target[0] - V[0], res.target[1] - V[1]) < 40 ? '目标在视野中央' : '目标在视野里，但不在中央') : '视野里找不到目标';
+      txt(ctx, msg, V[0], 720, { size: 30, bold: true, color: res.inView ? C.ink : C.red });
+      if (obj === 40) txt(ctx, '高倍镜下只转细准焦螺旋', V[0], 780, { size: 28, color: C.sub });
+      else txt(ctx, '低倍镜下先找到目标、移到中央', V[0], 780, { size: 28, color: C.sub });
+      note(ctx, '（示意）');
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

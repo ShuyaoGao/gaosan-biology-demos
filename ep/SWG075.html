@@ -1,0 +1,648 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>细胞分化、细胞全能性与干细胞 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG075 细胞分化、细胞全能性与干细胞（高中生物学 · 高一·必修1）
+ * 结构：问题引入 → 受精卵分裂、分化（定义、特点、意义）→ 为什么会分化（基因的选择性表达，示意矩阵）
+ *       → 细胞的全能性（植物离体培养、动物细胞核）→ 干细胞（胚胎干细胞、造血干细胞）→ 例子检验 → 常见错误 → 小结
+ * 画面均为示意。各种细胞、基因条、长骨用本集新增的 90-SWG075（cdf 前缀）；早期胚胎用 90-SWC028 的 swc28Cleave；
+ * 培养瓶、细胞团、芽和根用 90-SWG046 的 ptc* 部件；小苗用 90-KXX034 的 kxrSeedling。
+ * 衔接：初中 SWC004 已引出细胞分化；选必 3 的 SWG046（植物组织培养）、SWG049（核移植）讲技术细节，本集只讲原理层面。 */
+
+/* ---------- 四个基因、三种细胞（示意） ---------- */
+const S75_GENES = [
+  { name: '呼吸酶基因', col: C.teal, prod: '呼吸酶' },
+  { name: '胰岛素基因', col: C.green, prod: '胰岛素' },
+  { name: '唾液淀粉酶基因', col: C.blue, prod: '唾液淀粉酶' },
+  { name: '胃蛋白酶原基因', col: C.orange, prod: '胃蛋白酶原' },
+];
+const S75_CELLS = [
+  { kind: 'islet', name: '胰岛 B 细胞', expr: [1, 1, 0, 0] },
+  { kind: 'saliva', name: '唾液腺细胞', expr: [1, 0, 1, 0] },
+  { kind: 'gastric', name: '胃腺细胞', expr: [1, 0, 0, 1] },
+];
+
+/* ---------- 小部件 ---------- */
+function s75Cross(ctx, x, y, r, a = 1) {
+  if (a <= 0) return;
+  line(ctx, x - r, y - r, x + r, y + r, { color: C.red, w: 6, alpha: a });
+  line(ctx, x - r, y + r, x + r, y - r, { color: C.red, w: 6, alpha: a });
+}
+function s75Check(ctx, x, y, r, a = 1) {
+  if (a <= 0) return;
+  poly(ctx, [[x - r, y], [x - r * 0.3, y + r * 0.7], [x + r, y - r * 0.8]], { color: C.green, w: 6, alpha: a });
+}
+/** 培养瓶：stage 0 离体组织块，1 细胞团，2 长出芽和根（示意） */
+function s75Jar(ctx, x, y, stage, k = 1, o = {}) {
+  return ptcJar(ctx, x, y, {
+    w: o.w || 200, h: o.h || 280, label: o.label, size: 28, alpha: o.alpha,
+    inside(c, info) {
+      if (stage === 0) ptcStemSeg(c, x, info.surf - 6, { len: 80, d: 24, bud: false });
+      else {
+        const cal = ptcCallus(c, x, info.surf, 52, { k: stage === 1 ? lerp(.5, 1, k) : 1, sink: .3 });
+        if (stage === 2) { ptcShoots(c, x, cal.top[1] + 6, 110, { k }); ptcRoots(c, x, info.surf + 4, 60, { k }); }
+      }
+    },
+  });
+}
+/** 左侧要点卡（多行） */
+function s75Card(ctx, x, y, w, h, col, ttl, arr, a = 1, o = {}) {
+  if (a <= 0) return;
+  ctx.save(); ctx.globalAlpha *= a;
+  rect(ctx, x, y, w, h, { fill: '#FFFFFF', color: col, w: 4, r: 14 });
+  txt(ctx, ttl, x + 28, y + 38, { size: 34, bold: true, color: col, align: 'left' });
+  lines(ctx, arr, x + 28, y + 92, { size: o.size || 32, lh: o.lh || 52, align: 'left', hl: col });
+  ctx.restore();
+}
+/** 箭头上方写字 */
+function s75ArrowTxt(ctx, x1, y1, x2, y2, s, col, a = 1) {
+  if (a <= 0) return;
+  arrow(ctx, x1, y1, x2, y2, { color: col, w: 5, alpha: a });
+  if (s) txt(ctx, s, (x1 + x2) / 2, (y1 + y2) / 2 - 30, { size: 28, bold: true, color: col, alpha: a });
+}
+
+/* 第 2 段：卵裂各阶段的位置 */
+const S75_CLEAVE = [[1, 170, 0.8], [2, 390, 2.8], [4, 610, 4.8], [8, 830, 6.6]];
+/* 第 2 段：分化出的四种细胞 */
+const S75_DIFF = [['nerve', 180], ['muscle', 420], ['epi', 670], ['islet', 900]];
+/* 第 5 段：胚胎干细胞分化出的六种细胞（2 列 × 3 行） */
+const S75_ESC = [['nerve', 590, 200], ['muscle', 830, 200], ['epi', 590, 430], ['islet', 830, 430], ['rbc', 590, 650], ['wbc', 830, 650]];
+/* 第 5 段：造血干细胞 → 三种血细胞 */
+const S75_HSC = [1430, 500];
+const S75_BLOOD = [['rbc', 1730, 260], ['wbc', 1730, 500], ['plt', 1730, 740]];
+
+/* 沙盒：起始细胞 → 能分化成什么 */
+const S75_POT = {
+  zyg: { kind: 'zyg', name: '受精卵', out: ['nerve', 'muscle', 'epi', 'islet', 'rbc', 'wbc'], whole: true, msg: ['全能性最高：能发育成完整个体，', '个体中有各种各样的细胞'] },
+  esc: { kind: 'stem', name: '胚胎干细胞', out: ['nerve', 'muscle', 'epi', 'islet', 'rbc', 'wbc'], msg: ['能分化成成体动物的', '各种组织和细胞'] },
+  hsc: { kind: 'stem', name: '造血干细胞', out: ['rbc', 'wbc', 'plt'], msg: ['只增殖分化成各种血细胞', '（红细胞、白细胞、血小板）'] },
+  nerve: { kind: 'nerve', name: '神经细胞（高度分化）', out: [], msg: ['高度分化的动物细胞：', '一般不再分裂，也不再分化成其他细胞', '但它的细胞核仍具有全能性（如核移植）'] },
+  plant: { kind: 'leaf', name: '叶肉细胞（植物）', out: [], msg: [] },
+};
+
+const EPISODE = {
+  id: 'SWG075', title: '细胞分化、细胞全能性与干细胞', subtitle: '同一个受精卵，为什么长出各不相同的细胞',
+  subject: '生物学', stage: '高中', grade: '高一·必修1', outline: 'SWG-6.3',
+  std: '《普通高中生物学课程标准（2017 年版 2025 年修订）》必修 1 概念 2.3「细胞会经历生长、增殖、分化、衰老和死亡等生命进程」2.3.2：说明在个体发育过程中，细胞在形态、结构和功能方面发生特异性的分化，形成了复杂的多细胞生物体（条目编号与原文措辞待核）',
+  music: { seed: 75 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 17.8,
+      caps: [
+        [0.6, 4.4, '你的身体，最初只是{一个受精卵}'],
+        [4.6, 8.8, '如今却有神经细胞、肌细胞、血细胞……'],
+        [9.0, 13.2, '它们的形态、结构和功能，差别很大'],
+        [13.4, 17.4, '这些细胞是怎样变得不同的？'],
+      ],
+      ev: [[0.8, 'pop'], [4.8, 'whoosh', .5], [13.6, 'tick']],
+      draw(ctx, u, t) {
+        cdfCell(ctx, 'zyg', 400, 470, 300, { label: true, size: 34, alpha: seg(t, .3, 1.1) });
+        const k = seg(t, 4.6, 5.8);
+        if (k > 0) arrow(ctx, 590, 470, lerp(590, 800, k), 470, { color: C.purple, w: 6 });
+        const ring = [['nerve', 1060, 250], ['muscle', 1520, 240], ['epi', 1720, 520], ['rbc', 1480, 760], ['wbc', 1080, 760], ['islet', 1000, 500]];
+        ring.forEach(([kind, x, y], i) => {
+          const a = stagger(t, 5.0, i, .35, .5);
+          cdfCell(ctx, kind, x, y, 200, { label: true, size: 28, alpha: a, t, hl: t > 9 && t < 13.3 ? pulse(t, 9, 13.3, 1) * .8 : 0 });
+        });
+        if (t > 13.4) tag(ctx, '怎样变得不同？', 1330, 500, { color: C.purple, size: 40, alpha: seg(t, 13.4, 14.1) });
+        schematic(ctx);
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '细胞分化', dur: 50,
+      caps: [
+        [0.6, 4.6, '受精卵先经{细胞分裂}，细胞数目增多'],
+        [4.8, 8.8, '1 → 2 → 4 → 8，细胞起初差不多'],
+        [9.0, 13.0, '后来，后代细胞渐渐走上不同的路'],
+        [13.2, 17.4, '有的成了神经细胞，有的成了肌细胞……'],
+        [17.6, 22.0, '在个体发育中，由一个或一种细胞增殖产生的后代'],
+        [22.2, 26.6, '在形态、结构和生理功能上发生稳定性差异'],
+        [26.8, 30.4, '这个过程叫作{细胞分化}'],
+        [30.6, 34.8, '分裂使细胞{数目}增多，分化使细胞{种类}增多'],
+        [35.0, 39.6, '分化了的细胞，一般一直保持分化后的状态'],
+        [39.8, 45.2, '分化使细胞趋向专门化，提高各种生理功能的效率'],
+        [45.4, 49.4, '它普遍存在，是个体发育的基础'],
+      ],
+      ev: [[0.8, 'pop'], [2.9, 'pop', .5], [4.9, 'pop', .5], [6.7, 'pop', .5], [9.2, 'whoosh', .5], [26.9, 'ding'], [30.8, 'tick'], [39.9, 'chime', .5]],
+      draw(ctx, u, t) {
+        // 卵裂
+        S75_CLEAVE.forEach(([n, x, t0], i) => {
+          const a = seg(t, t0, t0 + .6);
+          if (a <= 0) return;
+          swc28Cleave(ctx, x, 230, 70, n, { alpha: a, zona: false });
+          txt(ctx, `${n} 个`, x, 340, { size: 28, bold: true, color: C.purple, alpha: a });
+          if (i > 0) arrow(ctx, S75_CLEAVE[i - 1][1] + 85, 230, x - 85, 230, { color: C.gray, w: 4, alpha: a });
+        });
+        if (t > 4.8 && t < 9.2) tag(ctx, '细胞起初差不多', 500, 120, { color: C.purple, size: 30, alpha: vis(t, 4.8, 9.2) });
+        // 分化出不同细胞
+        S75_DIFF.forEach(([kind, x], i) => {
+          const k = seg(t, 9.2 + i * .5, 10.4 + i * .5);
+          if (k <= 0) return;
+          curveArrow(ctx, [830, 368], [lerp(830, x, .6), 400], [lerp(830, x, k), lerp(368, 470, k)], { color: C.purple, w: 4, alpha: k });
+          cdfCell(ctx, kind, x, 580, 200, { label: true, size: 28, alpha: seg(t, 13.2 + i * .3, 14 + i * .3) });
+        });
+        if (t > 13.2 && t < 30.6) tag(ctx, '形态、结构、功能各不相同', 540, 760, { color: C.orange, size: 30, alpha: vis(t, 14.4, 30.6) });
+        // 分裂 vs 分化
+        if (t > 30.6) {
+          const a1 = seg(t, 30.6, 31.3), a2 = seg(t, 32.6, 33.3);
+          rect(ctx, 90, 720, 440, 110, { fill: C.blueL, color: C.blue, w: 4, r: 14, alpha: a1 });
+          rich(ctx, '细胞分裂：{数目}增多', 310, 775, { size: 34, bold: true, hl: C.blue, alpha: a1 });
+          rect(ctx, 570, 720, 440, 110, { fill: C.purpleL, color: C.purple, w: 4, r: 14, alpha: a2 });
+          rich(ctx, '细胞分化：{种类}增多', 790, 775, { size: 34, bold: true, hl: C.purple, alpha: a2 });
+        }
+        // 定义卡
+        if (t > 17.6) {
+          const a = seg(t, 17.6, 18.4);
+          card(ctx, 1080, 110, 790, 760, { title: '细胞分化', titleFill: C.purpleL, alpha: a });
+          lines(ctx, ['在个体发育中，由一个或一种', '细胞增殖产生的后代，'], 1110, 220, { size: 34, align: 'left', lh: 56, alpha: seg(t, 17.8, 18.8) });
+          lines(ctx, ['在形态、结构和生理功能上', '发生{稳定性差异}的过程。'], 1110, 332, { size: 34, align: 'left', lh: 56, hl: C.purple, alpha: seg(t, 22.2, 23.2) });
+          if (t > 26.8) hlBox(ctx, 1096, 178, 758, 230, { color: C.purple, alpha: seg(t, 26.8, 27.6) });
+          const items = [
+            [35.0, '稳定：', '一般一直保持分化后的状态，', '直到死亡'],
+            [39.8, '意义：', '细胞趋向专门化，', '提高各种生理功能的效率'],
+            [45.4, '普遍：', '生物界普遍存在，', '是个体发育的基础'],
+          ];
+          items.forEach(([t0, h, l1, l2], i) => {
+            const b = seg(t, t0, t0 + .7); if (b <= 0) return;
+            const y = 470 + i * 130;
+            txt(ctx, h, 1110, y, { size: 32, bold: true, color: C.purple, align: 'left', alpha: b });
+            lines(ctx, [l1, l2], 1220, y, { size: 32, align: 'left', lh: 48, alpha: b });
+          });
+        }
+        schematic(ctx);
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '为什么会分化', dur: 49,
+      caps: [
+        [0.6, 4.6, '不同的细胞，遗传物质一样吗？'],
+        [4.8, 9.2, '它们都来自同一个受精卵，经有丝分裂产生'],
+        [9.4, 13.6, '所以核内的{遗传信息相同}，都有全套基因'],
+        [13.8, 17.8, '看三种细胞中的四个基因（示意）'],
+        [18.0, 22.4, '呼吸酶基因：三种细胞都在表达'],
+        [22.6, 27.0, '胰岛素基因：只在{胰岛 B 细胞}中表达'],
+        [27.2, 31.6, '唾液淀粉酶基因：只在{唾液腺细胞}中表达'],
+        [31.8, 36.0, '胃蛋白酶原基因：只在{胃腺细胞}中表达'],
+        [36.2, 40.8, '细胞分化的实质：{基因的选择性表达}'],
+        [41.0, 45.4, '不同细胞的 mRNA 和蛋白质不完全相同'],
+        [45.6, 48.4, '而遗传物质并没有改变'],
+      ],
+      ev: [[0.8, 'pop'], [5, 'whoosh', .5], [9.6, 'tick'], [18.2, 'ding', .5], [22.8, 'ding', .5], [27.4, 'ding', .5], [32, 'ding', .5], [36.4, 'chime'], [45.8, 'tick']],
+      draw(ctx, u, t) {
+        const XS = [880, 1260, 1640];
+        // 受精卵与三种细胞
+        const a0 = seg(t, .3, 1.1);
+        cdfCell(ctx, 'zyg', 260, 200, 150, { label: true, alpha: a0 });
+        S75_CELLS.forEach((c, i) => {
+          const a = seg(t, .6 + i * .3, 1.3 + i * .3);
+          cdfCell(ctx, c.kind, XS[i], 190, 170, { label: c.name, size: 28, alpha: a, labelColor: S75_GENES[i + 1].col });
+        });
+        const ka = seg(t, 4.8, 6.0);
+        if (ka > 0) {
+          arrow(ctx, 350, 200, lerp(350, 730, ka), 200, { color: C.purple, w: 5 });
+          txt(ctx, '有丝分裂', 540, 160, { size: 28, bold: true, color: C.purple, alpha: ka });
+          txt(ctx, '来自同一个受精卵', 540, 245, { size: 28, bold: true, color: C.purple, alpha: ka });
+        }
+        // 基因条（竖放）
+        const gk = seg(t, 9.4, 10.4);
+        const lit = gi => [18.0, 22.6, 27.2, 31.8][gi];
+        S75_CELLS.forEach((c, i) => {
+          const on = c.expr.map((e, gi) => e ? seg(t, lit(gi), lit(gi) + .7) : 0);
+          const R = cdfGeneBar(ctx, XS[i] - 60, 370, 460, { dir: 'v', genes: S75_GENES, on, mrna: t > 18 ? 1 : 0, mrnaLen: 80, labels: i === 0, size: 28, alpha: gk });
+          R.mrnaTip.forEach((p, gi) => {
+            if (!p) return;
+            const b = seg(t, lit(gi) + .5, lit(gi) + 1.1);
+            label(ctx, S75_GENES[gi].prod, p[0] + 12, p[1], { size: 26, bold: true, color: S75_GENES[gi].col, align: 'left', alpha: b });
+          });
+        });
+        if (t > 13.8) txt(ctx, '（示意：只画四个基因）', 1260, 870, { size: 28, color: C.sub, alpha: seg(t, 13.8, 14.6) });
+        // 左侧比较卡
+        if (t > 9.4) {
+          const a = seg(t, 9.4, 10.2), b = seg(t, 41, 41.8);
+          ctx.save(); ctx.globalAlpha *= a;
+          rect(ctx, 70, 380, 440, 280, { fill: '#FFFFFF', color: C.gray, w: 4, r: 14 });
+          txt(ctx, '三种细胞比较', 96, 420, { size: 32, bold: true, align: 'left' });
+          txt(ctx, 'DNA：相同', 96, 485, { size: 32, bold: true, color: C.purple, align: 'left' });
+          ctx.restore();
+          txt(ctx, 'mRNA：不完全相同', 96, 545, { size: 32, bold: true, color: C.orange, align: 'left', alpha: b });
+          txt(ctx, '蛋白质：不完全相同', 96, 605, { size: 32, bold: true, color: C.orange, align: 'left', alpha: b });
+        }
+        if (t > 36.2) {
+          const a = seg(t, 36.2, 37);
+          rect(ctx, 70, 700, 440, 160, { fill: C.purpleL, color: C.purple, w: 5, r: 16, alpha: a });
+          txt(ctx, '细胞分化的实质', 290, 745, { size: 32, bold: true, color: C.purple, alpha: a });
+          txt(ctx, '基因的选择性表达', 290, 810, { size: 38, bold: true, color: C.purple, alpha: a });
+        }
+        if (t > 45.6) hlBox(ctx, 82, 460, 416, 50, { color: C.purple, alpha: seg(t, 45.6, 46.3) });
+        schematic(ctx);
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '细胞的全能性', dur: 50,
+      caps: [
+        [0.6, 4.6, '已经分化的细胞，还能发育成完整个体吗？'],
+        [4.8, 9.2, '取一小块植物组织，离体培养（示意）'],
+        [9.4, 13.6, '细胞团长出芽和根，长成完整植株'],
+        [13.8, 18.2, '细胞经分裂和分化后，仍具有产生完整有机体'],
+        [18.4, 22.6, '或分化成其他各种细胞的潜能和特性'],
+        [22.8, 26.4, '这就是细胞的{全能性}'],
+        [26.6, 31.0, '原因：细胞中含有本物种的{全套遗传信息}'],
+        [31.2, 35.6, '高度分化的动物细胞，全能性受到限制'],
+        [35.8, 40.2, '但它的{细胞核}仍具有全能性，如克隆动物'],
+        [40.4, 44.8, '一般来说，受精卵的全能性最高'],
+        [45.0, 49.4, '植物细胞的全能性比动物细胞容易表现'],
+      ],
+      ev: [[0.8, 'pop'], [5, 'pop', .5], [9.6, 'bubble', .4], [22.9, 'ding'], [26.8, 'tick'], [31.4, 'whoosh', .5], [36, 'pop', .5], [40.6, 'chime', .5]],
+      draw(ctx, u, t) {
+        const A = 1 - seg(t, 30.6, 31.4), B = seg(t, 31.0, 31.8);
+        if (A > 0) {
+          ctx.save(); ctx.globalAlpha *= A;
+          if (t < 4.8) {
+            cdfCell(ctx, 'leaf', 520, 420, 360, { label: '已分化的植物细胞（示意）', size: 32, alpha: seg(t, .3, 1.1) });
+            txt(ctx, '？', 820, 400, { size: 96, bold: true, color: C.purple, alpha: seg(t, 1.5, 2.2) });
+          } else {
+            const jx = [180, 470, 760], st = [[4.8, 0], [7.2, 1], [9.6, 2]];
+            st.forEach(([t0, s], i) => {
+              const a = seg(t, t0, t0 + .7); if (a <= 0) return;
+              s75Jar(ctx, jx[i], 600, s, s === 2 ? seg(t, 9.8, 12.4) : seg(t, 7.2, 9), { alpha: a, label: ['离体的组织块', '细胞团', '长出芽和根'][i] });
+              if (i > 0) arrow(ctx, jx[i - 1] + 108, 470, jx[i] - 108, 470, { color: C.green, w: 4, alpha: a });
+            });
+            const a4 = seg(t, 12, 12.8);
+            if (a4 > 0) {
+              arrow(ctx, 868, 470, 925, 470, { color: C.green, w: 4, alpha: a4 });
+              kxrSeedling(ctx, 1000, 520, { s: .75, alpha: a4 });
+              txt(ctx, '完整植株', 1000, 740, { size: 28, bold: true, alpha: a4 });
+            }
+            if (t > 22.8) tag(ctx, '体现了细胞的全能性', 560, 820, { color: C.purple, size: 32, alpha: seg(t, 22.8, 23.6) });
+          }
+          if (t > 13.8) {
+            const a = seg(t, 13.8, 14.6);
+            card(ctx, 1150, 120, 720, 360, { title: '细胞的全能性', titleFill: C.purpleL, alpha: a });
+            lines(ctx, ['细胞经分裂和分化后，仍具有', '产生完整有机体'], 1180, 225, { size: 34, align: 'left', lh: 58, alpha: seg(t, 14, 15) });
+            lines(ctx, ['或分化成其他各种细胞的', '{潜能和特性}。'], 1180, 341, { size: 34, align: 'left', lh: 58, hl: C.purple, alpha: seg(t, 18.4, 19.4) });
+            if (t > 22.8) hlBox(ctx, 1164, 186, 692, 280, { color: C.purple, alpha: seg(t, 22.8, 23.6) });
+          }
+          if (t > 26.6) s75Card(ctx, 1150, 540, 720, 200, C.green, '原因', ['细胞中含有本物种的', '{全套遗传信息}'], seg(t, 26.6, 27.4), { size: 34, lh: 56 });
+          ctx.restore();
+        }
+        if (B > 0) {
+          ctx.save(); ctx.globalAlpha *= B;
+          // 动物：高度分化的体细胞 → 细胞核 → 去核卵母细胞 → 早期胚胎 → 个体
+          cdfCell(ctx, 'epi', 230, 300, 260, { label: '高度分化的体细胞', size: 30 });
+          if (t < 35.8) {
+            s75Cross(ctx, 470, 300, 26, seg(t, 32.4, 33));
+            txt(ctx, '单独培养', 470, 380, { size: 28, bold: true, color: C.red, alpha: seg(t, 32.4, 33) });
+            txt(ctx, '难以发育成个体', 470, 425, { size: 28, bold: true, color: C.red, alpha: seg(t, 32.4, 33) });
+          } else {
+            const k = seg(t, 36, 37.6);
+            const nx = lerp(230, 610, k), ny = lerp(345, 300, k);
+            circle(ctx, 610, 300, 90, { fill: C.orangeL, color: C.orange, w: 5 });
+            txt(ctx, '去核卵母细胞', 610, 430, { size: 28, bold: true, color: C.orange });
+            circle(ctx, nx, ny, 26, { fill: C.purpleL, color: C.purple, w: 4 });
+            dot(ctx, nx + 5, ny - 3, 8, { color: C.purple });
+            if (k > 0 && k < 1) txt(ctx, '细胞核', nx, ny - 48, { size: 28, bold: true, color: C.purple });
+            const a2 = seg(t, 37.6, 38.4);
+            if (a2 > 0) {
+              arrow(ctx, 715, 300, 800, 300, { color: C.purple, w: 4, alpha: a2 });
+              swc28Cleave(ctx, 880, 300, 66, 4, { alpha: a2 });
+              txt(ctx, '早期胚胎', 880, 430, { size: 28, bold: true, alpha: a2 });
+              arrow(ctx, 960, 300, 1030, 300, { color: C.purple, w: 4, alpha: seg(t, 38.6, 39.2) });
+              txt(ctx, '克隆动物', 1080, 300, { size: 30, bold: true, color: C.purple, align: 'left', alpha: seg(t, 38.6, 39.2) });
+            }
+          }
+          if (t > 35.8) tag(ctx, '动物细胞的细胞核具有全能性', 560, 540, { color: C.purple, size: 32, alpha: seg(t, 36.2, 37) });
+          if (t > 40.4) {
+            const a = seg(t, 40.4, 41.2);
+            card(ctx, 100, 620, 1720, 250, { title: '一般规律', titleFill: C.goldL, alpha: a });
+            rich(ctx, '受精卵：全能性{最高}（能发育成完整个体）', 140, 720, { size: 34, bold: true, hl: C.pink, align: 'left', alpha: seg(t, 40.6, 41.4) });
+            rich(ctx, '植物细胞：离体培养可发育成完整植株，全能性{较容易表现}', 140, 800, { size: 34, bold: true, hl: C.green, align: 'left', alpha: seg(t, 45, 45.8) });
+          }
+          ctx.restore();
+        }
+        schematic(ctx);
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '干细胞', dur: 46,
+      caps: [
+        [0.6, 4.6, '动物和人体内，仍保留着少数这样的细胞'],
+        [4.8, 9.0, '它们具有{分裂和分化}的能力'],
+        [9.2, 12.6, '这样的细胞叫作{干细胞}'],
+        [12.8, 17.2, '例如早期胚胎中的{胚胎干细胞}'],
+        [17.4, 21.8, '能分化成成体动物的各种组织和细胞'],
+        [22.0, 26.4, '骨髓中的{造血干细胞}属于成体干细胞'],
+        [26.6, 31.0, '能增殖分化成红细胞、白细胞和血小板'],
+        [31.2, 35.6, '人体每天都有大量血细胞衰老、死亡'],
+        [35.8, 40.2, '造血干细胞不断补充新的血细胞'],
+        [40.4, 45.2, '移植造血干细胞，可用于治疗白血病等疾病'],
+      ],
+      ev: [[0.8, 'pop'], [9.4, 'ding'], [13, 'pop', .5], [17.6, 'whoosh', .5], [22.2, 'pop', .5], [26.8, 'whoosh', .5], [36, 'bubble', .4], [40.6, 'chime', .5]],
+      draw(ctx, u, t) {
+        const L = 1 - .55 * seg(t, 22, 22.8);
+        // 开头：一个干细胞分裂成两个，其中一个分化（示意）
+        if (t < 12.8) {
+          const a = seg(t, .3, 1.1) * (1 - seg(t, 12.2, 12.8));
+          const k = seg(t, 4.8, 7.0), k2 = seg(t, 7.0, 8.8);
+          cdfCell(ctx, 'stem', lerp(960, 760, k), 420, 220, { label: '干细胞', alpha: a });
+          if (k > 0) {
+            cdfCell(ctx, 'stem', lerp(960, 1160, k), 420, 220, { alpha: a * (1 - k2) });
+            cdfCell(ctx, 'muscle', 1240, 420, 260, { alpha: a * k2, label: '分化成特定细胞' });
+            txt(ctx, '分裂', 960, 260, { size: 32, bold: true, color: C.teal, alpha: a * k });
+            txt(ctx, '分化', 1200, 260, { size: 32, bold: true, color: C.red, alpha: a * k2 });
+          }
+          if (t > 9.2) tag(ctx, '干细胞：保留分裂和分化能力', 960, 720, { color: C.teal, size: 36, alpha: seg(t, 9.2, 9.9) * (1 - seg(t, 12.2, 12.8)) });
+        } else {
+          ctx.save(); ctx.globalAlpha *= L;
+          const a = seg(t, 12.8, 13.6);
+          swc28Cleave(ctx, 230, 430, 120, 'blast', { alpha: a });
+          circle(ctx, 230, 430 - 120 * .48, 70, { color: C.teal, w: 5, dash: [10, 8], alpha: a });
+          txt(ctx, '早期胚胎', 230, 600, { size: 28, bold: true, alpha: a });
+          leaderLabel(ctx, '胚胎干细胞', 230, 430 - 120 * .48 - 70, 300, 200, { size: 30, color: C.teal, bold: true, alpha: a });
+          const k = seg(t, 17.4, 18.4);
+          if (k > 0) arrow(ctx, 370, 430, lerp(370, 470, k), 430, { color: C.teal, w: 6 });
+          S75_ESC.forEach(([kind, x, y], i) => cdfCell(ctx, kind, x, y, 160, { label: true, size: 26, t, alpha: stagger(t, 18, i, .3, .5) }));
+          ctx.restore();
+        }
+        if (t > 22) {
+          const a = seg(t, 22, 22.8);
+          cdfBone(ctx, 1110, 500, 560, { alpha: a, hl: pulse(t, 22.4, 26, 1) * .9 });
+          cdfCell(ctx, 'stem', S75_HSC[0], S75_HSC[1], 170, { label: '造血干细胞', size: 30, alpha: seg(t, 23, 23.8) });
+          arrow(ctx, 1140, 470, S75_HSC[0] - 75, 490, { color: C.teal, w: 4, alpha: seg(t, 23, 23.8) });
+          S75_BLOOD.forEach(([kind, x, y], i) => {
+            const b = seg(t, 26.8 + i * .5, 27.6 + i * .5); if (b <= 0) return;
+            arrow(ctx, S75_HSC[0] + 70, S75_HSC[1] + (y - 500) * .2, x - 90, y, { color: C.red, w: 4, alpha: b });
+            const old = kind === 'rbc' && t > 31.2 ? seg(t, 31.4, 33.4) * (1 - seg(t, 36.4, 37.4)) : 0;
+            if (old > 0) {
+              cdfCell(ctx, 'rbc', x + 40, y - 20, 130, { alpha: b * (1 - old * .7) });
+              txt(ctx, '衰老、死亡', x - 10, y - 90, { size: 28, bold: true, color: C.gray, alpha: old, align: 'left' });
+            } else cdfCell(ctx, kind, x, y, 130, { label: true, size: 28, alpha: b, t });
+          });
+          // 补充：小圆点沿箭头移动
+          if (t > 35.8 && t < 41) {
+            const f = ((t - 35.8) * .8) % 1, va = vis(t, 35.8, 41);
+            S75_BLOOD.forEach(([kind, x, y]) => {
+              const p = lerp2([S75_HSC[0] + 70, S75_HSC[1] + (y - 500) * .2], [x - 90, y], f);
+              dot(ctx, p[0], p[1], 10, { color: C.teal, alpha: va * Math.sin(f * Math.PI) });
+            });
+            txt(ctx, '不断补充', 1430, 665, { size: 30, bold: true, color: C.teal, alpha: va });
+          }
+        }
+        if (t > 40.4) tag(ctx, '造血干细胞移植：治疗白血病等', 480, 850, { color: C.red, size: 32, alpha: seg(t, 40.4, 41.2) });
+        schematic(ctx);
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '例子检验', dur: 34,
+      caps: [
+        [0.6, 4.8, '考一考：同一个人的胰岛 B 细胞和唾液腺细胞'],
+        [5.0, 8.8, 'DNA 相同吗？mRNA 呢？'],
+        [9.0, 13.4, 'DNA 相同；mRNA 和蛋白质{不完全相同}'],
+        [13.6, 18.0, '再一题：造血干细胞分化成红细胞'],
+        [18.2, 22.2, '这体现了细胞的全能性吗？'],
+        [22.4, 27.2, '没有：它只分化成血细胞，没有形成完整个体'],
+        [27.4, 33.2, '也没有分化成其他各种细胞，所以不算'],
+      ],
+      ev: [[0.8, 'pop'], [9.2, 'ding'], [13.8, 'pop'], [22.6, 'thud', .5]],
+      draw(ctx, u, t) {
+        const a1 = seg(t, .3, 1.1);
+        card(ctx, 90, 110, 820, 780, { title: '考一考 ①', titleFill: C.blueL, alpha: a1 });
+        cdfCell(ctx, 'islet', 300, 300, 190, { label: true, alpha: a1 });
+        cdfCell(ctx, 'saliva', 700, 300, 190, { label: true, alpha: a1 });
+        txt(ctx, 'DNA 相同吗？mRNA 呢？', 500, 500, { size: 36, bold: true, alpha: seg(t, 5, 5.7) });
+        const r1 = [['DNA', '相同', true, 9.0], ['mRNA', '不完全相同', false, 10.4], ['蛋白质', '不完全相同', false, 11.6]];
+        r1.forEach(([k, v, same, t0], i) => {
+          const b = seg(t, t0, t0 + .6); if (b <= 0) return;
+          const y = 600 + i * 80;
+          txt(ctx, k + '：', 300, y, { size: 34, bold: true, align: 'right', alpha: b });
+          txt(ctx, v, 320, y, { size: 34, bold: true, color: same ? C.purple : C.orange, align: 'left', alpha: b });
+        });
+        if (t > 13.6) {
+          const a2 = seg(t, 13.6, 14.4);
+          card(ctx, 1010, 110, 820, 780, { title: '考一考 ②', titleFill: C.redL, alpha: a2 });
+          cdfCell(ctx, 'stem', 1230, 300, 180, { label: '造血干细胞', alpha: a2 });
+          arrow(ctx, 1340, 300, 1500, 300, { color: C.red, w: 5, alpha: a2 });
+          cdfCell(ctx, 'rbc', 1620, 300, 160, { label: true, alpha: a2 });
+          txt(ctx, '体现了细胞的全能性吗？', 1420, 500, { size: 36, bold: true, alpha: seg(t, 18.2, 18.9) });
+          const b = seg(t, 22.4, 23.1);
+          s75Cross(ctx, 1110, 610, 24, b);
+          txt(ctx, '没有形成完整个体', 1160, 610, { size: 34, bold: true, color: C.red, align: 'left', alpha: b });
+          const c = seg(t, 27.4, 28.1);
+          s75Cross(ctx, 1110, 700, 24, c);
+          txt(ctx, '也没有分化成其他各种细胞', 1160, 700, { size: 34, bold: true, color: C.red, align: 'left', alpha: c });
+          if (t > 29) rich(ctx, '→ {不体现}全能性（体现了细胞分化）', 1420, 800, { size: 32, bold: true, hl: C.red, alpha: seg(t, 29, 29.8) });
+        }
+        schematic(ctx);
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 33.2,
+      caps: [
+        [0.6, 4.8, '错误一：细胞分化改变了遗传物质'],
+        [5.0, 9.2, '其实遗传物质不变，变的是哪些基因表达'],
+        [9.4, 13.6, '错误二：细胞分化使细胞数目增多'],
+        [13.8, 17.8, '数目增多靠分裂，分化增多的是种类'],
+        [18.0, 22.4, '错误三：种子萌发长成植株，体现了全能性'],
+        [22.6, 27.4, '种子里的胚已是幼小的植物体，这是正常发育'],
+        [27.6, 32.8, '体现全能性：起点是细胞，终点是完整个体等'],
+      ],
+      ev: [[0.8, 'thud', .5], [5.2, 'ding', .5], [9.6, 'thud', .5], [14, 'ding', .5], [18.2, 'thud', .5], [22.8, 'ding', .5]],
+      draw(ctx, u, t) {
+        const rows = [
+          [0.6, 5.0, '细胞分化改变了遗传物质', '遗传物质不变，是基因的选择性表达', null],
+          [9.4, 13.8, '细胞分化使细胞数目增多', '数目增多靠细胞分裂；分化使细胞种类增多', null],
+          [18.0, 22.6, '种子萌发长成植株，体现了全能性', '种子中的胚已是幼小的植物体，属于正常发育', 27.6],
+        ];
+        rows.forEach(([t0, t1, bad, good, t2], i) => {
+          const y0 = 140 + i * 250, a = seg(t, t0, t0 + .7); if (a <= 0) return;
+          rect(ctx, 90, y0, 1740, 220, { fill: '#FFFFFF', color: C.grayL, w: 3, r: 14, alpha: a });
+          s75Cross(ctx, 140, y0 + 50, 18, a);
+          txt(ctx, `错误${'一二三'[i]}：${bad}`, 180, y0 + 50, { size: 36, bold: true, color: C.red, align: 'left', alpha: a });
+          const b = seg(t, t1, t1 + .7);
+          s75Check(ctx, 140, y0 + 120, 18, b);
+          txt(ctx, good, 180, y0 + 120, { size: 34, bold: true, color: C.green, align: 'left', alpha: b });
+          if (t2 && t > t2) rich(ctx, '体现全能性：起点是{细胞}，终点是{完整个体}（或其他各种细胞）', 180, y0 + 180, { size: 30, bold: true, hl: C.purple, align: 'left', alpha: seg(t, t2, t2 + .7) });
+        });
+        // 第一行右侧：两种细胞的基因条（同一套基因，亮的不同）
+        const a1 = seg(t, 5, 5.8);
+        if (a1 > 0) {
+          cdfGeneBar(ctx, 1290, 225, 470, { genes: S75_GENES, on: [1, 1, 0, 0], th: 30, alpha: a1 });
+          cdfGeneBar(ctx, 1290, 285, 470, { genes: S75_GENES, on: [1, 0, 1, 0], th: 30, alpha: a1 });
+        }
+        // 第二行右侧：数目 vs 种类
+        const a2 = seg(t, 13.8, 14.6);
+        if (a2 > 0) {
+          [0, 1, 2, 3].forEach(i => cdfCell(ctx, 'stem', 1300 + i * 52, 525, 60, { alpha: a2 }));
+          ['nerve', 'muscle', 'rbc'].forEach((k, i) => cdfCell(ctx, k, 1560 + i * 115, 525, 90, { alpha: a2 }));
+          txt(ctx, '分裂', 1378, 470, { size: 26, bold: true, color: C.blue, alpha: a2 });
+          txt(ctx, '分化', 1675, 470, { size: 26, bold: true, color: C.purple, alpha: a2 });
+        }
+        schematic(ctx);
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 18,
+      caps: [
+        [0.6, 4.8, '细胞分化：基因选择性表达，细胞种类增多'],
+        [5.0, 9.4, '全能性：分化后的细胞仍有发育成完整个体的潜能'],
+        [9.6, 13.6, '干细胞：保留着分裂和分化能力的细胞'],
+        [13.8, 17.4, '下一节：细胞的衰老和死亡'],
+      ],
+      ev: [[0.8, 'chime'], [13.9, 'success', .6]],
+      draw(ctx, u, t) {
+        const items = [
+          ['细胞分化：稳定性差异、种类增多；实质是基因的选择性表达', C.purple, .6],
+          ['全能性：仍能产生完整有机体或分化成其他各种细胞', C.green, 5],
+          ['干细胞：保留分裂和分化能力，如胚胎干细胞、造血干细胞', C.teal, 9.6],
+        ];
+        items.forEach(([s, col, t0], i) => {
+          const a = seg(t, t0, t0 + .7); if (a <= 0) return;
+          const y = 230 + i * 140;
+          circle(ctx, 170, y, 28, { fill: col, color: null, alpha: a });
+          txt(ctx, String(i + 1), 170, y + 1, { size: 32, bold: true, color: '#FFFFFF', alpha: a });
+          txt(ctx, s, 225, y, { size: 40, align: 'left', bold: true, alpha: a });
+        });
+        if (t > 13.8) tag(ctx, '下一节：细胞的衰老和死亡', 960, 730, { color: C.gray, size: 36, alpha: seg(t, 13.8, 14.5) });
+        schematic(ctx);
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: '细胞分化与分化潜能', hint: '「基因表达」：选一种细胞，看哪些基因在表达；「能变成什么」：选一个起始细胞，点按钮看它能分化成什么（示意）',
+    controls: [
+      { key: 'mode', label: '模式', type: 'select', options: [['gene', '基因的选择性表达'], ['pot', '能变成什么']], value: 'gene', reset: true },
+      { key: 'cell', label: '细胞', type: 'select', options: [['0', '胰岛 B 细胞'], ['1', '唾液腺细胞'], ['2', '胃腺细胞']], value: '0', reset: true, hidden: P => P.mode !== 'gene' },
+      { key: 'mr', label: '显示 mRNA 和蛋白质', type: 'toggle', value: true, hidden: P => P.mode !== 'gene' },
+      { key: 'start', label: '起始细胞', type: 'select', options: [['zyg', '受精卵'], ['esc', '胚胎干细胞'], ['hsc', '造血干细胞'], ['nerve', '神经细胞'], ['plant', '叶肉细胞（植物）']], value: 'zyg', reset: true, hidden: P => P.mode !== 'pot' },
+      { key: 'iso', label: '离体并给予适宜条件', type: 'toggle', value: false, reset: true, hidden: P => !(P.mode === 'pot' && P.start === 'plant') },
+    ],
+    buttons: [
+      { label: '重新播放表达', hidden: P => P.mode !== 'gene', action(P, S) { S.t = 0; return S; } },
+      { label: '让它发育 / 分化', hidden: P => P.mode !== 'pot', action(P, S) { S.run = true; S.t = 0; return S; } },
+    ],
+    init(P) { return { run: false, t: 0, clock: 0 }; },
+    update(P, S, dt) { const d = Math.min(dt, .05); S.clock += d; S.t = Math.min(S.t + d, 10); return S; },
+    draw(ctx, P, S) {
+      note(ctx, '（示意）');
+      if (P.mode === 'gene') {
+        const ci = clamp(Math.round(Number(P.cell) || 0), 0, 2), c = S75_CELLS[ci];
+        cdfCell(ctx, c.kind, 330, 400, 360, { label: c.name, size: 36, labelColor: S75_GENES[ci + 1].col });
+        txt(ctx, '这个细胞里的一段 DNA（只画四个基因）', 1260, 140, { size: 30, bold: true, color: C.sub });
+        const k = S.t;
+        const on = c.expr.map(e => e ? clamp(k / .8) : 0);
+        const mk = P.mr ? clamp((k - .8) / 1.2) : 0;
+        const R = cdfGeneBar(ctx, 760, 520, 1040, { genes: S75_GENES, on, mrna: mk, mrnaLen: 150, labels: true, size: 28 });
+        if (P.mr) R.mrnaTip.forEach((p, gi) => {
+          if (!p) return;
+          const b = clamp((k - 2) / .6);
+          tag(ctx, S75_GENES[gi].prod, p[0], p[1] - 40, { color: S75_GENES[gi].col, size: 28, alpha: b });
+          if (b > 0) txt(ctx, 'mRNA', p[0] + 44, p[1] + 70, { size: 24, color: S75_GENES[gi].col, align: 'left', alpha: b });
+        });
+        // 三种细胞对照表
+        const X0 = 760, cw = 1040 / 4, Y0 = 660;
+        S75_CELLS.forEach((cc, r) => {
+          const y = Y0 + r * 70;
+          if (r === ci) rect(ctx, 400, y - 30, 1420, 60, { fill: C.goldL, color: null, r: 10 });
+          txt(ctx, cc.name, 720, y, { size: 28, bold: true, align: 'right', color: r === ci ? C.ink : C.sub });
+          cc.expr.forEach((e, gi) => {
+            const x = X0 + cw * (gi + .5);
+            if (e) s75Check(ctx, x, y, 16, 1); else txt(ctx, '—', x, y, { size: 30, color: C.gray });
+          });
+        });
+        txt(ctx, '✓ 表达   — 不表达（基因都在）', 1290, 880, { size: 26, color: C.sub });
+        return;
+      }
+      const D = S75_POT[P.start] || S75_POT.zyg;
+      const k = S.run ? S.t : 0;
+      cdfCell(ctx, D.kind, 280, 460, 280, { label: D.name, size: 32, t: S.clock });
+      if (!S.run) { label(ctx, '点「让它发育 / 分化」', 280, 760, { size: 30, color: C.sub }); }
+      const ka = clamp(k / .8);
+      if (S.run) arrow(ctx, 470, 460, lerp(470, 640, ka), 460, { color: C.purple, w: 6 });
+      if (P.start === 'plant') {
+        if (!S.run) return;
+        if (P.iso) {
+          const g = clamp((k - .8) / 3);
+          s75Jar(ctx, 820, 640, g < .34 ? 0 : g < .67 ? 1 : 2, g < .67 ? clamp((g - .34) / .33) : clamp((g - .67) / .33), { label: g < .34 ? '离体的组织块' : g < .67 ? '细胞团' : '长出芽和根' });
+          if (k > 4) {
+            const b = clamp((k - 4) / .6);
+            arrow(ctx, 950, 500, 1080, 500, { color: C.green, w: 5, alpha: b });
+            kxrSeedling(ctx, 1220, 540, { s: .9, alpha: b });
+            txt(ctx, '完整植株', 1220, 800, { size: 30, bold: true, alpha: b });
+            lines(ctx, ['离体 + 适宜条件：', '表现出全能性'], 1420, 400, { size: 34, align: 'left', lh: 56, alpha: b, color: C.green });
+          }
+        } else {
+          const b = clamp((k - .8) / .6);
+          cdfCell(ctx, 'leaf', 860, 460, 260, { alpha: b, label: '仍是叶肉细胞' });
+          lines(ctx, ['在植物体上：基因选择性表达，', '细胞只表现为特定的细胞，', '{不表现}全能性', '（打开「离体并给予适宜条件」再试）'], 1080, 380, { size: 32, align: 'left', lh: 56, alpha: b, hl: C.red });
+        }
+        return;
+      }
+      if (!S.run) return;
+      const out = D.out;
+      if (!out.length) {
+        const b = clamp((k - .8) / .6);
+        cdfCell(ctx, D.kind, 860, 460, 280, { alpha: b, label: '仍是神经细胞' });
+        lines(ctx, D.msg, 1060, 380, { size: 32, align: 'left', lh: 58, alpha: b });
+        return;
+      }
+      const cols = out.length > 3 ? 3 : 1;
+      out.forEach((kind, i) => {
+        const cx = cols === 3 ? 820 + (i % 3) * 230 : 900, cy = cols === 3 ? 300 + Math.floor(i / 3) * 260 : 220 + i * 230;
+        const b = clamp((k - .8 - i * .25) / .5);
+        cdfCell(ctx, kind, cx, cy, 170, { label: true, size: 26, alpha: b, t: S.clock });
+      });
+      if (D.whole) {
+        const b = clamp((k - 2.6) / .6);
+        person(ctx, 1640, 640, { h: 380, color: C.pink, pose: 'wave', t: S.clock, alpha: b });
+        txt(ctx, '完整个体', 1640, 690, { size: 30, bold: true, color: C.pink, alpha: b });
+      }
+      const b = clamp((k - 2.4) / .6);
+      lines(ctx, D.msg, cols === 3 ? 700 : 1100, cols === 3 ? 820 : 420, { size: 32, align: 'left', lh: 50, alpha: b, color: C.ink });
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

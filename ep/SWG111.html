@@ -1,0 +1,651 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>设计制作生态缸 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG111 设计制作生态缸，观察其稳定性（高中生物学 · 高二·选择性必修2）—— 大纲 SWG-E26
+ * 结构：问题引入（从初中生态瓶到高中生态缸）→ 动手制作（沙土一侧高一侧低、加水、动植物、分解者、密封）
+ *       → 设计要求及理由（六条：封闭、成分齐全且生活力强、透明、动物少而小、留空间、较强散射光）
+ *       → 物质封闭、能量开放 → 观察与记录（稳定维持时间）→ 干扰与恢复（阳光直射 2 天 / 4 天，示意模型）
+ *       → 与生态系统稳定性的联系（组分少 → 自我调节能力弱 → 抵抗力稳定性低）→ 常见错误 → 小结
+ * 与 SWC075（初中生态瓶：四类成分、透明密封散射光、三瓶对比）和 SWG098（稳定性概念、抵抗力/恢复力）衔接，
+ * 不重复「动物过多 / 阳光直射一直放」的对比，改做「短时干扰后能否恢复」。
+ * 复用 90-SWC075.js 的 swc75WaterWeed / swc75WaterSnail / swc75EcoBottle。
+ *
+ * 示意模型（一天一步，数字是相对值）：沿用 SWC075 的产氧—耗氧玩具模型，改为
+ *   光照恒为散射光；第 SG111_H0 天起连续 hd 天移到阳光直射处（干扰）：水温高，溶解氧上限由 10 降为 6，水草额外受损 8%/天，
+ *   动物每天累积「热压力」0.45；没有任何压力的日子，压力每天衰减为原来的 0.8（动物恢复）；压力满 1 死去一只动物。 */
+
+/* ================= 示意模型 ================= */
+const SG111_DAYS = 40, SG111_H0 = 10;
+function sg111Sim(o) {
+  const { plant, fish, snail } = o, mud = o.mud !== false, days = o.days || SG111_DAYS, hd = o.hd || 0, h0 = o.h0 || SG111_H0;
+  let P = plant, F = fish, S = snail, O = 8, W = 0.3, N = mud ? 1.5 : 0.6, sF = 0, sS = 0;
+  const rec = [{ d: 0, O, P, F, S, W, prod: 0, resp: 0, hot: false }];
+  let end = null, why = null;
+  for (let d = 1; d <= days; d++) {
+    const hot = d >= h0 && d < h0 + hd, Omax = hot ? 6 : 10, nf = N / (N + 0.3);
+    const prod = 1.6 * P * nf, dec = (mud ? 0.3 : 0.03) * W;
+    const resp = 0.35 * P + 0.9 * F + 0.3 * S + 0.6 * dec;
+    O = Math.max(0, Math.min(Omax, O + prod - resp));
+    const graze = (0.07 * F + 0.04 * S) * P / (P + 0.8), grow = 0.16 * P * nf * (1 - P / 8);
+    const pdie = 0.015 * P + (hot ? 0.08 * P : 0);
+    P = Math.max(0, P + grow - graze - pdie);
+    N = Math.max(0, N - 0.25 * grow + dec * 0.5);
+    W = Math.max(0, W - dec + pdie + 0.06 * F + 0.03 * S);
+    const need = 0.07 * F + 0.04 * S, food = need > 0 ? graze / need : 1;
+    let st = 0, c = null;
+    if (O < 2) { st += 1.2; c = '缺氧'; } else if (O < 4) { st += 0.4; c = '缺氧'; }
+    if (hot) { st += 0.45; c = c || '水温过高'; }
+    if (W > 4) { st += 0.3; c = c || '水质变差'; }
+    if (food < 0.6) { st += 0.2; c = c || '食物不足'; }
+    if (st === 0) { sF *= 0.8; sS *= 0.8; }
+    if (F > 0) sF += st; if (S > 0) sS += st * 0.7;
+    let died = false;
+    while (sF >= 1 && F > 0) { F--; sF -= 1; W += 0.5; died = true; }
+    while (sS >= 1 && S > 0) { S--; sS -= 1; W += 0.3; died = true; }
+    if (F === 0) sF = 0; if (S === 0) sS = 0;
+    rec.push({ d, O, P, F, S, W, prod, resp, hot });
+    if (died && end == null) { end = d; why = c; }
+  }
+  if (!mud && why === '缺氧') why = '缺氧（缺分解者）';
+  // 干扰造成的偏离与恢复
+  let omin = 10, rcv = null;
+  if (hd > 0) {
+    const pre = rec[h0 - 1].O;
+    for (let d = h0; d < h0 + hd && d <= days; d++) omin = Math.min(omin, rec[d].O);
+    for (let d = h0 + hd; d <= days; d++) if (rec[d].O >= pre - 0.05) { rcv = d - (h0 + hd - 1); break; }
+    return { end, why, rec, o: { plant, fish, snail, mud, hd, h0 }, dev: pre - omin, rcv, pre };
+  }
+  return { end, why, rec, o: { plant, fish, snail, mud, hd, h0 }, dev: 0, rcv: null, pre: rec[Math.min(days, h0 - 1)].O };
+}
+const SG111_JIA = sg111Sim({ plant: 3, fish: 2, snail: 2 });
+const SG111_YI = sg111Sim({ plant: 3, fish: 2, snail: 2, hd: 2 });
+const SG111_BING = sg111Sim({ plant: 3, fish: 2, snail: 2, hd: 4 });
+(function sg111Check() {
+  const bad = m => { throw new Error('SWG111 模型结果与讲解不一致：' + m); };
+  if (SG111_JIA.end !== null) bad('甲缸应维持 40 天以上');
+  if (SG111_JIA.rec.slice(5).some(r => r.O < 9.5)) bad('甲缸溶解氧应稳定在高位');
+  if (SG111_YI.end !== null || SG111_YI.rcv == null) bad('乙缸应恢复');
+  if (SG111_BING.end !== 12 || SG111_BING.why !== '水温过高') bad('丙缸第 12 天应有鱼死去：' + SG111_BING.end);
+  if (SG111_BING.rec[SG111_DAYS].F !== 1) bad('丙缸应剩 1 条鱼');
+})();
+const SG111_RCV = SG111_YI.rcv, SG111_YDEV = SG111_YI.dev.toFixed(0), SG111_BEND = SG111_BING.end;
+const SG111_RCVDAY = SG111_H0 + 2 - 1 + SG111_RCV;   // 乙缸回到原水平的那一天
+/** 某天（可小数）缸的样子 */
+function sg111Look(res, d) {
+  const r = res.rec[clamp(Math.floor(d), 0, res.rec.length - 1)], o = res.o;
+  const pref = res.rec[Math.max(0, Math.min(res.rec.length - 1, o.h0 - 1))].P || o.plant;
+  const dd = Math.floor(d) + 1, hot = o.hd > 0 && dd >= o.h0 && dd < o.h0 + o.hd;
+  return {
+    plants: o.plant, fish: r.F, deadFish: Math.min(3, o.fish - r.F), snails: r.S, deadSnails: Math.min(2, o.snail - r.S),
+    wilt: o.plant > 0 ? clamp((pref - r.P) / (0.4 * pref)) : 0, murky: clamp((r.W - 1) / 3), hot: hot ? 1 : 0,
+  };
+}
+
+/* ================= 本集小部件 ================= */
+/** 生态缸（示意，正面剖视）：(x,y) 为缸底中点。沙土左高右低，低处是水域。
+ * opts: w, h, t, soil（0~1 沙土出现）, level（0~1 水量）, grass（陆生小草丛数）, plants（水草株数）, fish, deadFish, snails, deadSnails,
+ *   wilt, murky, hot（0~1 水温高，水面染淡红）, lid（0~1 缸盖）, labels, size, alpha。返回关键坐标 */
+function sg111Tank(ctx, x, y, o = {}) {
+  const w = o.w || 600, h = o.h || 360, t = o.t || 0;
+  const x0 = x - w / 2, x1 = x + w / 2, top = y - h;
+  const hiY = y - h * .55, loY = y - h * .14, xa = x0 + w * .34, xb = x0 + w * .56;
+  const lv = o.level == null ? 1 : clamp(o.level), wFull = y - h * .50;
+  const waterY = lerp(loY, wFull, lv);
+  const xw = xa + (xb - xa) * (waterY - hiY) / (loY - hiY);
+  const soil = o.soil == null ? 1 : clamp(o.soil);
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  ctx.save();
+  ctx.beginPath(); ctx.rect(x0 + 3, top + 3, w - 6, h - 6); ctx.clip();
+  if (lv > 0.01) {
+    rect(ctx, x0, waterY, w, y - waterY, { fill: C.water, color: null });
+    if (o.hot) { ctx.save(); ctx.globalAlpha *= .3 * o.hot; rect(ctx, x0, waterY, w, y - waterY, { fill: C.redL, color: null }); ctx.restore(); }
+    if (o.murky) { ctx.save(); ctx.globalAlpha *= clamp(o.murky) * .55; rect(ctx, x0, waterY, w, y - waterY, { fill: C.brownL, color: null }); ctx.restore(); }
+    line(ctx, xw, waterY, x1, waterY, { color: C.waterEdge, w: 3 });
+  }
+  if (soil > 0) {
+    ctx.save(); ctx.globalAlpha *= soil;
+    const pts = [[x0, y], [x0, hiY], [xa, hiY], [xb, loY], [x1, loY], [x1, y]];
+    poly(ctx, pts, { fill: C.brownL, color: null, close: true });
+    poly(ctx, pts.slice(1, 5), { color: C.brown, w: 3 });
+    const r = rng(o.seed || 7);
+    for (let i = 0; i < 40; i++) {
+      const px = x0 + 12 + r() * (w - 24), sy = px < xa ? hiY : px < xb ? lerp(hiY, loY, (px - xa) / (xb - xa)) : loY;
+      const py = sy + 10 + r() * Math.max(4, y - sy - 18);
+      dot(ctx, px, py, 3 + r() * 2.5, { color: i % 3 ? C.brown : C.gray });
+    }
+    ctx.restore();
+  }
+  // 陆生小草
+  const ng = o.grass || 0, gs = Math.min(110, h * .24);
+  for (let i = 0; i < ng; i++) organism(ctx, 'grass', x0 + w * (ng === 1 ? .17 : .07 + .22 * i / (ng - 1)), hiY - gs * .42 + 4, gs, { t });
+  // 水草
+  const np = o.plants || 0;
+  for (let i = 0; i < np; i++) {
+    const px = xb + (x1 - xb) * (np === 1 ? .5 : .12 + .76 * i / (np - 1));
+    swc75WaterWeed(ctx, px, loY + 6, Math.max(20, (loY - wFull) * (.72 + .12 * (i % 2))), { t, phase: i * 1.7, dead: o.wilt || 0 });
+  }
+  // 螺
+  const ss = Math.min(40, w * .07);
+  for (let i = 0; i < (o.snails || 0); i++) swc75WaterSnail(ctx, xb + (x1 - xb) * (.3 + .4 * i) + 10 * Math.sin(t * .2 + i), loY - ss * .3, ss, { dir: i % 2 ? -1 : 1 });
+  for (let i = 0; i < (o.deadSnails || 0); i++) swc75WaterSnail(ctx, xb + (x1 - xb) * (.5 + .2 * i), loY - ss * .25, ss, { dead: true, dir: -1 });
+  // 鱼
+  const nf = o.fish || 0, fs = Math.min(64, w * .11);
+  if (lv > .5) {
+    const cx = (xw + x1) / 2, A = (x1 - xw) / 2 - fs * .8;
+    for (let i = 0; i < nf; i++) {
+      const sp = .35 + .08 * (i % 3), ph = i * 2.1;
+      const fx = cx + A * (.6 + .3 * (i % 2)) * Math.sin(t * sp + ph), dir = Math.cos(t * sp + ph) >= 0 ? 1 : -1;
+      const fy = waterY + fs * .7 + (loY - waterY - fs * 1.4) * (.25 + .5 * (i % 2)) + 8 * Math.sin(t * .7 + i);
+      organism(ctx, 'fish', fx, fy, fs, { dir });
+    }
+    for (let i = 0; i < (o.deadFish || 0); i++) {
+      ctx.save(); ctx.translate(cx + (i - ((o.deadFish || 0) - 1) / 2) * fs * 1.1, waterY + fs * .14); ctx.scale(1, -1); ctx.globalAlpha *= .75;
+      organism(ctx, 'fish', 0, 0, fs * .95, { dir: 1 }); ctx.restore();
+    }
+  }
+  ctx.restore();
+  // 玻璃缸
+  rect(ctx, x0, top, w, h, { color: C.ink, w: 5 });
+  line(ctx, x0 + 20, top + 30, x0 + 20, top + h * .3, { color: C.grid, w: 6 });
+  const lid = o.lid == null ? 1 : clamp(o.lid);
+  if (lid > 0) {
+    const ly = top - 16 - (1 - lid) * 110;
+    rect(ctx, x0 - 12, ly, w + 24, 16, { fill: C.grayL, color: C.gray, w: 3, alpha: .35 + .65 * lid });
+  }
+  if (o.labels) {
+    const sz = o.size || 28;
+    leaderLabel(ctx, '空气', x1 - 40, (top + waterY) / 2, x1 + 60, (top + waterY) / 2, { size: sz, align: 'left' });
+    leaderLabel(ctx, '水', x1 - 40, (waterY + loY) / 2, x1 + 60, (waterY + loY) / 2, { size: sz, align: 'left' });
+    leaderLabel(ctx, '沙土', x1 - 40, (loY + y) / 2, x1 + 60, (loY + y) / 2, { size: sz, align: 'left' });
+  }
+  ctx.restore();
+  return { x0, x1, top, bottom: y, hiY, loY, waterY, xa, xb, xw };
+}
+/** 溶解氧曲线（示意）。list：[[名, res, 色, dash]]；band：阳光直射区间 [起天, 止天]（按「第几天末」画） */
+function sg111Chart(ctx, x, y, w, h, list, o = {}) {
+  const dmax = o.dmax || SG111_DAYS, upto = o.upto == null ? dmax : o.upto;
+  const A = axes({ x, y, w, h, xr: [0, dmax], yr: [0, 12], xstep: dmax > 30 ? 10 : 5, ystep: 2, xlabel: '天', ylabel: '溶解氧（相对值）', numSize: 26 });
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  (o.bands || []).forEach(([d0, d1, col, lab, ly]) => {
+    if (upto < d0) return;
+    const e = Math.min(d1, upto);
+    rect(ctx, A.X(d0), A.Y(12), A.X(e) - A.X(d0), A.Y(0) - A.Y(12), { fill: bioLight(col), color: null });
+    if (lab) txt(ctx, lab, A.X(d0) + 6, A.Y(ly == null ? 1.2 : ly), { size: 24, color: col, align: 'left', bold: true });
+  });
+  ctx.restore();
+  A.draw(ctx, { alpha: o.alpha });
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  if (o.lack) {
+    line(ctx, A.X(0), A.Y(4), A.X(dmax), A.Y(4), { color: C.red, w: 3, dash: [10, 8] });
+    txt(ctx, '缺氧线', A.X(dmax) - 8, A.Y(4) + 22, { size: 24, color: C.red, align: 'right' });
+  }
+  list.forEach(([nm, res, col, dash]) => {
+    const last = Math.min(dmax, upto), pts = [];
+    for (let d = 0; d <= Math.floor(last); d++) pts.push(A.P([d, res.rec[d].O]));
+    const fr = last - Math.floor(last);
+    if (fr > 0 && Math.floor(last) < dmax) { const a = res.rec[Math.floor(last)], b = res.rec[Math.floor(last) + 1]; pts.push(A.P([last, lerp(a.O, b.O, fr)])); }
+    if (pts.length > 1) poly(ctx, pts, { color: col, w: 5, dash });
+    if (res.end != null && upto >= res.end) { const q = A.P([res.end, res.rec[res.end].O]); dot(ctx, q[0], q[1], 10, { color: col }); }
+  });
+  ctx.restore();
+  return A;
+}
+/** 第 6 段的天数推进 */
+function sg111Day6(t) {
+  if (t < 0.6) return 0;
+  if (t < 5) return 9 * segL(t, 0.6, 5);
+  if (t < 14.2) return 9;
+  if (t < 18.6) return 9 + 2.95 * segL(t, 14.2, 18.6);
+  if (t < 23.4) return 11.95 + 0.6 * segL(t, 18.8, 23.2);
+  if (t < 28.2) return 12.55 + (SG111_RCVDAY + 0.2 - 12.55) * segL(t, 23.4, 28);
+  return SG111_RCVDAY + 0.2 + (30 - SG111_RCVDAY - 0.2) * segL(t, 28.2, 33);
+}
+
+const EPISODE = {
+  id: 'SWG111', title: '设计制作生态缸', subtitle: '观察其稳定性',
+  subject: '生物学', stage: '高中', grade: '高二·选择性必修2', outline: 'SWG-E26',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）·选择性必修2「生物与环境」2.3 生态系统通过自我调节作用抵御和消除一定限度的外来干扰，保持或恢复自身结构和功能的相对稳定；教学提示所列活动：设计并制作生态缸，观察其稳定性（要点概括，原文待核）',
+  music: { seed: 111 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 22,
+      caps: [
+        [0.6, 4.6, '初中做过生态瓶：密封后能维持一段时间'],
+        [4.8, 8.8, '高中把它升级为{生态缸}：有水也有陆地'],
+        [9.0, 13.2, '它是人工建立的{小型生态系统}'],
+        [13.4, 17.4, '它能稳定多久？为什么不如池塘稳定？'],
+        [17.6, 21.4, '今天：设计制作生态缸，观察其{稳定性}'],
+      ],
+      ev: [[1.0, 'pop'], [5.0, 'whoosh', .5], [13.6, 'ding', .6], [17.8, 'chime']],
+      draw(ctx, u, t) {
+        swc75EcoBottle(ctx, 330, 800, { w: 240, h: 360, t, plants: 2, fish: 1, snails: 1, alpha: seg(t, .3, 1.2) });
+        txt(ctx, '生态瓶（初中）', 330, 850, { size: 32, bold: true, color: C.sub, alpha: seg(t, .3, 1.2) });
+        if (t > 4.8) {
+          const k = seg(t, 4.8, 5.8);
+          arrow(ctx, 520, 620, 520 + 170 * k, 620, { color: C.gray, w: 6 });
+          sg111Tank(ctx, 1140, 800, { w: 760, h: 420, t, grass: 3, plants: 3, fish: 2, snails: 2, alpha: k });
+          txt(ctx, '生态缸（高中）', 1140, 850, { size: 32, bold: true, color: C.blue, alpha: k });
+        }
+        if (t > 9 && t < 17.5) tag(ctx, '人工微型生态系统', 1140, 300, { size: 34, color: C.green, alpha: seg(t, 9, 9.8) * vis(t, 9, 17.5) });
+        if (t > 13.4 && t < 17.5) txt(ctx, '稳定多久？', 1660, 440, { size: 40, bold: true, color: C.orange, alpha: seg(t, 13.4, 14.2) * vis(t, 13.4, 17.5) });
+        if (t > 17.6) title(ctx, '设计制作生态缸，观察其稳定性', 960, 200, { size: 60, color: C.blue, alpha: seg(t, 17.6, 18.6) });
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '动手制作', dur: 30,
+      caps: [
+        [0.6, 4.6, '先在缸底铺沙土，一侧高、一侧低'],
+        [4.8, 8.8, '在低处缓缓加水，形成水域'],
+        [9.0, 13.2, '高处种上小草，水里种上水草'],
+        [13.4, 17.4, '再放入小鱼、螺等{少量}小动物'],
+        [17.6, 22.0, '沙土里有细菌、真菌等{分解者}'],
+        [22.2, 26.2, '最后盖上缸盖，{密封}'],
+        [26.4, 29.6, '放在通风、光线良好处，避免直晒'],
+      ],
+      ev: [[1.0, 'pop'], [5.0, 'bubble', .5], [9.2, 'pop'], [13.6, 'pop'], [17.8, 'pop'], [22.4, 'click'], [26.6, 'ding', .6]],
+      draw(ctx, u, t) {
+        const b = sg111Tank(ctx, 700, 840, {
+          w: 820, h: 480, t, soil: seg(t, .6, 2), level: seg(t, 4.8, 8), grass: t > 9.2 ? 3 : 0, plants: t > 10.2 ? 3 : 0,
+          fish: t > 13.6 ? 2 : 0, snails: t > 14.4 ? 2 : 0, lid: seg(t, 22.2, 23.4), labels: t > 8.2 && t < 17.4, alpha: seg(t, .2, .8),
+        });
+        if (t > 17.6) {
+          const k = seg(t, 17.6, 18.6);
+          ctx.save(); ctx.globalAlpha *= k;
+          dot(ctx, 330, b.hiY + 120, 6, { color: C.purple }); line(ctx, 330, b.hiY + 120, 200, 290, { color: C.purple, w: 3 });
+          circle(ctx, 170, 220, 70, { fill: '#FFFFFF', color: C.purple, w: 4 });
+          organism(ctx, 'decomposer', 170, 220, 100);
+          txt(ctx, '（放大示意）', 260, 150, { size: 26, color: C.sub, align: 'left' });
+          ctx.restore();
+        }
+        // 步骤卡
+        const X = 1250, Y = 130;
+        card(ctx, X, Y, 620, 740, { title: '制作步骤', titleFill: C.blueL, alpha: seg(t, .4, 1.2) });
+        const S = [[.6, '① 铺沙土：一侧高、一侧低'], [4.8, '② 在低处缓缓加水'], [9.0, '③ 种小草和水草'], [13.4, '④ 放入少量小动物'],
+          [17.6, '⑤ 沙土中含有分解者'], [22.2, '⑥ 盖上缸盖，密封'], [26.4, '⑦ 通风、光线良好处']];
+        S.forEach(([t0, s], i) => { if (t > t0) txt(ctx, s, X + 40, Y + 120 + i * 84, { size: 32, align: 'left', bold: i === 5, color: i === 5 ? C.green : C.ink, alpha: seg(t, t0, t0 + .7) }); });
+        if (t > 26.4) txt(ctx, '（避免阳光直射）', X + 92, Y + 120 + 7 * 84 - 20, { size: 28, align: 'left', color: C.orange, alpha: seg(t, 26.4, 27.2) });
+        note(ctx, '（示意）');
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '设计要求', dur: 52,
+      caps: [
+        [0.6, 4.6, '设计生态缸，每条要求都有理由'],
+        [4.8, 9.4, '① {封闭}：防止外界生物和非生物因素干扰'],
+        [9.6, 14.2, '② {成分齐全}：生产者、消费者、分解者'],
+        [14.4, 18.8, '所选生物还要有较强的{生活力}'],
+        [19.0, 23.6, '缸内才能进行物质循环和能量流动'],
+        [23.8, 28.4, '③ 材料{透明}：让光进入，也便于观察'],
+        [28.6, 33.2, '④ 动物{不宜太多}，个体不宜太大'],
+        [33.4, 37.8, '减少耗氧，使生产量不低于消耗量'],
+        [38.0, 42.4, '⑤ 水量适宜，{留出空间}，储备空气'],
+        [42.6, 47.2, '⑥ 用较强的{散射光}，避免阳光直射'],
+        [47.4, 51.4, '防止水温过高，导致生物死亡'],
+      ],
+      ev: [[5.0, 'pop'], [9.8, 'pop'], [24.0, 'pop'], [28.8, 'pop'], [38.2, 'pop'], [42.8, 'pop'], [47.6, 'ding', .6]],
+      draw(ctx, u, t) {
+        const rows = [
+          ['设计要求', '目的'],
+          ['① 封闭', '防止外界生物和非生物因素的干扰'],
+          ['② 成分齐全，生物生活力强', '能进行物质循环和能量流动，一定时期内保持稳定'],
+          ['③ 材料透明', '为光合作用提供光能；便于观察'],
+          ['④ 动物不宜多，个体不宜大', '减少耗氧，使生产量不低于消耗量'],
+          ['⑤ 水量适宜，留出空间', '缸内储备一定量的空气'],
+          ['⑥ 较强的散射光，避免直射', '防止水温过高导致生物死亡'],
+        ];
+        const T0 = [0.6, 4.8, 9.6, 23.8, 28.6, 38.0, 42.6];
+        const T1 = [0.6, 4.8, 19.0, 23.8, 33.4, 38.0, 47.4];      // 「目的」那一格出现的时刻
+        let nr = 0; T0.forEach(v => { if (t >= v) nr = Math.max(nr, T0.indexOf(v) + 1); });
+        const shown = rows.slice(0, nr).map((r, i) => (i > 0 && t < T1[i]) ? [r[0], ''] : r);
+        const hl = nr > 1 ? nr - 1 : undefined;
+        ctx.save(); ctx.globalAlpha *= seg(t, .3, 1);
+        table(ctx, 150, 150, shown, { colW: [620, 1000], rowH: 92, head: true, size: 32, hlRow: hl });
+        ctx.restore();
+        // 小图标提示：④ 产氧 vs 耗氧，⑥ 太阳打叉
+        if (t > 33.4 && t < 38) {
+          const k = seg(t, 33.4, 34.2) * vis(t, 33.4, 38);
+          tag(ctx, '生产量 ≥ 消耗量', 960, 860, { size: 34, color: C.green, alpha: k });
+        }
+        if (t > 47.4) {
+          const k = seg(t, 47.4, 48.2);
+          sun(ctx, 840, 860, 30, { alpha: k }); crossMark(ctx, 840, 860, 50, { alpha: k });
+          tag(ctx, '较强散射光 ✓', 1100, 860, { size: 34, color: C.orange, alpha: k });
+        }
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '物质封闭，能量开放', dur: 26,
+      caps: [
+        [0.6, 4.8, '封闭了，缸里的生物为什么还能活？'],
+        [5.0, 9.4, '物质：在缸内{循环利用}，不需外界补充'],
+        [9.6, 14.0, '能量：沿食物链流动，{单向}、逐级递减'],
+        [14.2, 18.6, '能量不能循环，必须从外界{输入光能}'],
+        [18.8, 22.8, '所以生态缸要{封闭}，但必须{透光}'],
+        [23.0, 25.6, '封闭的是物质，不是能量'],
+      ],
+      ev: [[5.2, 'whoosh', .5], [9.8, 'whoosh', .5], [14.4, 'whoosh', .5], [19.0, 'ding', .6]],
+      draw(ctx, u, t) {
+        const k0 = seg(t, .3, 1.2);
+        rect(ctx, 380, 150, 1060, 720, { color: C.ink, w: 4, r: 40, dash: [18, 12], alpha: k0 });
+        label(ctx, '封闭的生态缸内', 910, 150, { size: 30, bold: true, alpha: k0 });
+        const Pp = [600, 380], Cp = [1220, 380], Dp = [910, 720];
+        ctx.save(); ctx.globalAlpha *= k0;
+        swc75WaterWeed(ctx, Pp[0] - 40, Pp[1] + 70, 150, { t }); organism(ctx, 'grass', Pp[0] + 40, Pp[1] + 20, 100, { t });
+        tag(ctx, '生产者', Pp[0], Pp[1] + 110, { size: 30, color: C.green });
+        organism(ctx, 'fish', Cp[0] - 40, Cp[1], 100, { t }); swc75WaterSnail(ctx, Cp[0] + 60, Cp[1] + 30, 46);
+        tag(ctx, '消费者', Cp[0], Cp[1] + 110, { size: 30, color: C.blue });
+        organism(ctx, 'decomposer', Dp[0], Dp[1] - 50, 100);
+        tag(ctx, '分解者', Dp[0], Dp[1] + 30, { size: 30, color: C.purple });
+        ctx.restore();
+        // 物质循环（绿色实线）
+        if (t > 5) {
+          const k = seg(t, 5, 6.6);
+          ctx.save(); ctx.globalAlpha *= k;
+          arrow(ctx, Pp[0] + 110, Pp[1] - 50, Cp[0] - 120, Cp[1] - 50, { color: C.green, w: 5 });
+          label(ctx, '有机物', 910, Pp[1] - 50, { size: 28, color: C.green, bold: true });
+          arrow(ctx, Cp[0] - 20, Cp[1] + 150, Dp[0] + 130, Dp[1] - 70, { color: C.green, w: 5 });
+          label(ctx, '遗体、粪便', 1150, 590, { size: 28, color: C.green, bold: true });
+          arrow(ctx, Dp[0] - 130, Dp[1] - 70, Pp[0] + 20, Pp[1] + 150, { color: C.green, w: 5 });
+          label(ctx, '无机物', 680, 590, { size: 28, color: C.green, bold: true });
+          ctx.restore();
+          tag(ctx, '物质：缸内循环', 910, 820, { size: 30, color: C.green, alpha: seg(t, 6.6, 7.4) });
+        }
+        // 能量（橙色虚线）
+        if (t > 9.6) {
+          const k = seg(t, 9.6, 11);
+          ctx.save(); ctx.globalAlpha *= k;
+          arrow(ctx, Pp[0] + 110, Pp[1] + 10, Cp[0] - 120, Cp[1] + 10, { color: C.orange, w: 5, dash: [14, 10] });
+          label(ctx, '能量', 910, Pp[1] + 10, { size: 28, color: C.orange, bold: true });
+          arrow(ctx, Cp[0] + 120, Cp[1] - 40, 1640, 260, { color: C.orange, w: 5, dash: [14, 10] });
+          arrow(ctx, Dp[0] + 140, Dp[1] + 10, 1640, 780, { color: C.orange, w: 5, dash: [14, 10] });
+          txt(ctx, '热能散失', 1660, 230, { size: 30, color: C.orange, bold: true, align: 'left' });
+          txt(ctx, '热能散失', 1660, 810, { size: 30, color: C.orange, bold: true, align: 'left' });
+          ctx.restore();
+        }
+        if (t > 14.2) {
+          const k = seg(t, 14.2, 15.4);
+          sun(ctx, 170, 230, 50, { alpha: k });
+          arrow(ctx, 230, 270, lerp(230, Pp[0] - 100, k), lerp(270, Pp[1] - 30, k), { color: C.orange, w: 6 });
+          label(ctx, '光能输入', 250, 380, { size: 30, color: C.orange, bold: true, alpha: k });
+        }
+        if (t > 18.8) {
+          const k = seg(t, 18.8, 19.6);
+          hlBox(ctx, 1460, 400, 420, 210, { color: C.blue, alpha: k });
+          lines(ctx, ['封闭：物质不进不出', '透光：能量持续输入'], 1670, 460, { size: 30, bold: true, align: 'center', lh: 70, alpha: k });
+        }
+        note(ctx, '（示意）');
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '观察与记录', dur: 36,
+      caps: [
+        [0.6, 4.6, '封缸后，定期观察并记录'],
+        [4.8, 9.2, '记录动植物的生活情况、水质的变化'],
+        [9.4, 13.8, '还要记下它能{稳定维持}多少天'],
+        [14.0, 18.4, '即从封缸到有动物死亡、水质恶化的时间'],
+        [18.6, 23.0, '用示意模型看甲缸：3 株水草、2 鱼、2 螺'],
+        [23.2, 27.6, '溶解氧维持在较高水平，相对稳定'],
+        [27.8, 31.8, `${SG111_DAYS} 天内，动植物都正常生活`],
+        [32.0, 35.4, '结构和功能保持{相对稳定}'],
+      ],
+      ev: [[1.0, 'pop'], [5.0, 'click'], [9.6, 'click'], [18.8, 'pop'], [28.0, 'ding', .6]],
+      draw(ctx, u, t) {
+        const day = t < 18.6 ? 0 : SG111_DAYS * segL(t, 18.6, 31.6);
+        const lk = sg111Look(SG111_JIA, day);
+        sg111Tank(ctx, 450, 640, { w: 640, h: 380, t, grass: 3, ...lk, alpha: seg(t, .3, 1.1) });
+        txt(ctx, '甲缸', 450, 190, { size: 40, bold: true, color: C.green, alpha: seg(t, .3, 1.1) });
+        readout(ctx, '观察', `第 ${Math.floor(day)} 天`, 130, 740, { size: 32, alpha: seg(t, .3, 1.1) });
+        // 记录表
+        const rec = d => SG111_JIA.rec[d];
+        const plantS = d => rec(d).P >= SG111_JIA.rec[0].P * .9 ? '生长正常' : '变少';
+        const water = d => rec(d).W < 2 ? '清澈' : '变浑';
+        const cols = [1, 20, SG111_DAYS];
+        const rows = [['观察项目', ...cols.map(d => `第 ${d} 天`)]];
+        const fill = d => day >= d;
+        rows.push(['水草', ...cols.map(d => fill(d) ? plantS(d) : '')]);
+        rows.push(['小鱼、螺', ...cols.map(d => fill(d) ? `${rec(d).F} 条、${rec(d).S} 只` : '')]);
+        rows.push(['水质', ...cols.map(d => fill(d) ? water(d) : '')]);
+        if (t > 4.8) {
+          ctx.save(); ctx.globalAlpha *= seg(t, 4.8, 5.6);
+          table(ctx, 900, 640, rows, { colW: [220, 220, 220, 220], rowH: 56, head: true, size: 28 });
+          ctx.restore();
+        }
+        if (t > 9.4 && t < 18.6) {
+          const k = seg(t, 9.4, 10.2) * vis(t, 9.4, 18.6);
+          card(ctx, 900, 170, 880, 380, { color: C.blue, w: 4, alpha: k });
+          txt(ctx, '稳定维持时间', 1340, 260, { size: 40, bold: true, color: C.blue, alpha: k });
+          if (t > 14) lines(ctx, ['从封缸开始', '到有动物死亡、水质明显恶化为止'], 1340, 360, { size: 32, align: 'center', lh: 60, alpha: seg(t, 14, 14.8) * k });
+        }
+        if (t > 18.6) {
+          sg111Chart(ctx, 940, 170, 840, 360, [['甲', SG111_JIA, C.green, null]], { upto: day, alpha: seg(t, 18.6, 19.4) });
+          txt(ctx, '（示意模型）', 1640, 120, { size: 26, color: C.sub, alpha: seg(t, 18.6, 19.4) });
+        }
+        if (t > 27.8) tag(ctx, `维持 ${SG111_DAYS} 天以上`, 450, 870, { size: 32, color: C.green, alpha: seg(t, 27.8, 28.6) });
+        note(ctx, '（示意）');
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '干扰与恢复', dur: 46,
+      caps: [
+        [0.6, 4.8, '稳定性怎样？给它一次{干扰}试试'],
+        [5.0, 9.6, `第 ${SG111_H0} 天起，乙缸移到阳光直射处 2 天`],
+        [9.8, 14.0, '丙缸一样，但阳光直射 4 天'],
+        [14.2, 18.6, '水温升高，溶解氧下降，水草受损'],
+        [18.8, 23.2, `丙：第 ${SG111_BEND} 天就有鱼死去`],
+        [23.4, 28.0, `乙：移回后约 ${SG111_RCV} 天，溶解氧恢复`],
+        [28.2, 32.6, '偏离后能恢复：有一定的{自我调节能力}'],
+        [32.8, 37.2, '丙：结构受损，不能恢复原状'],
+        [37.4, 41.6, '干扰稍强，就超过了它的调节能力'],
+        [41.8, 45.6, '生态缸的{抵抗力稳定性}很低'],
+      ],
+      ev: [[1.0, 'pop'], [5.2, 'whoosh', .5], [10.0, 'whoosh', .5], [19.0, 'thud', .5], [23.6, 'ding', .5], [42.0, 'chime', .6]],
+      draw(ctx, u, t) {
+        const day = sg111Day6(t);
+        const T = [['乙', SG111_YI, C.orange, 220, 5.0, [16, 10]], ['丙', SG111_BING, C.red, 570, 9.8, [4, 8]]];
+        T.forEach(([nm, res, col, top, t0]) => {
+          const k = seg(t, t0 - 4.4 * (nm === '乙' ? 1 : 0), t0 - 4.4 * (nm === '乙' ? 1 : 0) + .8);
+          if (k <= 0) return;
+          const lk = sg111Look(res, day), by = top + 260;
+          ctx.save(); ctx.globalAlpha *= k;
+          sg111Tank(ctx, 330, by, { w: 440, h: 260, t, grass: 2, ...lk, seed: nm === '乙' ? 3 : 5 });
+          txt(ctx, `${nm}缸：直射 ${res.o.hd} 天`, 110, top - 40, { size: 32, bold: true, color: col, align: 'left' });
+          if (lk.hot) { sun(ctx, 610, top + 20, 30); line(ctx, 585, top + 45, 545, top + 80, { color: C.orange, w: 4 }); }
+          if (res.end != null && day >= res.end) txt(ctx, `第 ${res.end} 天：鱼死去 1 条`, 580, top + 150, { size: 28, bold: true, color: C.red, align: 'left' });
+          if (nm === '乙' && day >= SG111_RCVDAY) txt(ctx, '已恢复', 580, top + 150, { size: 30, bold: true, color: C.green, align: 'left' });
+          ctx.restore();
+        });
+        readout(ctx, '观察', `第 ${Math.floor(day)} 天`, 1000, 115, { size: 30 });
+        const bands = [[SG111_H0 - 1, SG111_H0 + 3, C.orange, '阳光直射', 11]];
+        sg111Chart(ctx, 1000, 190, 820, 380, [['乙', SG111_YI, C.orange, [16, 10]], ['丙', SG111_BING, C.red, [4, 8]]], { dmax: 30, upto: day, bands });
+        // 图例
+        line(ctx, 1300, 128, 1370, 128, { color: C.orange, w: 5, dash: [16, 10] }); txt(ctx, '乙', 1385, 128, { size: 28, color: C.orange, bold: true, align: 'left' });
+        line(ctx, 1450, 128, 1520, 128, { color: C.red, w: 5, dash: [4, 8] }); txt(ctx, '丙', 1535, 128, { size: 28, color: C.red, bold: true, align: 'left' });
+        if (t > 23.4) {
+          const k = seg(t, 23.4, 24.2);
+          card(ctx, 1000, 680, 820, 200, { color: C.blue, w: 3, alpha: k });
+          rich(ctx, `乙：偏离约 {${SG111_YDEV}}，移回后约 {${SG111_RCV} 天}恢复`, 1410, 735, { size: 32, hl: C.orange, alpha: k });
+          if (t > 32.8) rich(ctx, `丙：鱼死去，{结构不能恢复原状}`, 1410, 820, { size: 32, hl: C.red, alpha: seg(t, 32.8, 33.6) });
+        }
+        if (t > 41.8) {
+          const k = seg(t, 41.8, 42.6);
+          hlBox(ctx, 990, 670, 840, 220, { color: C.red, alpha: k });
+        }
+        note(ctx, '（示意模型）');
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '与稳定性的联系', dur: 30,
+      caps: [
+        [0.6, 4.8, '为什么生态缸比池塘更容易失衡？'],
+        [5.0, 9.4, '缸里组分少，食物网简单'],
+        [9.6, 14.0, '{自我调节能力}弱，{抵抗力稳定性}低'],
+        [14.2, 18.6, '稳定维持的时间，反映了它的稳定性'],
+        [18.8, 23.4, '设计时成分齐全、比例适宜，才能维持更久'],
+        [23.6, 29.4, '自然生态系统也一样：调节能力有限度'],
+      ],
+      ev: [[1.0, 'pop'], [5.2, 'pop'], [9.8, 'ding', .5], [14.4, 'click'], [19.0, 'pop'], [23.8, 'chime', .6]],
+      draw(ctx, u, t) {
+        const k1 = seg(t, .4, 1.2), k2 = seg(t, 5, 5.8);
+        card(ctx, 120, 120, 800, 400, { title: '池塘', titleFill: C.blueL, alpha: k1 });
+        ['algae', 'grass', 'insect', 'fish', 'frog', 'bird', 'decomposer'].forEach((kd, i) => organism(ctx, kd, 200 + (i % 4) * 210, 260 + Math.floor(i / 4) * 130, 96, { t, alpha: k1 }));
+        tag(ctx, '组分多、食物网复杂', 520, 480, { size: 30, color: C.blue, alpha: k1 });
+        card(ctx, 1000, 120, 800, 400, { title: '生态缸', titleFill: C.orangeL, alpha: k1 });
+        ctx.save(); ctx.globalAlpha *= k1;
+        swc75WaterWeed(ctx, 1150, 370, 160, { t }); organism(ctx, 'fish', 1330, 290, 96, { t }); swc75WaterSnail(ctx, 1480, 330, 54); organism(ctx, 'decomposer', 1650, 290, 96);
+        ctx.restore();
+        tag(ctx, '组分少、食物网简单', 1400, 480, { size: 30, color: C.orange, alpha: k2 });
+        const chain = [[5.0, '组分少', C.orange], [5.0, '营养结构简单', C.orange], [9.6, '自我调节能力弱', C.red], [9.6, '抵抗力稳定性低', C.red]];
+        const xs = [250, 650, 1110, 1620];
+        chain.forEach(([t0, s, col], i) => {
+          if (t < t0) return;
+          const k = seg(t, t0 + i % 2 * .4, t0 + i % 2 * .4 + .8);
+          tag(ctx, s, xs[i], 640, { size: 34, color: col, alpha: k });
+          if (i > 0) arrow(ctx, xs[i - 1] + txtW(ctx, chain[i - 1][1], 34) / 2 + 30, 640, xs[i] - txtW(ctx, s, 34) / 2 - 30, 640, { color: C.gray, w: 5, alpha: k });
+        });
+        if (t > 14.2) rich(ctx, '稳定维持时间{短} ← 抵抗力稳定性{低}（示意判断）', 960, 760, { size: 32, hl: C.red, alpha: seg(t, 14.2, 15) });
+        if (t > 18.8) rich(ctx, '设计：{成分齐全、比例适宜} → 维持更久', 960, 850, { size: 34, hl: C.green, alpha: seg(t, 18.8, 19.6) });
+        if (t > 23.6) hlBox(ctx, 110, 590, 1700, 100, { color: C.purple, alpha: seg(t, 23.6, 24.4) });
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 26,
+      caps: [
+        [0.6, 4.8, '错误一：密封后，缸与外界毫无交换'],
+        [5.0, 9.0, '不对：光能要输入，热能要散失'],
+        [9.2, 13.2, '错误二：放的动物越多，系统越稳定'],
+        [13.4, 17.4, '不对：动物多，消耗量会超过生产量'],
+        [17.6, 21.6, '错误三：光照越强越好，放到阳光下'],
+        [21.8, 25.4, '不对：用较强的散射光，避免直射'],
+      ],
+      ev: [[1.0, 'thud', .5], [5.2, 'ding', .5], [9.4, 'thud', .5], [13.6, 'ding', .5], [17.8, 'thud', .5], [22.0, 'ding', .5]],
+      draw(ctx, u, t) {
+        const items = [
+          [0.6, 5.0, '密封 = 与外界毫无交换', '光能输入、热能散失'],
+          [9.2, 13.4, '动物越多越稳定', '动物少，生产量≥消耗量'],
+          [17.6, 21.8, '光越强越好，放阳光下', '较强散射光，避免直射'],
+        ];
+        items.forEach(([t0, t1, bad, good], i) => {
+          if (t < t0) return;
+          const y = 230 + i * 240, k = seg(t, t0, t0 + .7);
+          txt(ctx, bad, 140, y, { size: 38, bold: true, color: C.red, align: 'left', alpha: k });
+          crossMark(ctx, 820, y, 46, { alpha: k });
+          if (t > t1) {
+            const k2 = seg(t, t1, t1 + .7);
+            arrow(ctx, 900, y, 1010, y, { color: C.gray, w: 5, alpha: k2 });
+            txt(ctx, good, 1050, y, { size: 38, bold: true, color: C.green, align: 'left', alpha: k2 });
+            checkMark(ctx, 1050 + txtW(ctx, good, 38, true) + 50, y, 46, { k: k2 });
+          }
+        });
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 20,
+      caps: [
+        [0.6, 4.6, '设计：封闭、透明、成分齐全、比例适宜'],
+        [4.8, 8.8, '放在较强的散射光下，避免阳光直射'],
+        [9.0, 13.2, '物质在缸内循环，能量靠外界输入'],
+        [13.4, 19.0, '生态缸组分少，{抵抗力稳定性}低'],
+      ],
+      ev: [[.8, 'pop'], [5.0, 'pop'], [9.2, 'pop'], [13.6, 'success', .6]],
+      draw(ctx, u, t) {
+        sg111Tank(ctx, 400, 800, { w: 560, h: 340, t, grass: 3, plants: 3, fish: 2, snails: 2, alpha: seg(t, .3, 1.2) });
+        const L = [[.6, '① 封闭、透明、成分齐全、比例适宜', C.ink], [4.8, '② 较强散射光，避免阳光直射', C.orange],
+          [9.0, '③ 物质缸内循环，能量外界输入', C.green], [13.4, '④ 组分少 → 抵抗力稳定性低', C.red]];
+        L.forEach(([t0, s, col], i) => { if (t > t0) txt(ctx, s, 780, 250 + i * 140, { size: 40, bold: true, color: col, align: 'left', alpha: seg(t, t0, t0 + .7) }); });
+      },
+    },
+  ],
+
+  /* ================= 沙盒 ================= */
+  sandbox: {
+    title: '生态缸与干扰（示意模型）', hint: '选放入的水草、小鱼、螺和是否有分解者，再设第 10 天起阳光直射几天，看溶解氧的偏离、恢复和维持天数（数字只表示相对大小）',
+    controls: [
+      { key: 'plant', label: '水草（株）', min: 0, max: 6, step: 1, value: 3, reset: true },
+      { key: 'fish', label: '小鱼（条）', min: 0, max: 8, step: 1, value: 2, reset: true },
+      { key: 'snail', label: '螺（只）', min: 0, max: 6, step: 1, value: 2, reset: true },
+      { key: 'hd', label: '干扰：第 10 天起阳光直射（天）', min: 0, max: 5, step: 1, value: 2, reset: true },
+      { key: 'mud', label: '沙土含分解者', type: 'toggle', value: true, reset: true },
+    ],
+    buttons: [
+      { label: '从第 0 天重新观察', action(P, S) { S.day = 0; return S; } },
+      { label: '直接看第 40 天', action(P, S) { S.day = SG111_DAYS; return S; } },
+    ],
+    init(P) { return { day: 0, key: '' }; },
+    update(P, S, dt) {
+      const key = [P.plant, P.fish, P.snail, P.hd, P.mud].join();
+      if (key !== S.key) { S.key = key; S.res = sg111Sim({ plant: +P.plant, fish: +P.fish, snail: +P.snail, hd: +P.hd, mud: !!P.mud }); S.day = 0; }
+      S.day = Math.min(SG111_DAYS, S.day + dt * 3);
+    },
+    draw(ctx, P, S) {
+      const res = S.res || sg111Sim({ plant: +P.plant, fish: +P.fish, snail: +P.snail, hd: +P.hd, mud: !!P.mud });
+      const day = S.day || 0, lk = sg111Look(res, day);
+      sg111Tank(ctx, 420, 760, { w: 620, h: 400, t: day * 2, grass: 3, ...lk });
+      if (lk.hot) { sun(ctx, 760, 300, 40); line(ctx, 725, 340, 680, 400, { color: C.orange, w: 5 }); txt(ctx, '阳光直射中', 420, 250, { size: 32, bold: true, color: C.orange }); }
+      else txt(ctx, '较强的散射光', 420, 250, { size: 30, color: C.sub });
+      readout(ctx, '观察', `第 ${Math.floor(day)} 天`, 150, 140, { size: 32 });
+      const hd = +P.hd, bands = hd > 0 ? [[SG111_H0 - 1, SG111_H0 - 1 + hd, C.orange, '直射', 11]] : [];
+      sg111Chart(ctx, 900, 150, 880, 400, [['', res, C.blue, null]], { upto: day, bands, lack: true });
+      const r = res.rec[Math.floor(day)], done = day >= SG111_DAYS - 1e-6;
+      card(ctx, 860, 660, 980, 230, { color: C.blue, w: 3 });
+      if (res.o.fish + res.o.snail === 0) {
+        txt(ctx, '缸里没有动物：请至少放入小鱼或螺', 1350, 720, { size: 32, bold: true, color: C.sub });
+      } else {
+        const ended = res.end != null && day >= res.end;
+        const s = ended ? `维持天数：${res.end} 天（${res.why}）` : done ? `维持天数：${SG111_DAYS} 天以上` : `已维持 ${Math.floor(day)} 天……`;
+        txt(ctx, s, 1350, 715, { size: 34, bold: true, color: ended ? C.red : C.green });
+        let s2 = '未设置干扰';
+        if (hd > 0) s2 = day < SG111_H0 ? `干扰尚未开始（第 ${SG111_H0} 天起）` :
+          `溶解氧偏离约 ${res.dev.toFixed(1)}；` + (res.rcv != null && day >= SG111_H0 + hd - 1 + res.rcv ? `移回后 ${res.rcv} 天恢复` : res.rcv == null ? `${SG111_DAYS} 天内未恢复` : '恢复中……');
+        txt(ctx, s2, 1350, 785, { size: 30 });
+        txt(ctx, `现存：小鱼 ${r.F} 条、螺 ${r.S} 只`, 1350, 845, { size: 30, color: C.sub });
+      }
+      note(ctx, '（示意模型）');
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

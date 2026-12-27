@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>激素与内分泌系统 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG087 激素与内分泌系统（高中生物学 · 选择性必修 1《稳态与调节》第 3 章第 1 节）
+ * 结构：问题引入 → 当时的观点 → 沃泰默的实验 → 对照逻辑 → 斯他林和贝利斯的实验 → 激素调节
+ *       → 激素研究的实例（减法 / 加法原理、胰岛素的发现） → 人体主要内分泌腺及激素 → 常见错误 → 小结
+ * 动物实验只画「小肠—胰腺—神经—血液循环」的原理示意（swg87Setup，不画动物本体）；内分泌腺位置借 swcEndoBody（90-SWC037.js）。
+ * 术语按人教版选择性必修 1：沃泰默；斯他林和贝利斯；稀盐酸；小肠黏膜；促胰液素；激素调节；减法原理、加法原理；
+ * 下丘脑、垂体、甲状腺、胸腺、肾上腺、胰岛、卵巢、睾丸。 */
+
+/* ---------- 字幕计时：字数 ÷ 4.5 + 0.7 秒，句间 0.3 秒 ---------- */
+function s87Caps(list, t0 = .6) {
+  let t = t0;
+  return list.map(it => {
+    const [s, gap] = Array.isArray(it) ? it : [it, .3];
+    const n = s.replace(/[{}]/g, '').length;
+    const d = Math.max(1.9, n / 4.5 + .7);
+    const c = [+t.toFixed(2), +(t + d).toFixed(2), s];
+    t += d + gap; return c;
+  });
+}
+const s87End = caps => +(caps[caps.length - 1][1] + .8).toFixed(2);
+const s87K = caps => caps.map(c => c[0]);
+
+const S87_C1 = s87Caps([
+  '吃完饭，食糜和胃酸进入小肠',
+  '胰腺很快开始分泌胰液，帮助消化',
+  ['小肠怎样把这个信号传给胰腺？', .4],
+  '靠{神经}？还是靠{血液里的化学物质}？',
+]);
+const S87_C2 = s87Caps([
+  '19 世纪，学者们普遍认为这是{神经反射}',
+  '胃酸刺激小肠，神经把兴奋传到中枢',
+  '中枢再通过神经，让胰腺分泌胰液',
+]);
+const S87_C3 = s87Caps([
+  '法国学者{沃泰默}做了三组实验',
+  '第一组：把稀盐酸注入狗的上段小肠肠腔',
+  ['结果：胰腺{分泌}胰液', .4],
+  '第二组：把稀盐酸直接注入狗的血液',
+  ['结果：胰腺{不分泌}胰液', .4],
+  '第三组：切除通向这段小肠的神经',
+  '只留血管，再把稀盐酸注入小肠肠腔',
+  ['结果：胰腺{仍然分泌}胰液', .4],
+  '沃泰默却解释为：神经没有切干净',
+  '这是一个「十分顽固的神经反射」',
+]);
+const S87_C4 = s87Caps([
+  '比较①和②：变量是稀盐酸进入的{部位}',
+  '进入血液不起作用，盐酸不是直接刺激胰腺',
+  '比较①和③：变量是{有没有神经}',
+  '去掉神经，胰液照样分泌',
+  ['除了神经，信号还能怎样传过去？', .4],
+]);
+const S87_C5 = s87Caps([
+  '英国的{斯他林}和{贝利斯}换了个思路',
+  '也许这不是神经反射，而是{化学调节}',
+  '他们剪下一段狗的小肠，刮下黏膜',
+  '黏膜加稀盐酸和砂子磨碎，制成提取液',
+  '把提取液注入同一条狗的{静脉}',
+  ['结果：胰腺分泌胰液！', .4],
+  '提取液里没有神经联系，只有化学物质',
+  '推测：盐酸使小肠黏膜产生了一种物质',
+  '它进入血液，随血流到达胰腺，引起胰液分泌',
+  '这种物质被命名为{促胰液素}',
+]);
+const S87_C6 = s87Caps([
+  '促胰液素是人们发现的{第一种激素}',
+  '它由小肠黏膜分泌，经血液运到胰腺',
+  '由内分泌器官或细胞分泌的化学物质',
+  '叫作{激素}，由它进行的调节叫{激素调节}',
+]);
+const S87_C7 = s87Caps([
+  '研究某种激素的作用，常用两种思路',
+  '摘除公鸡的睾丸：鸡冠萎缩，雄性特征消失',
+  '人为去除某种因素，这是{减法原理}',
+  '再把睾丸移植回去：雄性特征恢复',
+  ['人为增加某种因素，这是{加法原理}', .4],
+  '胰岛素的发现：先结扎狗的胰管',
+  '胰腺的腺泡萎缩，胰岛却保持完好',
+  '提取液注入糖尿病狗，血糖降低了',
+  '这样，提取时胰岛素不会被胰蛋白酶分解',
+]);
+const S87_C8 = s87Caps([
+  '人体的{内分泌系统}由哪些部分组成？',
+  '有内分泌腺，也有分散的内分泌细胞',
+  '脑里有{下丘脑}和{垂体}',
+  '颈部有甲状腺，胸腔里有胸腺',
+  '肾上腺在肾的上方，胰岛在胰腺里',
+  '性腺：女性是卵巢，男性是睾丸',
+  '小肠黏膜等处也有内分泌细胞',
+  '它们分泌的激素，各有各的作用',
+]);
+const S87_C9 = s87Caps([
+  '误区一：促胰液素是胰腺分泌的？',
+  ['不对：它由{小肠黏膜}分泌，作用于胰腺', .4],
+  '误区二：盐酸进入血液，直接刺激胰腺？',
+  ['不对：第②组注入血液，胰液不分泌', .4],
+  '误区三：激素只能由内分泌腺分泌？',
+  '不对：小肠黏膜的内分泌细胞也能分泌',
+]);
+const S87_C10 = s87Caps([
+  '沃泰默：去掉神经，胰液照样分泌',
+  '斯他林和贝利斯：提取液注入血液也有效',
+  '小肠黏膜分泌{促胰液素}，经血液作用于胰腺',
+  '研究激素常用{减法原理}和{加法原理}',
+  '内分泌系统由内分泌腺和内分泌细胞组成',
+]);
+const S87_K1 = s87K(S87_C1), S87_K2 = s87K(S87_C2), S87_K3 = s87K(S87_C3), S87_K4 = s87K(S87_C4), S87_K5 = s87K(S87_C5);
+const S87_K6 = s87K(S87_C6), S87_K7 = s87K(S87_C7), S87_K8 = s87K(S87_C8), S87_K9 = s87K(S87_C9), S87_K10 = s87K(S87_C10);
+
+/* ---------- 共用布局 ---------- */
+const S87_SX = 60, S87_SY = 150, S87_SS = .8;   // 装置示意的位置与缩放
+const S87_ROWS = [
+  ['组', '处理', '胰液'],
+  ['①', '稀盐酸 → 小肠肠腔', '分泌'],
+  ['②', '稀盐酸 → 血液（静脉）', '不分泌'],
+  ['③', '切除神经，稀盐酸 → 肠腔', '分泌'],
+  ['④', '黏膜＋稀盐酸的提取液 → 静脉', '分泌'],
+];
+const S87_TABW = [80, 470, 190];
+// 结果表（右侧）：n 已出现的行数（含表头，可小数）
+function s87Table(ctx, x, y, n, o = {}) {
+  const rows = S87_ROWS.slice(0, Math.max(1, Math.ceil(n)));
+  table(ctx, x, y, rows, { colW: o.colW || S87_TABW, rowH: o.rowH || 66, size: o.size || 28, k: n / rows.length, hlRow: o.hlRow });
+  // 结果列加记号（色弱友好：勾 / 叉）
+  const cw = o.colW || S87_TABW, rh = o.rowH || 66, xr = x + cw[0] + cw[1] + cw[2] - 22;
+  for (let i = 1; i < rows.length; i++) {
+    const a = clamp(n - i); if (a <= 0) continue;
+    const yy = y + i * rh + rh / 2;
+    if (S87_ROWS[i][2] === '分泌') checkMark(ctx, xr, yy, 26, { color: C.green, w: 5, alpha: a });
+    else crossMark(ctx, xr, yy, 26, { color: C.red, w: 5, alpha: a });
+  }
+}
+// 结果徽标（装置下方）
+function s87Result(ctx, yes, x, y, a = 1) {
+  if (a <= 0) return;
+  tag(ctx, yes ? '胰腺分泌胰液' : '胰腺不分泌胰液', x, y, { color: yes ? C.green : C.red, size: 34, alpha: a });
+  const w = txtW(ctx, yes ? '胰腺分泌胰液' : '胰腺不分泌胰液', 34, true);
+  if (yes) checkMark(ctx, x + w / 2 + 70, y, 40, { color: C.green, alpha: a });
+  else crossMark(ctx, x + w / 2 + 70, y, 40, { color: C.red, alpha: a });
+}
+// 横排流程：items [{s, col}]，箭头上可写 arrows[i]
+function s87Flow(ctx, items, x, y, o = {}) {
+  const size = o.size || 30, gap = o.gap || 90, k = o.k == null ? items.length : o.k, bh = size * 2;
+  let xx = x;
+  const ws = items.map(it => txtW(ctx, it.s, size, true) + size * 1.2);
+  items.forEach((it, i) => {
+    const a = clamp(k - i); if (a <= 0) { xx += ws[i] + gap; return; }
+    ctx.save(); ctx.globalAlpha *= a;
+    rect(ctx, xx, y - bh / 2, ws[i], bh, { fill: it.fill || '#FFFFFF', color: it.col || C.gray, w: 4, r: 12 });
+    txt(ctx, it.s, xx + ws[i] / 2, y, { size, bold: true, color: it.col || C.ink });
+    if (i < items.length - 1 && k > i + .5) {
+      arrow(ctx, xx + ws[i] + 10, y, xx + ws[i] + gap - 10, y, { color: C.gray, w: 5, head: 18, dash: o.dash && o.dash[i] ? [10, 8] : undefined });
+      if (o.arrows && o.arrows[i]) txt(ctx, o.arrows[i], xx + ws[i] + gap / 2, y - bh / 2 - 6, { size: 26, color: o.arrowCol || C.sub, bold: true });
+    }
+    ctx.restore();
+    xx += ws[i] + gap;
+  });
+  return xx - gap;
+}
+
+/* ---------- 内分泌腺一览 ---------- */
+const S87_ENDO = [
+  ['下丘脑', '促甲状腺激素释放激素、促性腺激素释放激素等', 'brown'],
+  ['垂体', '生长激素、促甲状腺激素、促性腺激素等', 'purple'],
+  ['甲状腺', '甲状腺激素', 'red'],
+  ['胸腺', '胸腺激素等', 'teal'],
+  ['肾上腺', '肾上腺素、醛固酮、皮质醇等', 'orange'],
+  ['胰岛', '胰岛素、胰高血糖素', 'blue'],
+  ['卵巢', '雌激素、孕激素等', 'pink'],
+  ['睾丸', '雄激素（主要是睾酮）', 'pink'],
+  ['小肠黏膜', '促胰液素等（内分泌细胞）', 'gray'],
+];
+
+const EPISODE = {
+  id: 'SWG087', title: '激素与内分泌系统', subtitle: '促胰液素的发现',
+  subject: '生物学', stage: '高中', grade: '高二·选择性必修1', outline: 'SWG-15.1',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）选择性必修 1「稳态与调节」概念 1.4：说出人体内分泌系统主要由内分泌腺组成，包括垂体、甲状腺、胸腺、肾上腺、胰岛和性腺等多种腺体，它们分泌的各类激素参与生命活动的调节（按通行表述摘要，条目编号与原文措辞待核）',
+  music: { seed: 87 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: s87End(S87_C1), caps: S87_C1,
+      ev: [[S87_K1[1], 'bubble', .5], [S87_K1[3], 'pop']],
+      draw(ctx, u, t) {
+        const K = S87_K1;
+        schematic(ctx);
+        swg87Setup(ctx, S87_SX, S87_SY, S87_SS, {
+          t, alpha: seg(t, .3, 1.2), acid: seg(t, K[0] + .8, K[0] + 2), juice: seg(t, K[1] + .4, K[1] + 1.2),
+          q: seg(t, K[3], K[3] + .6), hl: t > K[3] + .6 ? (Math.floor((t - K[3]) / 1.4) % 2 ? 'blood' : 'nerve') : null,
+        });
+        if (t > K[0]) {
+          const a = seg(t, K[0], K[0] + .8), g = swg87Geo(S87_SX, S87_SY, S87_SS), p = g.P(40, 470);
+          arrow(ctx, p[0] - 10, p[1] + 140, p[0] + 40, p[1] + 50, { color: C.orange, w: 5, head: 18, alpha: a });
+          label(ctx, '胃酸（来自胃）', p[0] - 20, p[1] + 170, { size: 28, bold: true, color: C.orange, align: 'left', alpha: a });
+        }
+        const X = 1200;
+        if (t > K[2]) {
+          const a = seg(t, K[2], K[2] + .8);
+          txt(ctx, '信号怎么传？', X + 300, 260, { size: 48, bold: true, color: C.ink, alpha: a });
+        }
+        if (t > K[3]) {
+          const a1 = seg(t, K[3], K[3] + .6), a2 = seg(t, K[3] + 1, K[3] + 1.6);
+          tag(ctx, '靠神经？', X + 300, 420, { color: C.gold, size: 40, alpha: a1 });
+          tag(ctx, '靠血液里的化学物质？', X + 300, 560, { color: C.red, size: 40, alpha: a2 });
+        }
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '当时的观点', dur: s87End(S87_C2), caps: S87_C2,
+      ev: [[S87_K2[1], 'zap', .4]],
+      draw(ctx, u, t) {
+        const K = S87_K2;
+        schematic(ctx);
+        swg87Setup(ctx, S87_SX, S87_SY, S87_SS, { t, acid: 1, pulse: seg(t, K[1], K[1] + 1), juice: seg(t, K[2] + .8, K[2] + 1.6), hl: t > K[1] && t < K[2] + 2 ? 'nerve' : null });
+        const X = 1500;
+        if (t > K[0]) tag(ctx, '当时的观点：神经反射', X, 180, { color: C.gold, size: 36, alpha: seg(t, K[0], K[0] + .8) });
+        const items = [['胃酸刺激小肠', K[1]], ['传入神经', K[1] + 1], ['神经中枢', K[1] + 2], ['传出神经', K[2]], ['胰腺分泌胰液', K[2] + 1]];
+        items.forEach(([s, t0], i) => {
+          const a = seg(t, t0, t0 + .6); if (a <= 0) return;
+          const y = 300 + i * 120, col = i === 1 || i === 3 ? C.gold : i === 2 ? C.gold : C.ink;
+          if (i > 0) arrow(ctx, X, y - 82, X, y - 38, { color: C.gray, w: 5, head: 16, alpha: a });
+          ctx.save(); ctx.globalAlpha *= a;
+          rect(ctx, X - 170, y - 32, 340, 64, { fill: i === 2 ? C.goldL : '#FFFFFF', color: i % 2 || i === 2 ? C.gold : C.gray, w: 4, r: 12 });
+          ctx.restore();
+          txt(ctx, s, X, y, { size: 32, bold: true, color: col === C.gold ? C.gold : C.ink, alpha: a });
+        });
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '沃泰默的实验', dur: s87End(S87_C3), caps: S87_C3,
+      ev: [[S87_K3[1] + 1.2, 'swish', .5], [S87_K3[2], 'ding', .5], [S87_K3[3] + 1.2, 'swish', .5], [S87_K3[4], 'thud', .5], [S87_K3[6] + 1, 'swish', .5], [S87_K3[7], 'ding', .5]],
+      draw(ctx, u, t) {
+        const K = S87_K3;
+        schematic(ctx);
+        const grp = t < K[3] - .2 ? 1 : t < K[5] - .2 ? 2 : 3;
+        const t0 = grp === 1 ? K[1] : grp === 2 ? K[3] : K[6];
+        const res = grp === 1 ? K[2] : grp === 2 ? K[4] : K[7];
+        const fadeIn = grp === 1 ? seg(t, .3, 1) : seg(t, (grp === 2 ? K[3] : K[5]) - .2, (grp === 2 ? K[3] : K[5]) + .4);
+        const lumen = grp !== 2, cutK = grp === 3 ? seg(t, K[5] + .6, K[5] + 1.4) : 0;
+        const push = seg(t, t0 + 1, t0 + 2.4);
+        swg87Setup(ctx, S87_SX, S87_SY, S87_SS, {
+          t, alpha: fadeIn, inject: t > t0 ? (lumen ? 'lumen' : 'vein') : null, fluid: 'acid', push,
+          acid: lumen ? seg(t, t0 + 1.6, t0 + 2.6) : 0, nerveCut: grp === 3 && cutK > .5,
+          juice: grp !== 2 ? seg(t, res, res + .8) : 0, hl: grp === 3 && t > K[5] && t < K[6] ? 'nerve' : null,
+        });
+        if (grp > 1 || t > K[1]) {
+          const a = seg(t, Math.max(t0 - .6, 0), t0);
+          tag(ctx, ['第一组', '第二组', '第三组'][grp - 1], 150, 120, { color: C.blue, size: 30, alpha: a * fadeIn, align: 'left' });
+        }
+        s87Result(ctx, grp !== 2, 520, 760, seg(t, res, res + .6) * fadeIn);
+        // 右侧结果表
+        const n = 1 + seg(t, K[2], K[2] + .6) + seg(t, K[4], K[4] + .6) + seg(t, K[7], K[7] + .6);
+        if (t > K[0]) {
+          txt(ctx, '沃泰默的实验', 1110 + 365, 160, { size: 36, bold: true, color: C.blue, alpha: seg(t, K[0], K[0] + .8) });
+          s87Table(ctx, 1110, 210, n);
+        }
+        if (t > K[8]) {
+          const a = seg(t, K[8], K[8] + .6);
+          bubble(ctx, '神经没切干净？', 230, 690, 190, 440, { size: 32, alpha: a });
+          if (t > K[9]) tag(ctx, '他的结论：十分顽固的神经反射', 1475, 770, { color: C.gold, size: 32, alpha: seg(t, K[9], K[9] + .6) });
+        }
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '对照逻辑', dur: s87End(S87_C4), caps: S87_C4,
+      ev: [[S87_K4[0], 'tick'], [S87_K4[2], 'tick'], [S87_K4[4], 'pop']],
+      draw(ctx, u, t) {
+        const K = S87_K4, x0 = 360, y0 = 130, rh = 70, cw = [100, 760, 200];
+        s87Table(ctx, x0, y0, 4, { colW: cw, rowH: rh, size: 32 });
+        const tw = cw[0] + cw[1] + cw[2];
+        const pair = (r1, r2, col, t1, t2, side, s0) => {
+          if (t < t1) return;
+          const a = Math.min(seg(t, t1, t1 + .6), 1 - seg(t, t2 - .4, t2));
+          if (a <= 0) return;
+          [r1, r2].forEach(r => hlBox(ctx, x0 - 6, y0 + r * rh + 4, tw + 12, rh - 8, { color: col, w: 5, alpha: a }));
+          const xb = side < 0 ? x0 - 30 : x0 + tw + 30, y1 = y0 + r1 * rh + rh / 2, y2 = y0 + r2 * rh + rh / 2;
+          const xe = side < 0 ? x0 - 10 : x0 + tw + 10;
+          poly(ctx, [[xe, y1], [xb, y1], [xb, y2], [xe, y2]], { color: col, w: 5, alpha: a });
+          txt(ctx, s0, side < 0 ? xb - 20 : xb + 20, (y1 + y2) / 2, { size: 30, bold: true, color: col, align: side < 0 ? 'right' : 'left', alpha: a });
+        };
+        pair(1, 2, C.blue, K[0], K[2], -1, '比较部位');
+        pair(1, 3, C.purple, K[2], K[4], 1, '比较神经');
+        const Y = 560;
+        if (t > K[0]) {
+          const a = seg(t, K[0], K[0] + .6) * (1 - seg(t, K[2] - .4, K[2]));
+          if (a > 0) {
+            rich(ctx, '自变量：稀盐酸进入的{部位}（肠腔 / 血液）', 960, Y, { size: 36, hl: C.blue, alpha: a, align: 'center' });
+            if (t > K[1]) txt(ctx, '结论：盐酸不是经血液直接刺激胰腺', 960, Y + 90, { size: 36, bold: true, color: C.blue, alpha: seg(t, K[1], K[1] + .6) * a });
+          }
+        }
+        if (t > K[2]) {
+          const a = seg(t, K[2], K[2] + .6) * (1 - seg(t, K[4] - .4, K[4]));
+          if (a > 0) {
+            rich(ctx, '自变量：通向小肠的{神经}（保留 / 切除）', 960, Y, { size: 36, hl: C.purple, alpha: a, align: 'center' });
+            if (t > K[3]) txt(ctx, '结论：没有神经，胰液照样分泌', 960, Y + 90, { size: 36, bold: true, color: C.purple, alpha: seg(t, K[3], K[3] + .6) * a });
+          }
+        }
+        if (t > K[4]) {
+          const a = seg(t, K[4], K[4] + .6);
+          tag(ctx, '神经以外的路：血液？', 960, Y + 40, { color: C.red, size: 40, alpha: a });
+          txt(ctx, '（单一变量、相互对照）', 960, Y + 150, { size: 30, color: C.sub, alpha: seg(t, K[4] + .6, K[4] + 1.2) });
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '斯他林和贝利斯的实验', dur: s87End(S87_C5), caps: S87_C5,
+      ev: [[S87_K5[1], 'pop'], [S87_K5[3], 'swish', .4], [S87_K5[4] + 1, 'swish', .5], [S87_K5[5], 'ding'], [S87_K5[9], 'chime']],
+      draw(ctx, u, t) {
+        const K = S87_K5;
+        // A：两种解释
+        const aA = vis(t, .3, K[2] - .1);
+        if (aA > 0) {
+          ctx.save(); ctx.globalAlpha *= aA;
+          txt(ctx, '两种可能的解释', 960, 170, { size: 44, bold: true });
+          tag(ctx, '旧观点：神经反射', 320, 320, { color: C.gold, size: 32 });
+          s87Flow(ctx, [{ s: '小肠', col: C.gray }, { s: '神经中枢', col: C.gold, fill: C.goldL }, { s: '胰腺', col: C.pink }], 560, 320, { arrows: ['神经', '神经'], arrowCol: C.gold, gap: 130 });
+          if (t > K[1]) {
+            const a = seg(t, K[1], K[1] + .8);
+            ctx.save(); ctx.globalAlpha *= a;
+            tag(ctx, '新假设：化学调节', 320, 560, { color: C.red, size: 32 });
+            s87Flow(ctx, [{ s: '小肠黏膜', col: C.pink }, { s: '血液', col: C.red, fill: C.redL }, { s: '胰腺', col: C.pink }], 560, 560, { arrows: ['化学物质', '运输'], arrowCol: C.purple, gap: 150 });
+            ctx.restore();
+          }
+          ctx.restore();
+        }
+        // B：制备提取液
+        const aB = vis(t, K[2] - .1, K[4] - .1);
+        if (aB > 0) {
+          ctx.save(); ctx.globalAlpha *= aB;
+          schematic(ctx);
+          const k1 = seg(t, K[2], K[2] + .8), k2 = seg(t, K[3], K[3] + .8), k3 = seg(t, K[3] + 2.2, K[3] + 3);
+          // ① 小肠段 + 刮黏膜
+          ctx.save(); ctx.globalAlpha *= k1;
+          rect(ctx, 180, 400, 360, 110, { fill: C.grayL, color: C.gray, w: 5, r: 20 });
+          rect(ctx, 200, 420, 320, 22, { fill: C.pinkL, color: C.pink, w: 3 });
+          const sx = lerp(220, 470, (Math.sin(t * 2.4) + 1) / 2);
+          line(ctx, sx, 330, sx + 30, 412, { color: C.ink, w: 7 });
+          rect(ctx, sx + 16, 406, 40, 10, { fill: C.ink, color: null });
+          label(ctx, '黏膜', 560, 430, { size: 28, bold: true, color: C.pink, align: 'left' });
+          txt(ctx, '① 剪下小肠，刮下黏膜', 360, 600, { size: 32, bold: true });
+          ctx.restore();
+          if (k2 > 0) {
+            ctx.save(); ctx.globalAlpha *= k2;
+            arrow(ctx, 640, 460, 740, 460, { color: C.gray, w: 5, head: 18 });
+            swgMortar(ctx, 960, 540, { w: 300, h: 150, fill: .55, pulp: C.pinkL, phase: t * 2.5, specks: [{ color: C.gray, n: 14, seed: 3 }, { color: C.orange, n: 10, seed: 8 }] });
+            txt(ctx, '② 加稀盐酸和砂子，磨碎', 960, 600, { size: 32, bold: true });
+            ctx.restore();
+          }
+          if (k3 > 0) {
+            ctx.save(); ctx.globalAlpha *= k3;
+            arrow(ctx, 1180, 460, 1300, 460, { color: C.gray, w: 5, head: 18 });
+            trfSyringe(ctx, 1480, 540, { rot: 0, len: 170, w: 50, needle: 60, fill: C.pinkL });
+            txt(ctx, '③ 制成提取液', 1480, 600, { size: 32, bold: true });
+            ctx.restore();
+          }
+          txt(ctx, '（砂子帮助磨碎；示意，不给操作细节）', 960, 720, { size: 28, color: C.sub, alpha: k2 });
+          ctx.restore();
+        }
+        // C：注入静脉
+        const aC = seg(t, K[4] - .1, K[4] + .6);
+        if (aC > 0) {
+          ctx.save(); ctx.globalAlpha *= aC;
+          schematic(ctx);
+          swg87Setup(ctx, S87_SX, S87_SY, S87_SS, {
+            t, inject: 'vein', fluid: 'extract', push: seg(t, K[4] + 1, K[4] + 2.4), mucosa: true,
+            sec: seg(t, K[4] + 1.6, K[4] + 2.4), fromVein: true, juice: seg(t, K[5], K[5] + .8),
+            hl: t > K[8] && t < K[9] ? 'blood' : null,
+          });
+          s87Result(ctx, true, 520, 760, seg(t, K[5], K[5] + .6));
+          s87Table(ctx, 1110, 140, 4 + seg(t, K[5], K[5] + .6) + 1e-6);
+          if (t > K[6]) {
+            const a = seg(t, K[6], K[6] + .6);
+            txt(ctx, '提取液里：没有神经联系', 1475, 530, { size: 32, bold: true, color: C.gold, alpha: a });
+          }
+          if (t > K[7]) {
+            const a = seg(t, K[7], K[7] + .6);
+            s87Flow(ctx, [{ s: '小肠黏膜', col: C.pink }, { s: '化学物质', col: C.purple, fill: C.purpleL }, { s: '胰腺', col: C.pink }], 1130, 640, { k: a * 1 + seg(t, K[8], K[8] + 1) * 2, arrows: ['盐酸作用', '随血液'], gap: 110, size: 30 });
+          }
+          if (t > K[9]) tag(ctx, '促胰液素', 1475, 790, { color: C.purple, fill: C.purpleL, size: 44, alpha: seg(t, K[9], K[9] + .6) });
+          ctx.restore();
+        }
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '激素调节', dur: s87End(S87_C6), caps: S87_C6,
+      ev: [[S87_K6[0], 'ding'], [S87_K6[3], 'chime']],
+      draw(ctx, u, t) {
+        const K = S87_K6;
+        if (t > K[0]) title(ctx, '第一种被发现的激素：促胰液素', 960, 190, { size: 56, alpha: seg(t, K[0], K[0] + .8), color: C.purple });
+        const items = [{ s: '稀盐酸', col: C.orange }, { s: '小肠黏膜', col: C.pink, fill: C.pinkL }, { s: '促胰液素', col: C.purple, fill: C.purpleL }, { s: '胰腺', col: C.pink }, { s: '胰液', col: C.teal }];
+        const kk = t < K[1] ? 0 : seg(t, K[1], K[1] + 3.2) * 5;
+        s87Flow(ctx, items, 200, 380, { k: kk, arrows: ['刺激', '分泌', '经血液', '分泌'], gap: 110, size: 34 });
+        if (t > K[2]) {
+          const a = seg(t, K[2], K[2] + .8);
+          card(ctx, 360, 520, 1200, 300, { title: '激素调节', titleFill: C.purpleL, alpha: a });
+          lines(ctx, ['由内分泌器官（或细胞）分泌的化学物质叫激素；', '由激素进行的调节，叫作激素调节。'], 410, 640, { size: 36, align: 'left', alpha: seg(t, K[2] + .3, K[2] + 1), lh: 70 });
+        }
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '激素研究的实例', dur: s87End(S87_C7), caps: S87_C7,
+      ev: [[S87_K7[1], 'pop'], [S87_K7[3], 'pop'], [S87_K7[5], 'whoosh', .5], [S87_K7[7], 'ding']],
+      draw(ctx, u, t) {
+        const K = S87_K7;
+        schematic(ctx);
+        const aR = vis(t, .3, K[5] - .1);
+        if (aR > 0) {
+          ctx.save(); ctx.globalAlpha *= aR;
+          const xs = [330, 960, 1590], combs = [1, lerp(1, .22, seg(t, K[1] + .4, K[1] + 2)), lerp(.22, 1, seg(t, K[3] + .4, K[3] + 2))];
+          const names = ['正常公鸡', '摘除睾丸后', '移植睾丸后'], desc = ['鸡冠发达', '鸡冠萎缩、雄性特征消失', '雄性特征恢复'];
+          const starts = [.3, K[1], K[3]];
+          xs.forEach((x, i) => {
+            const a = seg(t, starts[i], starts[i] + .6); if (a <= 0) return;
+            swg87Rooster(ctx, x, 380, 80, { comb: combs[i], label: names[i], alpha: a, size: 32 });
+            txt(ctx, desc[i], x, 690, { size: 30, color: i === 1 ? C.red : i === 2 ? C.green : C.sub, bold: true, alpha: a });
+          });
+          if (t > K[1]) {
+            const a = seg(t, K[1], K[1] + .6);
+            arrow(ctx, 520, 420, 760, 420, { color: C.red, w: 6, head: 20, alpha: a });
+            txt(ctx, '摘除', 640, 380, { size: 30, bold: true, color: C.red, alpha: a });
+          }
+          if (t > K[2]) tag(ctx, '减法原理', 640, 800, { color: C.red, size: 34, alpha: seg(t, K[2], K[2] + .6) });
+          if (t > K[3]) {
+            const a = seg(t, K[3], K[3] + .6);
+            arrow(ctx, 1150, 420, 1390, 420, { color: C.green, w: 6, head: 20, alpha: a });
+            txt(ctx, '移植', 1270, 380, { size: 30, bold: true, color: C.green, alpha: a });
+          }
+          if (t > K[4]) tag(ctx, '加法原理', 1270, 800, { color: C.green, size: 34, alpha: seg(t, K[4], K[4] + .6) });
+          ctx.restore();
+        }
+        const aI = seg(t, K[5] - .1, K[5] + .6);
+        if (aI > 0) {
+          ctx.save(); ctx.globalAlpha *= aI;
+          txt(ctx, '胰岛素的发现（思路）', 960, 160, { size: 44, bold: true, color: C.blue });
+          // 胰腺：腺泡萎缩，胰岛保留
+          const shrink = seg(t, K[6], K[6] + 2);
+          const cx = 560, cy = 440, A = lerp(230, 150, shrink), B = lerp(80, 52, shrink);
+          ctx.beginPath(); ctx.ellipse(cx, cy, A, B, 0, 0, Math.PI * 2); ctx.fillStyle = C.pinkL; ctx.fill(); ctx.strokeStyle = C.pink; ctx.lineWidth = 5; ctx.stroke();
+          [[-90, -10], [-20, 20], [50, -15], [110, 15]].forEach(([dx, dy]) => circle(ctx, cx + dx * lerp(1, .7, shrink), cy + dy, 20, { fill: C.blueL, color: C.blue, w: 4 }));
+          // 胰管与结扎
+          line(ctx, cx - A, cy, cx - A - 140, cy, { color: C.teal, w: 8 });
+          const lig = seg(t, K[5] + .6, K[5] + 1.4);
+          if (lig > 0) { line(ctx, cx - A - 70, cy - 30 * lig, cx - A - 70, cy + 30 * lig, { color: C.ink, w: 8 }); label(ctx, '结扎胰管', cx - A - 70, cy - 70, { size: 30, bold: true, alpha: lig }); }
+          label(ctx, '胰腺', cx, cy + B + 40, { size: 30, bold: true, color: C.pink });
+          if (t > K[6]) {
+            const a = seg(t, K[6] + 1, K[6] + 1.8);
+            leaderLabel(ctx, '胰岛（完好）', cx + 110 * lerp(1, .7, shrink) + 20, cy + 15, 900, 330, { size: 30, color: C.blue, bold: true, alpha: a });
+            leaderLabel(ctx, '腺泡萎缩', cx, cy - B + 10, 900, 250, { size: 30, color: C.pink, bold: true, alpha: a });
+          }
+          if (t > K[7]) {
+            const a = seg(t, K[7], K[7] + .8);
+            ctx.save(); ctx.globalAlpha *= a;
+            arrow(ctx, 760, 560, 900, 620, { color: C.gray, w: 5, head: 18 });
+            trfSyringe(ctx, 1000, 700, { rot: 90, len: 130, w: 42, needle: 50, fill: C.blueL });
+            txt(ctx, '提取液 → 糖尿病狗', 1080, 600, { size: 32, bold: true, align: 'left' });
+            arrow(ctx, 1270, 700, 1390, 700, { color: C.gray, w: 5, head: 18 });
+            tag(ctx, '血糖降低', 1500, 700, { color: C.green, size: 34 });
+            ctx.restore();
+          }
+          if (t > K[8]) {
+            const a = seg(t, K[8], K[8] + .6);
+            rich(ctx, '胰液中的{胰蛋白酶}会分解胰岛素（蛋白质）', 960, 820, { size: 32, hl: C.red, alpha: a, align: 'center' });
+          }
+          ctx.restore();
+        }
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '人体主要的内分泌腺', dur: s87End(S87_C8), caps: S87_C8,
+      ev: [[S87_K8[2], 'pop'], [S87_K8[3], 'pop'], [S87_K8[4], 'pop'], [S87_K8[5], 'pop'], [S87_K8[6], 'tick']],
+      draw(ctx, u, t) {
+        const K = S87_K8;
+        schematic(ctx);
+        const kOf = t0 => seg(t, t0, t0 + .6);
+        const kk = { pit: kOf(K[2]), thy: kOf(K[3]), thymus: kOf(K[3] + .8), adr: kOf(K[4]), islet: kOf(K[4] + .8), gonad: kOf(K[5]) };
+        const cx = 470, top = 110, h = 780;
+        const B = swcEndoBody(ctx, cx, top, h, { k: kk, sex: 'f', gonadName: '卵巢', size: 28, labelDx: h * .26, alpha: seg(t, .3, 1.2) });
+        // 下丘脑（补画）
+        const hk = kOf(K[2]);
+        if (hk > 0) {
+          const hy = top + h * .094;
+          ctx.save(); ctx.globalAlpha *= hk;
+          ctx.beginPath(); ctx.ellipse(cx, hy, h * .018, h * .009, 0, 0, Math.PI * 2); ctx.fillStyle = C.brownL; ctx.fill(); ctx.strokeStyle = C.brown; ctx.lineWidth = 3; ctx.stroke();
+          ctx.restore();
+          leaderLabel(ctx, '下丘脑', cx + h * .018, hy, cx + h * .26, top + h * .085, { size: 28, color: C.brown, bold: true, alpha: hk });
+        }
+        void B;
+        // 右侧一览表
+        const X = 860, Y = 120, rh = 68, cw = [240, 740];
+        const startOf = [K[2], K[2] + .8, K[3], K[3] + .8, K[4], K[4] + .8, K[5], K[5] + .6, K[6]];
+        const a0 = seg(t, K[0], K[0] + .6);
+        if (a0 > 0) {
+          ctx.save(); ctx.globalAlpha *= a0;
+          rect(ctx, X, Y, cw[0] + cw[1], rh, { fill: C.grayL, color: null });
+          txt(ctx, '内分泌腺（细胞）', X + cw[0] / 2, Y + rh / 2, { size: 28, bold: true });
+          txt(ctx, '分泌的主要激素', X + cw[0] + cw[1] / 2, Y + rh / 2, { size: 28, bold: true });
+          ctx.restore();
+        }
+        let shown = a0 > 0 ? 1 : 0;
+        S87_ENDO.forEach((r, i) => {
+          const a = seg(t, startOf[i], startOf[i] + .6); if (a <= 0) return;
+          shown = i + 2;
+          const y = Y + (i + 1) * rh;
+          if (i === 8) rect(ctx, X, y, cw[0] + cw[1], rh, { fill: C.grayL, color: null, alpha: a });
+          txt(ctx, r[0], X + cw[0] / 2, y + rh / 2, { size: 30, bold: true, color: C[r[2]], alpha: a });
+          txt(ctx, r[1], X + cw[0] + 24, y + rh / 2, { size: 28, align: 'left', alpha: a });
+        });
+        if (shown > 0) {
+          rect(ctx, X, Y, cw[0] + cw[1], shown * rh, { color: C.gray, w: 3 });
+          for (let i = 1; i < shown; i++) line(ctx, X, Y + i * rh, X + cw[0] + cw[1], Y + i * rh, { color: '#AEB5BF', w: 2 });
+          line(ctx, X + cw[0], Y, X + cw[0], Y + shown * rh, { color: '#AEB5BF', w: 2 });
+        }
+        if (t > K[1] && t < K[2] + .2) txt(ctx, '内分泌腺 ＋ 分散的内分泌细胞', X + 490, 500, { size: 38, bold: true, color: C.purple, alpha: vis(t, K[1], K[2] + .2) });
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: s87End(S87_C9), caps: S87_C9,
+      ev: [[S87_K9[0], 'pop'], [S87_K9[2], 'pop'], [S87_K9[4], 'pop']],
+      draw(ctx, u, t) {
+        const K = S87_K9;
+        const rows = [
+          ['促胰液素是胰腺分泌的', '由小肠黏膜分泌，作用于胰腺'],
+          ['盐酸经血液直接刺激胰腺', '第②组：注入血液，胰液不分泌'],
+          ['激素只能由内分泌腺分泌', '分散的内分泌细胞也能分泌'],
+        ];
+        rows.forEach((r, i) => {
+          const t0 = K[i * 2], t1 = K[i * 2 + 1], y = 210 + i * 230;
+          const a = seg(t, t0, t0 + .6); if (a <= 0) return;
+          ctx.save(); ctx.globalAlpha *= a;
+          rect(ctx, 120, y - 70, 760, 140, { fill: C.redL, color: C.red, w: 4, r: 16 });
+          txt(ctx, r[0] + '？', 520, y, { size: 36, bold: true });
+          crossMark(ctx, 180, y, 50, { color: C.red });
+          ctx.restore();
+          const b = seg(t, t1, t1 + .6); if (b <= 0) return;
+          arrow(ctx, 900, y, 1000, y, { color: C.gray, w: 5, head: 18, alpha: b });
+          ctx.save(); ctx.globalAlpha *= b;
+          rect(ctx, 1020, y - 70, 780, 140, { fill: C.greenL, color: C.green, w: 4, r: 16 });
+          txt(ctx, r[1], 1440, y, { size: 34, bold: true, color: C.green });
+          checkMark(ctx, 1075, y, 50, { color: C.green });
+          ctx.restore();
+        });
+      },
+    },
+    /* 10 ----------------------------------------------------------- */
+    {
+      name: '小结', dur: s87End(S87_C10), caps: S87_C10,
+      ev: [[.8, 'chime']],
+      draw(ctx, u, t) {
+        const K = S87_K10;
+        title(ctx, '激素与内分泌系统', 960, 170, { size: 64, alpha: seg(t, .3, 1) });
+        const items = [['沃泰默：去掉神经，胰液照样分泌', C.gold], ['斯他林和贝利斯：提取液注入血液也有效', C.red], ['促胰液素：小肠黏膜分泌，经血液作用于胰腺', C.purple], ['研究方法：减法原理、加法原理', C.blue], ['内分泌系统：内分泌腺 ＋ 内分泌细胞', C.green]];
+        items.forEach((it, i) => {
+          const a = seg(t, K[i], K[i] + .6); if (a <= 0) return;
+          const y = 300 + i * 110;
+          circle(ctx, 400, y, 28, { fill: it[1], color: null, alpha: a });
+          txt(ctx, String(i + 1), 400, y + 1, { size: 30, bold: true, color: '#FFFFFF', alpha: a });
+          txt(ctx, it[0], 450, y, { size: 40, align: 'left', bold: true, alpha: a });
+        });
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: '促胰液素实验沙盒', hint: '选注入物、注入部位和神经是否切除，点「推注」看胰腺是否分泌胰液',
+    controls: [
+      { key: 'fluid', label: '注入物', type: 'select', options: [['acid', '稀盐酸'], ['extract', '黏膜＋稀盐酸的提取液']], value: 'acid', reset: true },
+      { key: 'site', label: '注入部位', type: 'select', options: [['lumen', '小肠肠腔'], ['vein', '静脉（血液）']], value: 'lumen', reset: true, hidden: P => P.fluid === 'extract' },
+      { key: 'cut', label: '切除通向小肠的神经', type: 'toggle', value: false, reset: true },
+      { key: 'mech', label: '显示促胰液素（真实机制）', type: 'toggle', value: false },
+    ],
+    buttons: [
+      { label: '推注', action(P, S) { S.t0 = S.time; return S; } },
+    ],
+    init(P) { return { time: 0, t0: null }; },
+    update(P, S, dt) { S.time += dt; },
+    draw(ctx, P, S) {
+      const site = P.fluid === 'extract' ? 'vein' : P.site;
+      const el = S.t0 == null ? -1 : S.time - S.t0;
+      const push = el < 0 ? 0 : clamp(el / 1.4);
+      const done = el > 1.6;
+      const yes = P.fluid === 'extract' || site === 'lumen';
+      const kRes = done ? clamp((el - 1.6) / .5) : 0;
+      schematic(ctx);
+      swg87Setup(ctx, S87_SX, S87_SY, S87_SS, {
+        t: S.time, inject: site, fluid: P.fluid, push, nerveCut: !!P.cut,
+        acid: site === 'lumen' && el > .8 ? 1 : 0,
+        juice: yes ? kRes : 0,
+        sec: P.mech && yes && el > 1 ? 1 : 0, fromVein: P.fluid === 'extract',
+      });
+      if (S.t0 == null) txt(ctx, '点「推注」开始', 520, 760, { size: 32, color: C.sub, bold: true });
+      else s87Result(ctx, yes, 520, 760, kRes);
+      // 右侧：对应的实验组
+      const row = P.fluid === 'extract' ? 4 : site === 'vein' ? 2 : P.cut ? 3 : 1;
+      const X = 1110;
+      card(ctx, X, 140, 750, 640, { title: '对应教材中的实验' });
+      const who = row === 4 ? '斯他林和贝利斯' : '沃泰默';
+      txt(ctx, who + '　第 ' + '①②③④'[row - 1] + ' 组', X + 375, 240, { size: 34, bold: true, color: C.blue });
+      txt(ctx, S87_ROWS[row][1], X + 375, 310, { size: 30, bold: true });
+      const why = {
+        1: ['盐酸作用于小肠黏膜，', '黏膜分泌促胰液素，经血液到胰腺。'],
+        2: ['盐酸本身经血液到胰腺，', '不能引起胰液分泌。'],
+        3: ['神经切除了，', '血液这条路还在，所以照样分泌。'],
+        4: ['提取液里已有促胰液素，', '注入血液就能引起胰液分泌。'],
+      }[row];
+      if (row === 2 && P.cut) why[1] = '不能引起胰液分泌（与神经无关）。';
+      if (row === 4 && P.cut) why[1] = '注入血液就能引起分泌（与神经无关）。';
+      if (done) lines(ctx, why, X + 40, 430, { size: 30, align: 'left', lh: 56, alpha: kRes });
+      if (done) tag(ctx, yes ? '结果：分泌胰液' : '结果：不分泌胰液', X + 375, 640, { color: yes ? C.green : C.red, size: 32, alpha: kRes });
+      if (P.mech) txt(ctx, '紫色圆点：促胰液素（示意）', X + 375, 720, { size: 26, color: C.purple, bold: true });
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

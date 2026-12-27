@@ -1,0 +1,614 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>免疫学的应用 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG091 免疫学的应用（高中生物学 · 选择性必修 1《稳态与调节》第 4 章第 4 节）
+ * 结构：问题引入 → 疫苗的类型（灭活、减毒活疫苗等）→ 为什么要多次接种（示意模型真算）
+ *       → 器官移植与排斥反应 → HLA 配型（三位候选供者的例子）→ 免疫抑制剂
+ *       → 免疫诊断与免疫治疗（一句带过）→ 常见错误 → 小结
+ * 衔接：初中 SWC060 已讲「疫苗 = 减毒 / 灭活的病原体」和「再次接触抗原抗体快而多」，本集不重复，
+ *       从记忆细胞角度讲多次接种；体液免疫、细胞免疫过程见 SWG026、SWG027；免疫失调（16.4）不涉及。
+ * 部件：90-SWG026.js（immCell、immPathogen、immAgMark、immAntibody、immResponseRun）；
+ *       曲线图 swg91Chart 仿 SWC060 的 swc60Chart。曲线来自示意模型（相对值，不是真实数据）。 */
+
+/* ---------- 预计算：多次接种（示意模型） ---------- */
+const SWG91_T = 100, SWG91_DOSE = [0, 28, 56];
+const SWG91_RUN = immResponseRun(SWG91_DOSE.map(t => ({ t })), SWG91_T);
+const SWG91_PK = SWG91_RUN.peaks;                       // 三次接种后的抗体峰值
+const SWG91_R2 = Math.round(SWG91_PK[1].A / SWG91_PK[0].A), SWG91_R3 = Math.round(SWG91_PK[2].A / SWG91_PK[0].A);
+const SWG91_MEM = [27.9, 55.9, 83.9].map(t => SWG91_RUN.at(t).M);   // 每剂之后约 4 周的记忆 B 细胞
+const SWG91_MR = SWG91_MEM.map(m => m / SWG91_MEM[0]);
+const SWG91_MAX = SWG91_PK[2].A * 1.12;
+const swg91F = (x, n = 1) => x.toFixed(n);
+
+/* ---------- HLA 配型的例子（示意：只画 6 个） ---------- */
+const SWG91_HT = [ // 10 种 HLA「标签」：形状 + 颜色（色弱也能分）
+  ['c', 'blue'], ['s', 'orange'], ['t', 'green'], ['d', 'purple'], ['h', 'teal'], ['c', 'brown'],
+  ['s', 'pink'], ['t', 'gold'], ['d', 'red'], ['h', 'gray']];
+const SWG91_REC = [0, 1, 2, 3, 4, 5];
+const SWG91_DON = [
+  { n: '甲', set: [0, 6, 7, 8, 4, 9] },
+  { n: '乙', set: [0, 1, 7, 3, 4, 9] },
+  { n: '丙', set: [0, 1, 2, 3, 4, 5], note: '同卵双胞胎' },
+];
+SWG91_DON.forEach(d => { d.m = d.set.filter((v, i) => v === SWG91_REC[i]).length; });
+
+/* ---------- 本集小部件 ---------- */
+// 疫苗瓶（几何示意，与 SWC060 一致）
+function swg91Vial(ctx, x, y, s, o = {}) {
+  const c = o.color || C.blue, w = s * .5;
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  rect(ctx, x - w / 2, y - s * .32, w, s * .82, { r: s * .07, fill: bioLight(c), color: c, w: 5 });
+  rect(ctx, x - w * .3, y - s * .44, w * .6, s * .14, { r: 6, fill: C.grayL, color: C.gray, w: 4 });
+  rect(ctx, x - w / 2 + 10, y + s * .02, w - 20, s * .36, { r: 8, fill: '#FFFFFF', color: null });
+  if (o.label) txt(ctx, o.label, x, y + s * .2, { size: o.size || 32, bold: true, color: c });
+  ctx.restore();
+}
+function swg91Ok(ctx, x, y, s = 24, o = {}) { poly(ctx, [[x - s, y], [x - s * .3, y + s * .7], [x + s, y - s * .8]], { color: o.color || C.green, w: 7, alpha: o.alpha }); }
+function swg91No(ctx, x, y, s = 20, o = {}) { const c = o.color || C.red; line(ctx, x - s, y - s, x + s, y + s, { color: c, w: 7, alpha: o.alpha }); line(ctx, x + s, y - s, x - s, y + s, { color: c, w: 7, alpha: o.alpha }); }
+// 一个 HLA「标签」：圆角底块 + 形状。type 为 SWG91_HT 下标
+function swg91Hla(ctx, type, x, y, s, o = {}) {
+  const [sh, cn] = SWG91_HT[type], c = C[cn];
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  if (o.box !== false) rect(ctx, x - s / 2, y - s / 2, s, s, { r: s * .18, fill: '#FFFFFF', color: o.hl ? C.ink : C.gray, w: o.hl ? 4 : 3 });
+  const r = s * .32;
+  if (sh === 'c') circle(ctx, x, y, r, { fill: c, color: null });
+  else if (sh === 's') rect(ctx, x - r * .9, y - r * .9, r * 1.8, r * 1.8, { fill: c, color: null });
+  else if (sh === 't') poly(ctx, [[x, y - r * 1.1], [x + r * 1.1, y + r * .8], [x - r * 1.1, y + r * .8]], { close: true, fill: c, color: null });
+  else if (sh === 'd') poly(ctx, [[x, y - r * 1.15], [x + r * 1.05, y], [x, y + r * 1.15], [x - r * 1.05, y]], { close: true, fill: c, color: null });
+  else { const p = []; for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; p.push([x + Math.cos(a) * r * 1.05, y + Math.sin(a) * r * 1.05]); } poly(ctx, p, { close: true, fill: c, color: null }); }
+  ctx.restore();
+}
+// 带 HLA 的细胞（细胞膜外一圈小标签）
+function swg91HlaCell(ctx, x, y, r, set, o = {}) {
+  const res = immCell(ctx, 'host', x, y, r, { label: false, rot: o.rot || 0, alpha: o.alpha, hl: o.hl, color: o.color, fill: o.fill });
+  const n = set.length, s = o.s || r * .3;
+  set.forEach((v, i) => {
+    const a = (o.a0 == null ? -Math.PI / 2 : o.a0) + i / n * Math.PI * 2, e = res.edge(a);
+    swg91Hla(ctx, v, e[0] + Math.cos(a) * s * .42, e[1] + Math.sin(a) * s * .42, s, { alpha: o.alpha, box: false });
+  });
+  return res;
+}
+// 曲线图（仿 SWC060 的 swc60Chart）：横轴 [T0,T1]，curves:[{run, key, t0, t1, color, dash, w}]，marks:[{t, s, color, row}]
+function swg91Chart(ctx, x, y, w, h, o) {
+  const T0 = o.T0 || 0, T1 = o.T1, mx = o.max, size = o.size || 26;
+  const X = t => x + (t - T0) / (T1 - T0) * w, Y = v => y + h - clamp(v / mx, 0, 1.05) * h;
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  arrow(ctx, x, y + h, x + w + 30, y + h, { color: C.axis, w: 4, head: 18 });
+  arrow(ctx, x, y + h, x, y - 30, { color: C.axis, w: 4, head: 18 });
+  txt(ctx, o.yname || '抗体（相对值）', x + 12, y - 36, { size, bold: true, align: 'left', color: o.ycolor || C.ink });
+  txt(ctx, o.xname || '天', x + w + 38, y + h, { size, align: 'left' });
+  const xs = o.xstep || 10;
+  for (let t = T0; t <= T1 + 1e-6; t += xs) {
+    line(ctx, X(t), y + h, X(t), y + h + 10, { color: C.axis, w: 3 });
+    if (o.nums !== false) txt(ctx, String(Math.round(t)), X(t), y + h + 30, { size: 24, color: C.sub });
+  }
+  (o.marks || []).forEach(m => {
+    line(ctx, X(m.t), y - 10, X(m.t), y + h, { color: m.color || C.red, w: 3, dash: [10, 8] });
+    if (m.s) label(ctx, m.s, X(m.t) + 8, y + 4 + (m.row || 0) * 40, { size: 24, color: m.color || C.red, bold: true, align: 'left' });
+  });
+  (o.curves || []).forEach(cv => {
+    const ser = cv.run.series(cv.key || 'A', Math.min(cv.t1 == null ? T1 : cv.t1, cv.run.T), cv.t0 || 0);
+    const pts = ser.map(([t, v]) => [X(t), Y(v)]).filter(p => p[0] >= x - 1);
+    if (pts.length > 1) poly(ctx, pts, { color: cv.color, w: cv.w || 6, dash: cv.dash });
+    if (cv.cursor && pts.length) { const q = pts[pts.length - 1]; dot(ctx, q[0], q[1], 10, { fill: cv.color }); }
+  });
+  ctx.restore();
+  return { X, Y };
+}
+// 试纸条（免疫诊断示意）：x,y 左上角；k 0~1 样品流过；pos 阳性
+function swg91Strip(ctx, x, y, w, h, k, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  rect(ctx, x, y, w, h, { r: 16, fill: '#FFFFFF', color: C.gray, w: 4 });
+  rect(ctx, x, y, w * .16, h, { r: 16, fill: C.grayL, color: C.gray, w: 4 });
+  txt(ctx, '样品', x + w * .08, y + h + 34, { size: 26, color: C.sub });
+  if (k > 0) rect(ctx, x + w * .16, y + 6, (w * .82) * k, h - 12, { fill: C.blueL, color: null });
+  const tx = x + w * .55, cx = x + w * .8;
+  const tOn = o.pos ? clamp((k - .5) / .15) : 0, cOn = clamp((k - .8) / .12);
+  rect(ctx, tx - 9, y + 6, 18, h - 12, { fill: tOn > 0 ? C.red : C.grayL, color: null, alpha: tOn > 0 ? .25 + .75 * tOn : 1 });
+  rect(ctx, cx - 9, y + 6, 18, h - 12, { fill: cOn > 0 ? C.red : C.grayL, color: null, alpha: cOn > 0 ? .25 + .75 * cOn : 1 });
+  txt(ctx, '检测线', tx, y + h + 34, { size: 26, color: C.sub });
+  txt(ctx, '质控线', cx, y + h + 34, { size: 26, color: C.sub });
+  ctx.restore();
+  return { tx, cx };
+}
+
+const EPISODE = {
+  id: 'SWG091', title: '免疫学的应用', subtitle: '疫苗 · 器官移植与 HLA 配型',
+  subject: '生物学', stage: '高中', grade: '高二·选择性必修1', outline: 'SWG-16.5',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）选择性必修 1「稳态与调节」概念 1.5 免疫调节：举例说明免疫学在疫苗、器官移植以及疾病诊断与治疗等方面的应用（按通行表述摘要，条目编号与原文措辞待核）',
+  music: { seed: 91 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 20,
+      caps: [
+        [0.6, 4.6, '有的疫苗要接种 3 剂，为什么一剂不够？'],
+        [4.8, 9.0, '换上别人的肾，为什么要先「配型」？'],
+        [9.2, 13.6, '移植以后，为什么还要长期用药？'],
+        [13.8, 19.4, '这些都是{免疫学的应用}'],
+      ],
+      ev: [[1.0, 'pop', .5], [5.0, 'pop', .5], [9.4, 'tick'], [14.0, 'chime']],
+      draw(ctx, u, t) {
+        const a1 = seg(t, .6, 1.4);
+        swg91Vial(ctx, 380, 420, 300, { label: '疫苗', size: 36, alpha: a1 });
+        [0, 1, 2].forEach(i => {
+          const a = a1 * seg(t, 1.6 + i * .5, 2.2 + i * .5), x = 260 + i * 120;
+          circle(ctx, x, 700, 40, { fill: C.blueL, color: C.blue, w: 4, alpha: a });
+          txt(ctx, `第${i + 1}剂`, x, 701, { size: 24, bold: true, color: C.blue, alpha: a });
+        });
+        if (t > 3) txt(ctx, '？', 640, 420, { size: 72, bold: true, color: C.orange, alpha: seg(t, 3, 3.8) });
+        const a2 = seg(t, 4.8, 5.6);
+        if (a2 > 0) {
+          swcKidney(ctx, 1020, 400, { a: 70, b: 110, m: 1, fill: C.redL, color: C.red, alpha: a2 });
+          txt(ctx, '肾', 1020, 560, { size: 32, bold: true, color: C.red, alpha: a2 });
+          tag(ctx, '配型？', 1020, 650, { color: C.orange, size: 34, alpha: seg(t, 6, 6.8) });
+        }
+        const a3 = seg(t, 9.2, 10);
+        if (a3 > 0) {
+          rect(ctx, 1380, 300, 200, 260, { r: 26, fill: C.greenL, color: C.green, w: 5, alpha: a3 });
+          rect(ctx, 1360, 260, 240, 60, { r: 12, fill: '#FFFFFF', color: C.green, w: 5, alpha: a3 });
+          txt(ctx, '药', 1480, 440, { size: 64, bold: true, color: C.green, alpha: a3 });
+          tag(ctx, '长期用药？', 1480, 650, { color: C.orange, size: 34, alpha: seg(t, 10, 10.8) });
+        }
+        if (t > 13.8) title(ctx, '免疫学的应用', 960, 820, { size: 68, color: C.purple, alpha: seg(t, 13.8, 14.8) });
+        note(ctx, '（示意）');
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '疫苗的类型', dur: 36,
+      caps: [
+        [0.6, 4.6, '初中学过：接种疫苗能预防传染病'],
+        [4.8, 9.4, '{灭活疫苗}：病原体已被杀死，不能增殖'],
+        [9.6, 14.6, '{减毒活疫苗}：病原体活着，但致病力很弱'],
+        [14.8, 19.4, '还有只含病原体部分成分的疫苗等'],
+        [19.6, 24.6, '共同点：失去或大大减弱了致病性'],
+        [24.8, 29.6, '但保留了病原体的{抗原}特性'],
+        [29.8, 35.4, '接种后引起特异性免疫，产生抗体和{记忆细胞}'],
+      ],
+      ev: [[1, 'pop', .5], [5, 'whoosh', .4], [9.8, 'whoosh', .4], [15, 'whoosh', .4], [25, 'ding', .6], [30, 'chime', .5]],
+      draw(ctx, u, t) {
+        const a0 = seg(t, .4, 1.2);
+        immPathogen(ctx, 960, 200, 42, { kind: 'tri', alpha: a0 });
+        txt(ctx, '病原体（能致病）', 1130, 200, { size: 30, bold: true, color: C.red, align: 'left', alpha: a0 });
+        const cols = [[380, 4.8, '灭活疫苗', '已被杀死', '不能增殖', C.gray], [960, 9.6, '减毒活疫苗', '活的，致病力很弱', '能少量增殖', C.orange], [1540, 14.8, '部分成分疫苗', '只含抗原等成分', '（举例，拓展）', C.teal]];
+        cols.forEach(([x, t0, nm, d1, d2, c], i) => {
+          const a = seg(t, t0, t0 + 1); if (a <= 0) return;
+          arrow(ctx, 960 + (x - 960) * .12, 262, x, 380, { color: C.ink, w: 5, head: 20, alpha: a });
+          if (i === 0) {
+            immPathogen(ctx, x, 470, 38, { kind: 'tri', color: C.gray, fill: C.grayL, alpha: a });
+            swg91No(ctx, x, 470, 16, { color: C.gray, alpha: a });
+          } else if (i === 1) {
+            immPathogen(ctx, x - 40, 470, 30, { kind: 'tri', alpha: a * .6 });
+            immPathogen(ctx, x + 48, 460, 22, { kind: 'tri', alpha: a * .6, rot: .3 });
+          } else {
+            [[-50, -10, .2], [10, 30, 1.6], [56, -20, -.9]].forEach(([dx, dy, ang]) => immAgMark(ctx, x + dx, 470 + dy, 26, ang, { kind: 'tri', color: C.red, alpha: a }));
+          }
+          txt(ctx, nm, x, 580, { size: 36, bold: true, color: c, alpha: a });
+          txt(ctx, d1, x, 636, { size: 28, alpha: a });
+          txt(ctx, d2, x, 680, { size: 28, color: i === 2 ? C.sub : C.ink, alpha: a });
+        });
+        if (t > 19.6) rich(ctx, '共同点：{失去或减弱致病性}', 960, 770, { size: 34, bold: true, align: 'center', hl: C.green, alpha: seg(t, 19.6, 20.4) });
+        if (t > 24.8) rich(ctx, '保留{抗原}特性 → 作为抗原刺激免疫系统', 960, 830, { size: 34, bold: true, align: 'center', hl: C.red, alpha: seg(t, 24.8, 25.6) });
+        if (t > 29.8) {
+          const a = seg(t, 29.8, 30.6);
+          tag(ctx, '抗体', 1380, 880, { color: C.purple, size: 30, alpha: a });
+          tag(ctx, '记忆细胞', 1580, 880, { color: C.blue, size: 30, alpha: a });
+          txt(ctx, '接种后产生：', 1260, 880, { size: 30, bold: true, align: 'right', alpha: a });
+        }
+        if (t > 4.8 && t < 19.6) tag(ctx, '衔接初中', 200, 140, { color: C.gray, size: 26, alpha: vis(t, 4.8, 19.6) });
+        note(ctx, '（示意）');
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '为什么要多次接种', dur: 52,
+      caps: [
+        [0.6, 4.8, '为什么有的疫苗要接种几剂？'],
+        [5.0, 9.6, '第 1 剂：初次免疫，抗体来得慢、量少'],
+        [9.8, 14.4, '记忆 B 细胞也只形成了一部分'],
+        [14.6, 19.6, '第 2 剂：记忆细胞迅速增殖分化'],
+        [19.8, 24.6, `抗体峰值约为第 1 剂的 ${SWG91_R2} 倍`],
+        [24.8, 29.6, '记忆 B 细胞也更多了'],
+        [29.8, 34.6, `第 3 剂后，峰值约为 ${SWG91_R3} 倍`],
+        [34.8, 40.0, '抗体会逐渐减少，记忆细胞保留得久'],
+        [40.2, 45.6, '多次接种：产生更多的抗体和{记忆细胞}'],
+        [45.8, 51.4, '打几剂、间隔多久，要按免疫程序'],
+      ],
+      ev: [[1, 'pop', .5], [5.2, 'tick'], [14.8, 'pop', .5], [20, 'ding', .6], [30, 'ding', .6], [40.4, 'success', .6]],
+      draw(ctx, u, t) {
+        let tm;
+        if (t < 5) tm = 0;
+        else if (t < 14.6) tm = lerp(0, 27.9, segL(t, 5, 14.2));
+        else if (t < 29.8) tm = lerp(28, 55.9, segL(t, 14.8, 24.4));
+        else if (t < 34.8) tm = lerp(56, 83.9, segL(t, 29.8, 34.2));
+        else tm = lerp(84, 100, segL(t, 34.8, 39.6));
+        const marks = [{ t: 0, s: '第 1 剂', color: C.blue }];
+        if (t > 14.6) marks.push({ t: 28, s: '第 2 剂', color: C.blue });
+        if (t > 29.8) marks.push({ t: 56, s: '第 3 剂', color: C.blue });
+        const CH = swg91Chart(ctx, 160, 200, 1000, 560, { T0: 0, T1: SWG91_T, max: SWG91_MAX, xstep: 10, xname: '时间/天', yname: '抗体（相对值）', marks, alpha: seg(t, .3, 1.1),
+          curves: tm > .05 ? [{ run: SWG91_RUN, t1: tm, color: C.purple, cursor: t > 5 && t < 40 }] : [] });
+        if (t > 5) {
+          const a = seg(t, 9.6, 10.4) * (1 - seg(t, 14.4, 15));
+          if (a > 0) label(ctx, '慢、少', CH.X(SWG91_PK[0].tPeak) + 20, CH.Y(SWG91_PK[0].A) - 50, { size: 28, color: C.purple, bold: true, alpha: a });
+        }
+        if (t > 19.8) label(ctx, `约 ${SWG91_R2} 倍`, CH.X(SWG91_PK[1].tPeak) + 16, CH.Y(SWG91_PK[1].A) - 30, { size: 28, color: C.purple, bold: true, align: 'left', alpha: seg(t, 19.8, 20.6) });
+        if (t > 29.8) label(ctx, `约 ${SWG91_R3} 倍`, CH.X(SWG91_PK[2].tPeak) + 16, CH.Y(SWG91_PK[2].A) + 10, { size: 28, color: C.purple, bold: true, align: 'left', alpha: seg(t, 32, 32.8) });
+        // 右侧：记忆 B 细胞柱
+        const BX = [1400, 1570, 1740], BY = 760, BH = 420, mmax = SWG91_MEM[2] * 1.08;
+        const ab = seg(t, 9.8, 10.6);
+        if (ab > 0) {
+          txt(ctx, '每剂后 4 周的', 1570, 200, { size: 28, bold: true, color: C.blue, alpha: ab });
+          txt(ctx, '记忆 B 细胞（相对值）', 1570, 244, { size: 28, bold: true, color: C.blue, alpha: ab });
+          line(ctx, 1310, BY, 1830, BY, { color: C.axis, w: 4, alpha: ab });
+        }
+        [9.8, 24.8, 32].forEach((t0, i) => {
+          const k = seg(t, t0, t0 + 1.2); if (k <= 0) return;
+          const hh = SWG91_MEM[i] / mmax * BH * k;
+          rect(ctx, BX[i] - 50, BY - hh, 100, hh, { fill: C.blueL, color: C.blue, w: 4 });
+          txt(ctx, `第${i + 1}剂后`, BX[i], BY + 34, { size: 26 });
+          txt(ctx, '×' + swg91F(SWG91_MR[i]), BX[i], BY - hh - 26, { size: 28, bold: true, color: C.blue, alpha: k });
+        });
+        if (t > 34.8 && t < 40.2) tag(ctx, '抗体减少，记忆细胞仍在', 660, 860, { color: C.teal, size: 30, alpha: vis(t, 34.8, 40.2) });
+        if (t > 40.2) tag(ctx, '多次接种 → 更多的抗体和记忆细胞', 960, 860, { color: C.purple, size: 32, alpha: seg(t, 40.2, 41) });
+        if (t > 45.8) hlBox(ctx, 1320, 180, 520, 620, { color: C.blue, alpha: seg(t, 45.8, 46.6) * .8 });
+        note(ctx, '（示意模型，相对值）');
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '器官移植与排斥反应', dur: 36,
+      caps: [
+        [0.6, 4.6, '肾衰竭的病人，可以接受{肾移植}'],
+        [4.8, 9.4, '把供者的肾，移植到受者体内'],
+        [9.6, 14.6, '受者的免疫系统会把它当作「非己」'],
+        [14.8, 19.8, '细胞毒性 T 细胞攻击移植器官的细胞'],
+        [20.0, 24.6, '这就是{排斥反应}，主要是细胞免疫'],
+        [24.8, 30.0, '免疫系统靠什么分辨「自己」和「非己」？'],
+        [30.2, 35.4, '靠细胞表面的「身份标签」：{HLA}'],
+      ],
+      ev: [[1, 'pop', .5], [5, 'whoosh', .5], [10, 'tick'], [15.2, 'zap', .5], [20.2, 'thud', .5], [30.4, 'ding', .6]],
+      draw(ctx, u, t) {
+        const a0 = seg(t, .4, 1.2);
+        person(ctx, 210, 800, { h: 380, color: C.orange, alpha: a0 });
+        person(ctx, 680, 800, { h: 380, color: C.blue, alpha: a0, dir: -1 });
+        txt(ctx, '供者', 210, 860, { size: 32, bold: true, color: C.orange, alpha: a0 });
+        txt(ctx, '受者', 680, 860, { size: 32, bold: true, color: C.blue, alpha: a0 });
+        const k = seg(t, 5, 8.6);
+        const P = [lerp(330, 560, k), 560 - Math.sin(k * Math.PI) * 180];
+        swcKidney(ctx, P[0], P[1], { a: 30, b: 46, m: k < .5 ? -1 : 1, fill: C.orangeL, color: C.orange, alpha: a0 });
+        if (k > 0 && k < 1) arrow(ctx, 330, 470, 560, 470, { color: C.orange, w: 4, head: 18, dash: [12, 8], alpha: 1 - k * .5 });
+        if (t > .6) txt(ctx, '肾', P[0], P[1] + 76, { size: 28, bold: true, color: C.orange, alpha: a0 });
+        // 右侧放大：移植器官的细胞 vs 受者的细胞毒性 T 细胞
+        const az = seg(t, 9.6, 10.4);
+        if (az > 0) {
+          card(ctx, 900, 140, 940, 600, { alpha: az, color: C.gray });
+          txt(ctx, '放大（示意）', 1370, 180, { size: 26, color: C.sub, alpha: az });
+          const lys = seg(t, 17.4, 19.6) * (1 - seg(t, 24.8, 25.6));
+          swg91HlaCell(ctx, 1560, 440, 120, SWG91_DON[0].set, { alpha: az * (1 - lys * .7), fill: C.orangeL, color: C.orange });
+          txt(ctx, '来自供者的细胞', 1560, 640, { size: 28, bold: true, color: C.orange, alpha: az });
+          const tx = lerp(1110, 1330, seg(t, 14.8, 16.8));
+          immCell(ctx, 'Tc', tx, 440, 82, { act: seg(t, 14.8, 16), alpha: az, label: false });
+          txt(ctx, '受者的细胞毒性 T 细胞', 1150, 640, { size: 28, bold: true, color: C.teal, alpha: az });
+          if (t > 11) { const a = seg(t, 11, 11.8) * (1 - seg(t, 14.6, 15.2)); if (a > 0) tag(ctx, '非己！', 1330, 300, { color: C.red, size: 32, alpha: a }); }
+          if (lys > 0) { [0, 1, 2, 3, 4].forEach(i => { const an = -1.2 + i * .6; line(ctx, 1560 + Math.cos(an) * 60, 440 + Math.sin(an) * 60, 1560 + Math.cos(an) * (60 + 60 * lys), 440 + Math.sin(an) * (60 + 60 * lys), { color: C.red, w: 4, alpha: lys }); }); }
+          if (t > 20) tag(ctx, '排斥反应（主要是细胞免疫）', 1370, 700, { color: C.red, size: 30, alpha: seg(t, 20, 20.8) });
+          if (t > 30.2) leaderLabel(ctx, 'HLA', 1560 + Math.cos(-Math.PI / 2 + 2 * Math.PI / 6) * 150, 440 + Math.sin(-Math.PI / 2 + 2 * Math.PI / 6) * 150, 1690, 220, { size: 34, bold: true, color: C.purple, alpha: seg(t, 30.2, 31) });
+        }
+        if (t > 24.8) txt(ctx, '靠什么分辨？', 450, 200, { size: 40, bold: true, color: C.purple, alpha: seg(t, 24.8, 25.6) });
+        note(ctx, '（示意）');
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: 'HLA 配型', dur: 44,
+      caps: [
+        [0.6, 4.8, 'HLA：人类白细胞抗原，标明细胞身份'],
+        [5.0, 9.4, '不同的人，HLA 一般不完全相同'],
+        [9.6, 14.4, '器官移植的成败，主要取决于 HLA'],
+        [14.6, 19.2, '看供者与受者的 HLA 是否一致或相近'],
+        [19.4, 24.0, '举例：一位受者，有三位候选供者'],
+        [24.2, 28.8, `甲：6 个中只有 ${SWG91_DON[0].m} 个相同，不到一半`],
+        [29.0, 33.6, `乙：有 ${SWG91_DON[1].m} 个相同，超过一半`],
+        [33.8, 38.4, '丙是同卵双胞胎：6 个全部相同'],
+        [38.6, 43.6, '主要 HLA 有一半以上相同，就可以移植'],
+      ],
+      ev: [[1, 'pop', .5], [9.8, 'tick'], [19.6, 'pop', .5], [24.4, 'thud', .4], [29.2, 'ding', .5], [34, 'success', .6]],
+      draw(ctx, u, t) {
+        const X0 = 520, DX = 120, S = 84;
+        const row = (nm, set, y, a, o = {}) => {
+          txt(ctx, nm, 300, y, { size: 34, bold: true, color: o.color || C.ink, align: 'right', alpha: a });
+          set.forEach((v, i) => swg91Hla(ctx, v, X0 + i * DX, y, S, { alpha: a, hl: o.hl && o.hl[i] }));
+        };
+        const a0 = seg(t, .4, 1.2);
+        row('受者', SWG91_REC, 210, a0, { color: C.blue });
+        if (t < 19.4) {
+          const a1 = seg(t, 5, 5.8) * (1 - seg(t, 18.8, 19.4));
+          if (a1 > 0) {
+            row('另一个人', [6, 1, 7, 8, 9, 5], 360, a1);
+            [0, 1, 2, 3, 4, 5].forEach(i => { if ([6, 1, 7, 8, 9, 5][i] !== SWG91_REC[i]) swg91No(ctx, X0 + i * DX, 450, 14, { alpha: a1 }); });
+          }
+          const a2 = seg(t, 9.6, 10.4) * (1 - seg(t, 18.8, 19.4));
+          if (a2 > 0) {
+            card(ctx, 300, 540, 1320, 260, { alpha: a2, color: C.purple });
+            rich(ctx, '器官移植的成败，主要取决于', 960, 610, { size: 38, bold: true, align: 'center', alpha: a2 });
+            rich(ctx, '供者与受者的 {HLA 是否一致或相近}', 960, 690, { size: 38, bold: true, align: 'center', hl: C.purple, alpha: seg(t, 14.6, 15.4) * a2 });
+          }
+          if (t > .6) txt(ctx, 'HLA（人类白细胞抗原）', 1530, 210, { size: 30, bold: true, color: C.purple, alpha: a0 });
+        } else {
+          SWG91_DON.forEach((d, j) => {
+            const t0 = [24.2, 29.0, 33.8][j], y = 400 + j * 170, a = seg(t, 19.8 + j * .4, 20.6 + j * .4);
+            const hl = d.set.map((v, i) => v === SWG91_REC[i] && t > t0);
+            row('供者' + d.n, d.set, y, a, { hl });
+            if (t > t0) {
+              const ak = seg(t, t0, t0 + .8);
+              d.set.forEach((v, i) => { if (v === SWG91_REC[i]) swg91Ok(ctx, X0 + i * DX, y + 66, 14, { alpha: ak }); });
+              const ok = d.m * 2 > 6;
+              txt(ctx, `相同 ${d.m}/6`, 1290, y, { size: 36, bold: true, color: ok ? C.green : C.red, align: 'left', alpha: ak });
+              tag(ctx, ok ? (d.m === 6 ? '最理想' : '可以移植') : '不到一半', 1640, y, { color: ok ? C.green : C.red, size: 30, alpha: ak });
+              if (d.note) txt(ctx, '（' + d.note + '）', 300, y + 46, { size: 26, color: C.sub, align: 'right', alpha: ak });
+            }
+          });
+          if (t > 38.6) hlBox(ctx, 1240, 300, 560, 540, { color: C.green, alpha: seg(t, 38.6, 39.4) });
+        }
+        note(ctx, '（示意：只画 6 个 HLA）');
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '免疫抑制剂', dur: 30,
+      caps: [
+        [0.6, 4.8, '配型再相近，一般仍会发生排斥反应'],
+        [5.0, 9.6, '所以医生会使用{免疫抑制剂}'],
+        [9.8, 14.4, '如抑制 T 细胞的增殖，减弱排斥反应'],
+        [14.6, 19.2, '大大提高了器官移植的成活率'],
+        [19.4, 24.4, '但它也削弱了对病原体的防御'],
+        [24.6, 29.4, '病人容易感染，要在医生指导下用药'],
+      ],
+      ev: [[1, 'pop', .5], [5.2, 'pop', .5], [10, 'tick'], [14.8, 'ding', .6], [19.6, 'thud', .5]],
+      draw(ctx, u, t) {
+        const a0 = seg(t, .4, 1.2);
+        line(ctx, 960, 110, 960, 860, { color: C.grayL, w: 3, alpha: a0 });
+        tag(ctx, '不用免疫抑制剂', 480, 140, { color: C.gray, size: 32, alpha: a0 });
+        const aR = seg(t, 5, 5.8);
+        tag(ctx, '使用免疫抑制剂', 1440, 140, { color: C.green, size: 32, alpha: aR });
+        // 左：许多细胞毒性 T 细胞围攻
+        const lysL = seg(t, 2.4, 4.6);
+        swg91HlaCell(ctx, 480, 470, 110, SWG91_DON[1].set, { fill: C.orangeL, color: C.orange, alpha: a0 * (1 - lysL * .6) });
+        const TL = [[250, 330], [720, 330], [250, 620], [720, 620], [480, 760]];
+        TL.forEach(([x, y], i) => { const k = seg(t, .8 + i * .2, 2.2 + i * .2); immCell(ctx, 'Tc', lerp(x, 480 + (x - 480) * .62, k), lerp(y, 470 + (y - 470) * .62, k), 46, { label: false, alpha: a0 }); });
+        if (t > 3.4) tag(ctx, '排斥', 480, 860, { color: C.red, size: 32, alpha: seg(t, 3.4, 4.2) });
+        // 右：T 细胞增殖受抑制，只有一个；但病原体趁机增多
+        if (aR > 0) {
+          swg91HlaCell(ctx, 1440, 470, 110, SWG91_DON[1].set, { fill: C.orangeL, color: C.orange, alpha: aR });
+          immCell(ctx, 'Tc', 1210, 330, 46, { label: false, alpha: aR });
+          if (t > 9.8) { const a = seg(t, 9.8, 10.6); TL.slice(1).forEach(([x, y]) => { const px = x + 960, py = y; circle(ctx, px, py, 34, { color: C.gray, w: 3, dash: [8, 8], alpha: a * .8 }); }); txt(ctx, 'T 细胞增殖受抑制', 1440, 230, { size: 28, bold: true, color: C.teal, alpha: a }); }
+          if (t > 14.6) tag(ctx, '成活率提高', 1440, 860, { color: C.green, size: 32, alpha: seg(t, 14.6, 15.4) * (1 - seg(t, 19.2, 19.6)) });
+          const kp = seg(t, 19.4, 23);
+          if (kp > 0) {
+            const PP = [[1700, 300], [1760, 420], [1690, 560], [1780, 680], [1640, 760], [1240, 780], [1260, 470]];
+            const n = Math.ceil(kp * PP.length);
+            PP.slice(0, n).forEach(([x, y], i) => immPathogen(ctx, x, y, 18, { kind: 'tri', n: 6, rot: i, alpha: aR * seg(t, 19.4 + i * .5, 20 + i * .5) }));
+            tag(ctx, '容易感染', 1440, 860, { color: C.red, size: 32, alpha: seg(t, 19.6, 20.4) });
+          }
+        }
+        note(ctx, '（示意）');
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '免疫诊断与治疗', dur: 24,
+      caps: [
+        [0.6, 4.8, '免疫学还用于疾病的{诊断}和{治疗}'],
+        [5.0, 10.0, '诊断：利用抗原与抗体的特异性结合'],
+        [10.2, 14.8, '检测病原体或某些疾病的标志物'],
+        [15.0, 19.6, '治疗：人为增强或抑制免疫功能'],
+        [19.8, 23.6, '如免疫增强疗法、免疫抑制疗法'],
+      ],
+      ev: [[1, 'pop', .5], [5.2, 'tick'], [10.4, 'ding', .6], [15.2, 'pop', .5]],
+      draw(ctx, u, t) {
+        const a0 = seg(t, .4, 1.2);
+        tag(ctx, '免疫诊断', 480, 160, { color: C.purple, size: 34, alpha: a0 });
+        tag(ctx, '免疫治疗', 1440, 160, { color: C.teal, size: 34, alpha: a0 });
+        line(ctx, 960, 120, 960, 860, { color: C.grayL, w: 3, alpha: a0 });
+        // 左：抗体固定在检测线上，结合样品中的抗原
+        const k = segL(t, 6, 12);
+        const st = swg91Strip(ctx, 120, 560, 720, 90, k, { pos: true, alpha: a0 });
+        const bx = st.tx, by = 400;
+        if (t > 5) {
+          const a = seg(t, 5, 5.8);
+          card(ctx, bx - 190, 250, 380, 210, { alpha: a, color: C.purple });
+          [-100, 0, 100].forEach((dx, i) => {
+            immAntibody(ctx, bx + dx, by + 10, 34, -Math.PI / 2, { alpha: a });
+            const kb = seg(t, 7.4 + i * .5, 8.4 + i * .5);
+            immAgMark(ctx, bx + dx + lerp(-60, 0, kb), by - 50 - lerp(60, 0, kb), 24, Math.PI / 2, { kind: 'tri', color: C.red, alpha: a * (kb > 0 ? 1 : 0) });
+          });
+          line(ctx, bx, 460, bx, 560, { color: C.purple, w: 3, dash: [8, 6], alpha: a });
+          txt(ctx, '检测线上的抗体结合抗原（示意）', 480, 760, { size: 28, color: C.purple, bold: true, alpha: a });
+        }
+        if (t > 10.2) txt(ctx, '检测病原体、某些疾病标志物', 480, 830, { size: 30, bold: true, alpha: seg(t, 10.2, 11) });
+        // 右：增强 / 抑制
+        const aT = seg(t, 15, 15.8);
+        if (aT > 0) {
+          arrow(ctx, 1260, 640, 1260, 360, { color: C.green, w: 8, head: 30, alpha: aT });
+          arrow(ctx, 1620, 360, 1620, 640, { color: C.blue, w: 8, head: 30, alpha: aT });
+          txt(ctx, '增强免疫功能', 1260, 700, { size: 32, bold: true, color: C.green, alpha: aT });
+          txt(ctx, '抑制免疫功能', 1620, 700, { size: 32, bold: true, color: C.blue, alpha: aT });
+          const a2 = seg(t, 19.8, 20.6);
+          txt(ctx, '免疫增强疗法', 1260, 770, { size: 30, alpha: a2 });
+          txt(ctx, '免疫抑制疗法', 1620, 770, { size: 30, alpha: a2 });
+        }
+        note(ctx, '（示意）');
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 30,
+      caps: [
+        [0.6, 4.8, '错误一：疫苗里含有抗体？'],
+        [5.0, 9.8, '不对：疫苗相当于{抗原}'],
+        [10.0, 14.6, '抗体由接种者自己的浆细胞产生'],
+        [14.8, 19.6, '错误二：HLA 一半以上相同，就不排斥了？'],
+        [19.8, 24.6, '不对：只是可以移植，仍会有排斥反应'],
+        [24.8, 29.6, '一般还要长期使用免疫抑制剂'],
+      ],
+      ev: [[0.8, 'pop'], [5.2, 'thud', .4], [10.2, 'tick'], [15, 'pop'], [20, 'thud', .4]],
+      draw(ctx, u, t) {
+        if (t < 14.8) {
+          const al = vis(t, 0, 14.8);
+          tag(ctx, '错误一', 160, 140, { color: C.red, size: 32, alpha: al });
+          txt(ctx, '疫苗里含有抗体？', 960, 210, { size: 46, bold: true, alpha: al });
+          swg91Vial(ctx, 360, 520, 300, { label: '疫苗', size: 36, alpha: al });
+          if (t > 5) {
+            const a = al * seg(t, 5, 5.8);
+            arrow(ctx, 520, 520, 700, 520, { color: C.ink, w: 5, head: 20, alpha: a });
+            immPathogen(ctx, 800, 520, 36, { kind: 'tri', color: C.gray, fill: C.grayL, alpha: a });
+            txt(ctx, '抗原', 800, 640, { size: 32, bold: true, color: C.red, alpha: a });
+            swg91No(ctx, 470, 300, 24, { alpha: a });
+            txt(ctx, '不含抗体', 470, 360, { size: 28, bold: true, color: C.red, alpha: a });
+          }
+          if (t > 10) {
+            const a = al * seg(t, 10, 10.8);
+            arrow(ctx, 900, 520, 1080, 520, { color: C.ink, w: 5, head: 20, alpha: a });
+            immCell(ctx, 'plasma', 1220, 520, 80, { label: false, alpha: a });
+            txt(ctx, '接种者的浆细胞', 1220, 640, { size: 30, bold: true, color: C.purple, alpha: a });
+            [[1400, 440, -.6], [1460, 540, 0], [1400, 620, .6]].forEach(([x, y, an], i) => immAntibody(ctx, x + seg(t, 11 + i * .3, 12.4 + i * .3) * 120, y, 30, an, { alpha: a }));
+            txt(ctx, '抗体', 1600, 720, { size: 32, bold: true, color: C.purple, alpha: a });
+          }
+        } else {
+          const al = seg(t, 14.8, 15.6);
+          tag(ctx, '错误二', 160, 140, { color: C.red, size: 32, alpha: al });
+          txt(ctx, 'HLA 一半以上相同，就不排斥了？', 960, 210, { size: 46, bold: true, alpha: al });
+          const a1 = seg(t, 19.8, 20.6);
+          card(ctx, 260, 330, 620, 400, { alpha: al, color: C.green });
+          txt(ctx, '一半以上相同', 570, 400, { size: 36, bold: true, color: C.green, alpha: al });
+          txt(ctx, '→ 可以移植 ✓', 570, 480, { size: 34, bold: true, color: C.green, alpha: a1 });
+          txt(ctx, '→ 排斥反应仍会发生', 570, 560, { size: 34, bold: true, color: C.red, alpha: seg(t, 21, 21.8) });
+          card(ctx, 1040, 330, 620, 400, { alpha: seg(t, 24.8, 25.6), color: C.teal });
+          txt(ctx, '所以一般要', 1350, 440, { size: 36, bold: true, alpha: seg(t, 24.8, 25.6) });
+          txt(ctx, '长期使用免疫抑制剂', 1350, 520, { size: 36, bold: true, color: C.teal, alpha: seg(t, 25, 25.8) });
+          txt(ctx, '（并注意预防感染）', 1350, 600, { size: 30, color: C.sub, alpha: seg(t, 26, 26.8) });
+        }
+        note(ctx, '（示意）');
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 20,
+      caps: [
+        [0.6, 4.8, '疫苗：灭活、减毒等，保留抗原特性'],
+        [5.0, 9.6, '多次接种：产生更多的抗体和记忆细胞'],
+        [9.8, 14.4, '器官移植：看 HLA，一半以上相同可移植'],
+        [14.6, 19.4, '免疫抑制剂提高成活率，但容易感染'],
+      ],
+      ev: [[0.8, 'chime'], [10, 'ding', .5]],
+      draw(ctx, u, t) {
+        swg91Vial(ctx, 260, 330, 240, { label: '疫苗', size: 32, alpha: seg(t, .4, 1.2) });
+        swg91Chart(ctx, 130, 640, 340, 170, { T0: 0, T1: SWG91_T, max: SWG91_MAX, xstep: 50, alpha: seg(t, 5, 5.8), yname: '抗体', xname: '天',
+          curves: [{ run: SWG91_RUN, color: C.purple, w: 5 }] });
+        const items = [
+          ['疫苗：灭活、减毒等，失去或减弱致病性', C.blue, .6],
+          ['保留抗原特性 → 抗体和记忆细胞', C.ink, 1.6],
+          ['多次接种：抗体和记忆细胞更多', C.purple, 5],
+          ['移植成败主要取决于 HLA 是否一致或相近', C.orange, 9.8],
+          ['免疫抑制剂：提高成活率，但易感染', C.teal, 14.6],
+        ];
+        items.forEach(([s, c, t0], i) => txt(ctx, s, 640, 200 + i * 130, { size: 38, bold: true, align: 'left', color: c, alpha: seg(t, t0, t0 + .8) }));
+      },
+    },
+  ],
+
+  /* ================= 沙盒：接种剂数与间隔（示意模型） ================= */
+  sandbox: {
+    title: '接种几剂、间隔多久（示意模型）',
+    hint: '选剂数、拖动间隔和病原体侵入的时间，看抗体与记忆 B 细胞的变化',
+    controls: [
+      { key: 'n', label: '接种剂数', type: 'select', options: [['0', '不接种'], ['1', '1 剂'], ['2', '2 剂'], ['3', '3 剂']], value: '3' },
+      { key: 'g2', label: '第 2 剂：第 1 剂后', min: 7, max: 90, step: 1, value: 30, fmt: v => v + ' 天', hidden: P => +P.n < 2 },
+      { key: 'g3', label: '第 3 剂：第 2 剂后', min: 7, max: 180, step: 1, value: 150, fmt: v => v + ' 天', hidden: P => +P.n < 3 },
+      { key: 'inv', label: '病原体侵入（第几天）', min: 20, max: 330, step: 5, value: 320, fmt: v => v + ' 天' },
+    ],
+    init(P) { return {}; },
+    update(P, S) { return S; },
+    draw(ctx, P, S) {
+      const R = swg91SbRun(P), T = SWG91_SB_T;
+      const marks = R.doses.map((d, i) => ({ t: d, s: `第${i + 1}剂`, color: C.blue, row: i % 2 }));
+      marks.push({ t: R.inv, s: '侵入', color: C.red, row: 2 });
+      swg91Chart(ctx, 150, 190, 1080, 330, { T0: 0, T1: T, max: R.maxA, xstep: 60, yname: '抗体（相对值，纵轴自动缩放）', xname: '天', marks, curves: [{ run: R.run, color: C.purple }] });
+      swg91Chart(ctx, 150, 640, 1080, 220, { T0: 0, T1: T, max: R.maxM, xstep: 60, yname: '记忆 B 细胞（相对值）', ycolor: C.blue, xname: '天', marks: marks.map(m => ({ t: m.t, color: m.color })), curves: [{ run: R.run, key: 'M', color: C.blue, dash: [16, 10] }] });
+      const X = 1370;
+      txt(ctx, '病原体侵入时与侵入后：', X, 200, { size: 30, bold: true, align: 'left' });
+      readout(ctx, '记忆 B 细胞', '×' + fmt(R.memAt, 1), X, 280, { minW: 480, vcolor: C.blue });
+      readout(ctx, '抗体明显上升', R.lag == null ? '—' : `约 ${fmt(R.lag, 1)} 天`, X, 370, { minW: 480 });
+      readout(ctx, '抗体最高', '×' + fmt(R.peak, 1), X, 460, { minW: 480, vcolor: C.purple });
+      txt(ctx, '（×：以 1 剂后第 28 天的记忆细胞', X, 530, { size: 24, color: C.sub, align: 'left' });
+      txt(ctx, '　和初次接触抗原的抗体峰值为 1）', X, 564, { size: 24, color: C.sub, align: 'left' });
+      let msg, col;
+      if (R.doses.length === 0) { msg = ['没接种：对它是初次免疫', '抗体来得慢、量少']; col = C.gray; }
+      else if (R.inv <= R.doses[R.doses.length - 1]) { msg = ['侵入早于最后一剂', '接种还没完成']; col = C.orange; }
+      else if (R.lag != null && R.lag < 2) { msg = ['记忆细胞迅速增殖分化', '抗体来得快、量多']; col = C.green; }
+      else { msg = ['记忆细胞较少', '抗体上升仍较慢']; col = C.orange; }
+      msg.forEach((s, i) => txt(ctx, s, X + 240, 650 + i * 50, { size: 30, bold: true, color: col }));
+      note(ctx, '（示意模型，数字不代表真实疫苗）');
+    },
+  },
+};
+
+/* ---------- 沙盒计算（缓存） ---------- */
+const SWG91_SB_T = 360;
+const SWG91_SB_REF = (() => { const r = immResponseRun([{ t: 0 }], 60); return { A: r.peaks[0].A, M: r.at(28).M }; })();
+const swg91SbCache = {};
+function swg91SbRun(P) {
+  const n = +P.n, g2 = +P.g2, g3 = +P.g3, inv = +P.inv;
+  const key = [n, n > 1 ? g2 : 0, n > 2 ? g3 : 0, inv].join('|');
+  if (swg91SbCache[key]) return swg91SbCache[key];
+  const doses = []; if (n >= 1) doses.push(0); if (n >= 2) doses.push(g2); if (n >= 3) doses.push(g2 + g3);
+  const ex = doses.concat([inv]).sort((a, b) => a - b);
+  const run = immResponseRun(ex.map(t => ({ t })), SWG91_SB_T);
+  const iInv = ex.lastIndexOf(inv);
+  const pk = run.peaks[iInv];
+  const A0 = run.at(inv).A; let lag = null;
+  for (let t = inv + .05; t <= SWG91_SB_T; t += .05) if (run.at(t).A - A0 >= SWG91_SB_REF.A * .1) { lag = t - inv; break; }
+  let maxA = 1, maxM = 1;
+  for (let t = 0; t <= SWG91_SB_T; t += .5) { const a = run.at(t); if (a.A > maxA) maxA = a.A; if (a.M > maxM) maxM = a.M; }
+  const res = { run, doses, inv, lag, peak: pk ? pk.A / SWG91_SB_REF.A : 0, memAt: run.at(Math.max(0, inv - .01)).M / SWG91_SB_REF.M, maxA: maxA * 1.12, maxM: maxM * 1.15 };
+  swg91SbCache[key] = res;
+  return res;
+}
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

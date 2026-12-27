@@ -1,0 +1,678 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DNA 的复制 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG002 DNA 的半保留复制（高中生物学 · 必修 2《遗传与进化》）
+ * 结构：问题引入 → DNA 结构回顾 → 复制过程（真配对） → 复制的条件、时间、场所
+ *       → 证明半保留复制的实验（只讲结果与推理） → 计算：复制 n 次 → 常见错误 → 小结
+ * 数字：母链序列由 dnaRandSeq(1, 8) 生成（种子 1，第一次就用的，没有挑选），子链由 dnaComp 按配对规则算出；
+ *       离心条带、复制 n 次的计数都由 replicateGen / bandCount 逐条链真算（链记号：H=母链或 ¹⁵N 链，L=子链或 ¹⁴N 链）。 */
+
+/* ---------- 预计算 ---------- */
+const SEQ = dnaRandSeq(1, 8);            // 左母链（自上而下，5′→3′）
+const SEQC = dnaComp(SEQ);               // 右母链（与左链互补）
+const OLD = C.sub, NEW = C.purple;       // 母链实线灰、子链虚线紫
+// 实验：亲代（两条链都含 ¹⁵N）→ 在 ¹⁴N 中复制
+const GENS = [[['H', 'H']]];
+for (let g = 1; g <= 3; g++) GENS.push(replicateGen(GENS[g - 1], 'semi'));
+const BANDS = GENS.map(bandCount);
+const CONS1 = replicateGen(GENS[0], 'cons'), CONS1B = bandCount(CONS1);
+const frac = b => ({ heavy: b.heavy / b.n, mid: b.mid / b.n, light: b.light / b.n });
+// 计算表：复制 n 次
+const CALC = [1, 2, 3].map(n => { const b = BANDS[n]; return { n, total: b.n, withOld: b.heavy + b.mid, onlyNew: b.light }; });
+
+/* ---------- 本集小部件 ---------- */
+const N15 = '{}^{15}\\rm{N}', N14 = '{}^{14}\\rm{N}';
+function cellIcon(ctx, x, y, r, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  circle(ctx, x, y, r, { fill: C.orangeL, color: C.orange, w: 5 });
+  circle(ctx, x, y, r * 0.48, { fill: C.purpleL, color: C.purple, w: 4 });
+  if (o.dna !== false) dnaHelix(ctx, x, y - r * 0.36, { len: r * 0.72, amp: r * 0.13, turns: 1.5, phase: o.phase || 0, seq: SEQ });
+  ctx.restore();
+}
+function ep_crossMark(ctx, x, y, s = 40, o = {}) {
+  line(ctx, x - s, y - s, x + s, y + s, { color: C.red, w: 10, alpha: o.alpha });
+  line(ctx, x + s, y - s, x - s, y + s, { color: C.red, w: 10, alpha: o.alpha });
+}
+function ep_checkMark(ctx, x, y, s = 40, o = {}) {
+  poly(ctx, [[x - s, y], [x - s * 0.3, y + s * 0.7], [x + s, y - s * 0.8]], { color: C.green, w: 10, alpha: o.alpha });
+}
+// 图例：实线 = 母链 / ¹⁵N，虚线 = 子链 / ¹⁴N
+function strandLegend(ctx, x, y, a, b, o = {}) {
+  const al = o.alpha == null ? 1 : o.alpha, gap = o.gap || 380, fm = o.fml;
+  line(ctx, x, y, x + 70, y, { color: OLD, w: 10, alpha: al });
+  if (fm) fml(ctx, a, x + 90, y, { size: 30, alpha: al }); else txt(ctx, a, x + 90, y, { size: 28, align: 'left', alpha: al });
+  line(ctx, x + gap, y, x + gap + 70, y, { color: NEW, w: 10, dash: [18, 10], cap: 'butt', alpha: al });
+  if (fm) fml(ctx, b, x + gap + 90, y, { size: 30, alpha: al }); else txt(ctx, b, x + gap + 90, y, { size: 28, align: 'left', alpha: al });
+}
+function enzyme(ctx, x, y, s, kind, o = {}) {
+  const teal = kind === 'hel';
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  ctx.beginPath(); ctx.ellipse(x, y, o.rx || 64, o.ry || 30, 0, 0, Math.PI * 2);
+  ctx.fillStyle = teal ? C.tealL : C.pinkL; ctx.fill(); ctx.strokeStyle = teal ? C.teal : C.pink; ctx.lineWidth = 4; ctx.stroke();
+  ctx.restore();
+  if (s) txt(ctx, s, x, y + 1, { size: o.size || 26, bold: true, color: teal ? C.teal : C.pink, alpha: o.alpha });
+}
+// 一组小 DNA 图标，居中排开
+function iconRow(ctx, list, cx, y, o = {}) {
+  const sp = o.sp || 56, n = list.length, x0 = cx - (n - 1) * sp / 2;
+  list.forEach((st, i) => dnaDuplexIcon(ctx, x0 + i * sp, y, { strands: st, h: o.h || 100, gapW: o.gapW || 26, alpha: o.alpha, hColor: OLD, lColor: NEW }));
+  return i => x0 + i * sp;
+}
+// 培养瓶里的大肠杆菌（小杆状，示意）
+const BACT = (() => { const r = rng(4), a = []; for (let i = 0; i < 14; i++) a.push([r.range(-80, 80), r.range(-95, -20), r.range(-.6, .6)]); return a; })();
+function bacteria(ctx, x, y, n, o = {}) {
+  for (let i = 0; i < n && i < BACT.length; i++) {
+    const [dx, dy, a] = BACT[i];
+    ctx.save(); ctx.translate(x + dx, y + dy); ctx.rotate(a); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+    rect(ctx, -18, -8, 36, 16, { r: 8, fill: C.greenL, color: C.green, w: 3 });
+    ctx.restore();
+  }
+}
+// 第 3 段的原料池
+const POOL = (() => { const r = rng(9), a = []; for (let i = 0; i < 8; i++) a.push({ b: 'ATGC'[i % 4], ph: r() * 6.28, dir: r() < .5 ? 1 : -1 }); return a; })();
+// 第 3 段：解旋与合成的时间表（f 为解旋叉口位置，sk 为子链已合成的碱基数，sk 不超过已完全解开的行数）
+const REP_N = SEQ.length;
+const repOpen = t => 0.35 * seg(t, 5, 14) + 0.65 * segL(t, 26, 42);
+const repSynth = t => {
+  const f = repOpen(t) * (REP_N + 2);
+  let sk = t < 30 ? segL(t, 20.2, 24.2) + segL(t, 25.4, 29.4) : 2 + (REP_N - 2) * segL(t, 30.4, 43.6);
+  return clamp(Math.min(sk, f - 2), 0, REP_N);
+};
+
+const EPISODE = {
+  id: 'SWG002', title: 'DNA 的复制', subtitle: '半保留复制',
+  subject: '生物学', stage: '高中', grade: '高一·必修2', outline: 'SWG-9.4',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）·必修 2 遗传与进化 3.1.2：概述 DNA 分子是由四种脱氧核苷酸构成，通常由两条碱基互补配对的反向平行长链形成双螺旋结构，碱基的排列顺序编码了遗传信息；3.1.3：概述 DNA 分子通过半保留方式进行复制',
+  music: { seed: 22 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 22,
+      caps: [
+        [0.6, 4.4, '一个细胞分裂，变成两个子细胞'],
+        [4.6, 9.0, '每个子细胞都需要一套{完整的遗传信息}'],
+        [9.2, 13.6, '遗传信息储存在 {DNA} 里'],
+        [13.8, 18.2, '分裂前，DNA 怎样「复印」自己？'],
+        [18.4, 21.6, '今天学习：{DNA 的复制}'],
+      ],
+      ev: [[1.4, 'whoosh', .5], [9.4, 'pop'], [18.6, 'chime']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const ph = t * 0.8;
+        cellIcon(ctx, 480, 500, 230, { alpha: seg(t, .3, 1.2), phase: ph });
+        const ka = seg(t, 1.2, 2.2);
+        arrow(ctx, 760, 500, 930, 500, { color: C.ink, w: 6, alpha: ka });
+        if (t > 13.8) label(ctx, '复制？', 845, 440, { size: 32, bold: true, color: C.purple, alpha: seg(t, 13.8, 14.6) });
+        const kd = seg(t, 1.6, 3.4);
+        cellIcon(ctx, 1170, lerp(500, 300, kd), 160, { alpha: kd, phase: ph });
+        cellIcon(ctx, 1170, lerp(500, 700, kd), 160, { alpha: kd, phase: ph });
+        if (t > 4.6 && t < 13.8) {
+          const a = vis(t, 4.6, 13.8);
+          [300, 700].forEach(yy => hlBox(ctx, 1170 - 90, yy - 90, 180, 180, { color: C.blue, w: 4, alpha: a }));
+          txt(ctx, '各一套遗传信息', 1170, 500, { size: 30, bold: true, color: C.blue, alpha: a });
+        }
+        if (t > 9.2) {
+          const a = seg(t, 9.2, 10);
+          leaderLabel(ctx, 'DNA', 480 + 30, 420, 640, 250, { size: 34, bold: true, color: C.purple, alpha: a });
+          txt(ctx, '细胞核', 480, 640, { size: 28, color: C.purple, alpha: a });
+        }
+        if (t > 18.4) title(ctx, 'DNA 的复制', 1640, 500, { size: 64, color: C.blue, alpha: seg(t, 18.4, 19.4) });
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: 'DNA 的结构', dur: 34,
+      caps: [
+        [0.6, 4.6, '先回顾 DNA 的结构：{双螺旋}'],
+        [4.8, 9.0, '把它展平，画成一架「梯子」'],
+        [9.2, 14.0, '两条链{反向平行}，方向正好相反'],
+        [14.2, 19.2, '脱氧核糖和磷酸交替连接，排在外侧'],
+        [19.4, 23.6, '碱基排在内侧，两两配对'],
+        [23.8, 28.4, '{A} 和 {T} 配对，{G} 和 {C} 配对'],
+        [28.6, 33.4, '这叫{碱基互补配对原则}'],
+      ],
+      ev: [[5, 'whoosh', .5], [9.4, 'tick'], [24, 'ding']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        dnaHelix(ctx, 290, 190, { len: 560, amp: 80, turns: 2, phase: t * 0.7, seq: SEQ + SEQ + SEQ, alpha: seg(t, .3, 1.2) });
+        txt(ctx, '双螺旋', 290, 790, { size: 32, bold: true, alpha: seg(t, .6, 1.4) });
+        if (t > 4.8 && t < 14.6) {
+          const a = vis(t, 4.8, 14.6);
+          arrow(ctx, 420, 470, 580, 470, { color: C.ink, w: 5, alpha: a });
+          txt(ctx, '展平', 500, 425, { size: 28, color: C.sub, alpha: a });
+        }
+        const X = 880, Y = 190;
+        const R = dnaRepl(ctx, X, Y, { seq: SEQ, gap: 70, open: 0, ends: t > 9.2, oldColor: OLD, alpha: seg(t, 4.8, 6) });
+        if (t > 9.2 && t < 14.4) {
+          const a = vis(t, 9.2, 14.4);
+          arrow(ctx, X - 175, Y + 40, X - 175, Y + R.height - 40, { color: C.ink, w: 5, alpha: a });
+          arrow(ctx, X + 175, Y + R.height - 40, X + 175, Y + 40, { color: C.ink, w: 5, alpha: a });
+        }
+        if (t > 14.2) {
+          const a = seg(t, 14.2, 15);
+          leaderLabel(ctx, '基本骨架', X - 120, Y + 105, X - 260, Y + 105, { size: 30, bold: true, alpha: a });
+        }
+        if (t > 19.4) {
+          const a = seg(t, 19.4, 20.2), yy = R.pairY(5);
+          hlBox(ctx, X - 132, yy - 32, 264, 64, { color: C.orange, w: 4, alpha: a });
+          txt(ctx, '碱基对', X - 160, yy, { size: 30, bold: true, color: C.orange, align: 'right', alpha: a });
+        }
+        // 右侧要点
+        const PX = 1170;
+        card(ctx, PX, 150, 700, 690, { title: 'DNA 的结构', alpha: seg(t, 4.8, 5.6) });
+        const pts = [
+          [9.2, '两条链反向平行，盘旋成双螺旋'],
+          [14.2, '外侧：脱氧核糖和磷酸交替连接'],
+          [14.2, '　　　构成基本骨架'],
+          [19.4, '内侧：碱基通过氢键连接成碱基对'],
+        ];
+        pts.forEach(([t0, s], i) => { if (t > t0) txt(ctx, s, PX + 30, 250 + i * 54, { size: 30, align: 'left', alpha: seg(t, t0 + (i === 2 ? .3 : 0), t0 + .8) }); });
+        if (t > 23.8) {
+          const pr = [['A', 'T', '腺嘌呤', '胸腺嘧啶'], ['G', 'C', '鸟嘌呤', '胞嘧啶']];
+          pr.forEach(([b1, b2, n1, n2], i) => {
+            const a = seg(t, 23.8 + i * 1.2, 24.8 + i * 1.2), yy = 520 + i * 110;
+            dnaBasePiece(ctx, PX + 40, yy, b1, 1, { half: 90, alpha: a });
+            dnaBasePiece(ctx, PX + 220, yy, b2, -1, { half: 90, alpha: a });
+            line(ctx, PX + 40, yy - 30, PX + 40, yy + 30, { color: OLD, w: 8, alpha: a });
+            line(ctx, PX + 220, yy - 30, PX + 220, yy + 30, { color: OLD, w: 8, alpha: a });
+            txt(ctx, `${b1}（${n1}）— ${b2}（${n2}）`, PX + 260, yy, { size: 28, align: 'left', alpha: a });
+          });
+          txt(ctx, '形状、颜色、字母都对得上', PX + 30, 720, { size: 26, color: C.sub, align: 'left', alpha: seg(t, 26, 27) });
+        }
+        if (t > 28.6) { const a = seg(t, 28.6, 29.4); tag(ctx, '碱基互补配对原则', PX + 350, 790, { color: C.blue, size: 32, alpha: a }); }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '复制的过程', dur: 60,
+      caps: [
+        [0.6, 4.8, '复制开始：先要把双链{解开}'],
+        [5.0, 9.8, '{解旋酶}解开两条链，这需要{能量}'],
+        [10.0, 14.6, '解开的{每一条母链}都作{模板}'],
+        [14.8, 19.8, '原料是游离的{四种脱氧核苷酸}'],
+        [20.0, 25.0, '按{碱基互补配对原则}，一个个配上去'],
+        [25.2, 30.2, '母链上是 A 就配 T，是 G 就配 C'],
+        [30.4, 35.4, '{DNA 聚合酶}把它们连成{子链}'],
+        [35.6, 40.2, '{边解旋边复制}，两条子链一起延长'],
+        [40.4, 45.4, '最后，一个 DNA 变成了两个'],
+        [45.6, 50.8, '每个都含{一条母链}和{一条子链}'],
+        [51.0, 55.4, '这种方式叫{半保留复制}'],
+        [55.6, 59.4, '实线是母链，虚线是新合成的子链'],
+      ],
+      ev: [[5.2, 'whoosh', .5], [20.4, 'click'], [25.6, 'click'], [44, 'ding'], [51.2, 'success']],
+      draw(ctx, u, t) {
+        note(ctx, '（示意：两条子链的实际延伸方向见旁白稿）');
+        const X = 700, Y = 150;
+        const open = repOpen(t), sk = repSynth(t);
+        const R = dnaRepl(ctx, X, Y, { seq: SEQ, gap: 70, open, synth: sk, ends: true, oldColor: OLD, newColor: NEW });
+        // 解旋酶
+        if (t > 5 && open < 0.999) enzyme(ctx, X, R.forkY, '解旋酶', 'hel', { alpha: Math.min(seg(t, 5, 5.8), 1 - segL(t, 42, 43)) });
+        // DNA 聚合酶
+        if (t > 20 && t < 44.6) {
+          const a = Math.min(seg(t, 20, 20.8), 1 - segL(t, 43.8, 44.6));
+          const yy = R.synthY;
+          enzyme(ctx, R.xs.Lnew + 26, yy, '', 'pol', { rx: 20, ry: 20, alpha: a });
+          enzyme(ctx, R.xs.Rnew - 26, yy, '', 'pol', { rx: 20, ry: 20, alpha: a });
+          txt(ctx, 'DNA', X, Math.max(96, yy - 62), { size: 26, bold: true, color: C.pink, alpha: a });
+          txt(ctx, '聚合酶', X, Math.max(126, yy - 32), { size: 26, bold: true, color: C.pink, alpha: a });
+        }
+        // 配对示范：第 1、2 个碱基
+        if (t > 20 && t < 30.4) {
+          const a = vis(t, 20, 30.4), i = t < 25.2 ? 0 : 1, yy = R.pairY(i);
+          hlBox(ctx, R.xs.Lold - 14, yy - 34, R.xs.Lnew - R.xs.Lold + 28, 68, { color: C.orange, w: 4, alpha: a });
+          hlBox(ctx, R.xs.Rnew - 14, yy - 34, R.xs.Rold - R.xs.Rnew + 28, 68, { color: C.orange, w: 4, alpha: a });
+        }
+        // 原料池
+        if (t > 14.8 && t < 45) {
+          const a = Math.min(seg(t, 14.8, 15.6), 1 - segL(t, 44, 45));
+          rect(ctx, 260, 770, 880, 120, { r: 14, fill: '#FFFFFF', color: C.gray, w: 3, dash: [10, 8], alpha: a });
+          txt(ctx, '游离的脱氧核苷酸（原料）', 280, 796, { size: 26, color: C.sub, align: 'left', alpha: a });
+          POOL.forEach((p, i) => {
+            const x = 360 + i * 96 + 16 * Math.sin(t * 0.9 + p.ph);
+            dnaBasePiece(ctx, x, 852, p.b, p.dir, { half: 64, th: 38, alpha: a, dashed: true });
+          });
+        }
+        // 两个子代 DNA
+        if (t > 45.6) {
+          const a = seg(t, 45.6, 46.4), yy = Y + R.height + 80;
+          [[R.xs.Lold, R.xs.Lnew], [R.xs.Rnew, R.xs.Rold]].forEach(([x1, x2], k) => {
+            line(ctx, x1, yy - 26, x2, yy - 26, { color: C.ink, w: 3, alpha: a });
+            txt(ctx, `子代 DNA ${k + 1}`, (x1 + x2) / 2, yy + 8, { size: 28, bold: true, alpha: a });
+            txt(ctx, '一条母链＋一条子链', (x1 + x2) / 2, yy + 48, { size: 26, color: C.sub, alpha: a });
+          });
+        }
+        // 右侧步骤
+        const PX = 1160;
+        const steps = [
+          [0.6, '① 解旋', C.teal, ['解旋酶解开双链，需要能量']],
+          [10, '② 以母链为模板', C.ink, ['解开的每一条母链都作模板']],
+          [14.8, '③ 合成子链', C.pink, ['原料：四种游离的脱氧核苷酸', '遵循碱基互补配对原则', '由 DNA 聚合酶等连接']],
+          [40.4, '④ 形成两个 DNA', C.purple, ['每条子链与对应的母链', '盘绕成双螺旋结构']],
+        ];
+        let yy = 150;
+        steps.forEach(([t0, h, col, ls]) => {
+          const a = seg(t, t0, t0 + .8);
+          if (a > 0) {
+            txt(ctx, h, PX, yy, { size: 36, bold: true, color: col, align: 'left', alpha: a });
+            ls.forEach((s, j) => { const tj = t0 === 14.8 ? [14.8, 20, 30.4][j] : t0; txt(ctx, s, PX + 48, yy + 48 + j * 42, { size: 28, align: 'left', alpha: seg(t, tj, tj + .8) }); });
+          }
+          yy += 64 + ls.length * 42 + 16;
+        });
+        if (t > 25.2 && t < 30.4) {
+          const a = vis(t, 25.2, 30.4);
+          const b0 = SEQ[0], b1 = SEQ[1];
+          txt(ctx, `左母链 ${b0} → 子链配 ${DNA_COMP[b0]}；${b1} → ${DNA_COMP[b1]}`, PX + 48, 690, { size: 28, color: C.orange, bold: true, align: 'left', alpha: a });
+        }
+        strandLegend(ctx, PX, 800, '母链', '子链', { alpha: seg(t, 20, 21), gap: 260 });
+        if (t > 51) tag(ctx, '半保留复制', 1700, 690, { color: C.purple, size: 36, alpha: seg(t, 51, 51.8) });
+        if (t > 55.6) {
+          const p = pulse(t, 55.6, 59.4, 1);
+          hlBox(ctx, PX - 16, 770, 560, 60, { color: C.orange, w: 3 + 3 * p });
+        }
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '复制的条件', dur: 34,
+      caps: [
+        [0.6, 4.8, 'DNA 复制需要四个基本条件'],
+        [5.0, 9.4, '{模板}：解开的两条母链'],
+        [9.6, 14.4, '{原料}：游离的四种脱氧核苷酸'],
+        [14.6, 18.8, '{能量}：由细胞提供'],
+        [19.0, 23.6, '{酶}：解旋酶、DNA 聚合酶等'],
+        [23.8, 28.6, '时间：细胞分裂前的{间期}'],
+        [28.8, 33.4, '场所：真核细胞主要在{细胞核}'],
+      ],
+      ev: [[5.2, 'pop'], [9.8, 'pop'], [14.8, 'pop'], [19.2, 'pop'], [24, 'tick'], [29, 'tick']],
+      draw(ctx, u, t) {
+        const cards = [
+          [100, 130, '模板', 5.0], [660, 130, '原料', 9.6], [100, 480, '能量', 14.6], [660, 480, '酶', 19.0],
+        ];
+        cards.forEach(([x, y, s, t0], i) => {
+          const a = seg(t, t0, t0 + .8); if (a <= 0) return;
+          card(ctx, x, y, 520, 310, { title: s, titleFill: [C.grayL, C.purpleL, C.goldL, C.tealL][i], alpha: a });
+          ctx.save(); ctx.globalAlpha *= a;
+          if (i === 0) {
+            const xs = [150, 300];
+            xs.forEach((xx, k) => {
+              line(ctx, xx, 210, xx, 400, { color: OLD, w: 8 });
+              ['G', 'A', 'C'].forEach((b, j) => { const bb = k ? DNA_COMP[b] : b; dnaBasePiece(ctx, xx, 240 + j * 64, bb, k ? -1 : 1, { half: 64, th: 38 }); });
+            });
+            lines(ctx, ['解开的', '两条母链'], 470, 270, { size: 32, bold: true });
+          } else if (i === 1) {
+            ['A', 'T', 'G', 'C'].forEach((b, j) => dnaBasePiece(ctx, 710 + (j % 2) * 150, 250 + Math.floor(j / 2) * 90, b, 1, { half: 90, th: 40, dashed: true }));
+            lines(ctx, ['游离的四种', '脱氧核苷酸'], 1040, 270, { size: 32, bold: true });
+          } else if (i === 2) {
+            circle(ctx, 240, 650, 70, { fill: C.goldL, color: C.gold, w: 5 });
+            txt(ctx, 'ATP', 240, 652, { size: 36, bold: true, color: C.gold });
+            lines(ctx, ['由细胞提供', '（如 ATP）'], 470, 620, { size: 32, bold: true });
+          } else {
+            enzyme(ctx, 790, 610, '解旋酶', 'hel', { rx: 80, ry: 34, size: 28 });
+            enzyme(ctx, 790, 700, 'DNA 聚合酶', 'pol', { rx: 100, ry: 34, size: 26 });
+            lines(ctx, ['解开双链', '连接子链'], 1040, 620, { size: 32, bold: true });
+          }
+          ctx.restore();
+        });
+        // 时间、场所
+        const RX = 1240;
+        if (t > 23.8) {
+          const a = seg(t, 23.8, 24.6);
+          card(ctx, RX, 130, 600, 310, { title: '时间', titleFill: C.blueL, alpha: a });
+          ctx.save(); ctx.globalAlpha *= a;
+          mitosisCellP(ctx, RX + 130, 300, 95, 0.5);
+          lines(ctx, ['细胞分裂前的', '间期'], RX + 420, 270, { size: 32, bold: true });
+          ctx.restore();
+          txt(ctx, '（随染色体的复制而完成）', RX + 300, 410, { size: 24, color: C.sub, alpha: a });
+        }
+        if (t > 28.8) {
+          const a = seg(t, 28.8, 29.6);
+          card(ctx, RX, 480, 600, 310, { title: '场所', titleFill: C.purpleL, alpha: a });
+          ctx.save(); ctx.globalAlpha *= a;
+          cellIcon(ctx, RX + 130, 650, 100, { phase: t * 0.8 });
+          hlBox(ctx, RX + 130 - 58, 650 - 58, 116, 116, { color: C.orange, w: 4 });
+          lines(ctx, ['主要在', '细胞核'], RX + 420, 620, { size: 32, bold: true });
+          ctx.restore();
+          txt(ctx, '（线粒体、叶绿体中也有）', RX + 300, 760, { size: 24, color: C.sub, alpha: a });
+        }
+        if (t < 5) title(ctx, '复制需要什么？', 960, 470, { size: 60, alpha: vis(t, .4, 5) });
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '实验证据', dur: 54,
+      caps: [
+        [0.6, 5.2, '怎么知道复制是{半保留}的？看实验'],
+        [5.4, 11.0, '1958 年，{梅塞尔森}和{斯塔尔}用大肠杆菌实验'],
+        [11.2, 15.6, '先在含 {¹⁵N} 的培养液中培养很多代'],
+        [15.8, 20.0, 'DNA 两条链都含 ¹⁵N，密度{较大}'],
+        [20.2, 24.8, '再转到含 {¹⁴N} 的培养液中繁殖'],
+        [25.0, 29.6, '每一代取样，提取 DNA，{离心}'],
+        [29.8, 33.8, '亲代 DNA：只有{重带}'],
+        [34.0, 38.2, '第一代：全部是{中带}'],
+        [38.4, 43.0, '第二代：{中带}和{轻带}各占一半'],
+        [43.2, 48.0, '若是全保留，第一代应有重带和轻带'],
+        [48.2, 53.4, '结果否定了全保留，支持{半保留复制}'],
+      ],
+      ev: [[11.4, 'pop'], [20.4, 'whoosh', .5], [25.2, 'swish'], [30, 'tick'], [34.2, 'tick'], [38.6, 'tick'], [48.4, 'success']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        if (t < 30) {
+          const A = Math.min(seg(t, 5.4, 6.2), 1 - segL(t, 29.2, 29.9));
+          ctx.save(); ctx.globalAlpha *= A;
+          txt(ctx, '材料：大肠杆菌', 960, 130, { size: 32, bold: true, color: C.sub });
+          const k1 = seg(t, 11.2, 12);
+          if (k1 > 0) {
+            flask(ctx, 360, 640, { w: 240, h: 280, level: .55, liquid: C.blueL, alpha: k1 });
+            bacteria(ctx, 360, 640, 4 + Math.floor(6 * segL(t, 12, 15)), { alpha: k1 });
+            fml(ctx, `\\text{含}${N15}\\text{的培养液}`, 360, 700, { size: 36, align: 'center', alpha: k1 });
+            txt(ctx, '培养很多代', 360, 760, { size: 28, color: C.sub, alpha: k1 });
+          }
+          if (t > 15.8) {
+            const a = seg(t, 15.8, 16.6);
+            dnaDuplexIcon(ctx, 360, 200, { strands: ['H', 'H'], h: 110, gapW: 30, alpha: a, hColor: OLD });
+            fml(ctx, `\\text{两条链都含}${N15}`, 360, 350, { size: 32, align: 'center', alpha: a });
+          }
+          if (t > 20.2) {
+            const a = seg(t, 20.2, 21);
+            arrow(ctx, 520, 560, 760, 560, { color: C.ink, w: 5, alpha: a });
+            txt(ctx, '转移', 640, 520, { size: 28, color: C.sub, alpha: a });
+            flask(ctx, 920, 640, { w: 240, h: 280, level: .55, liquid: C.greenL, alpha: a });
+            bacteria(ctx, 920, 640, 6 + Math.floor(8 * segL(t, 21, 25)), { alpha: a });
+            fml(ctx, `\\text{含}${N14}\\text{的培养液}`, 920, 700, { size: 36, align: 'center', alpha: a });
+            txt(ctx, '继续繁殖', 920, 760, { size: 28, color: C.sub, alpha: a });
+          }
+          if (t > 25) {
+            const a = seg(t, 25, 25.8);
+            arrow(ctx, 1080, 560, 1320, 560, { color: C.ink, w: 5, alpha: a });
+            txt(ctx, '取样、提取 DNA', 1200, 520, { size: 28, color: C.sub, alpha: a });
+            densityTube(ctx, 1500, 260, { h: 420, alpha: a, label: '离心' });
+            txt(ctx, '（密度梯度离心）', 1500, 760, { size: 26, color: C.sub, alpha: a });
+          }
+          ctx.restore();
+          return;
+        }
+        // 结果
+        const B = seg(t, 29.8, 30.6);
+        const cols = [[330, 0, '亲代', 29.8], [730, 1, '第一代', 34.0], [1130, 2, '第二代', 38.4]];
+        cols.forEach(([x, g, s, t0], i) => {
+          const a = seg(t, t0, t0 + .8); if (a <= 0) return;
+          iconRow(ctx, GENS[g], x, 130, { sp: 52, h: 100, alpha: a });
+          densityTube(ctx, x, 290, { h: 400, bands: frac(BANDS[g]), marks: true, markText: i === 0, alpha: a });
+          txt(ctx, s, x, 730, { size: 32, bold: true, alpha: a });
+          const b = BANDS[g], parts = [];
+          if (b.heavy) parts.push('重带'); if (b.mid) parts.push('中带'); if (b.light) parts.push('轻带');
+          txt(ctx, parts.join(' + ') + (b.mid && b.light ? `（各 ${b.mid} 个）` : ''), x, 785, { size: 28, color: C.blue, bold: true, alpha: a });
+        });
+        if (t > 43.2) {
+          const a = seg(t, 43.2, 44);
+          line(ctx, 1390, 140, 1390, 820, { color: C.gray, w: 3, dash: [10, 8], alpha: a });
+          iconRow(ctx, CONS1, 1640, 130, { sp: 52, h: 100, alpha: a });
+          densityTube(ctx, 1640, 290, { h: 400, bands: frac(CONS1B), marks: true, markText: false, alpha: a });
+          txt(ctx, '若全保留：第一代', 1640, 730, { size: 30, bold: true, color: C.red, alpha: a });
+          txt(ctx, '重带 + 轻带', 1640, 785, { size: 28, color: C.red, bold: true, alpha: a });
+          if (t > 48.2) ep_crossMark(ctx, 1640, 490, 44, { alpha: seg(t, 48.2, 48.8) });
+          if (t > 48.2) hlBox(ctx, 690 - 20, 110, 120, 620, { color: C.green, w: 5, alpha: seg(t, 48.4, 49.2) });
+        }
+        strandLegend(ctx, 360, 860, `${N15}\\text{链}`, `${N14}\\text{链}`, { fml: true, gap: 300, alpha: B });
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '算一算', dur: 32,
+      caps: [
+        [0.6, 4.6, '一个 DNA 连续复制 {n} 次，得到几个？'],
+        [4.8, 9.0, '复制 1 次，得到 {2} 个'],
+        [9.2, 13.2, '复制 2 次，{4} 个；3 次，{8} 个'],
+        [13.4, 17.6, '复制 n 次，得到 {2ⁿ} 个 DNA'],
+        [17.8, 22.6, '两条母链一直都在，各在一个 DNA 里'],
+        [22.8, 27.4, '所以含母链的 DNA 始终只有 {2} 个'],
+        [27.6, 31.4, '其余 2ⁿ − 2 个只含子链'],
+      ],
+      ev: [[5, 'pop'], [9.4, 'pop'], [11.4, 'pop'], [13.6, 'ding'], [23, 'ding']],
+      draw(ctx, u, t) {
+        const rowY = [140, 320, 500, 680], cx = 600, W0 = 896;
+        const showG = [0.4, 4.8, 9.2, 11.2];
+        const xsOf = g => { const n = GENS[g].length, sp = W0 / Math.max(n, 1); return GENS[g].map((_, i) => cx - W0 / 2 + sp * (i + 0.5)); };
+        const names = ['亲代', '复制 1 次', '复制 2 次', '复制 3 次'];
+        for (let g = 0; g <= 3; g++) {
+          const a = seg(t, showG[g], showG[g] + .8); if (a <= 0) continue;
+          const xs = xsOf(g);
+          if (g > 0) {
+            const px = xsOf(g - 1);
+            xs.forEach((x, i) => line(ctx, px[i >> 1], rowY[g - 1] + 118, x, rowY[g] - 8, { color: C.grid, w: 3, alpha: a }));
+          }
+          GENS[g].forEach((st, i) => dnaDuplexIcon(ctx, xs[i], rowY[g], { strands: st, h: 110, gapW: 28, alpha: a, hColor: OLD, lColor: NEW }));
+          txt(ctx, names[g], 60, rowY[g] + 55, { size: 28, bold: true, align: 'left', alpha: a });
+          txt(ctx, `${GENS[g].length} 个`, 1080, rowY[g] + 55, { size: 30, bold: true, color: C.blue, align: 'right', alpha: a });
+        }
+        if (t > 17.8) {
+          const a = seg(t, 17.8, 18.6);
+          for (let g = 1; g <= 3; g++) {
+            const xs = xsOf(g);
+            GENS[g].forEach((st, i) => { if (st.includes('H')) hlBox(ctx, xs[i] - 34, rowY[g] - 12, 68, 134, { color: C.orange, w: 4, alpha: a }); });
+          }
+        }
+        // 右侧表格与结论
+        const X = 1140;
+        if (t > 4.8) {
+          const rows = [['复制次数', 'DNA 总数', '含母链', '只含子链']];
+          CALC.forEach(c => rows.push([String(c.n), String(c.total), t > 22.8 ? String(c.withOld) : '', t > 27.6 ? String(c.onlyNew) : '']));
+          const kk = (seg(t, 4.8, 5.4) + seg(t, 5, 5.6) + seg(t, 9.2, 9.8) + seg(t, 11.2, 11.8)) / 4;
+          table(ctx, X, 150, rows, { colW: [170, 170, 170, 170], rowH: 66, size: 30, head: true, k: kk, hlCol: t > 22.8 ? 2 : null });
+        }
+        if (t > 13.4) fml(ctx, '\\text{DNA 总数}=2^{n}', X + 340, 520, { size: 52, align: 'center', show: lerp(0, 3, seg(t, 13.4, 14.8)) });
+        if (t > 22.8) fml(ctx, '\\text{含母链的 DNA}=2', X + 340, 620, { size: 52, align: 'center', color: C.orange, show: lerp(0, 3, seg(t, 22.8, 24.2)) });
+        if (t > 27.6) fml(ctx, '\\text{只含子链的 DNA}=2^{n}-2', X + 340, 720, { size: 52, align: 'center', show: lerp(0, 5, seg(t, 27.6, 29.2)) });
+        strandLegend(ctx, 200, 860, '母链', '子链', { gap: 280, alpha: seg(t, .4, 1.2) });
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 38,
+      caps: [
+        [0.6, 4.8, '错误一：一个子代 DNA 全新，一个全旧'],
+        [5.0, 9.6, '那是{全保留}，实验已经否定了它'],
+        [9.8, 14.6, '正确：每个子代 DNA 都有{一条母链}'],
+        [14.8, 19.4, '错误二：复制只在一条链上进行'],
+        [19.6, 24.4, '正确：两条母链{都}作模板，同时复制'],
+        [24.6, 29.0, '错误三：DNA 复制时 A 和 U 配对'],
+        [29.2, 33.8, 'U 是 RNA 的碱基；DNA 中 {A 配 T}'],
+        [34.0, 37.6, 'DNA 只有 A、T、G、C 四种碱基'],
+      ],
+      ev: [[0.8, 'pop'], [10, 'ding'], [15, 'pop'], [19.8, 'ding'], [24.8, 'pop'], [29.4, 'ding']],
+      draw(ctx, u, t) {
+        const LX = 560, RX = 1360;
+        const panel = (a, t0, t1) => Math.min(seg(t, t0, t0 + .8), 1 - segL(t, t1 - .4, t1));
+        if (t < 14.8) {
+          const a = panel(t, 0.4, 14.8);
+          tag(ctx, '错误一', 160, 140, { color: C.red, size: 32, alpha: a });
+          iconRow(ctx, [['H', 'H'], ['L', 'L']], LX, 260, { sp: 180, h: 260, gapW: 60, alpha: a });
+          txt(ctx, '全旧', LX - 90, 570, { size: 30, bold: true, alpha: a }); txt(ctx, '全新', LX + 90, 570, { size: 30, bold: true, alpha: a });
+          const a2 = seg(t, 5, 5.8);
+          if (a2 > 0) { ep_crossMark(ctx, LX, 680, 44, { alpha: a2 * a }); txt(ctx, '全保留（已被实验否定）', LX, 790, { size: 30, color: C.red, bold: true, alpha: a2 * a }); }
+          const a3 = seg(t, 9.8, 10.6) * a;
+          if (a3 > 0) {
+            iconRow(ctx, [['H', 'L'], ['H', 'L']], RX, 260, { sp: 180, h: 260, gapW: 60, alpha: a3 });
+            txt(ctx, '各含一条母链', RX, 570, { size: 30, bold: true, alpha: a3 });
+            ep_checkMark(ctx, RX, 680, 44, { alpha: a3 });
+            txt(ctx, '半保留', RX, 790, { size: 30, color: C.green, bold: true, alpha: a3 });
+          }
+          strandLegend(ctx, 760, 870, '母链', '子链', { gap: 260, alpha: a });
+        } else if (t < 24.6) {
+          const a = panel(t, 14.8, 24.6);
+          tag(ctx, '错误二', 160, 140, { color: C.red, size: 32, alpha: a });
+          iconRow(ctx, [['H', 'L']], LX - 90, 260, { h: 260, gapW: 60, alpha: a });
+          line(ctx, LX + 90 - 30, 260, LX + 90 - 30, 520, { color: OLD, w: 10, alpha: a });
+          txt(ctx, '？', LX + 120, 390, { size: 60, bold: true, color: C.red, alpha: a });
+          txt(ctx, '另一条母链没用上', LX, 570, { size: 30, bold: true, alpha: a });
+          ep_crossMark(ctx, LX, 680, 44, { alpha: a });
+          const a3 = seg(t, 19.6, 20.4) * a;
+          if (a3 > 0) {
+            iconRow(ctx, [['H', 'L'], ['H', 'L']], RX, 260, { sp: 180, h: 260, gapW: 60, alpha: a3 });
+            txt(ctx, '两条母链都作模板', RX, 570, { size: 30, bold: true, alpha: a3 });
+            ep_checkMark(ctx, RX, 680, 44, { alpha: a3 });
+          }
+          strandLegend(ctx, 760, 870, '母链', '子链', { gap: 260, alpha: a });
+        } else {
+          const a = seg(t, 24.6, 25.4);
+          tag(ctx, '错误三', 160, 140, { color: C.red, size: 32, alpha: a });
+          // ✗ A—U
+          const yy = 360;
+          ctx.save(); ctx.globalAlpha *= a;
+          line(ctx, LX - 200, yy - 34, LX - 200, yy + 34, { color: OLD, w: 8 });
+          dnaBasePiece(ctx, LX - 200, yy, 'A', 1, { half: 120 });
+          rect(ctx, LX + 10, yy - 30, 120, 60, { r: 10, fill: C.grayL, color: C.gray, w: 3, dash: [8, 6] });
+          txt(ctx, 'U', LX + 70, yy + 1, { size: 34, bold: true, color: C.ink });
+          ctx.restore();
+          txt(ctx, 'A — U', LX, 480, { size: 40, bold: true, font: 'math', alpha: a });
+          ep_crossMark(ctx, LX, 600, 44, { alpha: a });
+          if (t > 29.2) txt(ctx, 'U（尿嘧啶）是 RNA 特有的碱基', LX, 730, { size: 30, color: C.red, bold: true, alpha: seg(t, 29.2, 30) });
+          const a3 = seg(t, 29.2, 30);
+          if (a3 > 0) {
+            ctx.save(); ctx.globalAlpha *= a3;
+            [['A', 300], ['G', 420]].forEach(([b, y1]) => {
+              line(ctx, RX - 120, y1 - 34, RX - 120, y1 + 34, { color: OLD, w: 8 });
+              line(ctx, RX + 120, y1 - 34, RX + 120, y1 + 34, { color: OLD, w: 8 });
+              dnaBasePiece(ctx, RX - 120, y1, b, 1, { half: 120 });
+              dnaBasePiece(ctx, RX + 120, y1, DNA_COMP[b], -1, { half: 120 });
+            });
+            ctx.restore();
+            txt(ctx, 'A — T　　G — C', RX, 520, { size: 40, bold: true, font: 'math', alpha: a3 });
+            ep_checkMark(ctx, RX, 620, 44, { alpha: a3 });
+          }
+          if (t > 34) txt(ctx, 'DNA 的碱基：A、T、G、C', RX, 730, { size: 30, color: C.green, bold: true, alpha: seg(t, 34, 34.8) });
+        }
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 20,
+      caps: [
+        [0.6, 4.8, '过程：{解旋}，再以母链为模板{合成子链}'],
+        [5.0, 9.4, '条件：模板、原料、能量、酶'],
+        [9.6, 14.0, '特点：{边解旋边复制}、{半保留复制}'],
+        [14.2, 19.4, '意义：保持了遗传信息的{连续性}'],
+      ],
+      ev: [[0.8, 'chime']],
+      draw(ctx, u, t) {
+        title(ctx, 'DNA 的复制', 960, 150, { size: 64, color: C.blue, alpha: seg(t, .3, 1) });
+        const items = [
+          ['过程：解旋 → 合成子链 → 盘绕成双螺旋', C.teal, .6],
+          ['条件：模板、原料、能量、酶', C.pink, 5.0],
+          ['特点：边解旋边复制；半保留复制', C.purple, 9.6],
+          ['意义：将遗传信息从亲代传给子代，保持了遗传信息的连续性', C.blue, 14.2],
+        ];
+        items.forEach(([s, col, t0], i) => {
+          const a = seg(t, t0, t0 + .8); if (a <= 0) return;
+          const y = 300 + i * 120;
+          circle(ctx, 200, y, 28, { fill: col, color: null, alpha: a });
+          txt(ctx, String(i + 1), 200, y + 1, { size: 30, bold: true, color: '#FFFFFF', alpha: a });
+          txt(ctx, s, 250, y, { size: 38, align: 'left', bold: true, alpha: a });
+        });
+        if (t > 9.6) {
+          const a = seg(t, 9.6, 10.4);
+          iconRow(ctx, [['H', 'L'], ['H', 'L']], 1660, 260, { sp: 90, h: 160, gapW: 36, alpha: a });
+        }
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: 'DNA 复制沙盒', hint: '拖「解旋与复制进度」看子链逐个配对；点母链上的碱基可以改它；「复制一代」统计含母链（¹⁵N）的 DNA 与离心条带',
+    controls: [
+      { key: 'seed', label: '序列种子', min: 1, max: 99, step: 1, value: 1, reset: true, fmt: v => String(v) },
+      { key: 'len', label: '碱基对数', min: 6, max: 10, step: 1, value: 8, reset: true, fmt: v => String(v) },
+      { key: 'prog', label: '解旋与复制进度', min: 0, max: 1, step: 0.01, value: 0.5, fmt: v => Math.round(v * 100) + '%' },
+      { key: 'auto', label: '自动推进', type: 'toggle', value: false },
+      { key: 'mode', label: '复制方式', type: 'select', value: 'semi', reset: true, options: [['semi', '半保留（实际）'], ['cons', '全保留（假设，对比用）']] },
+    ],
+    buttons: [
+      { label: '换一条序列', action(P, S) { P.seed = P.seed % 99 + 1; return EPISODE.sandbox.init(P); } },
+      { label: '复制一代', action(P, S) { if (S.gen < 5) { S.list = replicateGen(S.list, P.mode); S.gen++; } return S; } },
+      { label: '回到亲代', action(P, S) { S.list = [['H', 'H']]; S.gen = 0; return S; } },
+    ],
+    init(P) { return { seq: dnaRandSeq(P.seed, P.len), list: [['H', 'H']], gen: 0 }; },
+    update(P, S, dt) { if (P.auto) { P.prog = Math.round(Math.min(1, P.prog + dt * 0.08) * 100) / 100; if (P.prog >= 1) P.auto = false; } },
+    onPointer(type, x, y, P, S) {
+      if (type !== 'down') return;
+      const n = S.seq.length, gap = Math.min(70, 600 / n), top = 190;
+      const i = Math.floor((y - top) / gap);
+      if (i < 0 || i >= n || x < 180 || x > 860) return;
+      const order = 'ATGC', s = S.seq.split('');
+      s[i] = order[(order.indexOf(s[i]) + 1) % 4];
+      S.seq = s.join('');
+      return S;
+    },
+    draw(ctx, P, S) {
+      const n = S.seq.length, gap = Math.min(70, 600 / n), top = 190, X = 520;
+      const f = clamp(P.prog / 0.85) * (n + 2);
+      const sk = clamp(Math.min(clamp((P.prog - 0.15) / 0.85) * n, f - 2), 0, n);
+      txt(ctx, '母链（点碱基可以改）', X, 112, { size: 28, color: C.sub });
+      const R = dnaRepl(ctx, X, top, { seq: S.seq, gap, open: clamp(P.prog / 0.85), synth: sk, ends: true, oldColor: OLD, newColor: NEW });
+      if (P.prog > 0.02 && P.prog < 0.85) enzyme(ctx, X, R.forkY, '解旋酶', 'hel', {});
+      // 序列读出（子链按配对规则算出）
+      const done = Math.floor(R.done + 1e-6);
+      const comp = dnaComp(S.seq);
+      const part = (s) => s.split('').map((b, i) => i < done ? b : '·').join('');
+      txt(ctx, `左母链 5′-${S.seq}-3′　子链 3′-${part(comp)}-5′`, 90, 875, { size: 28, align: 'left', font: 'math' });
+      txt(ctx, `右母链 3′-${comp}-5′　子链 5′-${part(S.seq)}-3′`, 90, 920, { size: 28, align: 'left', font: 'math' });
+      // 右：一代代复制
+      const PX = 1000, list = S.list, N = list.length;
+      fml(ctx, `\\text{亲代两条链都含}${N15}\\text{，在含}${N14}\\text{的原料中复制}`, PX, 112, { size: 28, color: C.sub });
+      txt(ctx, S.gen === 0 ? '亲代' : `第 ${S.gen} 代（${P.mode === 'semi' ? '半保留' : '全保留：假设'}）`, PX, 170, { size: 34, bold: true, align: 'left', color: P.mode === 'semi' ? C.ink : C.red });
+      const cols = Math.min(N, 8), rows = Math.ceil(N / 8), ih = rows <= 2 ? 120 : 80, rh = ih + 24;
+      list.forEach((st, i) => {
+        const c = i % 8, r = Math.floor(i / 8);
+        dnaDuplexIcon(ctx, PX + 40 + c * 70, 220 + r * rh, { strands: st, h: ih, gapW: 26, w: 6, rungs: rows <= 2 ? 5 : 3, hColor: OLD, lColor: NEW });
+      });
+      const b = bandCount(list);
+      densityTube(ctx, 1700, 180, { h: 400, bands: { heavy: b.heavy / b.n, mid: b.mid / b.n, light: b.light / b.n }, marks: true, label: '离心（示意）' });
+      const yR = 700;
+      readout(ctx, 'DNA 总数', String(b.n), PX, yR, { size: 30, minW: 240 });
+      readout(ctx, '含母链的 DNA', String(b.heavy + b.mid), PX + 260, yR, { size: 30, minW: 300, vcolor: C.blue });
+      readout(ctx, '只含子链的 DNA', String(b.light), PX + 580, yR, { size: 30, minW: 290 });
+      txt(ctx, `条带：重带 ${b.heavy} 个　中带 ${b.mid} 个　轻带 ${b.light} 个`, PX, 780, { size: 28, align: 'left', bold: true, color: C.blue });
+      if (S.gen >= 5) txt(ctx, '（最多演示 5 代，可点「回到亲代」）', PX, 822, { size: 24, color: C.sub, align: 'left' });
+      line(ctx, PX, 870, PX + 60, 870, { color: OLD, w: 8 }); fml(ctx, `\\text{母链（}${N15}\\text{）}`, PX + 76, 870, { size: 28 });
+      line(ctx, PX + 280, 870, PX + 340, 870, { color: NEW, w: 8, dash: [14, 8], cap: 'butt' }); fml(ctx, `\\text{子链（}${N14}\\text{）}`, PX + 356, 870, { size: 28 });
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>体液调节与神经调节的关系 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG088 体液调节与神经调节的关系（高中生物学 · 选择性必修 1《稳态与调节》第 3 章第 3 节）
+ * 结构：问题引入 → 两种信号怎么传 → 四个方面比较 → 用模型看快慢长短 → 例子检验（惊吓）
+ *       → 两者的联系 → 体温、水盐平衡中的协同 → 下丘脑的作用 → 常见错误 → 小结
+ * 术语按人教版 2019 版选择性必修 1：作用途径（反射弧 / 体液运输）、反应速度（迅速 / 较缓慢）、
+ * 作用范围（准确、比较局限 / 较广泛）、作用时间（短暂 / 比较长）；激素调节是体液调节的主要内容；
+ * 不少内分泌腺直接或间接受中枢神经系统调节；激素也影响神经系统的发育和功能（甲状腺激素）。
+ * 体温调节、水盐平衡沿用 SWG038、SWG039 的说法与配色（下丘脑 C.purple；头部示意用 wsbHead）。
+ * 曲线来自 nhrRun（90-SWG088.js）的定性模型：只保证快慢、长短的方向与教材一致，时间已压缩，数值仅作示意。 */
+
+/* ---------- 预计算（模型时间，单位任意） ---------- */
+const SWG88_RUN = nhrRun({ stims: [[1, 2]] });
+const SWG88_SCARE = nhrRun({ stims: [[1, .5]] });
+const swg88F = v => fmtFixed(v, 2).replace(/0$/, '').replace(/\.$/, '');
+const SWG88_S = {
+  Non: swg88F(SWG88_RUN.m.N.on50), Noff: swg88F(SWG88_RUN.m.N.off10),
+  Hon: swg88F(SWG88_RUN.m.H.on50), Hoff: swg88F(SWG88_RUN.m.H.off10),
+  sN: swg88F(SWG88_SCARE.m.N.off10), sH: swg88F(SWG88_SCARE.m.H.off10),
+  ratio: Math.round(SWG88_SCARE.m.H.off10 / SWG88_SCARE.m.N.off10),
+};
+function swg88Knots(t, K) {
+  if (t <= K[0][0]) return K[0][1];
+  for (let i = 1; i < K.length; i++) if (t <= K[i][0]) return lerp(K[i - 1][1], K[i][1], (t - K[i - 1][0]) / (K[i][0] - K[i - 1][0]));
+  return K[K.length - 1][1];
+}
+
+/* ---------- 本集小部件 ---------- */
+function swg88Ok(ctx, x, y, s = 26, o = {}) { poly(ctx, [[x - s, y], [x - s * 0.3, y + s * 0.7], [x + s, y - s * 0.8]], { color: o.color || C.green, w: o.w || 7, alpha: o.alpha }); }
+function swg88No(ctx, x, y, s = 22, o = {}) { const c = o.color || C.red; line(ctx, x - s, y - s, x + s, y + s, { color: c, w: o.w || 7, alpha: o.alpha }); line(ctx, x + s, y - s, x - s, y + s, { color: c, w: o.w || 7, alpha: o.alpha }); }
+// 巨响符号：锯齿声波
+function swg88Bang(ctx, x, y, r, a) {
+  if (a <= 0) return;
+  for (let i = 0; i < 3; i++) {
+    const rr = r + i * 34;
+    ctx.save(); ctx.globalAlpha *= a * (1 - i * .25);
+    ctx.beginPath(); ctx.arc(x, y, rr, -Math.PI * .3, Math.PI * .3); ctx.strokeStyle = C.orange; ctx.lineWidth = 6; ctx.stroke();
+    ctx.restore();
+  }
+  poly(ctx, [[x - 40, y - 46], [x - 6, y - 8], [x - 28, y], [x + 10, y + 46]], { color: C.orange, w: 7, alpha: a });
+}
+// 比较表
+const SWG88_ROWS = [
+  ['作用途径', '反射弧', '体液运输'],
+  ['反应速度', '迅速', '较缓慢'],
+  ['作用范围', '准确、比较局限', '较广泛'],
+  ['作用时间', '短暂', '比较长'],
+];
+
+const EPISODE = {
+  id: 'SWG088', title: '体液调节与神经调节的关系', subtitle: '比较、联系与协同',
+  subject: '生物学', stage: '高中', grade: '高二·选择性必修1', outline: 'SWG-15.6',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）选择性必修 1「稳态与调节」：举例说明神经调节与体液调节相互协调共同维持机体的稳态，如体温调节和水盐平衡的调节等（按通行表述摘要，条目编号与原文措辞待核）',
+  music: { seed: 88 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 18,
+      caps: [
+        [0.6, 4.6, '突然一声巨响，你几乎立刻一惊'],
+        [4.8, 9.0, '可过后好一阵，心还在怦怦地跳'],
+        [9.2, 13.4, '一个来得快、去得快，一个慢慢才平息'],
+        [13.6, 17.4, '这背后是两种调节：{神经调节}与{体液调节}'],
+      ],
+      ev: [[0.8, 'thud', .7], [5.0, 'tick'], [9.4, 'pop'], [13.8, 'chime']],
+      draw(ctx, u, t) {
+        note(ctx, '（示意）');
+        const a0 = seg(t, .3, 1);
+        swg88Bang(ctx, 250, 380, 60, seg(t, .6, 1.1) * (1 - seg(t, 3.5, 4.5) * .7));
+        const jump = t > .9 && t < 1.6 ? Math.sin((t - .9) / .7 * Math.PI) * 30 : 0;
+        person(ctx, 520, 760 - jump, { h: 360, color: C.blue, alpha: a0 });
+        const a1 = seg(t, 1, 1.6) * (1 - seg(t, 4, 5));
+        txt(ctx, '！', 600, 380 - jump, { size: 80, bold: true, color: C.orange, alpha: a1 });
+        const a2 = seg(t, 4.8, 5.6);
+        if (a2 > 0) {
+          const hr = 1 - seg(t, 5, 13, x => x) * .6;
+          swg85Organ(ctx, 'heart', 1000, 470, 200, { lv: hr, t, alpha: a2 });
+          txt(ctx, '心跳加快', 1000, 610, { size: 32, bold: true, color: C.red, alpha: a2 });
+        }
+        const a3 = seg(t, 9.2, 10);
+        if (a3 > 0) {
+          tag(ctx, '立刻一惊：快来快去', 1500, 330, { color: C.blue, size: 34, alpha: a3 });
+          tag(ctx, '心跳：慢慢才平息', 1500, 470, { color: C.purple, size: 34, alpha: seg(t, 10, 10.8) });
+        }
+        if (t > 13.6) {
+          const a = seg(t, 13.6, 14.4);
+          title(ctx, '体液调节与神经调节的关系', 960, 840, { size: 60, color: C.purple, alpha: a });
+        }
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '两种信号怎么传', dur: 34,
+      caps: [
+        [0.6, 4.6, '神经调节：靠{反射弧}传递信号'],
+        [4.8, 9.0, '兴奋沿神经传到特定的效应器'],
+        [9.2, 13.4, '信号直达，只作用于那一块肌肉或腺体'],
+        [13.6, 17.8, '体液调节：内分泌腺分泌{激素}'],
+        [18.0, 22.4, '激素进入血液，随体液运输到全身'],
+        [22.6, 27.0, '只有带相应受体的{靶细胞}才有反应'],
+        [27.2, 31.8, '一个像专线电话，一个像全城广播'],
+      ],
+      ev: [[0.8, 'pop'], [5.0, 'zap', .5], [9.4, 'tick'], [13.8, 'pop'], [18.2, 'bubble', .5], [22.8, 'ding', .5], [27.4, 'chime', .5]],
+      draw(ctx, u, t) {
+        note(ctx, '（示意）');
+        const a1 = seg(t, .4, 1.2), a2 = seg(t, 13.6, 14.4);
+        card(ctx, 60, 100, 860, 800, { title: '神经调节', titleFill: C.blueL, alpha: a1 });
+        if (a1 > 0) {
+          nhrBody(ctx, 490, 190, 620, {
+            t, nerve: seg(t, 4.8, 5.4), hl: 'nerve', size: 28, alpha: a1,
+            labels: ['cns', 'nerve', 'eff'], labelK: { cns: seg(t, 1, 1.8), nerve: seg(t, 4.8, 5.6), eff: seg(t, 6, 6.8) },
+          });
+          if (t > 9.2) {
+            const a = seg(t, 9.2, 10);
+            label(ctx, '点对点', 490, 850, { size: 34, bold: true, color: C.blue, border: C.blue, alpha: a });
+          }
+        }
+        card(ctx, 1000, 100, 860, 800, { title: '体液调节', titleFill: C.purpleL, alpha: a2 });
+        if (a2 > 0) {
+          nhrBody(ctx, 1430, 190, 620, {
+            t, hormone: seg(t, 18, 20), hl: 'blood', size: 28, alpha: a2,
+            labels: ['gland', 'vessel', 'target', 'other'],
+            labelK: { gland: seg(t, 14, 14.8), vessel: seg(t, 18.2, 19), target: seg(t, 22.6, 23.4), other: seg(t, 24, 24.8) },
+          });
+          if (t > 18) {
+            const a = seg(t, 18, 18.8);
+            label(ctx, '传遍全身', 1430, 850, { size: 34, bold: true, color: C.purple, border: C.purple, alpha: a });
+          }
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '四个方面比较', dur: 42,
+      caps: [
+        [0.6, 4.6, '把两种调节放在一起，比四个方面'],
+        [4.8, 9.0, '作用途径：{反射弧} 对 {体液运输}'],
+        [9.2, 13.6, '反应速度：神经调节{迅速}，体液调节较缓慢'],
+        [13.8, 18.2, '作用范围：神经调节{准确、比较局限}'],
+        [18.4, 22.6, '体液调节作用范围{较广泛}'],
+        [22.8, 27.0, '作用时间：神经调节{短暂}'],
+        [27.2, 31.4, '体液调节作用时间{比较长}'],
+        [31.6, 36.4, '各有所长：一个快而准，一个慢而持久'],
+        [36.6, 41.4, '下面用一个简单模型，看看快慢和长短'],
+      ],
+      ev: [[0.8, 'pop'], [5.0, 'tick'], [9.4, 'tick'], [14.0, 'tick'], [18.6, 'tick'], [23.0, 'tick'], [27.4, 'tick'], [31.8, 'ding', .6]],
+      draw(ctx, u, t) {
+        const x0 = 130, x1 = 560, x2 = 1190, x3 = 1790, y0 = 140, rh = 140, hh = 96;
+        const a0 = seg(t, .4, 1.2);
+        ctx.save(); ctx.globalAlpha *= a0;
+        rect(ctx, x0, y0, x3 - x0, hh, { fill: C.grayL, color: null });
+        rect(ctx, x1, y0, x2 - x1, hh, { fill: C.blueL, color: null });
+        rect(ctx, x2, y0, x3 - x2, hh, { fill: C.purpleL, color: null });
+        ctx.restore();
+        txt(ctx, '比较项目', (x0 + x1) / 2, y0 + hh / 2, { size: 36, bold: true, alpha: a0 });
+        txt(ctx, '神经调节', (x1 + x2) / 2, y0 + hh / 2, { size: 38, bold: true, color: C.blue, alpha: a0 });
+        txt(ctx, '体液调节', (x2 + x3) / 2, y0 + hh / 2, { size: 38, bold: true, color: C.purple, alpha: a0 });
+        const T0 = [[4.8, 4.8], [9.2, 11.2], [13.8, 18.4], [22.8, 27.2]];
+        SWG88_ROWS.forEach(([k, n, h], i) => {
+          const y = y0 + hh + i * rh, cy = y + rh / 2;
+          const aR = seg(t, T0[i][0], T0[i][0] + .6), aN = aR, aH = seg(t, T0[i][1], T0[i][1] + .6);
+          if (aR <= 0) return;
+          line(ctx, x0, y + rh, x3, y + rh, { color: C.grid, w: 2, alpha: aR });
+          txt(ctx, k, (x0 + x1) / 2, cy, { size: 36, bold: true, alpha: aR });
+          txt(ctx, n, (x1 + x2) / 2, cy, { size: 40, bold: true, color: C.blue, alpha: aN });
+          txt(ctx, h, (x2 + x3) / 2, cy, { size: 40, bold: true, color: C.purple, alpha: aH });
+        });
+        ctx.save(); ctx.globalAlpha *= a0;
+        line(ctx, x1, y0, x1, y0 + hh + 4 * rh, { color: C.gray, w: 3 });
+        line(ctx, x2, y0, x2, y0 + hh + 4 * rh, { color: C.gray, w: 3 });
+        rect(ctx, x0, y0, x3 - x0, hh + 4 * rh * seg(t, 4.8, 28, x => x), { color: C.gray, w: 3 });
+        ctx.restore();
+        const cur = t < 4.8 ? -1 : t < 9.2 ? 0 : t < 13.8 ? 1 : t < 22.8 ? 2 : t < 31.6 ? 3 : -1;
+        if (cur >= 0) hlBox(ctx, x0 - 10, y0 + hh + cur * rh + 6, x3 - x0 + 20, rh - 12, { color: C.orange, w: 5 });
+        if (t > 31.6) {
+          const a = seg(t, 31.6, 32.4);
+          tag(ctx, '快而准', (x1 + x2) / 2, 830, { color: C.blue, size: 36, alpha: a });
+          tag(ctx, '慢而持久、范围广', (x2 + x3) / 2, 830, { color: C.purple, size: 36, alpha: a });
+        }
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '用模型看快慢', dur: 34,
+      caps: [
+        [0.6, 4.8, '模型：给一次持续 2 个单位的刺激'],
+        [5.0, 9.4, '神经效应很快升起，刺激一停就消失'],
+        [9.6, 14.0, `升到一半约 ${SWG88_S.Non}，停止后约 ${SWG88_S.Noff} 就消失`],
+        [14.2, 18.6, '激素要先分泌，再随血液运到靶细胞'],
+        [18.8, 23.2, `升到一半约需 ${SWG88_S.Hon}，明显慢得多`],
+        [23.4, 28.0, `刺激停止后，还要约 ${SWG88_S.Hoff} 才基本消退`],
+        [28.2, 33.4, '血液中的激素逐渐被灭活，作用才慢慢消失'],
+      ],
+      ev: [[0.8, 'pop'], [5.2, 'zap', .4], [9.8, 'tick'], [14.4, 'bubble', .5], [19.0, 'tick'], [23.6, 'tick'], [28.4, 'ding', .6]],
+      draw(ctx, u, t) {
+        note(ctx, '（示意：简化模型）');
+        const tm = swg88Knots(t, [[0, 0], [4.8, 0], [9.4, 3.6], [14.2, 3.6], [23.4, 8], [28, 16]]);
+        const run = SWG88_RUN, m = run.m;
+        const CH = nhrChart(ctx, run, tm, 220, 110, 1060, 760, { cursor: tm > 0 && tm < 16, legend: true, alpha: seg(t, .4, 1.2) });
+        const tE = 3;
+        const mk = (tt, v, col, s, dx, dy, a) => {
+          if (a <= 0) return;
+          dot(ctx, CH.X(tt), CH.Y(v), 10, { fill: col, alpha: a });
+          if (Math.abs(dy) > 60) line(ctx, CH.X(tt), CH.Y(v), CH.X(tt) + dx, CH.Y(v) + dy, { color: col, w: 3, alpha: a });
+          label(ctx, s, CH.X(tt) + dx, CH.Y(v) + dy, { size: 28, bold: true, color: col, border: col, alpha: a, align: dx < 0 ? 'right' : 'left' });
+        };
+        if (t > 9.6) {
+          const a = seg(t, 9.6, 10.4);
+          mk(1 + m.N.on50, .5, C.blue, '一半：' + SWG88_S.Non, -24, -50, a);
+          mk(tE + m.N.off10, .1, C.blue, '+' + SWG88_S.Noff, 24, -40, seg(t, 11.6, 12.4));
+        }
+        if (t > 18.8) mk(1 + m.H.on50, .5, C.purple, '一半：' + SWG88_S.Hon, 110, 110, seg(t, 18.8, 19.6));
+        if (t > 23.4 && tm >= tE + m.H.off10) {
+          const a = seg(t, 25.6, 26.4);
+          mk(tE + m.H.off10, .1, C.purple, '+' + SWG88_S.Hoff, 24, -40, a);
+          arrow(ctx, CH.X(tE), CH.y0 + 20, CH.X(tE + m.H.off10), CH.y0 + 20, { color: C.purple, w: 4, head: 14, both: true, alpha: a });
+        }
+        // 右：人体示意跟随模型
+        const v = run.at(tm);
+        card(ctx, 1420, 110, 440, 760, { title: '此刻', titleFill: C.grayL, alpha: seg(t, .6, 1.4) });
+        nhrBody(ctx, 1640, 200, 560, { t, nerve: v.Nn, hormone: v.Hn, alpha: seg(t, .6, 1.4) });
+        txt(ctx, '神经 ' + fmtFixed(v.Nn, 2), 1530, 820, { size: 28, bold: true, color: C.blue, alpha: seg(t, .6, 1.4) });
+        txt(ctx, '激素 ' + fmtFixed(v.Hn, 2), 1750, 820, { size: 28, bold: true, color: C.purple, alpha: seg(t, .6, 1.4) });
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '例子检验', dur: 22,
+      caps: [
+        [0.6, 4.6, '检验：巨响只持续 0.5 个单位'],
+        [4.8, 9.2, '问：哪种效应先消失？各要多久？'],
+        [9.4, 14.0, `神经约 ${SWG88_S.sN}，激素约 ${SWG88_S.sH}，相差约 ${SWG88_S.ratio} 倍`],
+        [14.2, 18.8, '惊吓后心跳久久不平，与激素作用持久有关'],
+        [19.0, 21.6, '真实时间相差更大，模型已压缩'],
+      ],
+      ev: [[0.8, 'thud', .6], [5.0, 'pop'], [9.6, 'ding', .6], [14.4, 'tick'], [19.2, 'tick']],
+      draw(ctx, u, t) {
+        note(ctx, '（示意：简化模型）');
+        const run = SWG88_SCARE, m = run.m;
+        const tm = swg88Knots(t, [[0, 0], [.6, 0], [4.6, 16]]);
+        const CH = nhrChart(ctx, run, tm, 220, 110, 1060, 700, { legend: true, alpha: seg(t, .3, 1) });
+        const tE = 1.5;
+        if (t > 4.8 && t < 9.4) txt(ctx, '？', 1600, 450, { size: 120, bold: true, color: C.sub, alpha: seg(t, 4.8, 5.4) });
+        if (t > 9.4) {
+          const a = seg(t, 9.4, 10.2);
+          arrow(ctx, CH.X(tE), CH.Y(.1), CH.X(tE + m.N.off10), CH.Y(.1), { color: C.blue, w: 4, head: 12, alpha: a });
+          arrow(ctx, CH.X(tE), CH.y0 + 20, CH.X(tE + m.H.off10), CH.y0 + 20, { color: C.purple, w: 4, head: 14, both: true, alpha: a });
+          card(ctx, 1420, 200, 440, 420, { title: '刺激停止后', titleFill: C.grayL, alpha: a });
+          txt(ctx, '神经效应消失', 1640, 320, { size: 30, bold: true, color: C.blue, alpha: a });
+          txt(ctx, '约 ' + SWG88_S.sN, 1640, 370, { size: 40, bold: true, color: C.blue, alpha: a });
+          txt(ctx, '激素效应消退', 1640, 460, { size: 30, bold: true, color: C.purple, alpha: a });
+          txt(ctx, '约 ' + SWG88_S.sH, 1640, 510, { size: 40, bold: true, color: C.purple, alpha: a });
+          txt(ctx, '相差约 ' + SWG88_S.ratio + ' 倍', 1640, 580, { size: 30, bold: true, color: C.ink, alpha: seg(t, 11, 11.6) });
+        }
+        if (t > 14.2) {
+          const a = seg(t, 14.2, 15);
+          swg85Organ(ctx, 'heart', 1640, 760, 150, { lv: .6, t, alpha: a });
+        }
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '两者的联系', dur: 32,
+      caps: [
+        [0.6, 4.8, '两种调节并不是各干各的'],
+        [5.0, 9.6, '不少内分泌腺直接或间接受{中枢神经系统}调节'],
+        [9.8, 14.2, '这时，体液调节可看作神经调节的{一个环节}'],
+        [14.4, 18.8, '如寒冷时，传出神经使肾上腺分泌肾上腺素'],
+        [19.0, 23.4, '反过来，激素也影响神经系统的{发育和功能}'],
+        [23.6, 27.8, '幼年时甲状腺激素缺乏，会影响脑的发育'],
+        [28.0, 31.6, '成年时它分泌不足，神经系统兴奋性降低'],
+      ],
+      ev: [[0.8, 'pop'], [5.2, 'whoosh', .4], [10.0, 'ding', .5], [14.6, 'tick'], [19.2, 'whoosh', .4], [23.8, 'tick'], [28.2, 'tick']],
+      draw(ctx, u, t) {
+        const a0 = seg(t, .4, 1.2);
+        const NB = [180, 200, 560, 200], EB = [1180, 200, 560, 200];
+        ctx.save(); ctx.globalAlpha *= a0;
+        rect(ctx, ...NB, { fill: C.blueL, color: C.blue, w: 5, r: 20 });
+        rect(ctx, ...EB, { fill: C.purpleL, color: C.purple, w: 5, r: 20 });
+        ctx.restore();
+        txt(ctx, '神经系统', 460, 270, { size: 44, bold: true, color: C.blue, alpha: a0 });
+        txt(ctx, '（神经调节）', 460, 330, { size: 30, color: C.blue, alpha: a0 });
+        txt(ctx, '内分泌系统', 1460, 270, { size: 44, bold: true, color: C.purple, alpha: a0 });
+        txt(ctx, '（激素 → 体液调节）', 1460, 330, { size: 30, color: C.purple, alpha: a0 });
+        // 上箭头：神经 → 内分泌
+        const a1 = seg(t, 5, 5.8);
+        if (a1 > 0) {
+          curveArrow(ctx, [760, 230], [960, 130], [1160, 230], { color: C.blue, w: 6, head: 20, alpha: a1 });
+          label(ctx, '调节内分泌腺', 960, 150, { size: 30, bold: true, color: C.blue, alpha: a1 });
+        }
+        const a2 = seg(t, 19, 19.8);
+        if (a2 > 0) {
+          curveArrow(ctx, [1160, 380], [960, 480], [760, 380], { color: C.purple, w: 6, head: 20, dash: [16, 10], alpha: a2 });
+          label(ctx, '影响发育和功能', 960, 460, { size: 30, bold: true, color: C.purple, alpha: a2 });
+        }
+        if (t > 9.8) {
+          const a = seg(t, 9.8, 10.6);
+          card(ctx, 120, 560, 820, 330, { title: '神经 → 内分泌', titleFill: C.blueL, alpha: a });
+          lines(ctx, ['体液调节可看作', '神经调节的{一个环节}'], 160, 670, { size: 32, align: 'left', hl: C.blue, lh: 52, alpha: a });
+          const b = seg(t, 14.4, 15.2);
+          txt(ctx, '例：传出神经 → 肾上腺 → 肾上腺素', 160, 820, { size: 30, bold: true, align: 'left', color: C.ink, alpha: b });
+        }
+        if (t > 19) {
+          const a = seg(t, 19.6, 20.4);
+          card(ctx, 980, 560, 820, 330, { title: '内分泌 → 神经（甲状腺激素）', titleFill: C.purpleL, alpha: a });
+          const b = seg(t, 23.6, 24.4), c = seg(t, 28, 28.8);
+          tag(ctx, '幼年', 1080, 680, { color: C.purple, size: 30, alpha: b });
+          txt(ctx, '缺乏 → 影响脑的发育', 1150, 680, { size: 32, bold: true, align: 'left', alpha: b });
+          tag(ctx, '成年', 1080, 790, { color: C.purple, size: 30, alpha: c });
+          txt(ctx, '不足 → 神经系统兴奋性降低', 1150, 790, { size: 32, bold: true, align: 'left', alpha: c });
+        }
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '体温和水盐中的协同', dur: 32,
+      caps: [
+        [0.6, 4.8, '回看体温调节：寒冷时两者一起出力'],
+        [5.0, 9.4, '神经调节：皮肤血管收缩、骨骼肌战栗，见效快'],
+        [9.6, 14.0, '体液调节：甲状腺激素等使代谢增强，持久'],
+        [14.2, 18.6, '再看水盐平衡：缺水时渗透压升高'],
+        [18.8, 23.2, '神经调节：大脑皮层产生渴觉，主动饮水'],
+        [23.4, 27.8, '体液调节：抗利尿激素增多，尿量减少'],
+        [28.0, 31.6, '两者协调配合，共同维持{稳态}'],
+      ],
+      ev: [[0.8, 'pop'], [5.2, 'tick'], [9.8, 'tick'], [14.4, 'pop'], [19.0, 'tick'], [23.6, 'tick'], [28.2, 'chime', .5]],
+      draw(ctx, u, t) {
+        const blocks = [
+          { y: 110, t0: .4, title: '体温调节（寒冷）', fill: C.blueL,
+            rows: [[5, '神经', C.blue, '皮肤血管收缩、骨骼肌战栗', '见效快'], [9.6, '体液', C.purple, '甲状腺激素、肾上腺素增多 → 代谢增强', '较持久']] },
+          { y: 480, t0: 14.2, title: '水盐平衡（缺水）', fill: C.tealL,
+            rows: [[18.8, '神经', C.blue, '大脑皮层产生渴觉 → 主动饮水', '见效快'], [23.4, '体液', C.purple, '抗利尿激素增多 → 重吸收水 → 尿量减少', '较持久']] },
+        ];
+        blocks.forEach(b => {
+          const a = seg(t, b.t0, b.t0 + .8); if (a <= 0) return;
+          card(ctx, 100, b.y, 1720, 330, { title: b.title, titleFill: b.fill, alpha: a });
+          b.rows.forEach(([t0, k, col, s, sp], i) => {
+            const c = seg(t, t0, t0 + .6); if (c <= 0) return;
+            const y = b.y + 145 + i * 110;
+            tag(ctx, k, 210, y, { color: col, size: 32, alpha: c });
+            txt(ctx, s, 300, y, { size: 34, bold: true, align: 'left', alpha: c });
+            label(ctx, sp, 1700, y, { size: 30, bold: true, color: col, border: col, alpha: c });
+          });
+        });
+        if (t > 28) {
+          const a = seg(t, 28, 28.8);
+          label(ctx, '神经调节 + 体液调节 → 维持稳态', 960, 860, { size: 36, bold: true, color: C.green, border: C.green, pad: 12, alpha: a });
+        }
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '下丘脑的作用', dur: 30,
+      caps: [
+        [0.6, 4.6, '两个例子里，都离不开{下丘脑}'],
+        [4.8, 9.2, '感受：有渗透压感受器，感受渗透压变化'],
+        [9.4, 13.8, '传导：把兴奋传到大脑皮层，产生渴觉'],
+        [14.0, 18.6, '分泌：分泌抗利尿激素、促甲状腺激素释放激素等'],
+        [18.8, 23.2, '调节：有体温、水平衡、血糖等调节中枢'],
+        [23.4, 28.6, '下丘脑把神经调节和体液调节{联系}起来'],
+      ],
+      ev: [[0.8, 'pop'], [5.0, 'tick'], [9.6, 'tick'], [14.2, 'bubble', .5], [19.0, 'tick'], [23.6, 'ding', .6]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const a0 = seg(t, .4, 1.2);
+        wsbHead(ctx, 540, 520, .95, {
+          hl: 'hypo', labels: ['hypo', 'cortex', 'pit'], labelK: seg(t, .6, 2.4, x => x), t,
+          glow: { hypo: pulse(t, .6, 4.6, 1), cortex: seg(t, 9.4, 10.2) * (1 - seg(t, 13.8, 14.4)) }, adh: seg(t, 14, 14.8) * (1 - seg(t, 18.8, 19.4)), alpha: a0,
+        });
+        const items = [
+          [4.8, '感受', C.teal, '渗透压感受器：感受细胞外液渗透压变化'],
+          [9.4, '传导', C.blue, '把兴奋传到大脑皮层 → 产生渴觉'],
+          [14.0, '分泌', C.purple, '抗利尿激素；促甲状腺激素释放激素等'],
+          [18.8, '调节', C.red, '体温调节中枢、水平衡调节中枢、血糖调节中枢'],
+        ];
+        items.forEach(([t0, k, col, s], i) => {
+          const a = seg(t, t0, t0 + .6); if (a <= 0) return;
+          const y = 180 + i * 150;
+          ctx.save(); ctx.globalAlpha *= a;
+          rect(ctx, 960, y - 55, 880, 110, { fill: '#FFFFFF', color: col, w: 4, r: 14 });
+          ctx.restore();
+          tag(ctx, k, 1030, y, { color: col, size: 32, alpha: a });
+          txt(ctx, s, 1100, y, { size: s.length > 18 ? 28 : 30, bold: true, align: 'left', alpha: a });
+        });
+        if (t > 23.4) {
+          const a = seg(t, 23.4, 24.2);
+          label(ctx, '下丘脑：联系神经调节与体液调节的枢纽', 1400, 830, { size: 32, bold: true, color: C.purple, border: C.purple, pad: 12, alpha: a });
+        }
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 28,
+      caps: [
+        [0.6, 4.4, '错误一：体液调节就是激素调节'],
+        [4.6, 9.2, '激素调节是主要内容，CO₂ 等也能经体液起作用'],
+        [9.4, 13.4, '错误二：抗利尿激素由垂体合成、分泌'],
+        [13.6, 18.2, '它由下丘脑合成、分泌，由垂体{释放}'],
+        [18.4, 22.2, '错误三：激素只被运输到靶细胞'],
+        [22.4, 27.2, '激素随体液运到全身，只{作用于}靶细胞'],
+      ],
+      ev: [[0.8, 'pop'], [4.8, 'tick'], [9.6, 'pop'], [13.8, 'tick'], [18.6, 'pop'], [22.6, 'tick']],
+      draw(ctx, u, t) {
+        const rows = [
+          { y: 120, t0: .6, t1: 4.6, tag: '错误一', bad: '体液调节就是激素调节', good: '激素调节是主要内容；CO₂ 等化学物质也可经体液传送起调节作用' },
+          { y: 390, t0: 9.4, t1: 13.6, tag: '错误二', bad: '抗利尿激素由垂体合成、分泌', good: '下丘脑合成、分泌，垂体释放' },
+          { y: 660, t0: 18.4, t1: 22.4, tag: '错误三', bad: '激素只被运输到靶细胞', good: '随体液运输到全身，只作用于靶细胞（有相应受体）' },
+        ];
+        rows.forEach(r => {
+          const a = seg(t, r.t0, r.t0 + .6); if (a <= 0) return;
+          ctx.save(); ctx.globalAlpha *= a;
+          card(ctx, 100, r.y, 1720, 220, {});
+          ctx.restore();
+          tag(ctx, r.tag, 200, r.y + 58, { color: C.red, size: 30, alpha: a });
+          txt(ctx, r.bad, 300, r.y + 58, { size: 36, bold: true, align: 'left', alpha: a });
+          swg88No(ctx, 1740, r.y + 58, 22, { alpha: a });
+          const b = seg(t, r.t1, r.t1 + .6); if (b <= 0) return;
+          swg88Ok(ctx, 210, r.y + 158, 24, { alpha: b });
+          txt(ctx, r.good, 300, r.y + 158, { size: 32, color: C.green, bold: true, align: 'left', alpha: b });
+        });
+      },
+    },
+    /* 10 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 20,
+      caps: [
+        [0.6, 4.8, '神经调节：反射弧，迅速、准确、短暂'],
+        [5.0, 9.4, '体液调节：体液运输，较缓慢、广泛、持久'],
+        [9.6, 14.0, '两者相互联系，常常协调配合'],
+        [14.2, 19.4, '下丘脑是联系两者的{枢纽}'],
+      ],
+      ev: [[0.8, 'chime'], [14.4, 'tick']],
+      draw(ctx, u, t) {
+        title(ctx, '体液调节与神经调节的关系', 960, 130, { size: 60, alpha: seg(t, .3, 1) });
+        const rows = [
+          [0.6, '神经调节', C.blue, '反射弧；迅速，准确、比较局限，短暂'],
+          [5.0, '体液调节', C.purple, '体液运输；较缓慢，较广泛，比较长'],
+          [9.6, '联系', C.green, '内分泌腺受神经系统调节；激素影响神经系统'],
+          [14.2, '枢纽', C.red, '下丘脑：感受、传导、分泌、调节'],
+        ];
+        rows.forEach(([t0, k, c, s], i) => {
+          const a = seg(t, t0, t0 + .7); if (a <= 0) return;
+          tag(ctx, k, 250, 280 + i * 150, { color: c, size: 32, alpha: a });
+          txt(ctx, s, 380, 280 + i * 150, { size: 36, align: 'left', alpha: a });
+        });
+      },
+    },
+  ],
+
+  sandbox: {
+    title: '神经调节与体液调节：快慢与长短（简单模型）',
+    hint: '改变刺激持续时间和激素清除的快慢，点「重新播放」看两条效应曲线和人体示意；可「再刺激一次」（相对值，示意）',
+    controls: [
+      { key: 'D', label: '刺激持续时间', min: .5, max: 4, step: .5, value: 2, reset: true },
+      { key: 'tauH', label: '激素清除快慢（越大越慢）', min: 1, max: 4, step: .5, value: 3, reset: true },
+      { key: 'showN', label: '显示神经调节', type: 'toggle', value: true },
+      { key: 'showH', label: '显示体液调节', type: 'toggle', value: true },
+      { key: 'play', label: '自动播放', type: 'toggle', value: true },
+      { key: 'speed', label: '播放速度', min: .5, max: 4, step: .5, value: 1.5 },
+    ],
+    buttons: [
+      { label: '重新播放', action(P, S) { return swg88SbInit(P); } },
+      { label: '再刺激一次', action(P, S) { const st = [...S.stims, [Math.min(S.now, 15), P.D]]; return { ...S, stims: st, run: swg88SbRun(P, st) }; } },
+    ],
+    init(P) { return swg88SbInit(P); },
+    update(P, S, dt) {
+      if (P.play && S.now < 16) S.now = Math.min(16, S.now + Math.min(dt, .1) * P.speed);
+      return S;
+    },
+    draw(ctx, P, S) {
+      note(ctx, '（示意：简化模型）');
+      const run = S.run, m = run.m;
+      nhrChart(ctx, run, S.now, 200, 110, 1040, 720, { cursor: true, show: { N: P.showN, H: P.showH }, legend: true });
+      const v = run.at(S.now);
+      card(ctx, 1400, 100, 470, 820, { title: '此刻', titleFill: C.grayL });
+      nhrBody(ctx, 1635, 190, 500, { t: S.now * 2, nerve: P.showN ? v.Nn : 0, hormone: P.showH ? v.Hn : 0, k: { nerve: P.showN ? 1 : .25, blood: P.showH ? 1 : .25, gland: P.showH ? 1 : .25, cells: P.showH ? 1 : .25 } });
+      const rows = [
+        ['神经：升到一半', m.N.on50, C.blue], ['神经：停后消失', m.N.off10, C.blue],
+        ['激素：升到一半', m.H.on50, C.purple], ['激素：停后消退', m.H.off10, C.purple],
+      ];
+      rows.forEach(([n, val, c], i) => {
+        const y = 720 + i * 46;
+        txt(ctx, n, 1430, y, { size: 26, bold: true, color: c, align: 'left' });
+        txt(ctx, val == null ? '—' : '约 ' + swg88F(val), 1850, y, { size: 26, bold: true, color: c, align: 'right' });
+      });
+    },
+  },
+};
+
+function swg88SbRun(P, stims) { return nhrRun({ stims, p: { tauH: P.tauH } }); }
+function swg88SbInit(P) { const stims = [[1, P.D]]; return { now: 0, stims, run: swg88SbRun(P, stims) }; }
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

@@ -1,0 +1,516 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>染色体结构的变异 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG036 染色体结构的变异：缺失、重复、倒位、易位（高中生物学 · 必修2《遗传与进化》）
+ * 结构：问题引入（基因突变 vs 染色体变异）→ 缺失（猫叫综合征）→ 重复 → 倒位 → 易位 → 规律：基因数目或排列顺序改变
+ *      → 易位与交叉互换的区别 → 例子检验 → 常见错误 → 小结
+ * 染色体画法：engine/kit/90-SWG036.js（csvSegChrom、csvStructAnim）：一排基因片段方块 + 黑色着丝粒（示意）。
+ * 配色：甲染色体紫色、乙（非同源）染色体青色；交叉互换中一对同源染色体紫色（大写）/ 青色（小写）。
+ * 变异后的序列全部由 csvStructResult 真算（顶部预计算），画面查表。 */
+
+const SW36 = { g: 'ABCDEFGH', o: 'MNOPQ', cen: 2, cen2: 1, w: 90, h: 64, x: 600 };
+SW36.n = SW36.g.length; SW36.m = SW36.o.length;
+SW36.del = csvStructResult('del', SW36.g, 3, 4).g1;             // 缺失 D、E
+SW36.dup = csvStructResult('dup', SW36.g, 3, 4).g1;             // 重复 D、E
+SW36.inv = csvStructResult('inv', SW36.g, 3, 5).g1;             // 倒位 D E F
+SW36.tra = csvStructResult('tra', SW36.g, 6, 7, SW36.o, 3);     // 易位：G H ↔ P Q
+SW36.sp = a => a.join(' ');
+/** 例子检验的四条（①倒位 ②缺失 ③基因突变 ④易位） */
+SW36.quiz = [
+  { g: csvStructResult('inv', SW36.g, 3, 5).g1, ans: '倒位', hl: [3, 5], col: C.purple },
+  { g: csvStructResult('del', SW36.g, 4, 5).g1, ans: '缺失', gapAt: 4, col: C.red },
+  { g: SW36.g.split('').map((c, i) => i === 4 ? c.toLowerCase() : c), ans: '基因突变', hl: [4, 4], col: C.gray },
+  { g: csvStructResult('tra', SW36.g, 6, 7, 'MNOP', 2).g1, ans: '易位', hl: [6, 7], col: C.teal, from2: 6 },
+];
+
+/** 分段线性映射：t → k（pts 为 [[t, k], …]，t 递增） */
+function sw36K(t, pts) {
+  if (t <= pts[0][0]) return pts[0][1];
+  for (let i = 1; i < pts.length; i++) if (t <= pts[i][0]) { const [a, ka] = pts[i - 1], [b, kb] = pts[i]; return lerp(ka, kb, (t - a) / (b - a)); }
+  return pts[pts.length - 1][1];
+}
+/** 一行带高亮的文字 */
+function sw36Line(ctx, s, x, y, o = {}) { rich(ctx, s, x, y, { size: o.size || 32, align: o.align || 'center', color: o.color || C.ink, hl: o.hl || C.orange, alpha: o.alpha, bold: o.bold }); }
+/** 「原来」的那条染色体（小一号，灰标签） */
+function sw36Orig(ctx, y, o = {}) {
+  csvSegChrom(ctx, o.x || SW36.x, y, o.g || SW36.g, { w: o.w || SW36.w, h: o.h || SW36.h, cen: o.cen == null ? SW36.cen : o.cen, label: o.label || '原来', color: o.color, alpha: o.alpha });
+}
+/** 例子 / 小图里的一条染色体：items 中来自乙染色体的块用青色 */
+function sw36Items(arr, from2) { return arr.map((c, i) => from2 != null && i >= from2 ? { g: c, color: C.teal } : c); }
+
+const EPISODE = {
+  id: 'SWG036', title: '染色体结构的变异', subtitle: '缺失、重复、倒位、易位',
+  subject: '生物学', stage: '高中', grade: '高一·必修2',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）·必修 2 遗传与进化 概念 3.3「由基因突变、染色体变异和表观遗传等引起的变异是可以遗传的」：举例说明染色体结构和数量的变异都可能导致生物性状的改变甚至死亡（条目编号与原文措辞待核）',
+  outline: 'SWG-11.3',
+  music: { seed: 36 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 26,
+      caps: [
+        [0.6, 4.4, '基因在染色体上呈{线性排列}'],
+        [4.6, 8.8, '基因突变，改的是{一个基因}内部'],
+        [9.0, 12.8, '这在光学显微镜下看不出来'],
+        [13.0, 17.6, '如果染色体{整段}断裂、丢失或接错呢？'],
+        [17.8, 22.0, '这叫{染色体结构变异}，显微镜下可见'],
+        [22.2, 25.4, '它有四种类型'],
+      ],
+      ev: [[0.8, 'pop'], [5.0, 'tick'], [9.2, 'thud', 0.4], [13.2, 'zap', 0.5], [18.0, 'chime'], [22.4, 'pop']],
+      draw(ctx, u, t) {
+        const a0 = seg(t, 0.4, 1.2), y = 380, X = SW36.x, w = SW36.w;
+        const mut = t > 6.0 && t < 13.0;
+        const genes = SW36.g.split('').map((c, i) => i === 4 && mut ? { g: 'e', fill: C.blueL, color: C.blue } : c);
+        // 断裂抖动（13.0 起）：两处断口，片段微微分开
+        const br = seg(t, 13.6, 14.6) * (1 - seg(t, 17.2, 17.8));
+        const items = genes.map((e, i) => { const it = typeof e === 'string' ? { g: e } : e; if (i >= 3 && i <= 5) { it.dy = -26 * br; it.fill = br > 0.5 ? C.goldL : it.fill; } else if (i > 5) it.dx = 14 * br; return it; });
+        const ch = csvSegChrom(ctx, X, y, items, { w, h: SW36.h, cen: SW36.cen, alpha: a0 });
+        if (t > 1.2) {
+          const al = seg(t, 1.2, 2.0) * (1 - seg(t, 12.6, 13.0));
+          leaderLabel(ctx, '着丝粒', X + w * SW36.cen, y + 20, X + w * SW36.cen - 120, y + 120, { size: 28, alpha: al });
+          txt(ctx, '每块代表一个基因（示意）', 960, 250, { size: 30, color: C.sub, alpha: al });
+        }
+        if (br > 0) {
+          [X + w * 3, X + w * 6].forEach(xx => line(ctx, xx, y - 56, xx, y + 56, { color: C.red, w: 4, dash: [8, 7], alpha: br }));
+          txt(ctx, '断裂', X + w * 3, y + 84, { size: 28, bold: true, color: C.red, alpha: br });
+          txt(ctx, '断裂', X + w * 6, y + 84, { size: 28, bold: true, color: C.red, alpha: br });
+        }
+        if (t > 4.6 && t < 13.2) {
+          const al = seg(t, 4.6, 5.4) * (1 - seg(t, 12.6, 13.2));
+          hlBox(ctx, ch.cx(4) - w / 2 - 8, y - 42, w + 16, 84, { color: C.blue, w: 5, alpha: al });
+          card(ctx, 460, 560, 1000, 240, { alpha: al, color: C.blue, w: 4 });
+          txt(ctx, '基因突变', 560, 620, { size: 38, bold: true, color: C.blue, align: 'left', alpha: al });
+          fml(ctx, 'E\\to e', 920, 620, { size: 48, align: 'center', alpha: al * seg(t, 6.0, 6.6) });
+          txt(ctx, '一个基因内部的碱基序列改变', 1040, 620, { size: 30, align: 'left', alpha: al });
+          if (t > 9.0) {
+            const a2 = seg(t, 9.0, 9.8) * al;
+            crossMark(ctx, 600, 720, 40, { alpha: a2 });
+            sw36Line(ctx, '光学显微镜下{看不到}', 640, 720, { align: 'left', size: 34, alpha: a2, hl: C.red });
+          }
+        }
+        if (t > 17.8) {
+          title(ctx, '染色体结构变异', 960, 160, { size: 64, color: C.blue, alpha: seg(t, 17.8, 18.8) });
+          sw36Line(ctx, '染色体的结构改变：用光学显微镜{可以直接观察到}', 960, 560, { size: 32, alpha: seg(t, 18.6, 19.4), hl: C.green });
+        }
+        if (t > 22.2) {
+          ['缺失', '重复', '倒位', '易位'].forEach((s, i) => tag(ctx, s, 600 + i * 240, 700, { size: 40, color: [C.red, C.green, C.purple, C.teal][i], alpha: stagger(t, 22.4, i, 0.4, 0.5) }));
+        }
+        if (t > 0.4) note(ctx, '（示意）');
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '缺失', dur: 31,
+      caps: [
+        [0.6, 4.2, '第一种：{缺失}'],
+        [4.4, 8.8, '染色体断裂，{某一片段}丢失了'],
+        [9.0, 13.0, 'D、E 两个基因跟着一起丢了'],
+        [13.2, 17.2, '剩下的部分重新连接起来'],
+        [17.4, 21.6, '基因数目减少：8 个变成 {6} 个'],
+        [21.8, 26.4, '例：{猫叫综合征}，第 5 号染色体部分缺失'],
+        [26.6, 30.4, '患儿哭声轻、音调高，像猫叫'],
+      ],
+      ev: [[0.8, 'pop'], [4.8, 'zap', 0.5], [9.4, 'whoosh', 0.4], [14.0, 'click'], [17.6, 'ding'], [22.0, 'pop']],
+      draw(ctx, u, t) {
+        const a0 = seg(t, 0.4, 1.2);
+        title(ctx, '缺失', 960, 130, { size: 56, color: C.red, alpha: a0 });
+        sw36Orig(ctx, 250, { alpha: a0 });
+        const k = sw36K(t, [[4.4, 0], [8.8, 0.3], [9.0, 0.32], [13.0, 0.6], [13.2, 0.6], [17.0, 0.97]]);
+        csvStructAnim(ctx, SW36.x, 470, { type: 'del', i0: 3, i1: 4, k, cen: SW36.cen, w: SW36.w, h: SW36.h, alpha: a0 });
+        txt(ctx, '变异后', SW36.x - 24, 470, { size: 30, bold: true, align: 'right', color: C.sub, alpha: a0 });
+        if (t > 17.4) sw36Line(ctx, `基因数目：${SW36.n} 个 → {${SW36.del.length} 个}`, 960, 600, { size: 36, alpha: seg(t, 17.4, 18.2) });
+        if (t > 21.8) {
+          const al = seg(t, 21.8, 22.6);
+          card(ctx, 460, 670, 1000, 200, { alpha: al, color: C.red, w: 4 });
+          txt(ctx, '猫叫综合征', 960, 720, { size: 38, bold: true, color: C.red, alpha: al });
+          txt(ctx, '人的第 5 号染色体部分缺失引起的遗传病', 960, 775, { size: 30, alpha: al });
+          txt(ctx, '患儿哭声轻、音调高，很像猫叫', 960, 825, { size: 30, color: C.sub, alpha: seg(t, 26.6, 27.4) });
+        }
+        note(ctx, '（示意）');
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '重复', dur: 25,
+      caps: [
+        [0.6, 4.0, '第二种：{重复}'],
+        [4.2, 8.6, '染色体中{增加}了某一片段'],
+        [8.8, 13.2, 'D、E 这一段多出了一份'],
+        [13.4, 17.8, '基因数目增加：8 个变成 {10} 个'],
+        [18.0, 22.6, '例：果蝇的{棒状眼}由重复引起'],
+      ],
+      ev: [[0.8, 'pop'], [4.6, 'pop'], [9.2, 'whoosh', 0.4], [12.4, 'click'], [13.6, 'ding'], [18.2, 'pop']],
+      draw(ctx, u, t) {
+        const a0 = seg(t, 0.4, 1.2);
+        title(ctx, '重复', 960, 130, { size: 56, color: C.green, alpha: a0 });
+        sw36Orig(ctx, 250, { alpha: a0 });
+        const k = sw36K(t, [[4.2, 0], [8.6, 0.3], [8.8, 0.3], [11.0, 0.58], [13.0, 0.95]]);
+        csvStructAnim(ctx, SW36.x, 500, { type: 'dup', i0: 3, i1: 4, k, cen: SW36.cen, w: SW36.w, h: SW36.h, alpha: a0 });
+        txt(ctx, '变异后', SW36.x - 24, 500, { size: 30, bold: true, align: 'right', color: C.sub, alpha: a0 });
+        if (t > 13.0) hlBox(ctx, SW36.x + SW36.w * 3 - 8, 458, SW36.w * 4 + 16, 84, { color: C.orange, w: 5, alpha: seg(t, 13.0, 13.6) });
+        if (t > 13.4) sw36Line(ctx, `基因数目：${SW36.n} 个 → {${SW36.dup.length} 个}`, 960, 630, { size: 36, alpha: seg(t, 13.4, 14.2) });
+        if (t > 18.0) {
+          const al = seg(t, 18.0, 18.8);
+          card(ctx, 460, 700, 1000, 160, { alpha: al, color: C.green, w: 4 });
+          txt(ctx, '例：果蝇的棒状眼', 960, 748, { size: 36, bold: true, color: C.green, alpha: al });
+          txt(ctx, '果蝇 X 染色体上某一片段重复，复眼变成条形（棒状）', 960, 808, { size: 28, alpha: al });
+        }
+        note(ctx, '（示意）');
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '倒位', dur: 24,
+      caps: [
+        [0.6, 4.0, '第三种：{倒位}'],
+        [4.2, 8.6, '某一片段断下来，颠倒 180°'],
+        [8.8, 12.8, '再接回{原来的位置}'],
+        [13.0, 17.4, 'D E F 变成了 F E D'],
+        [17.6, 22.4, '基因数目{不变}，{排列顺序}改变了'],
+      ],
+      ev: [[0.8, 'pop'], [4.6, 'zap', 0.5], [7.4, 'swish'], [11.6, 'click'], [13.2, 'ding'], [17.8, 'tick']],
+      draw(ctx, u, t) {
+        const a0 = seg(t, 0.4, 1.2), w = SW36.w, X = SW36.x;
+        title(ctx, '倒位', 960, 130, { size: 56, color: C.purple, alpha: a0 });
+        sw36Orig(ctx, 250, { alpha: a0 });
+        const k = sw36K(t, [[4.2, 0], [6.6, 0.3], [9.4, 0.7], [12.6, 0.97]]);
+        csvStructAnim(ctx, X, 520, { type: 'inv', i0: 3, i1: 5, k, cen: SW36.cen, w, h: SW36.h, alpha: a0 });
+        txt(ctx, '变异后', X - 24, 520, { size: 30, bold: true, align: 'right', color: C.sub, alpha: a0 });
+        if (t > 13.0) {
+          const al = seg(t, 13.0, 13.8);
+          hlBox(ctx, X + w * 3 - 8, 208, w * 3 + 16, 84, { color: C.orange, w: 5, alpha: al });
+          hlBox(ctx, X + w * 3 - 8, 478, w * 3 + 16, 84, { color: C.orange, w: 5, alpha: al });
+          curveArrow(ctx, [X + w * 6 + 30, 260], [X + w * 6 + 150, 390], [X + w * 6 + 30, 510], { color: C.orange, w: 4, alpha: al });
+          txt(ctx, '颠倒', X + w * 6 + 150, 390, { size: 30, bold: true, color: C.orange, align: 'left', alpha: al });
+        }
+        if (t > 17.6) {
+          const al = seg(t, 17.6, 18.4);
+          sw36Line(ctx, `基因数目：${SW36.n} 个 → ${SW36.inv.length} 个（{不变}）`, 960, 680, { size: 36, alpha: al });
+          sw36Line(ctx, `排列顺序：D E F → {${SW36.inv.slice(3, 6).join(' ')}}`, 960, 760, { size: 36, alpha: seg(t, 18.6, 19.4) });
+        }
+        note(ctx, '（示意）');
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '易位', dur: 28,
+      caps: [
+        [0.6, 4.2, '第四种：{易位}'],
+        [4.4, 8.8, '甲、乙是两条{非同源染色体}'],
+        [9.0, 13.6, '一条的某一片段，移接到另一条上'],
+        [13.8, 18.2, '这里两条{互相交换}了片段'],
+        [18.4, 22.8, 'G、H 跑到了乙染色体上'],
+        [23.0, 27.4, '基因的{位置}和{排列顺序}都改变了'],
+      ],
+      ev: [[0.8, 'pop'], [4.6, 'tick'], [9.4, 'zap', 0.5], [11.4, 'whoosh', 0.4], [16.6, 'click'], [18.6, 'ding']],
+      draw(ctx, u, t) {
+        const a0 = seg(t, 0.4, 1.2), w = SW36.w, X = SW36.x, y = 330;
+        title(ctx, '易位', 960, 130, { size: 56, color: C.teal, alpha: a0 });
+        const k = sw36K(t, [[9.0, 0], [11.0, 0.3], [16.0, 0.7], [18.0, 0.96]]);
+        const r = csvStructAnim(ctx, X, y, { type: 'tra', i0: 6, other: SW36.o, j0: 3, k, cen: SW36.cen, cen2: SW36.cen2, w, h: SW36.h, gap2: 190, alpha: a0 });
+        txt(ctx, '甲', X - 30, y, { size: 36, bold: true, align: 'right', color: C.purple, alpha: a0 });
+        txt(ctx, '乙', X - 30, r.y2, { size: 36, bold: true, align: 'right', color: C.teal, alpha: a0 });
+        if (t > 4.4 && t < 9.2) {
+          const al = seg(t, 4.4, 5.2) * (1 - seg(t, 8.8, 9.2));
+          sw36Line(ctx, '形态、大小不同，所含基因也不同：{非同源染色体}', 960, 680, { size: 32, alpha: al });
+        }
+        if (t > 9.0) sw36Line(ctx, '某一片段移接到另一条{非同源染色体}上', 960, 680, { size: 34, alpha: seg(t, 9.0, 9.8) });
+        if (t > 13.8) txt(ctx, '（两条互相交换片段，常叫相互易位）', 960, 740, { size: 28, color: C.sub, alpha: seg(t, 13.8, 14.6) });
+        if (t > 18.4) {
+          const al = seg(t, 18.4, 19.2);
+          hlBox(ctx, X + w * 3 - 8, r.y2 - 42, w * 2 + 16, 84, { color: C.orange, w: 5, alpha: al });
+          hlBox(ctx, X + w * 6 - 8, y - 42, w * 2 + 16, 84, { color: C.orange, w: 5, alpha: al });
+        }
+        if (t > 23.0) {
+          const al = seg(t, 23.0, 23.8);
+          sw36Line(ctx, `甲：${SW36.sp(SW36.tra.g1)}　　乙：${SW36.sp(SW36.tra.g2)}`, 960, 820, { size: 32, alpha: al });
+        }
+        note(ctx, '（示意）');
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '发现规律', dur: 26,
+      caps: [
+        [0.6, 4.6, '四种类型放在一起比一比'],
+        [4.8, 9.4, '缺失、重复：改变基因的{数目}'],
+        [9.6, 14.0, '倒位、易位：改变基因的{排列顺序}'],
+        [14.2, 19.0, '基因变了，性状往往随之改变'],
+        [19.2, 24.8, '大多数对生物体{不利}，有的甚至致死'],
+      ],
+      ev: [[0.8, 'pop'], [5.0, 'tick'], [9.8, 'tick'], [14.4, 'whoosh', 0.4], [19.4, 'thud', 0.5]],
+      draw(ctx, u, t) {
+        const rows = [
+          { name: '缺失', col: C.red, g: SW36.del, s: '基因{数目减少}', t0: 0.6, t1: 4.8 },
+          { name: '重复', col: C.green, g: SW36.dup, s: '基因{数目增加}', t0: 0.9, t1: 5.4 },
+          { name: '倒位', col: C.purple, g: SW36.inv, s: '数目不变，{排列顺序}颠倒', t0: 1.2, t1: 9.6 },
+          { name: '易位', col: C.teal, g: SW36.tra.g1, from2: 6, s: '基因移到非同源染色体上，{排列顺序}改变', t0: 1.5, t1: 10.2 },
+        ];
+        rows.forEach((r, i) => {
+          const y = 190 + i * 112, al = seg(t, r.t0, r.t0 + 0.8);
+          tag(ctx, r.name, 200, y, { size: 34, color: r.col, alpha: al });
+          csvSegChrom(ctx, 300, y, sw36Items(r.g, r.from2), { w: 56, h: 46, cen: SW36.cen, alpha: al });
+          if (t > r.t1) sw36Line(ctx, r.s, 900, y, { size: 32, align: 'left', alpha: seg(t, r.t1, r.t1 + 0.8) });
+        });
+        // 一项一项出现的结论链
+        const chain = [['染色体结构改变', C.blue], ['基因的数目或排列顺序改变', C.orange], ['性状变异', C.green]];
+        const xs = [380, 960, 1500], yC = 680;
+        chain.forEach(([s, c], i) => {
+          const al = stagger(t, 14.2, i, 1.2, 0.6);
+          if (al <= 0) return;
+          const ww = txtW(ctx, s, 34, true) + 56;
+          rect(ctx, xs[i] - ww / 2, yC - 40, ww, 80, { fill: bioLight(c), color: c, w: 4, r: 14, alpha: al });
+          txt(ctx, s, xs[i], yC, { size: 34, bold: true, alpha: al });
+          if (i > 0) { const pw = txtW(ctx, chain[i - 1][0], 34, true) + 56; arrow(ctx, xs[i - 1] + pw / 2 + 8, yC, xs[i] - ww / 2 - 8, yC, { color: C.ink, w: 5, alpha: al }); }
+        });
+        if (t > 19.2) sw36Line(ctx, '大多数染色体结构变异对生物体{不利}，有的甚至会导致生物体{死亡}', 960, 800, { size: 32, alpha: seg(t, 19.2, 20.0), hl: C.red });
+        note(ctx, '（示意）');
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '易位 ≠ 交叉互换', dur: 34,
+      caps: [
+        [0.6, 4.6, '易位和交叉互换，都在交换片段'],
+        [4.8, 9.2, '交叉互换：在{同源染色体}之间'],
+        [9.4, 14.0, '发生在四分体的非姐妹染色单体之间'],
+        [14.2, 18.6, '交换对应片段，属于{基因重组}'],
+        [18.8, 23.0, '易位：在{非同源染色体}之间'],
+        [23.2, 27.8, '换来的是别的基因，属于{染色体结构变异}'],
+        [28.0, 33.2, '判断关键：看是不是{同源}染色体'],
+      ],
+      ev: [[0.8, 'pop'], [5.0, 'pop'], [10.4, 'whoosh', 0.4], [14.4, 'ding'], [19.0, 'pop'], [20.6, 'whoosh', 0.4], [23.4, 'ding'], [28.2, 'chime']],
+      draw(ctx, u, t) {
+        const w = 72, h = 48;
+        // 左：交叉互换（四分体：两条同源染色体，各含两条姐妹染色单体）
+        const aL = seg(t, 0.6, 1.4);
+        card(ctx, 70, 110, 870, 790, { alpha: aL, color: C.blue, w: 4 });
+        txt(ctx, '交叉互换', 505, 160, { size: 40, bold: true, color: C.blue, alpha: aL });
+        txt(ctx, '（减数分裂 · 四分体时期）', 505, 210, { size: 28, color: C.sub, alpha: aL });
+        const XL = 150, ys = [290, 375, 475, 560];
+        const kL = sw36K(t, [[4.8, 0], [7.4, 0.3], [11.6, 0.7], [13.6, 0.96]]);
+        csvSegChrom(ctx, XL, ys[0], 'ABCDEF', { w, h, cen: 2, alpha: aL });
+        csvSegChrom(ctx, XL, ys[3], 'abcdef', { w, h, cen: 2, color: C.teal, alpha: aL });
+        csvStructAnim(ctx, XL, ys[1], { type: 'co', genes: 'ABCDEF', i0: 4, k: kL, cen: 2, cen2: 2, w, h, gap2: ys[2] - ys[1], alpha: aL });
+        [[0, 1], [2, 3]].forEach(([p, q]) => line(ctx, XL + w * 2, ys[p] + 14, XL + w * 2, ys[q] - 14, { color: C.ink, w: 6, alpha: aL }));
+        if (t > 9.4) {
+          const al = seg(t, 9.4, 10.2), aS = seg(t, 13.8, 14.6);
+          txt(ctx, '一条染色体', 640, (ys[0] + ys[1]) / 2 - 18, { size: 26, color: C.purple, align: 'left', alpha: aS });
+          txt(ctx, '（两条姐妹染色单体）', 640, (ys[0] + ys[1]) / 2 + 18, { size: 24, color: C.sub, align: 'left', alpha: aS });
+          txt(ctx, '它的同源染色体', 640, (ys[2] + ys[3]) / 2, { size: 26, color: C.teal, align: 'left', alpha: aS });
+          sw36Line(ctx, '中间两条：{非姐妹染色单体}', 505, 640, { size: 30, alpha: al, hl: C.blue });
+        }
+        if (t > 14.2) {
+          const al = seg(t, 14.2, 15.0);
+          txt(ctx, '交换的是对应片段（E 与 e、F 与 f 是等位基因）', 505, 705, { size: 28, alpha: al });
+          tag(ctx, '基因重组', 505, 790, { size: 36, color: C.blue, alpha: al });
+        }
+        // 右：易位
+        const aR = seg(t, 18.8, 19.6);
+        if (aR > 0) {
+          card(ctx, 980, 110, 870, 790, { alpha: aR, color: C.orange, w: 4 });
+          txt(ctx, '易位', 1415, 160, { size: 40, bold: true, color: C.orange, alpha: aR });
+          txt(ctx, '（染色体结构变异的一种）', 1415, 210, { size: 28, color: C.sub, alpha: aR });
+          const kR = sw36K(t, [[19.6, 0], [20.4, 0.3], [21.8, 0.7], [22.8, 0.96]]);
+          const XR = 1110;
+          csvStructAnim(ctx, XR, 330, { type: 'tra', genes: 'ABCDEF', i0: 4, other: 'MNOPQ', j0: 3, k: kR, cen: 2, cen2: 1, w, h, gap2: 190, alpha: aR });
+          txt(ctx, '甲', XR - 24, 330, { size: 30, bold: true, align: 'right', color: C.purple, alpha: aR });
+          txt(ctx, '乙', XR - 24, 520, { size: 30, bold: true, align: 'right', color: C.teal, alpha: aR });
+          sw36Line(ctx, '甲、乙：{非同源染色体}', 1415, 640, { size: 30, alpha: aR, hl: C.orange });
+          if (t > 23.2) {
+            const al = seg(t, 23.2, 24.0);
+            txt(ctx, '换来的是别的基因（P、Q 与 E、F 不是等位基因）', 1415, 705, { size: 28, alpha: al });
+            tag(ctx, '染色体结构变异', 1415, 790, { size: 36, color: C.orange, alpha: al });
+          }
+        }
+        if (t > 28.0) {
+          const al = seg(t, 28.0, 28.6);
+          hlBox(ctx, 240, 615, 530, 50, { color: C.blue, w: 5, alpha: al });
+          hlBox(ctx, 1220, 615, 390, 50, { color: C.orange, w: 5, alpha: al });
+        }
+        note(ctx, '（示意）');
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '例子检验', dur: 32,
+      caps: [
+        [0.6, 4.6, '原来的染色体：A B C D E F G H'],
+        [4.8, 8.8, '判断下面四条各属于哪种变异'],
+        [9.0, 13.2, '①：D E F 倒过来了，是{倒位}'],
+        [13.4, 17.6, '②：少了 E、F，是{缺失}'],
+        [17.8, 22.6, '③：E 变成了 e，是{基因突变}'],
+        [22.8, 27.0, '只改了一个基因，不是结构变异'],
+        [27.2, 31.4, '④：末端换成别的基因，是{易位}'],
+      ],
+      ev: [[0.8, 'pop'], [5.0, 'tick'], [9.2, 'ding'], [13.6, 'ding'], [18.0, 'ding'], [23.0, 'tick'], [27.4, 'success']],
+      draw(ctx, u, t) {
+        const w = 72, h = 54, X = 560;
+        const a0 = seg(t, 0.4, 1.2);
+        sw36Orig(ctx, 170, { w, h, x: X, alpha: a0 });
+        line(ctx, 300, 232, 1620, 232, { color: C.grid, w: 2, alpha: a0 });
+        const T = [9.0, 13.4, 17.8, 27.2];
+        SW36.quiz.forEach((q, i) => {
+          const y = 300 + i * 125, al = stagger(t, 4.8, i, 0.4, 0.6);
+          if (al <= 0) return;
+          txt(ctx, '①②③④'[i], X - 40, y, { size: 40, bold: true, color: C.sub, align: 'right', alpha: al });
+          csvSegChrom(ctx, X, y, sw36Items(q.g, q.from2), { w, h, cen: SW36.cen, alpha: al });
+          if (t > T[i]) {
+            const a2 = seg(t, T[i], T[i] + 0.8);
+            if (q.hl) hlBox(ctx, X + w * q.hl[0] - 8, y - h / 2 - 10, w * (q.hl[1] - q.hl[0] + 1) + 16, h + 20, { color: C.orange, w: 5, alpha: a2 });
+            if (q.gapAt != null) { const xx = X + w * q.gapAt; line(ctx, xx, y - 34, xx, y + 34, { color: C.red, w: 5, dash: [8, 7], alpha: a2 }); txt(ctx, '少 E F', xx, y - 60, { size: 26, bold: true, color: C.red, alpha: a2 }); }
+            tag(ctx, q.ans, 1300, y, { size: 34, color: q.col, alpha: a2, align: 'left' });
+          }
+        });
+        if (t > 22.8) {
+          const al = seg(t, 22.8, 23.6);
+          txt(ctx, '不是结构变异', 1300, 300 + 2 * 125 + 50, { size: 26, color: C.red, bold: true, align: 'left', alpha: al });
+        }
+        if (t > 27.2) txt(ctx, 'O、P 来自另一条非同源染色体', 1300, 300 + 3 * 125 + 50, { size: 26, color: C.sub, align: 'left', alpha: seg(t, 27.2, 28.0) });
+        note(ctx, '（示意）');
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 27,
+      caps: [
+        [0.6, 4.8, '误区一：交叉互换也算易位'],
+        [5.0, 9.4, '不对，它在{同源染色体}之间，是基因重组'],
+        [9.6, 13.8, '误区二：倒位没少基因，不影响性状'],
+        [14.0, 18.4, '排列顺序改变，也可能{影响性状}'],
+        [18.6, 22.4, '误区三：显微镜下看不到染色体变异'],
+        [22.6, 26.6, '染色体变异可用{光学显微镜}观察到'],
+      ],
+      ev: [[0.8, 'thud', 0.5], [5.2, 'ding'], [9.8, 'thud', 0.5], [14.2, 'ding'], [18.8, 'thud', 0.5], [22.8, 'ding']],
+      draw(ctx, u, t) {
+        const rows = [
+          ['交叉互换也算易位', '交叉互换在{同源染色体}的非姐妹染色单体之间，属于基因重组', 0.6, 5.0],
+          ['倒位没有少基因，所以不影响性状', '基因的{排列顺序}改变，也可能导致性状改变', 9.6, 14.0],
+          ['染色体变异和基因突变一样，显微镜下看不到', '染色体变异可以用{光学显微镜}直接观察到', 18.6, 22.6],
+        ];
+        rows.forEach(([bad, good, t0, t1], i) => {
+          const y = 210 + i * 230;
+          const a0 = seg(t, t0, t0 + 0.8), a1 = seg(t, t1, t1 + 0.8);
+          if (a0 <= 0) return;
+          crossMark(ctx, 190, y, 44, { alpha: a0 });
+          txt(ctx, `误区${'一二三'[i]}：${bad}`, 240, y, { size: 34, align: 'left', color: C.red, alpha: a0 });
+          if (a1 > 0) {
+            checkMark(ctx, 190, y + 76, 44, { alpha: a1 });
+            sw36Line(ctx, good, 240, y + 76, { size: 34, align: 'left', alpha: a1, hl: C.green });
+          }
+        });
+      },
+    },
+    /* 10 ----------------------------------------------------------- */
+    {
+      name: '小结', dur: 18,
+      caps: [
+        [0.6, 4.6, '结构变异：缺失、重复、倒位、易位'],
+        [4.8, 9.0, '改变基因的{数目}或{排列顺序}'],
+        [9.2, 13.4, '易位在{非同源染色体}之间'],
+        [13.6, 17.6, '大多不利，例如{猫叫综合征}'],
+      ],
+      ev: [[0.8, 'chime'], [5.0, 'tick'], [9.4, 'tick'], [13.8, 'success']],
+      draw(ctx, u, t) {
+        title(ctx, '小结', 960, 140, { size: 60, alpha: seg(t, 0.3, 1.0) });
+        const items = [
+          ['四种类型', '{缺失}、{重复}、{倒位}、{易位}', 0.6],
+          ['结果', '染色体上基因的{数目}或{排列顺序}改变 → 性状变异', 4.8],
+          ['易位', '在{非同源染色体}之间；同源之间的交叉互换是基因重组', 9.2],
+          ['影响', '大多数{不利}，甚至致死；猫叫综合征：5 号染色体部分缺失', 13.6],
+        ];
+        items.forEach(([hd, s, t0], i) => {
+          const y = 280 + i * 140, al = seg(t, t0, t0 + 0.8);
+          if (al <= 0) return;
+          tag(ctx, hd, 290, y, { size: 32, color: [C.blue, C.orange, C.teal, C.red][i], alpha: al });
+          sw36Line(ctx, s, 420, y, { size: 36, align: 'left', alpha: al });
+        });
+      },
+    },
+  ],
+  sandbox: {
+    title: '让染色体「变一变」',
+    hint: '选变异类型，调片段的起点和长度，按「发生变异」看动画；对照选项：同源染色体的两条非姐妹染色单体（单体①②）交叉互换',
+    controls: [
+      { key: 'mode', label: '类型', type: 'select', reset: true, value: 'del',
+        options: [['del', '缺失'], ['dup', '重复'], ['inv', '倒位'], ['tra', '易位（非同源染色体）'], ['co', '交叉互换（同源，对照）']] },
+      { key: 'from', label: '片段起点（第几个基因）', min: 3, max: 7, step: 1, value: 4, reset: true, hidden: P => P.mode === 'tra' || P.mode === 'co' },
+      { key: 'len', label: '片段长度（个基因）', min: 1, max: 3, step: 1, value: 2, reset: true },
+    ],
+    buttons: [
+      { label: '发生变异', action(P, S) { S.tg = 1; return S; } },
+      { label: '恢复原样', action(P, S) { S.tg = 0; S.k = 0; return S; } },
+    ],
+    init(P) { return { k: 0, tg: 0 }; },
+    update(P, S, dt) { S.k += Math.sign(S.tg - S.k) * Math.min(Math.abs(S.tg - S.k), dt * 0.33); },
+    draw(ctx, P, S) {
+      const mode = String(P.mode), n = SW36.n, two = mode === 'tra' || mode === 'co';
+      const len = Math.round(P.len);
+      let i0, i1;
+      if (two) { i0 = n - len; i1 = n - 1; } else { i0 = Math.round(P.from) - 1; i1 = Math.min(i0 + len - 1, n - 2); }
+      const other = mode === 'co' ? SW36.g.toLowerCase() : SW36.o, j0 = mode === 'co' ? i0 : SW36.m - len;
+      const res = csvStructResult(mode, SW36.g, i0, i1, other, j0);
+      // 上：原来
+      txt(ctx, '原来', 200, 170, { size: 30, bold: true, color: C.sub, align: 'right' });
+      csvSegChrom(ctx, 240, 170, SW36.g, { w: 60, h: 46, cen: SW36.cen, hl: [i0, i1] });
+      if (two) csvSegChrom(ctx, 1000, 170, other, { w: 60, h: 46, cen: mode === 'co' ? SW36.cen : SW36.cen2, color: C.teal, hl: [j0, other.length - 1] });
+      // 中：动画
+      const X = 480, Y = two ? 360 : 440;
+      const r = csvStructAnim(ctx, X, Y, { type: mode, i0, i1, other, j0, k: easeIO(S.k), cen: SW36.cen, cen2: mode === 'co' ? SW36.cen : SW36.cen2, w: 90, h: 64, gap2: 170 });
+      txt(ctx, two ? (mode === 'co' ? '单体①' : '甲') : '', X - 24, Y, { size: 30, bold: true, align: 'right', color: C.purple });
+      if (two) txt(ctx, mode === 'co' ? '单体②' : '乙', X - 24, r.y2, { size: 30, bold: true, align: 'right', color: C.teal });
+      note(ctx, '（示意）');
+      // 下：结论
+      const done = S.k > 0.97, y0 = 720;
+      const names = { del: '缺失', dup: '重复', inv: '倒位', tra: '易位', co: '交叉互换' };
+      txt(ctx, names[mode], 300, y0, { size: 44, bold: true, color: mode === 'co' ? C.blue : C.orange, align: 'left' });
+      if (!done) { txt(ctx, '按「发生变异」看过程', 520, y0, { size: 30, color: C.sub, align: 'left' }); return; }
+      const g1 = res.g1;
+      if (mode === 'del' || mode === 'dup') sw36Line(ctx, `基因数目：${n} 个 → {${g1.length} 个}`, 520, y0, { size: 34, align: 'left' });
+      else if (mode === 'inv') sw36Line(ctx, `数目不变；${SW36.g.slice(i0, i1 + 1).split('').join(' ')} → {${g1.slice(i0, i1 + 1).join(' ')}}` + (len === 1 ? '（只有 1 个基因，倒过来看不出变化）' : ''), 520, y0, { size: 32, align: 'left' });
+      else if (mode === 'tra') sw36Line(ctx, `甲：${n} 个 → ${g1.length} 个；乙：${SW36.m} 个 → ${res.g2.length} 个；{排列顺序}改变`, 520, y0, { size: 32, align: 'left' });
+      else sw36Line(ctx, '交换的是对应片段（等位基因），基因数目、顺序不变', 520, y0, { size: 32, align: 'left' });
+      const concl = mode === 'co' ? '同源染色体的非姐妹染色单体之间 → {基因重组}（不是染色体结构变异）'
+        : mode === 'tra' ? '非同源染色体之间 → {染色体结构变异}'
+          : '一条染色体内部 → {染色体结构变异}';
+      sw36Line(ctx, concl, 300, y0 + 80, { size: 32, align: 'left', hl: mode === 'co' ? C.blue : C.orange });
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

@@ -1,0 +1,690 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>生态系统的稳定性 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG098 生态系统的稳定性（高中生物学 · 高二·选择性必修2）
+ * 结构：问题引入（同一场干旱：雨林 vs 草原）→ 生态平衡（结构/功能/收支平衡）→ 负反馈调节（害虫—食虫鸟，对比正反馈）
+ *       → 稳定性的概念、抵抗力稳定性与恢复力稳定性 → 曲线（偏离幅度 y、恢复时间 x）→ 二者关系（苔原例外）
+ *       → 提高稳定性的措施 → 常见错误 → 小结
+ * 初中 SWC063 已讲「此消彼长、相对稳定、调节能力有限度」，本集不重复，用高中口径衔接。
+ *
+ * 模型一（示意，Euler，dt = 0.002 年）：生态系统「结构与功能」综合指标 X（正常 = 1，画面 ×100）
+ *   dX/dt = r·X·(1 − X/K(t))·(X − c)/(1 − c) − D(t)/ρ·X
+ *   K(t) = 1 + 0.03 sin(2πt/1.5)：平时的小幅波动；c：低于它就再也回不来（超过自我调节能力的限度，示意）
+ *   ρ：抵抗干扰的能力（越大，同样的干扰造成的偏离越小）；r：恢复速度
+ *   D(t)：干扰强度（干旱），第 2~4 年为 D，其余为 0
+ * 模型二（示意，RK4）：害虫 H、食虫鸟 P（平衡值记为 100）
+ *   dH/dt = aH(1 − H/K) − bHP；dP/dt = cHP − dP */
+
+/* ================= 模型一：干扰与恢复 ================= */
+const SG98_BAND = [0.95, 1.05];                        // 正常范围
+const SG98_SYS = {
+  rain: { name: '热带雨林', rho: 4, r: 0.3, col: C.green, dash: null },
+  grass: { name: '温带草原', rho: 1.2, r: 1.8, col: C.orange, dash: [16, 10] },
+  tundra: { name: '北极苔原', rho: 1.3, r: 0.45, col: C.blue, dash: [4, 8] },
+};
+function sg98Run(p) {
+  const T = p.T || 30, dt = 0.002, save = 25, c = p.c == null ? 0.08 : p.c, t0 = p.t0 == null ? 2 : p.t0, dur = p.dur || 2, D = p.D == null ? 1 : p.D;
+  let x = 1, mn = 1, tmn = 0;
+  const out = [];
+  const n = Math.round(T / dt);
+  for (let i = 0; i <= n; i++) {
+    const t = i * dt;
+    if (i % save === 0) out.push([t, x]);
+    if (i === n) break;
+    const K = 1 + 0.03 * Math.sin(2 * Math.PI * t / 1.5), d = t >= t0 && t < t0 + dur ? D : 0;
+    x = Math.max(0, x + dt * (p.r * x * (1 - x / K) * (x - c) / (1 - c) - d / p.rho * x));
+    if (x < mn) { mn = x; tmn = t + dt; }
+  }
+  // 离开正常范围的时刻 tl、最后一次回到正常范围的时刻 tr
+  let tl = null, tr = null;
+  for (const [t, v] of out) {
+    if (tl === null && v < SG98_BAND[0]) tl = t;
+    if (tl !== null) { if (v < SG98_BAND[0]) tr = null; else if (tr === null) tr = t; }
+  }
+  const step = dt * save;
+  const at = t => { const k = clamp(t / step, 0, out.length - 1), i = Math.floor(k), f = k - i; return i >= out.length - 1 ? out[out.length - 1][1] : lerp(out[i][1], out[i + 1][1], f); };
+  return { out, at, T, mn, tmn, tl, tr, y: (1 - mn) * 100, x: tr == null ? null : tr - tl, end: x };
+}
+const SG98_R = {};
+for (const k in SG98_SYS) SG98_R[k] = sg98Run(SG98_SYS[k]);
+const sg98Y = k => Math.round(SG98_R[k].y), sg98X = k => Math.round(SG98_R[k].x);
+// 草原：多强的干扰（持续 2 年）会让它回不来？二分法找临界强度
+const SG98_DCRIT = (() => {
+  let lo = 1, hi = 6;
+  for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (sg98Run({ ...SG98_SYS.grass, D: m, T: 40 }).end > 0.9) lo = m; else hi = m; }
+  return (lo + hi) / 2;
+})();
+const SG98_GOK = sg98Run({ ...SG98_SYS.grass, D: 1.5, T: 30 });
+const SG98_DBAD = Math.ceil(SG98_DCRIT * 1.15 * 10) / 10;
+const SG98_GBAD = sg98Run({ ...SG98_SYS.grass, D: SG98_DBAD, T: 30 });
+
+/* ================= 模型二：害虫—食虫鸟 ================= */
+const SG98_PP = { a: 1.2, K: 3, b: 1, c: 1, d: 1 };
+const SG98_PPEQ = [SG98_PP.d / SG98_PP.c, SG98_PP.a * (1 - SG98_PP.d / SG98_PP.c / SG98_PP.K) / SG98_PP.b];
+const SG98_PPR = isrRun((t, y) => [SG98_PP.a * y[0] * (1 - y[0] / SG98_PP.K) - SG98_PP.b * y[0] * y[1], SG98_PP.c * y[0] * y[1] - SG98_PP.d * y[1]],
+  [SG98_PPEQ[0] * 2, SG98_PPEQ[1]], 30, { dt: 0.005, save: 10 });
+const sg98PPRel = (t, j) => SG98_PPR.at(t)[j] / SG98_PPEQ[j] * 100;
+const SG98_PPEND = [0, 1].map(j => sg98PPRel(30, j));
+
+(function sg98check() {
+  const bad = m => { throw new Error('模型结果与讲解不一致：' + m); };
+  const R = SG98_R;
+  if (!(R.rain.y < R.grass.y && R.rain.x > R.grass.x)) bad('雨林 y 小 x 长，草原 y 大 x 短');
+  if (!(R.tundra.y > R.rain.y && R.tundra.x > R.rain.x)) bad('苔原 y 大且 x 长');
+  if (Math.abs(R.rain.end - 1) > 0.06 || Math.abs(R.grass.end - 1) > 0.06 || Math.abs(R.tundra.end - 1) > 0.06) bad('都应恢复');
+  if (SG98_PPEND.some(v => Math.abs(v - 100) > 3)) bad('害虫与鸟应回到平衡附近');
+  if (!(SG98_GOK.end > 0.9 && SG98_GBAD.end < 0.05)) bad('草原超过限度');
+})();
+
+/* ================= 本集小函数 ================= */
+function sg98Axes(x, y, w, h, T, o = {}) {
+  return axes({ x, y, w, h, xr: [0, T], yr: [0, o.ymax || 120], xstep: o.xstep || 5, ystep: o.ystep || 20, ynumEvery: o.yev || 1, xnumEvery: o.xev || 1,
+    xlabel: o.xlabel || '时间/年', ylabel: o.ylabel || '结构与功能（正常 = 100）', numSize: o.numSize || 26, origin: false, nums: o.nums !== false });
+}
+function sg98Band(ctx, ax, a = 1, lab = true) {
+  ctx.save(); ctx.globalAlpha *= a * .55;
+  rect(ctx, ax.x, ax.Y(SG98_BAND[1] * 100), ax.w, ax.Y(SG98_BAND[0] * 100) - ax.Y(SG98_BAND[1] * 100), { fill: C.grayL, color: null });
+  ctx.restore();
+  line(ctx, ax.x, ax.Y(SG98_BAND[1] * 100), ax.x + ax.w, ax.Y(SG98_BAND[1] * 100), { color: C.gray, w: 2, dash: [6, 6], alpha: a });
+  line(ctx, ax.x, ax.Y(SG98_BAND[0] * 100), ax.x + ax.w, ax.Y(SG98_BAND[0] * 100), { color: C.gray, w: 2, dash: [6, 6], alpha: a });
+  if (lab) txt(ctx, '正常范围', ax.x + ax.w + 14, ax.Y(100), { size: 26, color: C.sub, bold: true, align: 'left', alpha: a });
+}
+// 画模型一的曲线到 t1
+function sg98Plot(ctx, ax, R, t1, o = {}) {
+  const pts = [];
+  for (const p of R.out) { if (p[0] > t1) break; pts.push([ax.X(p[0]), ax.Y(p[1] * 100)]); }
+  if (t1 > 0 && t1 < R.T) pts.push([ax.X(t1), ax.Y(R.at(t1) * 100)]);
+  ax.clip(ctx, () => { if (pts.length > 1) poly(ctx, pts, { color: o.color, w: o.w || 6, dash: o.dash, alpha: o.alpha }); });
+  if (o.dot && pts.length) { const q = pts[pts.length - 1]; dot(ctx, q[0], q[1], 9, { fill: o.color, stroke: '#FFFFFF', w: 3, alpha: o.alpha }); }
+}
+function sg98Drought(ctx, ax, a, t0 = 2, dur = 2, s = '干旱') {
+  ctx.save(); ctx.globalAlpha *= a * .5;
+  rect(ctx, ax.X(t0), ax.y, ax.X(t0 + dur) - ax.X(t0), ax.h, { fill: C.goldL, color: null });
+  ctx.restore();
+  txt(ctx, s, ax.X(t0 + dur / 2), ax.y + 22, { size: 26, bold: true, color: C.brown, alpha: a });
+}
+// 竖直双向标注（偏离幅度 y）
+function sg98VDim(ctx, x, y1, y2, s, col, a, side = 1) {
+  line(ctx, x, y1, x, y2, { color: col, w: 4, alpha: a });
+  arrow(ctx, x, (y1 + y2) / 2, x, y1, { color: col, w: 4, head: 14, alpha: a });
+  arrow(ctx, x, (y1 + y2) / 2, x, y2, { color: col, w: 4, head: 14, alpha: a });
+  if (s) label(ctx, s, x + side * 18, (y1 + y2) / 2, { size: 30, bold: true, color: col, align: side > 0 ? 'left' : 'right', alpha: a });
+}
+function sg98HDim(ctx, x1, x2, y, s, col, a, up = false) {
+  line(ctx, x1, y - 14, x1, y + 14, { color: col, w: 3, alpha: a });
+  line(ctx, x2, y - 14, x2, y + 14, { color: col, w: 3, alpha: a });
+  arrow(ctx, (x1 + x2) / 2, y, x1, y, { color: col, w: 4, head: 14, alpha: a });
+  arrow(ctx, (x1 + x2) / 2, y, x2, y, { color: col, w: 4, head: 14, alpha: a });
+  label(ctx, s, (x1 + x2) / 2, y + (up ? -30 : 30), { size: 28, bold: true, color: col, alpha: a });
+}
+function sg98Cross(ctx, x, y, r = 22, a = 1) { line(ctx, x - r, y - r, x + r, y + r, { color: C.red, w: 7, alpha: a }); line(ctx, x + r, y - r, x - r, y + r, { color: C.red, w: 7, alpha: a }); }
+function sg98Check(ctx, x, y, r = 22, a = 1) { poly(ctx, [[x - r, y], [x - r * 0.25, y + r * 0.75], [x + r, y - r * 0.8]], { color: C.green, w: 7, alpha: a }); }
+// 一片土地：按指标 v（0~1）画出植物多少
+function sg98Land(ctx, x, y, w, kind, v, o = {}) {
+  const a = o.alpha == null ? 1 : o.alpha, dry = v < 0.75;
+  rect(ctx, x, y, w, 40, { fill: dry ? C.goldL : C.greenL, color: dry ? C.brown : C.green, w: 3, r: 8, alpha: a });
+  const N = kind === 'tree' ? 6 : 9, sz = kind === 'tree' ? 120 : 70;
+  for (let i = 0; i < N; i++) {
+    const k = clamp(v * N - i);
+    if (k > 0) organism(ctx, kind, x + (i + .5) * w / N, y - sz * (kind === 'tree' ? .5 : .32), sz, { t: o.t, alpha: a * k });
+  }
+}
+function sg98Meter(ctx, x, y, w, v, col, a) {
+  rect(ctx, x, y, w, 30, { fill: '#FFFFFF', color: C.gray, w: 3, r: 6, alpha: a });
+  rect(ctx, x + 3, y + 3, (w - 6) * clamp(v / 1.1), 24, { fill: col, color: null, r: 4, alpha: a });
+  txt(ctx, `${Math.round(v * 100)}`, x + w + 16, y + 15, { size: 30, bold: true, color: col, align: 'left', alpha: a });
+}
+// 曲线缩略卡（第 6 段）
+function sg98Mini(ctx, x, y, key, a, k = 1) {
+  const S = SG98_SYS[key], R = SG98_R[key];
+  const ax = sg98Axes(x + 70, y + 20, 380, 200, 30, { ystep: 50, xstep: 10, ylabel: ' ', xlabel: '年', numSize: 24 });
+  ax.draw(ctx, { alpha: a });
+  sg98Band(ctx, ax, a, false);
+  sg98Drought(ctx, ax, a, 2, 2, '');
+  sg98Plot(ctx, ax, R, 30 * k, { color: S.col, dash: S.dash, w: 5, alpha: a });
+  return ax;
+}
+
+const SG98_CAP_Y = `偏离幅度 y：雨林约 ${sg98Y('rain')}，草原约 ${sg98Y('grass')}`;
+const SG98_CAP_X = `雨林约 ${sg98X('rain')} 年，草原只要约 ${sg98X('grass')} 年`;
+const sg98Yr1 = t => clamp((t - 6.5) / 1.25, 0, 12);   // 第 1 段：画面秒数 → 模型年份
+
+const EPISODE = {
+  id: 'SWG098', title: '生态系统的稳定性', subtitle: '负反馈调节、抵抗力稳定性与恢复力稳定性',
+  subject: '生物学', stage: '高中', grade: '高二·选择性必修2', outline: 'SWG-20.5',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）选择性必修 2 概念 2.3：生态系统通过自我调节作用抵御和消除一定限度的外来干扰，保持或恢复自身结构和功能的相对稳定；解释生态系统具有保持或恢复自身结构和功能相对稳定，并维持动态平衡的能力；举例说明生态系统的稳定性会受到自然或人为因素的影响（要点概括，逐字原文与条目编号待核）',
+  music: { seed: 98 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 22,
+      caps: [
+        [0.6, 4.6, '一场持续两年的干旱，袭击了两片土地'],
+        [4.8, 8.8, '一片是热带雨林，一片是温带草原'],
+        [9.0, 13.0, '雨林看上去变化不大，草原却枯黄一片'],
+        [13.2, 17.2, '可旱情过后，草原很快就绿了回来'],
+        [17.4, 21.4, '哪一片更「稳定」？答案要分两层说'],
+      ],
+      ev: [[0.8, 'swish', .5], [5.0, 'pop'], [9.2, 'thud', .5], [13.4, 'ding'], [17.6, 'chime', .6]],
+      draw(ctx, u, t) {
+        note(ctx, '（示意模型）');
+        const yr = sg98Yr1(t), drought = yr >= 2 && yr < 4;
+        [['rain', 'tree', 120], ['grass', 'grass', 1010]].forEach(([k, kind, x], i) => {
+          const a = seg(t, .4 + i * .5, 1.2 + i * .5), S = SG98_SYS[k], v = SG98_R[k].at(yr);
+          card(ctx, x, 120, 790, 640, { title: S.name, titleFill: i ? C.orangeL : C.greenL, alpha: a });
+          sg98Land(ctx, x + 60, 520, 670, kind, v, { t, alpha: a });
+          if (drought) txt(ctx, '干旱中', x + 395, 250, { size: 34, bold: true, color: C.brown, alpha: a });
+          txt(ctx, '结构与功能', x + 60, 640, { size: 28, bold: true, color: C.sub, align: 'left', alpha: a });
+          sg98Meter(ctx, x + 230, 625, 440, v, S.col, a);
+          txt(ctx, `第 ${Math.floor(yr)} 年`, x + 395, 710, { size: 28, color: C.sub, alpha: a });
+        });
+        if (t > 9.0 && t < 13.4) {
+          const a = vis(t, 9.0, 13.4, .5);
+          tag(ctx, '变化不大', 515, 320, { color: C.green, size: 32, alpha: a });
+          tag(ctx, '枯黄一片', 1405, 320, { color: C.red, size: 32, alpha: a });
+        }
+        if (t > 13.2 && t < 17.6) tag(ctx, '很快绿了回来', 1405, 320, { color: C.orange, size: 32, alpha: vis(t, 13.2, 17.6, .5) });
+        if (t > 17.4) {
+          const a = seg(t, 17.4, 18.2);
+          tag(ctx, '不容易被改变？', 640, 840, { color: C.green, size: 34, alpha: a });
+          tag(ctx, '被改变后回得快？', 1280, 840, { color: C.orange, size: 34, alpha: seg(t, 18.2, 19) });
+        }
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '生态平衡', dur: 30,
+      caps: [
+        [0.6, 4.8, '初中学过：各种生物的数量和比例相对稳定'],
+        [5.0, 9.0, '高中把它说得更完整：{生态平衡}'],
+        [9.2, 13.6, '是生态系统的结构和功能处于相对稳定的状态'],
+        [13.8, 18.0, '{结构平衡}：各组分保持相对稳定'],
+        [18.2, 22.6, '{功能平衡}：生产—消费—分解正常进行'],
+        [22.8, 27.0, '{收支平衡}：如植物制造的有机物量比较稳定'],
+        [27.2, 29.6, '这种平衡是{动态}的'],
+      ],
+      ev: [[0.8, 'pop'], [5.2, 'tick'], [9.4, 'ding'], [14.0, 'pop'], [18.4, 'pop'], [23.0, 'pop'], [27.4, 'chime', .6]],
+      draw(ctx, u, t) {
+        const a0 = seg(t, .6, 1.4);
+        txt(ctx, '初中：各种生物的数量和所占比例维持相对稳定', 960, 130, { size: 32, color: C.sub, alpha: a0 * (t > 5 ? .6 : 1) });
+        if (t > 5.0) {
+          const a = seg(t, 5.0, 5.8);
+          card(ctx, 160, 190, 1600, 200, { title: '生态平衡（高中）', titleFill: C.greenL, alpha: a });
+          rich(ctx, '生态系统的{结构}和{功能}处于{相对稳定}的一种状态', 960, 320, { size: 44, hl: C.green, alpha: seg(t, 9.2, 10) });
+        }
+        const items = [
+          [13.8, '结构平衡', C.blue, ['生产者、消费者、分解者', '等组分保持相对稳定'], 'str'],
+          [18.2, '功能平衡', C.purple, ['生产—消费—分解', '物质循环、能量流动正常'], 'fun'],
+          [22.8, '收支平衡', C.orange, ['如：植物一段时间内', '制造的有机物量较稳定'], 'bal'],
+        ];
+        items.forEach(([t0, nm, col, ls, key], i) => {
+          const a = seg(t, t0, t0 + .8); if (a <= 0) return;
+          const x = 160 + i * 545, y = 450;
+          card(ctx, x, y, 510, 330, { color: col, w: 4, alpha: a });
+          txt(ctx, nm, x + 255, y + 50, { size: 38, bold: true, color: col, alpha: a });
+          lines(ctx, ls, x + 255, y + 250, { size: 28, lh: 42, alpha: a });
+          ctx.save(); ctx.globalAlpha *= a;
+          if (key === 'str') {
+            organism(ctx, 'grass', x + 130, y + 145, 80); organism(ctx, 'rabbit', x + 255, y + 145, 80); organism(ctx, 'decomposer', x + 380, y + 145, 70);
+          } else if (key === 'fun') {
+            const cx = x + 255, cy = y + 145;
+            arcArrow(ctx, cx, cy, 55, -2.6, 2.2, { color: col, w: 5 });
+            txt(ctx, '循环', cx, cy, { size: 26, bold: true, color: col });
+          } else {
+            // 天平式：制造 ≈ 消耗
+            line(ctx, x + 135, y + 125, x + 375, y + 125, { color: C.ink, w: 5 });
+            poly(ctx, [[x + 255, y + 125], [x + 235, y + 175], [x + 275, y + 175]], { color: C.ink, w: 4, close: true, fill: C.grayL });
+            tag(ctx, '制造', x + 150, y + 100, { color: C.green, size: 26 });
+            tag(ctx, '利用', x + 360, y + 100, { color: C.orange, size: 26 });
+          }
+          ctx.restore();
+        });
+        if (t > 27.2) tag(ctx, '动态平衡：在一定范围内波动', 960, 850, { color: C.purple, size: 34, alpha: seg(t, 27.2, 28) });
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '负反馈调节', dur: 44,
+      caps: [
+        [0.6, 4.6, '平衡靠什么维持？看一片森林'],
+        [4.8, 8.8, '某年害虫大量增加，是平时的两倍'],
+        [9.0, 13.0, '食虫鸟食物充足，数量随之增加'],
+        [13.2, 17.2, '鸟多了，害虫被吃得多，又减少'],
+        [17.4, 21.4, '害虫少了，鸟的食物不足，也减少'],
+        [21.6, 25.8, '几起几落，二者回到原来附近'],
+        [26.0, 30.2, '结果抑制了最初的变化：{负反馈调节}'],
+        [30.4, 34.6, '负反馈调节是{自我调节能力}的基础'],
+        [34.8, 39.0, '对比：湖泊污染，鱼死后腐烂，污染更重'],
+        [39.2, 43.4, '这是{正反馈}：偏离越来越大，远离平衡'],
+      ],
+      ev: [[0.8, 'pop'], [5.0, 'whoosh', .5], [9.2, 'tick'], [13.4, 'tick'], [17.6, 'tick'], [21.8, 'tick'], [26.2, 'ding'], [30.6, 'chime', .6], [35.0, 'thud', .5], [39.4, 'ding']],
+      draw(ctx, u, t) {
+        note(ctx, '（示意模型）');
+        const A = vis(t, 0, 34.8, .5);
+        if (A > 0) {
+          const ax = axes({ x: 150, y: 190, w: 960, h: 500, xr: [0, 30], yr: [0, 220], xstep: 5, ystep: 20, ynumEvery: 2, xlabel: '时间/年', ylabel: '相对数量（平衡值 = 100）', numSize: 26, origin: false });
+          ax.draw(ctx, { k: seg(t, .4, 1.2), alpha: A });
+          line(ctx, ax.x, ax.Y(100), ax.x + ax.w, ax.Y(100), { color: C.gray, w: 3, dash: [6, 8], alpha: A });
+          txt(ctx, '100', ax.x + ax.w + 12, ax.Y(100), { size: 26, color: C.sub, align: 'left', alpha: A });
+          const yr = 30 * segL(t, 5.0, 25.6);
+          if (t > 4.8) {
+            ctx.save(); ctx.globalAlpha *= A;
+            isrPlot(ctx, ax, SG98_PPR, 0, yr, { color: C.orange, scale: 100 / SG98_PPEQ[0], dot: yr < 30 });
+            isrPlot(ctx, ax, SG98_PPR, 1, yr, { color: C.blue, dash: [16, 10], scale: 100 / SG98_PPEQ[1], dot: yr < 30 });
+            ctx.restore();
+            isrLegend(ctx, 200, 790, '害虫', { color: C.orange, alpha: A });
+            isrLegend(ctx, 440, 790, '食虫鸟', { color: C.blue, dash: [16, 10], alpha: A });
+            organism(ctx, 'insect', 380, 790, 50, { alpha: A });
+            organism(ctx, 'bird', 660, 790, 60, { alpha: A });
+          }
+          if (t > 4.8 && t < 9.4) label(ctx, '害虫 × 2', ax.X(0) + 110, ax.Y(200), { size: 30, bold: true, color: C.orange, alpha: vis(t, 4.8, 9.4, .5) });
+          if (t > 21.6) label(ctx, `第 30 年：害虫 ${Math.round(SG98_PPEND[0])}，鸟 ${Math.round(SG98_PPEND[1])}`, ax.X(21), ax.Y(170), { size: 28, bold: true, color: C.green, alpha: seg(t, 21.6, 22.4) * A });
+          // 右侧：负反馈回路
+          const k1 = seg(t, 9.0, 10), k2 = seg(t, 13.2, 14.2);
+          const N = {
+            H: { x: 1500, y: 260, w: 300, s: '害虫数量', color: C.orange, k: seg(t, 4.8, 5.6), hl: t > 4.8 && t < 9 },
+            P: { x: 1500, y: 600, w: 300, s: '食虫鸟数量', color: C.blue, k: k1, hl: t > 9 && t < 13.2 },
+          };
+          const E = [
+            { from: 'H', to: 'P', pts: [[1390, 430]], p0: [1400, 302], p1: [1400, 558], k: k1, badge: '+', color: C.ink, badgeAt: [1390, 430] },
+            { from: 'P', to: 'H', pts: [[1610, 430]], p0: [1600, 558], p1: [1600, 302], k: k2, badge: '−', color: C.ink, badgeAt: [1610, 430] },
+          ];
+          wsbBoxFlow(ctx, N, E, { alpha: A });
+          if (k1 > 0) txt(ctx, '促进', 1350, 430, { size: 26, bold: true, color: C.green, align: 'right', alpha: k1 * A });
+          if (k2 > 0) txt(ctx, '抑制', 1650, 430, { size: 26, bold: true, color: C.red, align: 'left', alpha: k2 * A });
+          if (t > 26.0) {
+            const a = seg(t, 26.0, 26.8) * A;
+            tag(ctx, '负反馈：抑制最初的变化', 1500, 740, { color: C.green, size: 32, alpha: a });
+          }
+          if (t > 30.4) {
+            const a = seg(t, 30.4, 31.2) * A;
+            tag(ctx, '自我调节能力的基础', 1500, 830, { color: C.purple, size: 32, alpha: a });
+          }
+        }
+        // 对比：正反馈
+        if (t > 34.8) {
+          const a = seg(t, 34.8, 35.6);
+          txt(ctx, '对比：湖泊受到污染', 960, 140, { size: 36, bold: true, color: C.red, alpha: a });
+          const kk = i => seg(t, 35.2 + i * .9, 36.0 + i * .9);
+          const N = {
+            a: { x: 560, y: 300, w: 380, s: '鱼类死亡', color: C.red, k: kk(0) },
+            b: { x: 1360, y: 300, w: 380, s: '尸体腐烂', color: C.brown, k: kk(1) },
+            c: { x: 960, y: 600, w: 380, s: '污染加重', color: C.purple, k: kk(2) },
+          };
+          const E = [
+            { from: 'a', to: 'b', k: kk(1), color: C.ink, badge: '+' },
+            { from: 'b', to: 'c', k: kk(2), color: C.ink, badge: '+' },
+            { from: 'c', to: 'a', k: kk(3), color: C.ink, badge: '+' },
+          ];
+          wsbBoxFlow(ctx, N, E, { alpha: a });
+          if (t > 39.2) {
+            const b = seg(t, 39.2, 40);
+            tag(ctx, '正反馈：加剧最初的变化 → 远离平衡', 960, 790, { color: C.red, size: 34, alpha: b });
+          }
+        }
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '两种稳定性', dur: 32,
+      caps: [
+        [0.6, 4.8, '有了自我调节能力，就有{生态系统的稳定性}'],
+        [5.0, 9.6, '即维持或恢复自身结构与功能相对平衡的能力'],
+        [9.8, 13.8, '「维持」与「恢复」，正是两层意思'],
+        [14.0, 18.6, '{抵抗力稳定性}：抵抗干扰、保持原状的能力'],
+        [18.8, 23.4, '{恢复力稳定性}：受到破坏后恢复到原状的能力'],
+        [23.6, 27.8, '回到那场干旱：雨林的抵抗力稳定性高'],
+        [28.0, 31.6, '草原的恢复力稳定性高'],
+      ],
+      ev: [[0.8, 'pop'], [5.2, 'ding'], [10.0, 'tick'], [14.2, 'pop'], [19.0, 'pop'], [23.8, 'tick'], [28.2, 'chime', .6]],
+      draw(ctx, u, t) {
+        const a1 = seg(t, .6, 1.4);
+        card(ctx, 160, 110, 1600, 220, { title: '生态系统的稳定性', titleFill: C.purpleL, alpha: a1 });
+        rich(ctx, '生态系统{维持}或{恢复}自身结构与功能', 960, 220, { size: 42, hl: C.purple, alpha: seg(t, 5.0, 5.8) });
+        rich(ctx, '处于相对平衡状态的{能力}', 960, 285, { size: 42, hl: C.purple, alpha: seg(t, 5.0, 5.8) });
+        if (t > 9.8) {
+          const a = seg(t, 9.8, 10.6);
+          const w0 = txtW(ctx, '生态系统', 42), w1 = txtW(ctx, '维持', 42, true), w2 = txtW(ctx, '或', 42), w3 = txtW(ctx, '恢复', 42, true);
+          const tot = w0 + w1 + w2 + w3 + txtW(ctx, '自身结构与功能', 42), x0 = 960 - tot / 2;
+          hlBox(ctx, x0 + w0 - 1, 190, w1 + 2, 62, { color: C.green, alpha: a });
+          hlBox(ctx, x0 + w0 + w1 + w2 - 1, 190, w3 + 2, 62, { color: C.orange, alpha: a });
+        }
+        const cols = [
+          [14.0, 160, '抵抗力稳定性', C.green, ['抵抗外界干扰，使自身的', '结构与功能保持原状', '（不受损害）的能力'], '「维持」', 'rain'],
+          [18.8, 990, '恢复力稳定性', C.orange, ['受到外界干扰因素的破坏后，', '恢复到原状的能力'], '「恢复」', 'grass'],
+        ];
+        cols.forEach(([t0, x, nm, col, ls, kw, key], i) => {
+          const a = seg(t, t0, t0 + .8); if (a <= 0) return;
+          card(ctx, x, 380, 770, 450, { color: col, w: 4, alpha: a });
+          txt(ctx, nm, x + 385, 435, { size: 40, bold: true, color: col, alpha: a });
+          txt(ctx, kw, x + 385, 490, { size: 28, color: C.sub, alpha: a });
+          lines(ctx, ls, x + 385, 560, { size: 32, lh: 46, alpha: a });
+          const b = seg(t, 23.6 + i * 4.4, 24.4 + i * 4.4);
+          if (b > 0) {
+            organism(ctx, i ? 'grass' : 'tree', x + 230, 750, i ? 90 : 110, { t, alpha: b });
+            tag(ctx, `${SG98_SYS[key].name}：高`, x + 450, 750, { color: col, size: 32, alpha: b });
+          }
+        });
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '曲线：y 与 x', dur: 46,
+      caps: [
+        [0.6, 4.6, '把两片土地的变化画成曲线（示意模型）'],
+        [4.8, 9.0, '平时，指标在{正常范围}内小幅波动'],
+        [9.2, 13.2, '第 2 年起干旱两年，指标偏离正常范围'],
+        [13.4, 17.8, SG98_CAP_Y],
+        [18.0, 22.2, '{y} 越小，说明{抵抗力稳定性}越高'],
+        [22.4, 26.8, '再看回到正常范围所用的时间 {x}'],
+        [27.0, 31.4, SG98_CAP_X],
+        [31.6, 35.8, '{x} 越短，说明{恢复力稳定性}越高'],
+        [36.0, 40.4, '同一次干扰，一条曲线读出两种稳定性'],
+        [40.6, 45.2, '模型数字只为示意，不是实测数据'],
+      ],
+      ev: [[0.8, 'pop'], [5.0, 'tick'], [9.4, 'thud', .5], [13.6, 'ding'], [18.2, 'tick'], [22.6, 'pop'], [27.2, 'ding'], [31.8, 'tick'], [36.2, 'chime', .6]],
+      draw(ctx, u, t) {
+        note(ctx, '（示意模型）');
+        const ax = sg98Axes(150, 150, 1150, 600, 20, { ymax: 120, ystep: 20 });
+        ax.draw(ctx, { k: seg(t, .4, 1.2) });
+        if (t > 4.8) sg98Band(ctx, ax, seg(t, 4.8, 5.6));
+        if (t > 9.2) sg98Drought(ctx, ax, seg(t, 9.2, 10));
+        const yr = t < 9.2 ? 2 * segL(t, 1.0, 8.6) : 2 + 18 * segL(t, 9.2, 31.0);
+        const keys = ['rain', 'grass'];
+        keys.forEach(k => sg98Plot(ctx, ax, SG98_R[k], yr, { color: SG98_SYS[k].col, dash: SG98_SYS[k].dash, dot: yr < 20 && t > 1 }));
+        const la = seg(t, .6, 1.4);
+        isrLegend(ctx, 200, 850, '热带雨林', { color: SG98_SYS.rain.col, alpha: la });
+        isrLegend(ctx, 500, 850, '温带草原', { color: SG98_SYS.grass.col, dash: SG98_SYS.grass.dash, alpha: la });
+        // y
+        if (t > 13.4) {
+          const a = seg(t, 13.4, 14.2);
+          keys.forEach((k, i) => {
+            const R = SG98_R[k], X = ax.X(R.tmn) + (i ? 80 : -80) * 0 + (i ? 26 : -26);
+            line(ctx, ax.X(R.tmn) - 40, ax.Y(R.mn * 100), ax.X(R.tmn) + 40, ax.Y(R.mn * 100), { color: SG98_SYS[k].col, w: 3, dash: [6, 6], alpha: a });
+            sg98VDim(ctx, X, ax.Y(100), ax.Y(R.mn * 100), '', SG98_SYS[k].col, a, i ? 1 : -1);
+            label(ctx, `y = ${sg98Y(k)}`, i ? ax.X(4.3) : ax.X(1), ax.Y(i ? 30 : 70), { size: 30, bold: true, color: SG98_SYS[k].col, align: i ? 'left' : 'center', alpha: a });
+          });
+        }
+        // x
+        if (t > 22.4) {
+          keys.forEach((k, i) => {
+            const R = SG98_R[k], a = seg(t, 22.4 + i * 2, 23.2 + i * 2);
+            if (a <= 0) return;
+            const yy = ax.Y(i ? 20 : 10);
+            line(ctx, ax.X(R.tl), ax.Y(SG98_BAND[0] * 100), ax.X(R.tl), yy, { color: SG98_SYS[k].col, w: 2, dash: [4, 6], alpha: a });
+            line(ctx, ax.X(R.tr), ax.Y(SG98_BAND[0] * 100), ax.X(R.tr), yy, { color: SG98_SYS[k].col, w: 2, dash: [4, 6], alpha: a });
+            sg98HDim(ctx, ax.X(R.tl), ax.X(R.tr), yy, `x ≈ ${sg98X(k)} 年`, SG98_SYS[k].col, a, !i);
+          });
+        }
+        // 右侧：读数卡
+        if (t > 13.4) {
+          const a = seg(t, 13.4, 14.2), X = 1470;
+          card(ctx, X, 160, 400, 590, { title: '同一次干旱', titleFill: C.grayL, alpha: a });
+          txt(ctx, 'y：偏离幅度', X + 200, 260, { size: 30, bold: true, alpha: a });
+          txt(ctx, `雨林 ${sg98Y('rain')}  草原 ${sg98Y('grass')}`, X + 200, 310, { size: 30, color: C.sub, alpha: a });
+          if (t > 18.0) {
+            const b = seg(t, 18.0, 18.8);
+            txt(ctx, 'y 小 → 抵抗力稳定性高', X + 200, 365, { size: 28, bold: true, color: C.green, alpha: b });
+          }
+          if (t > 22.4) {
+            const b = seg(t, 22.4, 23.2);
+            line(ctx, X + 30, 410, X + 370, 410, { color: C.grayL, w: 2, alpha: b });
+            txt(ctx, 'x：恢复时间', X + 200, 460, { size: 30, bold: true, alpha: b });
+          }
+          if (t > 27.0) txt(ctx, `雨林 ${sg98X('rain')} 年  草原 ${sg98X('grass')} 年`, X + 200, 510, { size: 30, color: C.sub, alpha: seg(t, 27.0, 27.8) });
+          if (t > 31.6) txt(ctx, 'x 短 → 恢复力稳定性高', X + 200, 565, { size: 28, bold: true, color: C.orange, alpha: seg(t, 31.6, 32.4) });
+          if (t > 36.0) {
+            const b = seg(t, 36.0, 36.8);
+            lines(ctx, ['雨林：抵抗力稳定性高', '草原：恢复力稳定性高'], X + 200, 650, { size: 28, bold: true, color: C.purple, lh: 44, alpha: b });
+          }
+        }
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '二者的关系', dur: 34,
+      caps: [
+        [0.6, 4.8, '两种稳定性之间有什么关系？'],
+        [5.0, 9.4, '组分越多、食物网越复杂，自我调节能力越强'],
+        [9.6, 13.6, '{抵抗力稳定性}就越高，如热带雨林'],
+        [13.8, 18.2, '这样的系统一旦被破坏，恢复往往较慢'],
+        [18.4, 22.4, '所以二者常常此高彼低，如雨林与草原'],
+        [22.6, 27.0, '但也有例外：北极苔原，环境严酷'],
+        [27.2, 31.2, '抵抗力稳定性和恢复力稳定性{都很低}'],
+        [31.4, 33.6, '「此高彼低」不是绝对的'],
+      ],
+      ev: [[0.8, 'pop'], [5.2, 'tick'], [9.8, 'tick'], [14.0, 'tick'], [18.6, 'ding'], [22.8, 'thud', .5], [27.4, 'ding'], [31.6, 'chime', .6]],
+      draw(ctx, u, t) {
+        note(ctx, '（示意模型）');
+        const cols = [['rain', 5.0, '组分多，食物网复杂', 'tree', '高', '低'], ['grass', 13.8, '组分较少，结构较简单', 'grass', '较低', '较高'], ['tundra', 22.6, '温度极低，生物种类少', 'algae', '低', '低']];
+        cols.forEach(([k, t0, desc, kind, rs, rc], i) => {
+          const a = seg(t, t0, t0 + .8); if (a <= 0) return;
+          const x = 80 + i * 600, S = SG98_SYS[k], R = SG98_R[k];
+          card(ctx, x, 110, 560, 760, { title: S.name, titleFill: bioLight(S.col), alpha: a });
+          txt(ctx, desc, x + 280, 205, { size: 28, color: C.sub, alpha: a });
+          sg98Mini(ctx, x + 10, 250, k, a, seg(t, t0 + .4, t0 + 3));
+          txt(ctx, `y = ${sg98Y(k)}    x ≈ ${sg98X(k)} 年`, x + 280, 560, { size: 30, bold: true, color: S.col, alpha: a });
+          const b1 = i === 0 ? seg(t, 9.6, 10.4) : a, b2 = i === 0 ? seg(t, 13.8, 14.6) : (i === 2 ? seg(t, 27.2, 28) : a);
+          const b1t = i === 2 ? seg(t, 27.2, 28) : b1;
+          txt(ctx, '抵抗力稳定性', x + 170, 660, { size: 30, alpha: b1t });
+          tag(ctx, rs, x + 400, 660, { color: rs === '高' ? C.green : C.red, size: 30, alpha: b1t });
+          txt(ctx, '恢复力稳定性', x + 170, 760, { size: 30, alpha: b2 });
+          tag(ctx, rc, x + 400, 760, { color: rc.indexOf('高') >= 0 ? C.green : C.red, size: 30, alpha: b2 });
+          if (i === 2 && t > 27.2) hlBox(ctx, x + 20, 615, 520, 190, { color: C.red, alpha: seg(t, 27.2, 28) });
+        });
+        if (t > 18.4 && t < 22.8) {
+          const a = vis(t, 18.4, 22.8, .5);
+          curveArrow(ctx, [560, 880], [870, 940], [1180, 880], { color: C.purple, w: 4, alpha: a, both: true });
+          label(ctx, '常常此高彼低', 870, 900, { size: 28, bold: true, color: C.purple, alpha: a });
+        }
+        if (t > 31.4) label(ctx, '「此高彼低」不是绝对的', 1460, 900, { size: 30, bold: true, color: C.red, alpha: seg(t, 31.4, 32.2) });
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '提高稳定性', dur: 28,
+      caps: [
+        [0.6, 4.6, '怎样提高生态系统的稳定性？'],
+        [4.8, 9.2, '一要控制干扰强度，不超过自我调节能力'],
+        [9.4, 13.6, '合理适度地利用，如适度放牧、有计划采伐'],
+        [13.8, 18.0, '二要对人类利用强度较大的生态系统'],
+        [18.2, 22.4, '给予相应的{物质、能量}投入'],
+        [22.6, 27.4, '如农田施肥、灌溉，保证结构与功能协调'],
+      ],
+      ev: [[0.8, 'pop'], [5.0, 'tick'], [9.6, 'ding'], [14.0, 'tick'], [18.4, 'pop'], [22.8, 'chime', .6]],
+      draw(ctx, u, t) {
+        note(ctx, '（示意模型）');
+        // 左：控制干扰强度
+        const a1 = seg(t, 4.8, 5.6);
+        if (a1 > 0) {
+          card(ctx, 80, 110, 860, 780, { title: '① 控制干扰强度、合理适度利用', titleFill: C.greenL, alpha: a1 });
+          const ax = sg98Axes(200, 250, 620, 380, 30, { ystep: 20, xstep: 5, ylabel: '温带草原（正常 = 100）', numSize: 24 });
+          ax.draw(ctx, { alpha: a1 });
+          sg98Band(ctx, ax, a1, false);
+          sg98Drought(ctx, ax, a1, 2, 2, '干扰');
+          const yr = 30 * segL(t, 5.4, 12.8);
+          sg98Plot(ctx, ax, SG98_GOK, yr, { color: C.green, w: 5, alpha: a1 });
+          sg98Plot(ctx, ax, SG98_GBAD, yr, { color: C.red, dash: [16, 10], w: 5, alpha: a1 });
+          isrLegend(ctx, 150, 720, '强度 1.5：能恢复', { color: C.green, alpha: a1, size: 28 });
+          isrLegend(ctx, 150, 780, `强度 ${SG98_DBAD.toFixed(1)}：超过限度，回不来`, { color: C.red, dash: [16, 10], alpha: a1, size: 28 });
+          if (t > 9.4) tag(ctx, '在自我调节能力范围内利用', 510, 840, { color: C.green, size: 30, alpha: seg(t, 9.4, 10.2) });
+        }
+        // 右：物质、能量投入
+        const a2 = seg(t, 13.8, 14.6);
+        if (a2 > 0) {
+          card(ctx, 980, 110, 860, 780, { title: '② 利用强度大的系统：物质、能量投入', titleFill: C.orangeL, alpha: a2 });
+          rect(ctx, 1060, 560, 700, 50, { fill: C.goldL, color: C.brown, w: 3, r: 8, alpha: a2 });
+          for (let i = 0; i < 7; i++) sucHerb(ctx, 1110 + i * 100, 560, 120, { type: 'perennial', seed: 3 + i, t, alpha: a2 });
+          txt(ctx, '农田（收获带走大量有机物）', 1410, 660, { size: 28, color: C.sub, alpha: a2 });
+          const b = seg(t, 18.2, 19);
+          if (b > 0) {
+            [['施肥', 1180, C.brown], ['灌溉', 1410, C.blue], ['除虫除草', 1640, C.purple]].forEach(([s, x, col], i) => {
+              const c = seg(t, 18.2 + i * .6, 19 + i * .6);
+              tag(ctx, s, x, 260, { color: col, size: 32, alpha: c });
+              arrow(ctx, x, 300, x, 400, { color: col, w: 5, alpha: c });
+            });
+          }
+          if (t > 22.6) tag(ctx, '保证结构与功能协调', 1410, 760, { color: C.orange, size: 32, alpha: seg(t, 22.6, 23.4) });
+        }
+        if (t < 4.8) txt(ctx, '两方面入手', 960, 480, { size: 48, bold: true, color: C.purple, alpha: vis(t, .6, 4.8, .5) });
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 26,
+      caps: [
+        [0.6, 4.6, '错误一：抵抗力稳定性高，恢复力就一定低'],
+        [4.8, 8.6, '不对：北极苔原两者都低'],
+        [8.8, 12.8, '错误二：生态平衡就是生态系统的稳定性'],
+        [13.0, 17.0, '不对：平衡是一种状态，稳定性是一种能力'],
+        [17.2, 21.2, '错误三：正反馈也帮生态系统维持平衡'],
+        [21.4, 25.4, '不对：维持平衡靠的是负反馈调节'],
+      ],
+      ev: [[0.8, 'thud', .5], [5.0, 'ding'], [9.0, 'thud', .5], [13.2, 'ding'], [17.4, 'thud', .5], [21.6, 'ding']],
+      draw(ctx, u, t) {
+        const rows = [
+          [0.6, 4.8, '抵抗力高 → 恢复力一定低', '常常此高彼低，但苔原两者都低'],
+          [8.8, 13.0, '生态平衡 = 生态系统的稳定性', '平衡是状态，稳定性是能力'],
+          [17.2, 21.4, '正反馈也维持平衡', '负反馈维持平衡，正反馈使其远离'],
+        ];
+        rows.forEach(([t0, t1, w, r], i) => {
+          const y = 200 + i * 240, a = seg(t, t0, t0 + .8); if (a <= 0) return;
+          card(ctx, 100, y - 85, 1720, 190, { alpha: a });
+          txt(ctx, `错误${'一二三'[i]}`, 200, y - 35, { size: 30, bold: true, color: C.red, alpha: a });
+          sg98Cross(ctx, 200, y + 30, 22, a);
+          txt(ctx, w, 280, y - 2, { size: 34, align: 'left', alpha: a });
+          if (t > t1) {
+            const b = seg(t, t1, t1 + .8);
+            sg98Check(ctx, 1000, y, 22, b);
+            txt(ctx, r, 1050, y - 2, { size: 34, align: 'left', bold: true, color: C.green, alpha: b });
+          }
+        });
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 20,
+      caps: [
+        [0.6, 4.6, '生态平衡：结构和功能相对稳定的状态'],
+        [4.8, 8.8, '负反馈调节是自我调节能力的基础'],
+        [9.0, 13.0, '稳定性分抵抗力稳定性和恢复力稳定性'],
+        [13.2, 17.2, '提高稳定性：控制干扰、适度利用、合理投入'],
+        [17.4, 19.6, '利用自然，要把握好「度」'],
+      ],
+      ev: [[0.8, 'chime', .6], [5.0, 'tick'], [9.2, 'tick'], [13.4, 'tick'], [17.6, 'success', .6]],
+      draw(ctx, u, t) {
+        title(ctx, '生态系统的稳定性', 960, 140, { size: 60, alpha: seg(t, .3, 1.1) });
+        const items = [
+          [0.6, '生态平衡', '结构平衡、功能平衡、收支平衡（动态）', C.green],
+          [4.8, '负反馈调节', '自我调节能力的基础', C.blue],
+          [9.0, '两种稳定性', '抵抗力（看 y）与恢复力（看 x），常此高彼低', C.purple],
+          [13.2, '提高稳定性', '控制干扰强度、适度利用；物质与能量投入', C.orange],
+        ];
+        items.forEach(([t0, h, s, col], i) => {
+          const a = seg(t, t0, t0 + .8); if (a <= 0) return;
+          const y = 270 + i * 140;
+          tag(ctx, h, 380, y, { color: col, size: 36, alpha: a });
+          txt(ctx, s, 560, y, { size: 34, align: 'left', alpha: a });
+        });
+        if (t > 17.4) tag(ctx, '把握好「度」', 960, 840, { color: C.red, size: 38, alpha: seg(t, 17.4, 18.2) });
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: '干扰—恢复曲线沙盒', hint: '选一种生态系统，调干扰强度和持续时间，读出偏离幅度 y 与恢复时间 x（示意模型）',
+    controls: [
+      { key: 'sys', label: '生态系统', type: 'select', options: [['rain', '热带雨林'], ['grass', '温带草原'], ['tundra', '北极苔原'], ['custom', '自定义']], value: 'rain', reset: true },
+      { key: 'D', label: '干扰强度', min: 0, max: 6, step: 0.1, value: 1, reset: true },
+      { key: 'dur', label: '干扰持续年数', min: 1, max: 5, step: 1, value: 2, reset: true, fmt: v => String(Math.round(v)) },
+      { key: 'rho', label: '抵抗干扰的能力 ρ', min: 0.5, max: 6, step: 0.1, value: 2, reset: true, hidden: P => P.sys !== 'custom' },
+      { key: 'r', label: '恢复速度 r', min: 0.1, max: 3, step: 0.05, value: 0.8, reset: true, hidden: P => P.sys !== 'custom' },
+      { key: 'cmp', label: '叠画另两种生态系统（淡色）', type: 'toggle', value: false, reset: true, hidden: P => P.sys === 'custom' },
+    ],
+    buttons: [
+      { label: '重新播放', action(P, S) { S.t = 0; return S; } },
+      { label: '示例：草原受到过强干扰', action(P, S) { P.sys = 'grass'; P.D = 3.5; P.dur = 2; return sg98SbInit(P); } },
+    ],
+    init(P) { return sg98SbInit(P); },
+    update(P, S, dt) {
+      if (S.key !== JSON.stringify(P)) return sg98SbInit(P);
+      if (S.t < S.T) S.t = Math.min(S.T, S.t + Math.min(dt, .1) * 6);
+      return S;
+    },
+    draw(ctx, P, S) { sg98SbDraw(ctx, P, S); },
+  },
+};
+
+function sg98SbPar(P, k) {
+  const base = k === 'custom' ? { rho: P.rho, r: P.r, col: C.purple, dash: null, name: '自定义' } : SG98_SYS[k];
+  return { ...base, D: P.D, dur: Math.round(P.dur), T: 40 };
+}
+function sg98SbInit(P) {
+  const R = sg98Run(sg98SbPar(P, P.sys));
+  const others = P.sys !== 'custom' && P.cmp ? ['rain', 'grass', 'tundra'].filter(k => k !== P.sys).map(k => ({ k, R: sg98Run(sg98SbPar(P, k)) })) : [];
+  return { t: 0, T: 40, R, others, key: JSON.stringify(P) };
+}
+function sg98SbDraw(ctx, P, S) {
+  note(ctx, '（示意模型）');
+  const par = sg98SbPar(P, P.sys), R = S.R;
+  const ax = sg98Axes(150, 150, 1150, 600, S.T, { ymax: 120, ystep: 20 });
+  ax.draw(ctx);
+  sg98Band(ctx, ax);
+  if (P.D > 0) sg98Drought(ctx, ax, 1, 2, Math.round(P.dur), '干扰');
+  S.others.forEach(o => sg98Plot(ctx, ax, o.R, S.t, { color: SG98_SYS[o.k].col, dash: SG98_SYS[o.k].dash, w: 4, alpha: .35 }));
+  sg98Plot(ctx, ax, R, S.t, { color: par.col, dash: par.dash, dot: S.t < S.T });
+  isrLegend(ctx, 200, 850, par.name, { color: par.col, dash: par.dash });
+  S.others.forEach((o, i) => isrLegend(ctx, 480 + i * 280, 850, SG98_SYS[o.k].name + '（淡）', { color: SG98_SYS[o.k].col, dash: SG98_SYS[o.k].dash, alpha: .5 }));
+  const X = 1470;
+  card(ctx, X, 160, 400, 590, { title: '读数（共 40 年）', titleFill: C.grayL });
+  readout(ctx, '年份', `第 ${Math.floor(S.t)} 年`, X + 90, 270, { size: 30 });
+  const done = S.t >= S.T - 1e-6;
+  txt(ctx, `ρ = ${par.rho.toFixed(1)}   r = ${par.r.toFixed(2)}`, X + 200, 340, { size: 28, color: C.sub });
+  if (done) {
+    const left = R.tl != null;
+    txt(ctx, left ? `y（偏离）≈ ${Math.round(R.y)}` : 'y ≈ 0（未离开正常范围）', X + 200, 420, { size: 30, bold: true, color: C.green });
+    const xs = !left ? 'x：不需要恢复' : R.x != null ? `x（恢复）≈ ${R.x.toFixed(1)} 年` : 'x：40 年内没有恢复';
+    txt(ctx, xs, X + 200, 480, { size: 30, bold: true, color: C.orange });
+    const collapsed = R.end < 0.05;
+    const s = collapsed ? ['超过自我调节能力的限度', '难以恢复'] : (left && R.x == null ? ['恢复很慢'] : ['能回到正常范围']);
+    lines(ctx, s, X + 200, 600, { size: 30, bold: true, color: collapsed || R.x == null ? C.red : C.green, lh: 44 });
+  } else txt(ctx, '播放中……', X + 200, 500, { size: 30, color: C.sub });
+}
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

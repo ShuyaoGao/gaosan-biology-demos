@@ -1,0 +1,754 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>种群数量的变化 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG005 种群数量的变化（高中生物学 · 选择性必修 2《生物与环境》）
+ * 结构：问题引入 → 「J」形增长（理想条件、逐年真算描点、Nₜ=N₀λᵗ） → 「S」形增长（原因、计算机按模型计算）
+ *       → 增长速率曲线（K/2 时最大） → 环境容纳量 K（波动、环境改变 K 改变） → 应用 → 常见错误 → 小结
+ * 数字：「J」形 N₀=32、λ=1.5，逐年真算。
+ *       「S」形用 Logistic 模型 dN/dt = rN(1 − N/K)（高中教材不出现微分方程，画面只说「计算机按模型计算」），
+ *       r = ln1.5（开始阶段与「J」形一致），K = 400，四阶龙格—库塔法，步长 0.01 年。
+ *       「在 K 值附近波动」：每年的 K 在 400×(1±15%) 内随机取（rng(7)，第一次用的种子，没有挑选）。 */
+
+/* ---------- 预计算 ---------- */
+const J0 = 32, LAM = 1.5;
+const JN = Array.from({ length: 9 }, (_, t) => J0 * Math.pow(LAM, t)); // 32 48 72 108 162 243 364.5 546.75 820.125
+const jStr = v => Number.isInteger(v) ? String(v) : '≈' + Math.round(v);
+const R0 = Math.log(LAM), K0 = 400;
+const DTS = 0.01, SAVE = 5;                      // 积分步长 0.01 年，每 0.05 年存一个点
+// 通用模拟：Kf(t) 给出当时的 K；ev(t, N) 可返回新的 N（捕捞）
+function simLog(o) {
+  const r = o.r, T = o.T, out = [o.N0], ks = [o.Kf(0)], evs = [];
+  let N = o.N0;
+  const nStep = Math.round(T / DTS);
+  for (let i = 1; i <= nStep; i++) {
+    const t = (i - 1) * DTS, K = o.Kf(t);
+    const f = n => r * n * (1 - n / K);
+    const a = f(N), b = f(N + a * DTS / 2), c = f(N + b * DTS / 2), d = f(N + c * DTS);
+    N += DTS * (a + 2 * b + 2 * c + d) / 6;
+    if (o.ev) { const M = o.ev(i * DTS, N); if (M != null && M !== N) { evs.push([i * DTS, N, M]); N = M; } }
+    if (i % SAVE === 0) { out.push(N); ks.push(o.Kf(i * DTS)); }
+  }
+  const step = DTS * SAVE;
+  const at = t => { const x = clamp(t / step, 0, out.length - 1), i = Math.floor(x), f = x - i; return i >= out.length - 1 ? out[out.length - 1] : lerp(out[i], out[i + 1], f); };
+  return { out, ks, step, at, evs, r };
+}
+const SS = simLog({ N0: J0, r: R0, T: 30, Kf: () => K0 });
+const sAt = SS.at;
+const rateS = t => { const N = sAt(t); return R0 * N * (1 - N / K0); };
+// 数量达到 K/2 的时刻（在模拟数组里找，线性插值）
+const T_HALF = (() => { for (let i = 1; i < SS.out.length; i++) if (SS.out[i] >= K0 / 2) { const a = SS.out[i - 1], b = SS.out[i]; return (i - 1 + (K0 / 2 - a) / (b - a)) * SS.step; } return 0; })();
+const RATE_MAX = R0 * K0 / 4;                    // ≈ 40.5 只/年
+const SY = Array.from({ length: 21 }, (_, t) => sAt(t));   // 逐年数量
+// 逐年增长率与（每年的）增长量
+const sGrowth = y => ({ rate: (SY[y + 1] - SY[y]) / SY[y], dN: SY[y + 1] - SY[y] });
+// 波动：每年 K 随机
+const FLUC_K = (() => { const r = rng(7); return Array.from({ length: 41 }, () => K0 * (1 + 0.15 * (2 * r() - 1))); })();
+const SF = simLog({ N0: J0, r: R0, T: 30, Kf: t => FLUC_K[Math.floor(t)] });
+const FL_MAX = (() => { let m = 0, tm = 0; SF.out.forEach((v, i) => { if (i * SF.step > 10 && v > m) { m = v; tm = i * SF.step; } }); return { m, tm }; })();
+// 环境改善：第 12 年 K 由 400 升到 560
+const K_UP = 560, T_UP = 12;
+const SK = simLog({ N0: J0, r: R0, T: 24, Kf: t => t < T_UP ? K0 : K_UP });
+// 渔业：数量到 300 就捕捞到 200（K/2）
+const SH = simLog({ N0: J0, r: R0, T: 24, Kf: () => K0, ev: (t, N) => (N >= 300 ? K0 / 2 : null) });
+const H_GAP = SH.evs.length > 1 ? SH.evs[1][0] - SH.evs[0][0] : 0;  // 两次捕捞间隔（年）
+// 有害生物：第 3 年起采取措施，K 降到 80
+const T_PEST = 3, K_PEST = 80;
+const SP = simLog({ N0: J0, r: R0, T: 16, Kf: t => t < T_PEST ? K0 : K_PEST });
+// 错误一：λ 取 1.2、1、0.8，N₀=100
+const LAMS = [[1.2, C.orange, '增长', DASHES[1]], [1, C.gray, '稳定', DASHES[2]], [0.8, C.blue, '下降', []]];
+
+/* ---------- 共用画图 ---------- */
+// 坐标系 + 中文轴名
+function popAxes(o) {
+  const ax = axes(Object.assign({ xlabel: '', ylabel: '', numSize: 26, grid: true, origin: false }, o));
+  ax.draw2 = (ctx, d = {}) => {
+    ax.draw(ctx, d);
+    const al = d.alpha == null ? 1 : d.alpha;
+    if ((d.k == null || d.k > .95) && al > 0) {
+      txt(ctx, o.xname || '时间/年', ax.x + ax.w + 10, ax.Y(0) + 64, { size: 28, color: C.sub, align: 'right', alpha: al });
+      txt(ctx, o.yname || '种群数量/只', ax.X(0) + 18, ax.y - 30, { size: 28, color: C.sub, align: 'left', alpha: al });
+      txt(ctx, '0', ax.X(0) - 14, ax.Y(0) + 22, { size: 26, color: C.sub, align: 'right', font: 'math', alpha: al });
+    }
+  };
+  return ax;
+}
+// 画模拟结果（到时刻 t1）
+function plotSim(ctx, ax, sim, t1, o = {}) {
+  const pts = [];
+  for (let i = 0; i < sim.out.length; i++) { const t = i * sim.step; if (t > t1 + 1e-9) break; pts.push([ax.X(t), ax.Y(sim.out[i])]); }
+  if (pts.length > 1) ax.clip(ctx, () => poly(ctx, pts, { color: o.color || C.blue, w: o.w || 6, dash: o.dash, alpha: o.alpha }));
+}
+// K 线（可分段）：sim.ks 给每个点的 K
+function plotK(ctx, ax, sim, t1, o = {}) {
+  const pts = [];
+  for (let i = 0; i < sim.ks.length; i++) { const t = i * sim.step; if (t > t1 + 1e-9) break; pts.push([ax.X(t), ax.Y(sim.ks[i])]); }
+  if (pts.length > 1) poly(ctx, pts, { color: o.color || C.red, w: 4, dash: [14, 10], alpha: o.alpha });
+}
+// 一列因果框
+function chainBoxes(ctx, items, x, y, w, h, gap, ks, o = {}) {
+  items.forEach((s, i) => {
+    const k = ks[i]; if (k <= 0) return;
+    const yy = y + i * (h + gap);
+    rect(ctx, x, yy, w, h, { fill: o.fills ? o.fills[i] : C.grayL, color: o.colors ? o.colors[i] : C.gray, w: 3, r: 14, alpha: k });
+    txt(ctx, s, x + w / 2, yy + h / 2, { size: o.size || 32, bold: true, alpha: k, color: o.tc ? o.tc[i] : C.ink });
+    if (i > 0) arrow(ctx, x + w / 2, yy - gap + 4, x + w / 2, yy - 4, { color: C.gray, w: 4, head: 16, alpha: k });
+  });
+}
+// 图例一行：线型 + 文字
+function legendLine(ctx, x, y, s, o = {}) {
+  line(ctx, x, y, x + 60, y, { color: o.color, w: o.w || 6, dash: o.dash, alpha: o.alpha });
+  txt(ctx, s, x + 74, y, { size: o.size || 28, align: 'left', color: o.color, bold: true, alpha: o.alpha });
+}
+
+const EPISODE = {
+  id: 'SWG005', title: '种群数量的变化', subtitle: '「J」形增长与「S」形增长',
+  subject: '生物学', stage: '高中', grade: '高二·选择性必修2', outline: 'SWG-18.2',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）·选择性必修 2 生物与环境：尝试建立数学模型解释种群的数量变动',
+  music: { seed: 21 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 24,
+      caps: [
+        [0.6, 4.4, '一座小岛上，原本没有野兔'],
+        [4.6, 8.6, '人们带来了 {32 只}野兔，放到岛上'],
+        [8.8, 13.0, '岛上草很多，吃兔子的天敌很少'],
+        [13.2, 16.8, '这群野兔的数量会怎样变化？'],
+        [17.0, 21.0, '一直增长？长到一定数量？还是变少？'],
+        [21.2, 23.6, '今天用{数学模型}来回答'],
+      ],
+      ev: [[4.8, 'pop'], [13.4, 'ding', .5], [21.4, 'chime']],
+      draw(ctx, u, t) {
+        // 海和岛（示意）
+        const a0 = seg(t, .3, 1.3);
+        rect(ctx, 80, 130, 1000, 700, { fill: C.water, color: null, r: 24, alpha: a0 });
+        ctx.save(); ctx.globalAlpha *= a0;
+        ctx.beginPath(); ctx.ellipse(580, 490, 400, 250, 0, 0, Math.PI * 2);
+        ctx.fillStyle = C.greenL; ctx.fill(); ctx.lineWidth = 5; ctx.strokeStyle = C.green; ctx.stroke();
+        const rg = rng(3);
+        for (let i = 0; i < 46; i++) {
+          const ang = rg() * Math.PI * 2, rr = Math.sqrt(rg()) * .86;
+          const x = 580 + Math.cos(ang) * 400 * rr, y = 490 + Math.sin(ang) * 250 * rr;
+          line(ctx, x - 6, y + 6, x - 2, y - 8, { color: C.green, w: 3 }); line(ctx, x + 4, y + 6, x + 1, y - 8, { color: C.green, w: 3 });
+        }
+        ctx.restore();
+        // 野兔（每只图标代表 4 只）
+        const nShow = Math.floor(lerp(0, 8, segL(t, 4.6, 6.6)));
+        const spots = [[400, 420], [500, 380], [620, 410], [740, 450], [450, 540], [570, 560], [690, 560], [800, 520]];
+        for (let i = 0; i < nShow; i++) organism(ctx, 'rabbit', spots[i][0], spots[i][1], 74, { dir: i % 2 ? -1 : 1 });
+        if (t > 6.6) {
+          const al = seg(t, 6.6, 7.4);
+          label(ctx, '32 只', 580, 680, { size: 40, bold: true, color: C.brown, alpha: al });
+          txt(ctx, '（每个图标代表 4 只）', 580, 760, { size: 26, color: C.sub, alpha: al });
+        }
+        if (t > 8.8 && t < 13.2) {
+          const al = vis(t, 8.8, 13.2);
+          tag(ctx, '食物充足', 300, 200, { color: C.green, size: 30, alpha: al });
+          tag(ctx, '天敌很少', 860, 200, { color: C.purple, size: 30, alpha: al });
+        }
+        // 右侧：三种猜想
+        if (t > 13.2) {
+          txt(ctx, '野兔的数量会怎样变化？', 1480, 170, { size: 40, bold: true, color: C.orange, alpha: seg(t, 13.2, 14) });
+        }
+        const guesses = [['一直增长？', k => Math.pow(k, 2.6) * .95], ['增长到一定数量？', k => .8 / (1 + Math.exp(-10 * (k - .4)))], ['逐渐变少？', k => .7 * (1 - k * .8)]];
+        guesses.forEach((g, i) => {
+          const al = seg(t, 17 + i * 1.1, 17.8 + i * 1.1); if (al <= 0) return;
+          const bx = 1180, by = 250 + i * 215, bw = 600, bh = 180;
+          rect(ctx, bx, by, bw, bh, { fill: '#FFFFFF', color: C.gray, w: 3, r: 14, alpha: al });
+          const gx = bx + 30, gy = by + 150, gw = 230, gh = 120;
+          arrow(ctx, gx, gy, gx + gw, gy, { color: C.axis, w: 3, head: 14, alpha: al });
+          arrow(ctx, gx, gy, gx, gy - gh, { color: C.axis, w: 3, head: 14, alpha: al });
+          const pts = []; for (let j = 0; j <= 40; j++) { const k = j / 40; pts.push([gx + 8 + k * (gw - 30), gy - 10 - g[1](k) * (gh - 20)]); }
+          poly(ctx, pts, { color: [C.orange, C.blue, C.gray][i], w: 5, alpha: al, dash: DASHES[[1, 0, 2][i]] });
+          txt(ctx, g[0], bx + 290, by + bh / 2, { size: 34, bold: true, align: 'left', alpha: al });
+        });
+        if (t > 21.2) tag(ctx, '数学模型', 580, 880, { color: C.blue, size: 34, alpha: seg(t, 21.2, 22) });
+        schematic(ctx);
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '「J」形增长', dur: 54,
+      caps: [
+        [0.6, 4.2, '先假设条件非常理想：'],
+        [4.4, 8.6, '食物和空间条件充裕、气候适宜'],
+        [8.8, 13.2, '没有天敌和其他竞争物种'],
+        [13.4, 18.0, '假设每年的数量都是前一年的 {1.5 倍}'],
+        [18.2, 22.8, '32 只、48 只、72 只……逐年描点'],
+        [23.0, 27.6, '第 5 年是 {243} 只，第 8 年约 820 只'],
+        [27.8, 32.4, '越往后增长越快，曲线像字母 J'],
+        [32.6, 36.4, '这叫种群的{「J」形增长}'],
+        [36.6, 40.6, '写成数学模型：{Nₜ = N₀λᵗ}'],
+        [40.8, 45.2, 'N₀ 是起始数量，Nₜ 是 t 年后的数量'],
+        [45.4, 50.4, '{λ} 表示该种群数量是前一年种群数量的倍数'],
+        [50.6, 53.6, '验算：32 × 1.5⁵ = 243'],
+      ],
+      ev: [[13.6, 'pop'], [18.4, 'tick'], [23.2, 'tick'], [32.8, 'ding'], [50.8, 'success']],
+      draw(ctx, u, t) {
+        const ax = popAxes({ x: 160, y: 150, w: 860, h: 660, xr: [0, 8], yr: [0, 900], xstep: 1, ystep: 100 });
+        ax.draw2(ctx, { k: seg(t, .3, 1.5) });
+        // 逐年描点
+        const nPts = t < 13.4 ? 0 : 1 + Math.floor(lerp(0, 8, segL(t, 18.2, 27.4)) + 1e-9);
+        const ptK = i => i === 0 ? seg(t, 13.6, 14.4) : seg(t, 18.2 + (i - 1) * 9.2 / 8, 18.6 + (i - 1) * 9.2 / 8);
+        // 曲线
+        if (t > 27.8) ax.plot(ctx, x => J0 * Math.pow(LAM, x), { color: C.orange, w: 6, from: 0, to: 8, k: seg(t, 27.8, 30.4) });
+        for (let i = 0; i < Math.min(9, nPts); i++) {
+          const k = ptK(i); if (k <= 0) continue;
+          dot(ctx, ax.X(i), ax.Y(JN[i]), 10, { fill: C.orange, stroke: '#FFFFFF', w: 3, alpha: k });
+          if (i >= 1 && t < 27.8) {
+            const p0 = [ax.X(i - 1), ax.Y(JN[i - 1])], p1 = [ax.X(i), ax.Y(JN[i])];
+            if (i >= 4) curveArrow(ctx, [p0[0] + 10, p0[1] - 14], [p0[0] + 20, p1[1] - 30], [p1[0] - 12, p1[1] - 12], { color: C.gray, w: 3, head: 14, alpha: k * .9 });
+          }
+        }
+        if (t > 32.6) { const al = seg(t, 32.6, 33.4); tag(ctx, '「J」形', ax.X(6.2), ax.Y(700), { color: C.orange, size: 36, alpha: al }); }
+        // 右侧 ①：理想条件
+        const X = 1120;
+        if (t < 13.6) {
+          const al = vis(t, .4, 13.6);
+          card(ctx, X, 150, 720, 470, { title: '理想条件', titleFill: C.goldL, alpha: al });
+          const items = [['食物和空间条件充裕', 4.4], ['气候适宜', 6.6], ['没有天敌', 8.8], ['没有其他竞争物种', 10.6]];
+          items.forEach(([s, t0], i) => {
+            const a = seg(t, t0, t0 + .6) * al; if (a <= 0) return;
+            okMark(ctx, X + 60, 260 + i * 90, true, { r: 20, alpha: a });
+            txt(ctx, s, X + 100, 260 + i * 90, { size: 36, align: 'left', alpha: a });
+          });
+        }
+        // 右侧 ②：逐年表格
+        if (t > 13.4 && t < 36.6) {
+          const al = vis(t, 13.4, 36.6);
+          const rows = [['第 t 年', 'Nₜ /只', '第 t 年', 'Nₜ /只']];
+          for (let i = 0; i < 5; i++) {
+            const a = i, b = i + 5;
+            rows.push([String(a), nPts > a ? jStr(JN[a]) : '', b <= 8 ? String(b) : '', b <= 8 && nPts > b ? jStr(JN[b]) : '']);
+          }
+          ctx.save(); ctx.globalAlpha *= al;
+          table(ctx, X + 20, 160, rows, { colW: [160, 180, 160, 180], rowH: 70, size: 32 });
+          if (t > 13.6) {
+            label(ctx, '× 1.5', X + 360, 620, { size: 44, bold: true, color: C.orange });
+            txt(ctx, '每年都是前一年的 1.5 倍', X + 360, 690, { size: 32, color: C.sub });
+          }
+          ctx.restore();
+        }
+        // 右侧 ③：公式
+        if (t > 36.6) {
+          const src = '{N_{t}}={N_{0}}{\\lambda^{t}}';
+          const r = fml(ctx, src, X + 360, 230, { size: 88, align: 'center', show: lerp(0, 4, seg(t, 36.8, 39.6)) });
+          const noteRow = (i, s, y, t0, col) => {
+            const a = seg(t, t0, t0 + .7); if (a <= 0) return;
+            const it = r.items[i];
+            line(ctx, it.x, 300, it.x + it.w, 300, { color: col, w: 6, alpha: a });
+            fml(ctx, s, X + 30, y, { size: 44, color: col, alpha: a });
+          };
+          noteRow(2, '{N_{0}}：\\text{起始数量}', 400, 40.8, C.blue);
+          noteRow(0, '{N_{t}}：t\\text{ 年后的数量}', 480, 42.6, C.green);
+          if (t > 45.4) {
+            const a = seg(t, 45.4, 46.2), it = r.items[3];
+            line(ctx, it.x, 300, it.x + it.w, 300, { color: C.orange, w: 6, alpha: a });
+            fml(ctx, '\\lambda：', X + 30, 570, { size: 44, color: C.orange, alpha: a });
+            lines(ctx, ['该种群数量是前一年', '种群数量的倍数'], X + 110, 570, { size: 36, align: 'left', alpha: a, color: C.orange, lh: 50 });
+          }
+          if (t > 50.6) {
+            const a = seg(t, 50.6, 51.4);
+            fml(ctx, 'N_{5}=32\\times1.5^{5}=243', X + 360, 780, { size: 52, align: 'center', alpha: a });
+            hlBox(ctx, ax.X(5) - 26, ax.Y(243) - 26, 52, 52, { color: C.red, alpha: a, w: 4 });
+          }
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '「S」形增长', dur: 46,
+      caps: [
+        [0.6, 4.6, '可是小岛的面积和草都是{有限}的'],
+        [4.8, 9.2, '兔子越多，争夺食物和空间越激烈'],
+        [9.4, 13.4, '{种内竞争}加剧，天敌也会增多'],
+        [13.6, 17.8, '于是{出生率降低}、{死亡率升高}'],
+        [18.0, 22.0, '计算机按模型算出数量的变化'],
+        [22.2, 26.8, '开始和「J」形差不多，后来越来越慢'],
+        [27.0, 31.4, '最后在某个数量附近{停止增长}'],
+        [31.6, 35.6, '这叫种群的{「S」形增长}'],
+        [35.8, 40.6, '这时出生率与死亡率大致相等'],
+        [40.8, 45.4, '这个稳定的数量，就是 {K 值}'],
+      ],
+      ev: [[0.8, 'pop'], [18.2, 'whoosh', .5], [31.8, 'ding'], [41, 'chime']],
+      draw(ctx, u, t) {
+        const ax = popAxes({ x: 160, y: 150, w: 860, h: 660, xr: [0, 16], yr: [0, 500], xstep: 2, ystep: 100 });
+        ax.draw2(ctx, { k: seg(t, .3, 1.3) });
+        // J 形作对照（虚线）
+        ax.plot(ctx, x => J0 * Math.pow(LAM, x), { color: C.orange, w: 5, dash: DASHES[1], from: 0, to: 16, alpha: .9 });
+        if (t > 1.2) label(ctx, '「J」形', ax.X(6.6), ax.Y(470), { size: 30, bold: true, color: C.orange, alpha: seg(t, 1.2, 2) });
+        // S 形逐渐画出
+        const ts = lerp(0, 16, segL(t, 18.4, 30.4));
+        if (t > 18.2) plotSim(ctx, ax, SS, ts, { color: C.blue, w: 7 });
+        if (t > 18.2 && ts < 16) dot(ctx, ax.X(ts), ax.Y(sAt(ts)), 10, { fill: C.blue, stroke: '#FFFFFF', w: 3 });
+        if (t > 18.0) {
+          const al = seg(t, 18, 18.8);
+          tag(ctx, '计算机按模型计算', ax.X(11.5), ax.Y(130), { color: C.teal, size: 28, alpha: al });
+        }
+        if (t > 31.6) label(ctx, '「S」形', ax.X(12), ax.Y(330), { size: 34, bold: true, color: C.blue, alpha: seg(t, 31.6, 32.4) });
+        if (t > 40.8) {
+          const k = seg(t, 40.8, 42);
+          line(ctx, ax.X(0), ax.Y(K0), lerp(ax.X(0), ax.X(16), k), ax.Y(K0), { color: C.red, w: 4, dash: [14, 10] });
+          if (k >= 1) label(ctx, 'K = 400', ax.X(14.6), ax.Y(K0) - 30, { size: 32, bold: true, color: C.red });
+        }
+        // 右侧：原因链
+        const X = 1120;
+        const items = ['资源和空间有限', '种内竞争加剧、天敌增多', '出生率降低、死亡率升高', '增长变慢，最后停止增长'];
+        const ks = [seg(t, .6, 1.4), seg(t, 9.4, 10.2), seg(t, 13.6, 14.4), seg(t, 27, 27.8)];
+        chainBoxes(ctx, items, X, 160, 720, 96, 56, ks, { size: 34, colors: [C.green, C.purple, C.red, C.blue], fills: [C.greenL, C.purpleL, C.redL, C.blueL] });
+        if (t > 35.8) {
+          const a = seg(t, 35.8, 36.6);
+          txt(ctx, '出生率 ≈ 死亡率', X + 360, 790, { size: 40, bold: true, color: C.blue, alpha: a });
+        }
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '增长速率', dur: 32,
+      caps: [
+        [0.6, 4.8, '单位时间内增加的数量，叫{增长速率}'],
+        [5.0, 9.2, '把它随时间的变化也画出来'],
+        [9.4, 13.6, '增长速率{先增大，后减小}'],
+        [13.8, 18.4, '数量为 {K/2}（200 只）时，增长最快'],
+        [18.6, 22.8, '此时大约每年增加 {40 只}'],
+        [23.0, 27.0, '到了 K 值，增长速率接近 {0}'],
+        [27.2, 31.4, '所以「S」形曲线中间最陡，两头平缓'],
+      ],
+      ev: [[5.2, 'whoosh', .4], [14, 'ding'], [23.2, 'tick']],
+      draw(ctx, u, t) {
+        const axA = popAxes({ x: 160, y: 130, w: 900, h: 300, xr: [0, 16], yr: [0, 500], xstep: 2, ystep: 100 });
+        const axB = popAxes({ x: 160, y: 570, w: 900, h: 270, xr: [0, 16], yr: [0, 50], xstep: 2, ystep: 10, yname: '增长速率/（只/年）' });
+        axA.draw2(ctx, { k: seg(t, .3, 1.2) });
+        axB.draw2(ctx, { k: seg(t, .3, 1.2) });
+        line(ctx, axA.X(0), axA.Y(K0), axA.X(16), axA.Y(K0), { color: C.red, w: 3, dash: [14, 10] });
+        label(ctx, 'K', axA.X(16) + 30, axA.Y(K0), { fml: true, size: 36, color: C.red });
+        plotSim(ctx, axA, SS, 16, { color: C.blue, w: 6 });
+        // 光标扫过
+        const tc = lerp(0, 16, segL(t, 5.2, 12.8));
+        if (t > 5) {
+          axB.plot(ctx, rateS, { color: C.green, w: 6, from: 0, to: 16, k: tc / 16, samples: 300 });
+          if (t < 13.8) {
+            line(ctx, axA.X(tc), axA.y, axA.X(tc), axB.Y(0), { color: C.gray, w: 3, dash: [6, 8] });
+            dot(ctx, axA.X(tc), axA.Y(sAt(tc)), 10, { fill: C.blue, stroke: '#FFFFFF', w: 3 });
+            dot(ctx, axB.X(tc), axB.Y(rateS(tc)), 10, { fill: C.green, stroke: '#FFFFFF', w: 3 });
+          }
+        }
+        // K/2
+        if (t > 13.8) {
+          const a = seg(t, 13.8, 14.8);
+          line(ctx, axA.X(0), axA.Y(K0 / 2), axA.X(16), axA.Y(K0 / 2), { color: C.purple, w: 3, dash: [4, 8], alpha: a });
+          label(ctx, 'K/2', axA.X(16) + 40, axA.Y(K0 / 2), { fml: true, size: 34, color: C.purple, alpha: a });
+          line(ctx, axA.X(T_HALF), axA.Y(K0 / 2), axB.X(T_HALF), axB.Y(0), { color: C.purple, w: 3, dash: [8, 8], alpha: a });
+          dot(ctx, axA.X(T_HALF), axA.Y(K0 / 2), 11, { fill: C.purple, stroke: '#FFFFFF', w: 3, alpha: a });
+          dot(ctx, axB.X(T_HALF), axB.Y(RATE_MAX), 11, { fill: C.purple, stroke: '#FFFFFF', w: 3, alpha: a });
+          label(ctx, '最大', axB.X(T_HALF) + 70, axB.Y(RATE_MAX) - 36, { size: 30, bold: true, color: C.purple, alpha: a });
+        }
+        if (t > 23) {
+          const a = seg(t, 23, 23.8);
+          label(ctx, '接近 0', axB.X(14.6), axB.Y(6) - 30, { size: 30, bold: true, color: C.green, alpha: a });
+        }
+        // 右侧读数
+        const X = 1250;
+        const tt = t < 13.8 ? tc : T_HALF;
+        if (t > 5) {
+          readout(ctx, '时间', fmtFixed(tt, 1) + ' 年', X, 220, { minW: 560 });
+          readout(ctx, '数量', Math.round(sAt(tt)) + ' 只', X, 320, { minW: 560 });
+          readout(ctx, '增长速率', fmtFixed(rateS(tt), 1) + ' 只/年', X, 420, { minW: 560 });
+        }
+        if (t > 9.4) {
+          const a = seg(t, 9.4, 10.2);
+          tag(ctx, '先增大，后减小', X + 280, 560, { color: C.green, size: 34, alpha: a });
+        }
+        if (t > 27.2) {
+          const a = seg(t, 27.2, 28);
+          lines(ctx, ['中间最陡：增长最快', '两头平缓：增长慢'], X + 20, 690, { size: 34, align: 'left', alpha: a, lh: 56 });
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '环境容纳量', dur: 36,
+      caps: [
+        [0.6, 6.4, '{环境容纳量}：一定的环境条件所能维持的种群最大数量'],
+        [6.6, 9.0, '又称 {K 值}'],
+        [9.2, 13.6, '真实环境里，每年的气候、食物不同'],
+        [13.8, 18.0, '种群数量会在 K 值附近{上下波动}'],
+        [18.2, 22.4, '有的年份甚至会{短暂超过 K}'],
+        [22.6, 26.6, '如果环境改善，比如草长得更多'],
+        [26.8, 30.8, 'K 值就会{升高}，数量随之上升'],
+        [31.0, 35.4, '反过来，环境变差，K 值就会{降低}'],
+      ],
+      ev: [[0.8, 'chime'], [13.9, 'whoosh', .4], [18.4, 'tick'], [26.9, 'ding']],
+      draw(ctx, u, t) {
+        // 定义卡
+        const ca = seg(t, .4, 1.2);
+        rect(ctx, 160, 100, 1600, 120, { fill: C.redL, color: C.red, w: 4, r: 16, alpha: ca });
+        rich(ctx, '{环境容纳量}：一定的环境条件所能维持的种群最大数量，又称 K 值', 960, 160, { size: 38, hl: C.red, alpha: ca });
+        const partA = t < 22.6;
+        if (partA) {
+          const al = vis(t, 9.0, 22.6);
+          if (al <= 0) return;
+          const ax = popAxes({ x: 180, y: 300, w: 1300, h: 520, xr: [0, 30], yr: [0, 500], xstep: 5, ystep: 100 });
+          ctx.save(); ctx.globalAlpha *= al;
+          ax.draw2(ctx);
+          line(ctx, ax.X(0), ax.Y(K0), ax.X(30), ax.Y(K0), { color: C.red, w: 4, dash: [14, 10] });
+          label(ctx, 'K = 400', ax.X(30) + 100, ax.Y(K0), { size: 32, bold: true, color: C.red });
+          plotSim(ctx, ax, SF, lerp(0, 30, segL(t, 9.4, 17.6)), { color: C.blue, w: 6 });
+          if (t > 18.2) {
+            const a = seg(t, 18.2, 19);
+            dot(ctx, ax.X(FL_MAX.tm), ax.Y(FL_MAX.m), 12, { fill: C.red, stroke: '#FFFFFF', w: 3, alpha: a });
+            label(ctx, `约 ${Math.round(FL_MAX.m)} 只 > K`, ax.X(FL_MAX.tm), ax.Y(FL_MAX.m) - 50, { size: 30, bold: true, color: C.red, alpha: a });
+          }
+          ctx.restore();
+          note(ctx, '每年 K 随机在 ±15% 内变化：rng(7)（示意）');
+        } else {
+          const al = seg(t, 22.6, 23.4);
+          const ax = popAxes({ x: 180, y: 300, w: 1300, h: 520, xr: [0, 24], yr: [0, 600], xstep: 4, ystep: 100 });
+          ctx.save(); ctx.globalAlpha *= al;
+          ax.draw2(ctx);
+          const tt = lerp(0, 24, segL(t, 23, 30.4));
+          plotK(ctx, ax, SK, 24);
+          label(ctx, 'K₁ = 400', ax.X(5), ax.Y(K0) - 34, { size: 30, bold: true, color: C.red });
+          label(ctx, 'K₂ = 560', ax.X(20), ax.Y(K_UP) - 34, { size: 30, bold: true, color: C.red });
+          plotSim(ctx, ax, SK, tt, { color: C.blue, w: 6 });
+          line(ctx, ax.X(T_UP), ax.y + 10, ax.X(T_UP), ax.Y(0), { color: C.green, w: 3, dash: [6, 8] });
+          tag(ctx, '环境改善', ax.X(T_UP), ax.y + 30, { color: C.green, size: 30 });
+          ctx.restore();
+          if (t > 31) {
+            const a = seg(t, 31, 31.8);
+            card(ctx, 1530, 420, 340, 260, { title: '环境变差', titleFill: C.grayL, alpha: a });
+            arrow(ctx, 1640, 530, 1640, 640, { color: C.red, w: 6, head: 22, alpha: a });
+            txt(ctx, 'K 值降低', 1760, 585, { size: 32, bold: true, color: C.red, alpha: a });
+          }
+        }
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '应用', dur: 42,
+      caps: [
+        [0.6, 4.4, 'K 值和 K/2 在生产生活中很有用'],
+        [4.6, 8.8, '保护野生动物：改善它们的栖息环境'],
+        [9.0, 13.0, '{提高 K 值}，种群能维持更多个体'],
+        [13.2, 18.0, '渔业：捕捞后让剩余量保持在 {K/2} 左右'],
+        [18.2, 22.6, '这时增长速率最大，鱼群恢复最快'],
+        [22.8, 27.2, '能持续获得较大的捕捞量'],
+        [27.4, 31.6, '有害生物防治：设法{降低 K 值}'],
+        [31.8, 36.2, '如防鼠：封存粮食、清除垃圾'],
+        [36.4, 41.4, '而且要{越早越好}，别等它增长到 K/2'],
+      ],
+      ev: [[4.8, 'pop'], [13.4, 'pop'], [19, 'swish', .5], [27.6, 'pop'], [36.6, 'ding']],
+      draw(ctx, u, t) {
+        const ax = popAxes({ x: 160, y: 150, w: 920, h: 640, xr: [0, 24], yr: [0, 600], xstep: 4, ystep: 100 });
+        const X = 1200;
+        const sec = t < 13.2 ? 0 : t < 27.4 ? 1 : 2;
+        const al = sec === 0 ? vis(t, .3, 13.2) : sec === 1 ? vis(t, 13.2, 27.4) : seg(t, 27.4, 28.2);
+        ctx.save(); ctx.globalAlpha *= al;
+        ax.draw2(ctx);
+        const titles = ['保护野生动物', '渔业捕捞', '有害生物防治'], cols = [C.green, C.blue, C.red], fills = [C.greenL, C.blueL, C.redL];
+        card(ctx, X, 150, 680, 560, { title: titles[sec], titleFill: fills[sec] });
+        if (sec === 0) {
+          plotK(ctx, ax, SK, 24);
+          plotSim(ctx, ax, SK, lerp(0, 24, segL(t, 4.6, 12)), { color: C.blue, w: 6 });
+          line(ctx, ax.X(T_UP), ax.y + 10, ax.X(T_UP), ax.Y(0), { color: C.green, w: 3, dash: [6, 8] });
+          tag(ctx, '改善栖息环境', ax.X(T_UP), ax.y + 30, { color: C.green, size: 28 });
+          lines(ctx, ['改善栖息环境', '（如扩大保护区、', '恢复植被）'], X + 40, 260, { size: 34, align: 'left', lh: 54 });
+          if (t > 9) {
+            const a = seg(t, 9, 9.8);
+            arrow(ctx, X + 340, 460, X + 340, 520, { color: C.green, w: 5, head: 18, alpha: a });
+            txt(ctx, 'K 值提高', X + 340, 580, { size: 40, bold: true, color: C.green, alpha: a });
+            txt(ctx, '能维持更多个体', X + 340, 650, { size: 32, color: C.sub, alpha: a });
+          }
+        } else if (sec === 1) {
+          line(ctx, ax.X(0), ax.Y(K0), ax.X(24), ax.Y(K0), { color: C.red, w: 4, dash: [14, 10] });
+          label(ctx, 'K', ax.X(24) + 30, ax.Y(K0), { fml: true, size: 36, color: C.red });
+          line(ctx, ax.X(0), ax.Y(K0 / 2), ax.X(24), ax.Y(K0 / 2), { color: C.purple, w: 3, dash: [4, 8] });
+          label(ctx, 'K/2', ax.X(24) + 40, ax.Y(K0 / 2), { fml: true, size: 34, color: C.purple });
+          const tt = lerp(0, 24, segL(t, 13.6, 25));
+          plotSim(ctx, ax, SH, tt, { color: C.blue, w: 6 });
+          // 捕捞记号
+          SH.evs.forEach(([te, N1, N2]) => { if (te > tt) return; arrow(ctx, ax.X(te) + 16, ax.Y(N1) - 4, ax.X(te) + 16, ax.Y(N2) + 4, { color: C.orange, w: 4, head: 14 }); });
+          const nH = SH.evs.filter(e => e[0] <= tt).length;
+          lines(ctx, ['数量长到 300 只时捕捞，', '剩余量保持在 200 只（K/2）'], X + 40, 260, { size: 32, align: 'left', lh: 50 });
+          readout(ctx, '已捕捞次数', String(nH), X + 40, 400, { minW: 600 });
+          readout(ctx, '每次捕捞', '100 只', X + 40, 490, { minW: 600 });
+          if (t > 18.2) txt(ctx, `约每 ${fmtFixed(H_GAP, 1)} 年就能捕捞一次`, X + 340, 590, { size: 32, bold: true, color: C.blue, alpha: seg(t, 18.2, 19) });
+          if (t > 22.8) txt(ctx, '可持续利用', X + 340, 660, { size: 36, bold: true, color: C.green, alpha: seg(t, 22.8, 23.6) });
+          note(ctx, '橙色箭头：一次捕捞（示意）');
+        } else {
+          // 不防治（虚线）对照、及早降低 K
+          plotSim(ctx, ax, SS, 24, { color: C.gray, w: 4, dash: DASHES[2] });
+          label(ctx, '不防治', ax.X(19), ax.Y(SS.at(19)) - 34, { size: 28, bold: true, color: C.gray });
+          plotK(ctx, ax, SP, 16);
+          plotSim(ctx, ax, SP, lerp(0, 16, segL(t, 31.8, 35.6)), { color: C.red, w: 6 });
+          line(ctx, ax.X(T_PEST), ax.y + 10, ax.X(T_PEST), ax.Y(0), { color: C.red, w: 3, dash: [6, 8] });
+          tag(ctx, '降低 K 值', ax.X(T_PEST) + 70, ax.y + 30, { color: C.red, size: 28 });
+          if (t > 36.4) {
+            const a = seg(t, 36.4, 37.2);
+            rect(ctx, ax.X(0), ax.y, ax.X(T_HALF) - ax.X(0), ax.h, { fill: C.greenL, color: null, alpha: a * .6 });
+            line(ctx, ax.X(T_HALF), ax.y, ax.X(T_HALF), ax.Y(0), { color: C.purple, w: 3, dash: [4, 8], alpha: a });
+            label(ctx, '到达 K/2', ax.X(T_HALF) + 10, ax.Y(560), { size: 28, bold: true, color: C.purple, alpha: a, align: 'left' });
+          }
+          lines(ctx, ['降低 K 值：', '封存粮食、清除垃圾，', '减少它的食物和栖身处'], X + 40, 260, { size: 32, align: 'left', lh: 50 });
+          if (t > 36.4) {
+            const a = seg(t, 36.4, 37.2);
+            txt(ctx, '越早越好', X + 340, 520, { size: 44, bold: true, color: C.red, alpha: a });
+            lines(ctx, ['数量少、增长慢时最容易控制，', '不要等到 K/2（增长最快）'], X + 40, 600, { size: 28, align: 'left', lh: 44, alpha: a, color: C.sub });
+          }
+        }
+        ctx.restore();
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 46,
+      caps: [
+        [0.6, 4.8, '错误一：「J」形增长，数量一定增加？'],
+        [5.0, 9.4, '要看 λ：{λ>1} 增长，{λ=1} 稳定'],
+        [9.6, 13.6, '{λ<1} 时，种群数量反而下降'],
+        [13.8, 18.4, '错误二：K 值就是种群数量的最大值？'],
+        [18.6, 23.4, 'K 值是环境{能维持}的数量，可被短暂超过'],
+        [23.6, 28.0, '错误三：增长率和增长速率是一回事？'],
+        [28.2, 32.6, '{增长率} = 增加的数量 ÷ 原有数量'],
+        [32.8, 37.0, '{增长速率} = 增加的数量 ÷ 时间'],
+        [37.2, 41.4, '「J」形：增长率不变，增长速率越来越大'],
+        [41.6, 45.6, '「S」形：增长率一直降，增长速率先增后减'],
+      ],
+      ev: [[0.8, 'pop'], [13.9, 'pop'], [23.7, 'pop'], [41.8, 'ding']],
+      draw(ctx, u, t) {
+        if (t < 13.8) {
+          const al = vis(t, 0, 13.8, .5);
+          ctx.save(); ctx.globalAlpha *= al;
+          tag(ctx, '错误一', 140, 120, { color: C.red, size: 32 });
+          txt(ctx, '「J」形增长，数量一定增加？', 960, 130, { size: 42, bold: true });
+          const ax = popAxes({ x: 180, y: 230, w: 900, h: 560, xr: [0, 8], yr: [0, 450], xstep: 1, ystep: 50 });
+          ax.draw2(ctx);
+          LAMS.forEach(([lam, col, s, dash], i) => {
+            const t0 = i < 2 ? 5 + i * 1.6 : 9.6;
+            const k = seg(t, t0, t0 + 1.4); if (k <= 0) return;
+            ax.plot(ctx, x => 100 * Math.pow(lam, x), { color: col, w: 6, dash, from: 0, to: 8, k });
+            for (let y = 0; y <= 8; y++) if (y <= k * 8) dot(ctx, ax.X(y), ax.Y(100 * Math.pow(lam, y)), 7, { fill: col, stroke: '#FFFFFF', w: 2 });
+            if (k >= 1) {
+              const yv = 100 * Math.pow(lam, 8);
+              label(ctx, `λ = ${lam}`, ax.X(8) + 90, ax.Y(yv) - (i === 1 ? 0 : 0), { size: 32, bold: true, color: col });
+            }
+            const ry = 300 + i * 150, a = k;
+            fml(ctx, ['\\lambda>1', '\\lambda=1', '\\lambda<1'][i], 1420, ry, { size: 52, color: col, alpha: a });
+            txt(ctx, `数量${s}`, 1600, ry, { size: 40, bold: true, align: 'left', color: col, alpha: a });
+          });
+          txt(ctx, '（N₀ = 100 只）', ax.X(4), ax.y - 20, { size: 28, color: C.sub });
+          ctx.restore();
+        } else if (t < 23.6) {
+          const al = vis(t, 13.8, 23.6, .5);
+          ctx.save(); ctx.globalAlpha *= al;
+          tag(ctx, '错误二', 140, 120, { color: C.red, size: 32 });
+          txt(ctx, 'K 值就是种群数量的最大值？', 960, 130, { size: 42, bold: true });
+          const ax = popAxes({ x: 180, y: 240, w: 1050, h: 560, xr: [0, 30], yr: [0, 500], xstep: 5, ystep: 100 });
+          ax.draw2(ctx);
+          line(ctx, ax.X(0), ax.Y(K0), ax.X(30), ax.Y(K0), { color: C.red, w: 4, dash: [14, 10] });
+          label(ctx, 'K', ax.X(30) + 30, ax.Y(K0), { fml: true, size: 36, color: C.red });
+          plotSim(ctx, ax, SF, 30, { color: C.blue, w: 6 });
+          // 超过 K 的部分标红
+          ax.clip(ctx, () => { ctx.save(); ctx.beginPath(); ctx.rect(ax.x, ax.y, ax.w, ax.Y(K0) - ax.y); ctx.clip(); plotSim(ctx, ax, SF, 30, { color: C.red, w: 8 }); ctx.restore(); });
+          if (t > 18.6) {
+            const a = seg(t, 18.6, 19.4);
+            card(ctx, 1340, 300, 520, 380, { title: '正确理解', titleFill: C.greenL, alpha: a });
+            lines(ctx, ['K 值是一定环境条件下', '能{维持}的种群最大数量', '', '实际数量在 K 附近波动，', '可能{短暂超过} K'], 1370, 400, { size: 30, align: 'left', lh: 50, alpha: a });
+          }
+          note(ctx, '与上一段同一组模拟：rng(7)（示意）');
+          ctx.restore();
+        } else {
+          const al = seg(t, 23.6, 24.2);
+          ctx.save(); ctx.globalAlpha *= al;
+          tag(ctx, '错误三', 140, 120, { color: C.red, size: 32 });
+          txt(ctx, '增长率 和 增长速率 是一回事？', 960, 130, { size: 42, bold: true });
+          if (t > 28.2) {
+            const a = seg(t, 28.2, 29);
+            rect(ctx, 160, 200, 760, 110, { fill: C.orangeL, color: C.orange, w: 3, r: 14, alpha: a });
+            fml(ctx, '\\text{增长率}=\\frac{\\text{增加的数量}}{\\text{原有数量}}', 540, 255, { size: 42, align: 'center', alpha: a });
+          }
+          if (t > 32.8) {
+            const a = seg(t, 32.8, 33.6);
+            rect(ctx, 1000, 200, 760, 110, { fill: C.greenL, color: C.green, w: 3, r: 14, alpha: a });
+            fml(ctx, '\\text{增长速率}=\\frac{\\text{增加的数量}}{\\text{时间}}', 1380, 255, { size: 42, align: 'center', alpha: a });
+          }
+          // 逐年数据表
+          const ys = [0, 3, 6, 9, 12];
+          if (t > 37.2) {
+            const rows = [['', '第 0→1 年', '第 3→4 年', '第 6→7 年', '第 9→10 年', '第 12→13 年']];
+            rows.push(['「J」形 增长率', ...ys.map(() => '50%')]);
+            rows.push(['「J」形 增长速率', ...ys.map(y => fmtFixed(J0 * Math.pow(LAM, y) * (LAM - 1), 1))]);
+            const k1 = seg(t, 37.2, 38.4);
+            const k2 = seg(t, 41.6, 42.8);
+            if (k2 > 0) {
+              rows.push(['「S」形 增长率', ...ys.map(y => fmtFixed(sGrowth(y).rate * 100, 1) + '%')]);
+              rows.push(['「S」形 增长速率', ...ys.map(y => fmtFixed(sGrowth(y).dN, 1))]);
+            }
+            table(ctx, 120, 380, rows, { colW: [330, 270, 270, 270, 270, 270], rowH: 74, size: 30, k: (1 + 2 * k1 + 2 * k2) / rows.length });
+            txt(ctx, '都按一年内的变化计算；增长速率单位：只/年', 1800, 790, { size: 26, color: C.sub, align: 'right', alpha: k1 });
+            if (k2 > 0) {
+              hlBox(ctx, 112, 374 + 74 * 3, 1696, 152, { color: C.blue, alpha: k2, w: 4 });
+            }
+          }
+          ctx.restore();
+        }
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 20,
+      caps: [
+        [0.6, 4.8, '理想条件下：「J」形增长，Nₜ = N₀λᵗ'],
+        [5.0, 9.2, '资源和空间有限：「S」形增长'],
+        [9.4, 14.0, '{K/2} 时增长速率最大，K 值时趋于稳定'],
+        [14.2, 19.4, 'K 值会随环境改变，可用来保护、利用和防治'],
+      ],
+      ev: [[0.8, 'chime']],
+      draw(ctx, u, t) {
+        const ax = popAxes({ x: 160, y: 180, w: 760, h: 560, xr: [0, 16], yr: [0, 500], xstep: 2, ystep: 100 });
+        ax.draw2(ctx, { k: seg(t, .3, 1.2) });
+        ax.plot(ctx, x => J0 * Math.pow(LAM, x), { color: C.orange, w: 6, dash: DASHES[1], from: 0, to: 16, k: seg(t, .6, 2) });
+        if (t > 5) plotSim(ctx, ax, SS, lerp(0, 16, seg(t, 5, 7)), { color: C.blue, w: 6 });
+        if (t > 9.4) {
+          const a = seg(t, 9.4, 10.2);
+          line(ctx, ax.X(0), ax.Y(K0), ax.X(16), ax.Y(K0), { color: C.red, w: 3, dash: [14, 10], alpha: a });
+          line(ctx, ax.X(0), ax.Y(K0 / 2), ax.X(16), ax.Y(K0 / 2), { color: C.purple, w: 3, dash: [4, 8], alpha: a });
+          label(ctx, 'K', ax.X(16) + 30, ax.Y(K0), { fml: true, size: 34, color: C.red, alpha: a });
+          label(ctx, 'K/2', ax.X(16) + 40, ax.Y(K0 / 2), { fml: true, size: 32, color: C.purple, alpha: a });
+          dot(ctx, ax.X(T_HALF), ax.Y(K0 / 2), 11, { fill: C.purple, stroke: '#FFFFFF', w: 3, alpha: a });
+        }
+        legendLine(ctx, 220, 830, '「J」形', { color: C.orange, dash: DASHES[1], alpha: seg(t, .6, 1.4) });
+        legendLine(ctx, 520, 830, '「S」形', { color: C.blue, alpha: seg(t, 5, 5.8) });
+        const items = [['「J」形：理想条件，Nₜ = N₀λᵗ', C.orange, .6], ['「S」形：资源和空间有限', C.blue, 5], ['K/2 增长最快，K 值趋于稳定', C.purple, 9.4], ['K 值随环境改变', C.red, 14.2], ['保护 ↑K　捕捞留 K/2　防治 ↓K 要早', C.green, 16.2]];
+        items.forEach(([s, col, t0], i) => {
+          const a = seg(t, t0, t0 + .8); if (a <= 0) return;
+          const y = 220 + i * 120;
+          circle(ctx, 1070, y, 24, { fill: col, color: null, alpha: a });
+          txt(ctx, String(i + 1), 1070, y + 1, { size: 28, bold: true, color: '#FFFFFF', alpha: a });
+          txt(ctx, s, 1115, y, { size: 36, bold: true, align: 'left', alpha: a });
+        });
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: '种群增长模拟器', hint: '调参数后点「开始」；运行中可点「改善环境」「捕捞到 K/2」，看曲线怎么变（「S」形用 Logistic 模型，r、K 为模型参数）',
+    controls: [
+      { key: 'N0', label: '起始数量 N₀', min: 5, max: 100, step: 1, value: 32, reset: true, fmt: v => String(v) },
+      { key: 'lam', label: '「J」形 λ', min: 0.8, max: 2, step: 0.05, value: 1.5, reset: true },
+      { key: 'r', label: '「S」形 r（模型参数）', min: 0.1, max: 1, step: 0.05, value: 0.4 },
+      { key: 'K', label: '「S」形 K', min: 100, max: 800, step: 50, value: 400, fmt: v => String(v) },
+      { key: 'spd', label: '速度（年/秒）', min: 0.5, max: 4, step: 0.5, value: 2 },
+    ],
+    buttons: [
+      { label: '开始 / 暂停', action(P, S) { S.run = !S.run; return S; } },
+      { label: '重新开始', action(P, S) { const n = sbInit(P); n.run = true; return n; } },
+      { label: '改善环境（K 增大）', action(P, S) { P.K = Math.min(800, P.K + 150); S.marks.push([S.t, '改善环境']); return S; } },
+      { label: '捕捞到 K/2', action(P, S) { if (S.N > P.K / 2) { S.marks.push([S.t, '捕捞']); S.N = P.K / 2; S.hist.push([S.t, S.N, P.K]); S.msg = null; } else S.msg = [S.t, '数量还没超过 K/2，先不捕捞']; return S; } },
+    ],
+    init(P) { return sbInit(P); },
+    update(P, S, dt) {
+      if (!S.run || S.t >= SB_T) return S;
+      if (S.t === 0) S.hist[0][2] = P.K;
+      const d = Math.min(dt, .1) * P.spd;
+      const nSub = Math.max(1, Math.ceil(d / .005)), h = d / nSub;
+      for (let i = 0; i < nSub && S.t < SB_T; i++) {
+        const K = P.K, r = P.r, f = n => r * n * (1 - n / K);
+        const a = f(S.N), b = f(S.N + a * h / 2), c = f(S.N + b * h / 2), e = f(S.N + c * h);
+        S.N = Math.max(0, S.N + h * (a + 2 * b + 2 * c + e) / 6);
+        S.t += h;
+      }
+      if (S.t - S.hist[S.hist.length - 1][0] >= .05 || S.t >= SB_T) S.hist.push([S.t, S.N, P.K]);
+      return S;
+    },
+    draw(ctx, P, S) {
+      const axA = popAxes({ x: 150, y: 120, w: 1050, h: 400, xr: [0, SB_T], yr: [0, 1000], xstep: 5, ystep: 200 });
+      const rMax = Math.max(10, ...S.hist.map(p => P.r * p[1] * (1 - p[1] / p[2])), P.r * P.K / 4);
+      const yTop = Math.ceil(rMax * 1.15 / 20) * 20;
+      const axB = popAxes({ x: 150, y: 680, w: 1050, h: 170, xr: [0, SB_T], yr: [0, yTop], xstep: 5, ystep: yTop / 2, yname: '「S」形增长速率/（只/年）' });
+      axA.draw2(ctx); axB.draw2(ctx);
+      // J 形（到当前时刻）
+      axA.plot(ctx, x => P.N0 * Math.pow(P.lam, x), { color: C.orange, w: 5, dash: DASHES[1], from: 0, to: Math.max(S.t, 1e-6) });
+      // K 线（按历史）与 K/2
+      const kp = S.hist.map(p => [axA.X(p[0]), axA.Y(p[2])]);
+      if (S.t === 0) kp[0][1] = axA.Y(P.K);
+      kp.push([axA.X(S.t), axA.Y(P.K)], [axA.X(SB_T), axA.Y(P.K)]);
+      const kst = []; kp.forEach((q, i) => { if (i) kst.push([q[0], kp[i - 1][1]]); kst.push(q); });
+      poly(ctx, kst, { color: C.red, w: 3, dash: [14, 10] });
+      line(ctx, axA.X(S.t), axA.Y(P.K / 2), axA.X(SB_T), axA.Y(P.K / 2), { color: C.purple, w: 3, dash: [4, 8] });
+      label(ctx, 'K', axA.X(SB_T) + 36, axA.Y(P.K) - 18, { fml: true, size: 32, color: C.red });
+      label(ctx, 'K/2', axA.X(SB_T) + 44, axA.Y(P.K / 2) + 18, { fml: true, size: 30, color: C.purple });
+      // S 形
+      const sp = S.hist.map(p => [axA.X(p[0]), axA.Y(p[1])]);
+      sp.push([axA.X(S.t), axA.Y(S.N)]);
+      axA.clip(ctx, () => poly(ctx, sp, { color: C.blue, w: 6 }));
+      dot(ctx, axA.X(S.t), axA.Y(Math.min(S.N, 1000)), 9, { fill: C.blue, stroke: '#FFFFFF', w: 3 });
+      // 增长速率
+      const rp = S.hist.map(p => [axB.X(p[0]), axB.Y(P.r * p[1] * (1 - p[1] / p[2]))]);
+      axB.clip(ctx, () => poly(ctx, rp, { color: C.green, w: 5 }));
+      // 事件记号
+      S.marks.forEach(([tm, s], i) => {
+        line(ctx, axA.X(tm), axA.y + 40, axA.X(tm), axB.Y(0), { color: C.gray, w: 2, dash: [4, 6] });
+        txt(ctx, s, axA.X(tm) + 6, axA.y + 20 + (i % 2) * 30, { size: 24, color: C.sub, align: 'left' });
+      });
+      // 图例
+      legendLine(ctx, 1330, 860, '「J」形', { color: C.orange, dash: DASHES[1], size: 26 });
+      legendLine(ctx, 1590, 860, '「S」形', { color: C.blue, size: 26 });
+      if (S.msg && S.t - S.msg[0] < 3) txt(ctx, S.msg[1], axA.X(15), axA.Y(880), { size: 32, bold: true, color: C.purple });
+      // 右侧读数
+      const X = 1330, NJ = P.N0 * Math.pow(P.lam, S.t);
+      const rate = P.r * S.N * (1 - S.N / P.K);
+      readout(ctx, '时间', fmtFixed(S.t, 1) + ' 年', X, 150, { minW: 540, size: 30 });
+      readout(ctx, '「J」形数量', NJ > 99999 ? '>99999' : String(Math.round(NJ)), X, 230, { minW: 540, size: 30, vcolor: C.orange });
+      readout(ctx, '「S」形数量', String(Math.round(S.N)), X, 310, { minW: 540, size: 30, vcolor: C.blue });
+      readout(ctx, 'K 值', String(P.K), X, 390, { minW: 540, size: 30, vcolor: C.red });
+      readout(ctx, '增长速率', fmtFixed(rate, 1) + ' 只/年', X, 470, { minW: 540, size: 30, vcolor: C.green });
+      const st = S.N < P.K / 2 - 1 ? '低于 K/2：增长在加快' : S.N < P.K * .97 ? '高于 K/2：增长在变慢' : S.N <= P.K * 1.03 ? '在 K 附近：趋于稳定' : '高于 K：数量下降';
+      tag(ctx, st, X + 270, 560, { color: C.purple, size: 28 });
+      const lamS = P.lam > 1 ? 'λ > 1：「J」形数量增长' : P.lam < 1 ? 'λ < 1：「J」形数量下降' : 'λ = 1：「J」形数量不变';
+      txt(ctx, lamS, X + 270, 640, { size: 28, color: C.orange, bold: true });
+      lines(ctx, ['「S」形模型（写在旁白稿）：', 'r 越大，起步越快；', 'K 是这个环境能维持的数量'], X, 720, { size: 26, color: C.sub, align: 'left', lh: 40 });
+      if (!S.run && S.t === 0) txt(ctx, '点「开始」运行', axA.X(15), axA.Y(700), { size: 40, bold: true, color: C.teal });
+    },
+  },
+};
+const SB_T = 30;
+function sbInit(P) { return { t: 0, N: P.N0, run: false, hist: [[0, P.N0, P.K]], marks: [], msg: null }; }
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

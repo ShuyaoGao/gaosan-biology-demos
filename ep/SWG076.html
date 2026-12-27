@@ -1,0 +1,848 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>细胞的衰老和死亡 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG076 细胞的衰老和死亡（高中生物学 · 高一·必修1）
+ * 结构：问题引入 → 个体衰老与细胞衰老 → 衰老细胞的特征（逐项变化）→ 自由基学说 → 端粒学说
+ *       → 细胞凋亡（定义、实例、意义）→ 凋亡与坏死的区别 → 例子检验 → 常见错误 → 小结
+ * 画面均为示意。衔接：SWG001 有丝分裂、SWG074 细胞核（核膜、染色质画法与配色一致：细胞核紫、细胞膜橙、线粒体橙）。
+ * 端粒「每次分裂缩短 1 段」「初始 5 段」是示意数字，不代表真实碱基数。 */
+
+/* ---------- 细胞（年轻 → 衰老，可逐项变化） ---------- */
+const S76_MITO = [[2.35, 0.64], [-0.8, 0.64]];          // [方位角, 距中心/半径]
+const S76_PIG = (() => {                                 // 色素颗粒位置（避开线粒体）
+  const r = rng(76), a = [];
+  while (a.length < 16) {
+    const th = r() * Math.PI * 2 - Math.PI, d = 0.6 + r() * 0.24;
+    const near = S76_MITO.some(([m]) => Math.abs(Math.atan2(Math.sin(th - m), Math.cos(th - m))) < 0.42);
+    if (!near) a.push([th, d]);
+  }
+  return a;
+})();
+const S76_CLUMP = [[-0.42, -0.3], [0.18, -0.5], [0.52, -0.12], [-0.05, 0.5], [-0.5, 0.22], [0.38, 0.4]];
+
+/** 细胞（示意）。o: shrink（水分减少、体积变小 0~1）, nuc（核增大、核膜内折、染色质收缩 0~1）, pig（色素积累 0~1）,
+ *  memColor, memW, alpha。返回 {r, nr, nc} */
+function s76Cell(ctx, x, y, R, o = {}) {
+  const sh = o.shrink || 0, nu = o.nuc || 0, pg = o.pig || 0;
+  const r = R * (1 - 0.2 * sh), wob = 0.012 + 0.05 * sh;
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  const mem = [];
+  for (let i = 0; i < 144; i++) {
+    const a = i / 144 * Math.PI * 2, rr = r * (1 + wob * Math.sin(9 * a + 0.6) + 0.02 * Math.sin(3 * a + 1.1));
+    mem.push([x + Math.cos(a) * rr, y + Math.sin(a) * rr]);
+  }
+  poly(ctx, mem, { close: true, fill: chemMix(C.goldL, C.brownL, 0.7 * sh), color: o.memColor || C.orange, w: o.memW || 5 });
+  S76_MITO.forEach(([a, d]) => mitochondrion(ctx, x + Math.cos(a) * d * r, y + Math.sin(a) * d * r, 0.3 * r, 0.13 * r, { rot: a + Math.PI / 2, detail: false }));
+  const np = Math.round(pg * S76_PIG.length);
+  for (let i = 0; i < np; i++) { const [a, d] = S76_PIG[i]; dot(ctx, x + Math.cos(a) * d * r, y + Math.sin(a) * d * r, Math.max(5, 0.035 * R), { color: C.brown }); }
+  // 细胞核：变大、核膜内折、染色质收缩
+  const nc = [x + 0.03 * R, y - 0.02 * R], nr = R * (0.26 + 0.14 * nu);
+  const np2 = [];
+  for (let i = 0; i < 120; i++) {
+    const a = i / 120 * Math.PI * 2, rn = nr * (1 - 0.24 * nu * Math.pow(Math.max(0, Math.cos(4 * a + 0.4)), 10));
+    np2.push([nc[0] + Math.cos(a) * rn, nc[1] + Math.sin(a) * rn]);
+  }
+  poly(ctx, np2, { close: true, fill: chemMix(C.purpleL, C.purple, 0.3 * nu), color: C.purple, w: 4 });
+  if (nu < 1) {
+    ctx.save(); ctx.globalAlpha *= 1 - nu; ctx.strokeStyle = C.purple; ctx.lineWidth = 3; ctx.lineCap = 'round';
+    for (let i = 0; i < 4; i++) {
+      const off = (i - 1.5) * nr * 0.28, L = nr * 0.6 * Math.sqrt(Math.max(0.2, 1 - off * off / (nr * nr))), rot = 0.5 + (i % 2) * 0.12;
+      ctx.beginPath();
+      for (let j = 0; j <= 24; j++) {
+        const u = -L + 2 * L * j / 24, v = off * 0.8 + nr * 0.07 * Math.sin(u / nr * 9 + i);
+        const px = nc[0] + u * Math.cos(rot) - v * Math.sin(rot), py = nc[1] + u * Math.sin(rot) + v * Math.cos(rot);
+        j ? ctx.lineTo(px, py) : ctx.moveTo(px, py);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  if (nu > 0) S76_CLUMP.forEach(([u, v], i) => circle(ctx, nc[0] + u * nr, nc[1] + v * nr, nr * (0.1 + 0.03 * (i % 3)), { fill: C.purple, color: null, alpha: nu }));
+  circle(ctx, nc[0] + 0.08 * nr, nc[1] + 0.04 * nr, nr * 0.2, { fill: C.purple, color: null });
+  ctx.restore();
+  return { r, nr, nc };
+}
+
+/** 小号细胞图标（组织网格用）：aged 为衰老细胞 */
+function s76Mini(ctx, x, y, r, aged, a = 1) {
+  if (a <= 0) return;
+  if (!aged) {
+    circle(ctx, x, y, r, { fill: C.goldL, color: C.orange, w: 3, alpha: a });
+    circle(ctx, x, y, r * 0.34, { fill: C.purpleL, color: C.purple, w: 3, alpha: a });
+  } else {
+    const rr = r * 0.8;
+    circle(ctx, x, y, rr, { fill: C.brownL, color: C.brown, w: 3, alpha: a });
+    circle(ctx, x, y, rr * 0.5, { fill: C.purple, color: null, alpha: a });
+    dot(ctx, x + rr * 0.6, y - rr * 0.2, 4, { color: C.brown, alpha: a });
+  }
+}
+
+/** 自由基（示意）：红色小星 */
+function s76Rad(ctx, x, y, r = 16, a = 1) {
+  if (a <= 0) return;
+  const pts = [];
+  for (let i = 0; i < 16; i++) { const ang = i / 16 * Math.PI * 2, rr = i % 2 ? r * 0.55 : r; pts.push([x + Math.cos(ang) * rr, y + Math.sin(ang) * rr]); }
+  poly(ctx, pts, { close: true, fill: C.redL, color: C.red, w: 3, alpha: a });
+  dot(ctx, x, y, 4, { color: C.red, alpha: a });
+}
+
+/** 叉 / 勾 */
+function s76Cross(ctx, x, y, r, a = 1) {
+  if (a <= 0) return;
+  line(ctx, x - r, y - r, x + r, y + r, { color: C.red, w: 6, alpha: a });
+  line(ctx, x - r, y + r, x + r, y - r, { color: C.red, w: 6, alpha: a });
+}
+function s76Check(ctx, x, y, r, a = 1) {
+  if (a <= 0) return;
+  poly(ctx, [[x - r, y], [x - r * 0.3, y + r * 0.7], [x + r, y - r * 0.8]], { color: C.green, w: 6, alpha: a });
+}
+
+/* ---------- 端粒（拉直的染色体，示意） ---------- */
+const S76_TEL0 = 5, S76_SEG = 36;
+/** 拉直的染色体：中间基因区 + 两端端粒。o: len（每端剩余端粒段数，可为小数：小数部分为正在脱落的那段）,
+ *  x0,x1（基因区左右端）, y, h, dmg（基因区两端受损 0~1）, alpha */
+function s76Chromo(ctx, o) {
+  const x0 = o.x0, x1 = o.x1, y = o.y, h = o.h || 76, len = o.len, dmg = o.dmg || 0;
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  rect(ctx, x0, y - h / 2, x1 - x0, h, { fill: C.blueL, color: C.blue, w: 4 });
+  const bands = o.bands || [0.12, 0.34, 0.58, 0.82];
+  bands.forEach((f, i) => {
+    const bx = x0 + (x1 - x0) * f - 22;
+    const hit = (i === 0 || i === bands.length - 1) && dmg > 0;
+    rect(ctx, bx, y - h / 2 + 4, 44, h - 8, { fill: hit ? chemMix(C.blue, C.red, dmg) : C.blue, color: null });
+  });
+  const full = Math.floor(len), part = len - full;
+  for (const side of [-1, 1]) {
+    const base = side < 0 ? x0 : x1;
+    for (let i = 0; i < full + (part > 0 ? 1 : 0); i++) {
+      const isPart = i === full;
+      const xa = side < 0 ? base - (i + 1) * S76_SEG : base + i * S76_SEG;
+      const shift = isPart ? side * (1 - part) * 50 : 0;
+      ctx.save(); if (isPart) ctx.globalAlpha *= part;
+      rect(ctx, xa + 2 + shift, y - h / 2 + 6, S76_SEG - 4, h - 12, { fill: C.tealL, color: isPart ? C.red : C.teal, w: 4, r: 6 });
+      ctx.restore();
+    }
+    if (dmg > 0) { // 锯齿状损伤
+      const ex = base, pts = [];
+      for (let j = 0; j <= 6; j++) pts.push([ex + side * (j % 2 ? -14 : 4), y - h / 2 + j * h / 6]);
+      poly(ctx, pts, { color: C.red, w: 5, alpha: dmg });
+    }
+  }
+  ctx.restore();
+}
+
+/* 端粒学说段：分裂时刻（段内秒） */
+const S76_DIV = [14.4, 16.4, 18.6, 20.6, 23.4, 28.4];
+function s76TelLen(t) { // 每端剩余端粒（带脱落动画的小数）
+  let len = S76_TEL0;
+  for (let i = 0; i < 5; i++) { const k = segL(t, S76_DIV[i], S76_DIV[i] + 0.9); len -= k; }
+  return Math.max(0, len);
+}
+
+/* 组织网格：年轻个体 / 老年个体（固定种子，真实计数） */
+const S76_GRID = (() => {
+  const r = rng(2024), g1 = [], g2 = [];
+  for (let i = 0; i < 36; i++) { g1.push(r() < 0.12); }
+  for (let i = 0; i < 36; i++) { g2.push(r() < 0.72); }
+  return { g1, g2, n1: g1.filter(Boolean).length, n2: g2.filter(Boolean).length };
+})();
+
+/* 坏死：内容物颗粒方向 */
+const S76_SPILL = (() => { const r = rng(33), a = []; for (let i = 0; i < 22; i++) a.push([r() * Math.PI * 2, 0.25 + r() * 0.5, 0.6 + r() * 0.6]); return a; })();
+
+/* 自由基学说：膜上磷脂与连锁攻击 */
+const S76_LX = i => 170 + i * 58;
+const S76_HY = 470;
+const S76_CHAIN = [ // [从哪个磷脂（-1 表示外来）, 打到哪个, 出发时刻, 到达时刻]
+  [-1, 7, 18.6, 19.8],
+  [7, 3, 23.0, 24.2], [7, 11, 23.0, 24.2],
+  [3, 1, 24.6, 25.8], [3, 5, 24.6, 25.8], [11, 9, 24.6, 25.8], [11, 14, 24.6, 25.8],
+];
+
+const EPISODE = {
+  id: 'SWG076', title: '细胞的衰老和死亡', subtitle: '衰老细胞的特征、衰老的原因、细胞凋亡与坏死',
+  subject: '生物学', stage: '高中', grade: '高一·必修1', outline: 'SWG-6.4',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）必修 1「分子与细胞」2.3：描述在正常情况下，细胞衰老和死亡是一种自然的生理过程（摘要，条目原文措辞待核）',
+  music: { seed: 76 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 15,
+      caps: [
+        [0.6, 4.2, '人会慢慢变老，细胞也会变老吗？'],
+        [4.4, 8.2, '细胞最终又是怎样{死亡}的？'],
+        [8.4, 11.8, '死亡对身体一定是坏事吗？'],
+        [12.0, 14.6, '今天讲：细胞的{衰老}和{死亡}'],
+      ],
+      ev: [[0.8, 'pop'], [4.6, 'whoosh', .5], [8.6, 'tick'], [12.2, 'chime', .6]],
+      draw(ctx, u, t) {
+        const a0 = seg(t, .3, 1.1);
+        s76Cell(ctx, 420, 470, 190, { alpha: a0 });
+        txt(ctx, '年轻细胞', 420, 720, { size: 34, bold: true, color: C.orange, alpha: a0 });
+        if (t > 1.6) {
+          const k = seg(t, 1.6, 3.8);
+          arrow(ctx, 650, 470, 760, 470, { color: C.gray, w: 5, alpha: seg(t, 1.4, 2) });
+          s76Cell(ctx, 990, 470, 190, { shrink: k, nuc: k, pig: k, alpha: seg(t, 1.6, 2.2) });
+          txt(ctx, '衰老细胞', 990, 720, { size: 34, bold: true, color: C.brown, alpha: seg(t, 3, 3.6) });
+        }
+        if (t > 4.4) {
+          const a = seg(t, 4.4, 5);
+          arrow(ctx, 1210, 470, 1320, 470, { color: C.gray, w: 5, alpha: a });
+          txt(ctx, '？', 1440, 470, { size: 120, bold: true, color: C.red, alpha: a });
+          txt(ctx, '死亡', 1440, 600, { size: 36, bold: true, color: C.red, alpha: a });
+        }
+        if (t > 8.4) {
+          const a = seg(t, 8.4, 9) * (1 - seg(t, 11.6, 12.2));
+          tag(ctx, '一定是坏事吗？', 1440, 700, { color: C.purple, size: 34, alpha: a });
+        }
+        if (t > 12.0) {
+          const a = seg(t, 12.0, 12.7);
+          tag(ctx, '细胞衰老', 1440, 700, { color: C.brown, size: 34, alpha: a });
+          tag(ctx, '细胞死亡', 1440, 790, { color: C.red, size: 34, alpha: seg(t, 12.4, 13.1) });
+        }
+        schematic(ctx);
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '个体衰老与细胞衰老', dur: 22,
+      caps: [
+        [0.6, 4.4, '单细胞生物只由一个细胞构成'],
+        [4.6, 8.8, '细胞衰老，就是{个体衰老}'],
+        [9.0, 13.2, '多细胞生物体内，细胞不断更新'],
+        [13.4, 17.4, '年轻时，也有细胞在衰老、死亡'],
+        [17.6, 21.6, '个体衰老是细胞{普遍衰老}的过程'],
+      ],
+      ev: [[0.8, 'pop'], [4.8, 'tick'], [9.2, 'pop'], [17.8, 'ding', .6]],
+      draw(ctx, u, t) {
+        // 左：单细胞生物
+        const a0 = seg(t, .3, 1.1), k = seg(t, 4.8, 7.6);
+        ctx.save(); ctx.globalAlpha *= a0;
+        const R0 = 170, rr = R0 * (1 - 0.2 * k);
+        for (let i = 0; i < 28; i++) { // 纤毛（示意）
+          const a = i / 28 * Math.PI * 2, p = [430 + Math.cos(a) * rr, 470 + Math.sin(a) * rr];
+          line(ctx, p[0], p[1], p[0] + Math.cos(a + 0.3) * 24, p[1] + Math.sin(a + 0.3) * 24, { color: C.gray, w: 3 });
+        }
+        s76Cell(ctx, 430, 470, R0, { shrink: k, nuc: k, pig: k });
+        ctx.restore();
+        txt(ctx, '单细胞生物（示意）', 430, 230, { size: 32, bold: true, color: C.ink, alpha: a0 });
+        if (t > 4.6) tag(ctx, '细胞衰老 = 个体衰老', 430, 760, { color: C.brown, size: 34, alpha: seg(t, 4.6, 5.3) });
+        if (t > 9.0) line(ctx, 860, 160, 860, 840, { color: C.grid, w: 3, alpha: seg(t, 9, 9.6) });
+        // 右：多细胞生物的组织网格
+        const grid = (y0, arr, a, hlA) => {
+          for (let i = 0; i < 36; i++) {
+            const cx = 1080 + (i % 9) * 66, cy = y0 + Math.floor(i / 9) * 62;
+            s76Mini(ctx, cx, cy, 26, arr[i] && hlA > 0, a);
+          }
+        };
+        if (t > 9.0) {
+          const a = seg(t, 9, 9.8), h = seg(t, 13.4, 14.4);
+          txt(ctx, '多细胞生物 · 年轻个体', 1344, 150, { size: 32, bold: true, alpha: a });
+          grid(210, S76_GRID.g1, a, h);
+          if (h > 0) txt(ctx, `衰老的细胞：${S76_GRID.n1} / 36`, 1344, 470, { size: 30, bold: true, color: C.brown, alpha: h });
+        }
+        if (t > 17.6) {
+          const a = seg(t, 17.6, 18.4);
+          txt(ctx, '多细胞生物 · 老年个体', 1344, 540, { size: 32, bold: true, alpha: a });
+          grid(600, S76_GRID.g2, a, 1);
+          txt(ctx, `衰老的细胞：${S76_GRID.n2} / 36`, 1344, 860, { size: 30, bold: true, color: C.brown, alpha: a });
+        }
+        schematic(ctx);
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '衰老细胞的特征', dur: 50,
+      caps: [
+        [0.6, 4.4, '把年轻细胞和衰老细胞放在一起比'],
+        [4.6, 8.6, '① 细胞内{水分减少}，细胞萎缩'],
+        [8.8, 12.4, '细胞的体积{变小}'],
+        [12.6, 16.8, '② 细胞核的体积反而{增大}'],
+        [17.0, 21.4, '核膜内折，染色质收缩、染色加深'],
+        [21.6, 26.0, '③ 细胞膜{通透性}改变'],
+        [26.2, 30.0, '物质运输功能降低'],
+        [30.2, 34.6, '④ 细胞内{多种酶}的活性降低'],
+        [34.8, 38.6, '呼吸速率减慢，新陈代谢速率减慢'],
+        [38.8, 42.4, '⑤ 细胞内的{色素}逐渐积累'],
+        [42.6, 45.6, '妨碍细胞内物质的交流和传递'],
+        [45.8, 49.4, '记住：{一大一小一多两低}'],
+      ],
+      ev: [[0.8, 'pop'], [4.8, 'tick'], [12.8, 'tick'], [21.8, 'tick'], [30.4, 'tick'], [39, 'tick'], [46, 'chime', .6]],
+      draw(ctx, u, t) {
+        const a0 = seg(t, .3, 1.1);
+        const YX = 330, OX = 800, CY = 430, R = 200;
+        const sh = seg(t, 4.8, 8.4), nu = seg(t, 12.8, 16.4), pg = seg(t, 39, 42);
+        s76Cell(ctx, YX, CY, R, { alpha: a0 });
+        const O = s76Cell(ctx, OX, CY, R, { shrink: sh, nuc: nu, pig: pg, alpha: a0 });
+        txt(ctx, '年轻细胞', YX, 690, { size: 34, bold: true, color: C.orange, alpha: a0 });
+        txt(ctx, '衰老细胞', OX, 690, { size: 34, bold: true, color: C.brown, alpha: a0 });
+        // ① 原来大小
+        if (t > 4.6 && t < 21.6) {
+          const a = seg(t, 4.6, 5.2) * (1 - seg(t, 21, 21.6));
+          circle(ctx, OX, CY, R, { color: C.gray, w: 3, dash: [12, 10], alpha: a });
+          if (t > 8.8) label(ctx, '原来的大小', OX, CY - R - 28, { size: 28, color: C.sub, alpha: seg(t, 8.8, 9.4) * (1 - seg(t, 21, 21.6)) });
+        }
+        // ② 细胞核
+        if (t > 12.6 && t < 21.6) {
+          const a = seg(t, 12.6, 13.2) * (1 - seg(t, 21, 21.6));
+          circle(ctx, YX + 6, CY - 4, R * 0.26 + 14, { color: C.purple, w: 4, dash: [10, 8], alpha: a });
+          circle(ctx, O.nc[0], O.nc[1], O.nr + 14, { color: C.purple, w: 4, dash: [10, 8], alpha: a });
+          if (t > 17) leaderLabel(ctx, '核膜内折', O.nc[0] + Math.cos(-0.1) * O.nr * 0.8, O.nc[1] + Math.sin(-0.1) * O.nr * 0.8, OX + 160, CY - 220, { size: 28, color: C.purple, bold: true, alpha: seg(t, 17, 17.6) * (1 - seg(t, 21, 21.6)) });
+        }
+        // ③ 物质运输
+        if (t > 21.6 && t < 30.2) {
+          const a = seg(t, 21.6, 22.2) * (1 - seg(t, 29.6, 30.2));
+          [-0.35, 0, 0.35].forEach((d, i) => {
+            const ang = Math.PI + d, r0 = R + 70, r1 = R - 40;
+            const f = (t * 0.5 + i * 0.33) % 1;
+            arrow(ctx, YX + Math.cos(ang) * r0, CY + Math.sin(ang) * r0, YX + Math.cos(ang) * r1, CY + Math.sin(ang) * r1, { color: C.blue, w: 5, alpha: a });
+            dot(ctx, YX + Math.cos(ang) * lerp(r0, r1, f), CY + Math.sin(ang) * lerp(r0, r1, f), 8, { color: C.blue, alpha: a * Math.sin(f * Math.PI) });
+          });
+          const ang = Math.PI, r0 = O.r + 70, r1 = O.r - 40, f = (t * 0.18) % 1;
+          arrow(ctx, OX + Math.cos(ang) * r0, CY + Math.sin(ang) * r0, OX + Math.cos(ang) * r1, CY, { color: C.blue, w: 3, dash: [8, 8], alpha: a });
+          dot(ctx, OX - lerp(r0, r1, f), CY, 8, { color: C.blue, alpha: a * Math.sin(f * Math.PI) });
+          if (t > 26.2) { const b = seg(t, 26.2, 26.8) * (1 - seg(t, 29.6, 30.2)); tag(ctx, '运输快', YX, CY - R - 40, { color: C.blue, size: 30, alpha: b }); tag(ctx, '运输慢', OX, CY - R - 40, { color: C.blue, size: 30, alpha: b }); }
+        }
+        // ④ 酶活性、代谢
+        if (t > 30.2 && t < 38.8) {
+          const a = seg(t, 30.2, 30.8) * (1 - seg(t, 38.2, 38.8));
+          S76_MITO.forEach(([m, d]) => circle(ctx, OX + Math.cos(m) * d * O.r, CY + Math.sin(m) * d * O.r, 0.2 * O.r + 10, { color: C.green, w: 4, alpha: a * (0.6 + 0.4 * pulse(t, 30.2, 34.6, 1)) }));
+          if (t > 34.8) { const b = seg(t, 34.8, 35.4) * (1 - seg(t, 38.2, 38.8)); tag(ctx, '代谢旺盛', YX, CY - R - 40, { color: C.green, size: 30, alpha: b }); tag(ctx, '代谢减慢', OX, CY - R - 40, { color: C.green, size: 30, alpha: b }); }
+        }
+        // ⑤ 色素
+        if (t > 39.6 && t < 45.8) {
+          const [pa, pd] = S76_PIG[0], p = [OX + Math.cos(pa) * pd * O.r, CY + Math.sin(pa) * pd * O.r];
+          leaderLabel(ctx, '色素', p[0], p[1], OX + 200, CY + 190, { size: 30, color: C.brown, bold: true, alpha: seg(t, 39.6, 40.2) * (1 - seg(t, 45.2, 45.8)) });
+        }
+        // 右侧要点
+        const F = [
+          ['水分减少，细胞萎缩', '细胞的体积变小', C.orange, 4.6],
+          ['细胞核的体积增大', '核膜内折，染色质收缩、染色加深', C.purple, 12.6],
+          ['细胞膜通透性改变', '物质运输功能降低', C.blue, 21.6],
+          ['多种酶的活性降低', '呼吸速率减慢，新陈代谢速率减慢', C.green, 30.2],
+          ['细胞内的色素逐渐积累', '妨碍细胞内物质的交流和传递', C.brown, 38.8],
+        ];
+        F.forEach(([h1, h2, col, t0], i) => {
+          const a = seg(t, t0, t0 + .7); if (a <= 0) return;
+          const y = 108 + i * 142, cur = t >= t0 && t < (F[i + 1] ? F[i + 1][3] : 45.8);
+          rect(ctx, 1110, y, 770, 126, { fill: cur ? bioLight(col) : '#FFFFFF', color: col, w: cur ? 5 : 3, r: 14, alpha: a });
+          circle(ctx, 1158, y + 63, 26, { fill: col, color: null, alpha: a });
+          txt(ctx, String(i + 1), 1158, y + 64, { size: 30, bold: true, color: '#FFFFFF', alpha: a });
+          txt(ctx, h1, 1206, y + 40, { size: 32, bold: true, color: col, align: 'left', alpha: a });
+          txt(ctx, h2, 1206, y + 88, { size: 28, color: C.ink, align: 'left', alpha: a });
+        });
+        if (t > 45.8) {
+          const a = seg(t, 45.8, 46.6);
+          rect(ctx, 175, 750, 780, 140, { fill: '#FFFFFF', color: C.brown, w: 4, r: 16, alpha: a });
+          txt(ctx, '一大 · 一小 · 一多 · 两低', 565, 792, { size: 40, bold: true, color: C.brown, alpha: a });
+          txt(ctx, '核大、细胞小、色素多、酶活性低和运输功能低', 565, 850, { size: 28, color: C.ink, alpha: a });
+        }
+        schematic(ctx);
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '自由基学说', dur: 36,
+      caps: [
+        [0.6, 4.4, '细胞为什么会衰老？有两种学说'],
+        [4.6, 8.8, '先看{自由基学说}'],
+        [9.0, 13.4, '自由基是异常活泼的带电分子或基团'],
+        [13.6, 18.0, '氧化反应、辐射、有害物质都会产生它'],
+        [18.2, 22.6, '自由基攻击膜上的{磷脂}分子'],
+        [22.8, 27.0, '产物同样是自由基，引发{雪崩式}反应'],
+        [27.2, 31.4, '它还攻击 {DNA}，可能引起基因突变'],
+        [31.6, 35.6, '攻击{蛋白质}，使其活性下降'],
+      ],
+      ev: [[0.8, 'pop'], [4.8, 'ding', .5], [9.2, 'tick'], [19.8, 'zap', .4], [24.2, 'zap', .4], [25.8, 'zap', .5], [29, 'zap', .4], [33.2, 'zap', .4]],
+      draw(ctx, u, t) {
+        if (t < 9.0) {
+          const a = vis(t, .4, 9.0);
+          tag(ctx, '自由基学说', 640, 400, { color: C.red, size: 44, alpha: a });
+          tag(ctx, '端粒学说', 1280, 400, { color: C.teal, size: 44, alpha: a * (1 - 0.7 * seg(t, 4.6, 5.4)) });
+          if (t > 4.6) hlBox(ctx, 470, 340, 340, 120, { color: C.red, alpha: a * seg(t, 4.6, 5.2) });
+          return;
+        }
+        const a1 = seg(t, 9, 9.7);
+        rect(ctx, 110, 96, 1700, 96, { fill: C.redL, color: C.red, w: 3, r: 14, alpha: a1 });
+        s76Rad(ctx, 170, 144, 22, a1);
+        rich(ctx, '{自由基}：异常活泼的带电分子或基团', 215, 144, { size: 34, align: 'left', hl: C.red, alpha: a1 });
+        if (t > 13.6 && t < 18.4) {
+          const a = vis(t, 13.6, 18.4);
+          ['细胞内的各种氧化反应', '辐射', '有害物质入侵'].forEach((s, i) => tag(ctx, s, [340, 690, 980][i], 262, { color: C.gray, size: 30, alpha: a * stagger(t, 13.8, i, .4, .5) }));
+        }
+        // 生物膜
+        const am = seg(t, 9.6, 10.4);
+        const hitT = i => { let h = null; S76_CHAIN.forEach(c => { if (c[1] === i && (h == null || c[3] < h)) h = c[3]; }); return h; };
+        for (let i = 0; i < 16; i++) {
+          const ht = hitT(i), dmg = ht != null && t > ht;
+          swgPhospholipid(ctx, S76_LX(i), S76_HY, { hr: 14, len: 50, color: dmg ? C.gray : C.gold, fill: dmg ? C.grayL : C.goldL, alpha: am });
+          swgPhospholipid(ctx, S76_LX(i), S76_HY + 140, { hr: 14, len: 50, ang: Math.PI, alpha: am });
+          if (dmg) s76Cross(ctx, S76_LX(i), S76_HY, 10, seg(t, ht, ht + .3) * am);
+        }
+        txt(ctx, '生物膜（磷脂双分子层，示意）', 605, 690, { size: 28, color: C.sub, alpha: am });
+        // 自由基飞行
+        S76_CHAIN.forEach(([from, to, t0, t1]) => {
+          if (t < t0 || t > t1 + 0.2) return;
+          const k = seg(t, t0, t1);
+          const A = from < 0 ? [605, 300] : [S76_LX(from), S76_HY - 30], B = [S76_LX(to), S76_HY - 24];
+          const p = lerp2(A, B, k), lift = from < 0 ? 0 : -110 * Math.sin(Math.PI * k);
+          s76Rad(ctx, p[0], p[1] + lift, 16, 1 - segL(t, t1, t1 + .2));
+        });
+        if (t > 18.2 && t < 19.0) label(ctx, '自由基', 690, 300, { size: 28, color: C.red, bold: true, alpha: vis(t, 18.2, 19.0) });
+        if (t > 19.8) {
+          const n = S76_CHAIN.filter(c => t > c[3]).length;
+          readout(ctx, '受攻击的磷脂', String(n), 470, 262, { size: 32, color: C.red, vcolor: C.red, minW: 270, alpha: seg(t, 19.8, 20.4) });
+        }
+        if (t > 26) tag(ctx, '越来越多', 900, 262, { color: C.red, size: 30, alpha: seg(t, 26, 26.6) });
+        // 右：DNA 与蛋白质
+        if (t > 27.2) {
+          const a = seg(t, 27.2, 27.9);
+          ctx.save(); ctx.globalAlpha *= a;
+          rect(ctx, 1200, 240, 660, 300, { fill: '#FFFFFF', color: C.gray, w: 3, r: 14 });
+          txt(ctx, '攻击 DNA', 1530, 280, { size: 32, bold: true, color: C.blue });
+          const y0 = 390, xA = 1290, xB = 1770, hitX = 1530;
+          const sA = [], sB = [];
+          for (let i = 0; i <= 60; i++) { const x = lerp(xA, xB, i / 60), ph = (x - xA) / 480 * Math.PI * 4; sA.push([x, y0 + 40 * Math.sin(ph)]); sB.push([x, y0 - 40 * Math.sin(ph)]); }
+          for (let i = 1; i < 16; i++) {
+            const x = lerp(xA, xB, i / 16), ph = (x - xA) / 480 * Math.PI * 4, yy = 40 * Math.sin(ph);
+            const hit = Math.abs(x - hitX) < 16 && t > 29;
+            line(ctx, x, y0 - yy, x, y0 + yy, { color: hit ? C.red : C.gray, w: hit ? 6 : 3 });
+          }
+          poly(ctx, sA, { color: C.blue, w: 5 }); poly(ctx, sB, { color: C.blue, w: 5 });
+          ctx.restore();
+          if (t < 29.2) { const k = seg(t, 27.6, 29); s76Rad(ctx, lerp(1250, hitX, k), lerp(300, y0, k), 16, 1 - segL(t, 29, 29.2)); }
+          if (t > 29) tag(ctx, '可能引起基因突变', 1530, 490, { color: C.red, size: 30, alpha: seg(t, 29, 29.6) });
+        }
+        if (t > 31.6) {
+          const a = seg(t, 31.6, 32.3);
+          const ub = seg(t, 33.2, 34.4);
+          ctx.save(); ctx.globalAlpha *= a;
+          rect(ctx, 1200, 570, 660, 300, { fill: '#FFFFFF', color: C.gray, w: 3, r: 14 });
+          txt(ctx, '攻击蛋白质', 1530, 610, { size: 32, bold: true, color: C.green });
+          const pts = [];
+          for (let i = 0; i <= 80; i++) {
+            const s = i / 80, ang = s * Math.PI * 6, rr = 70 * (0.35 + 0.65 * Math.abs(Math.sin(s * Math.PI * 2.5)));
+            const fold = [1530 + Math.cos(ang) * rr, 720 + Math.sin(ang) * rr * 0.75];
+            const open = [1330 + s * 400, 720 + 30 * Math.sin(s * Math.PI * 5)];
+            pts.push(lerp2(fold, open, ub * 0.7));
+          }
+          poly(ctx, pts, { color: ub > 0 ? chemMix(C.green, C.gray, ub) : C.green, w: 6 });
+          ctx.restore();
+          if (t < 33.4) { const k = seg(t, 32, 33.2); s76Rad(ctx, lerp(1250, 1500, k), lerp(640, 700, k), 16, 1 - segL(t, 33.2, 33.4)); }
+          if (t > 33.2) tag(ctx, '活性下降', 1530, 830, { color: C.red, size: 30, alpha: seg(t, 33.2, 33.8) });
+        }
+        schematic(ctx);
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '端粒学说', dur: 38,
+      caps: [
+        [0.6, 4.4, '再看{端粒学说}'],
+        [4.6, 9.0, '每条染色体两端，都有一段{端粒}'],
+        [9.2, 13.8, '它是特殊序列的 DNA—蛋白质复合体'],
+        [14.0, 18.2, '细胞每分裂一次，端粒就缩短一截'],
+        [18.4, 23.0, '分裂一次、两次……端粒越来越短'],
+        [23.2, 27.8, '端粒截短到一定程度后'],
+        [28.0, 32.6, '内侧{正常基因}的 DNA 序列就会受损'],
+        [32.8, 37.0, '细胞活动渐趋异常，细胞衰老'],
+      ],
+      ev: [[0.8, 'pop'], [4.8, 'ding', .5], ...S76_DIV.map(d => [d, 'swish', .45]), [28.6, 'thud', .5], [33, 'ding', .5]],
+      draw(ctx, u, t) {
+        const a0 = seg(t, .3, 1.1);
+        const X0 = 640, X1 = 1280, Y = 330;
+        const dmg = seg(t, S76_DIV[5], S76_DIV[5] + 1.2);
+        s76Chromo(ctx, { x0: X0, x1: X1, y: Y, len: s76TelLen(t), dmg, alpha: a0 });
+        txt(ctx, '染色体（示意：拉直来画）', 960, 420, { size: 28, color: C.sub, alpha: a0 });
+        if (t > 4.6) {
+          const a = seg(t, 4.6, 5.3);
+          tag(ctx, '端粒', X0 - S76_TEL0 * S76_SEG / 2, Y - 90, { color: C.teal, size: 32, alpha: a });
+          tag(ctx, '端粒', X1 + S76_TEL0 * S76_SEG / 2, Y - 90, { color: C.teal, size: 32, alpha: a });
+          tag(ctx, '正常基因所在区段', 960, Y - 90, { color: C.blue, size: 30, alpha: seg(t, 5.4, 6) });
+        }
+        if (t > 9.2) {
+          const a = seg(t, 9.2, 9.9);
+          rich(ctx, '{端粒}：每条染色体两端的一段特殊序列的 DNA—蛋白质复合体', 960, 140, { size: 32, hl: C.teal, alpha: a });
+        }
+        // 分裂次数与端粒长度
+        const nDiv = S76_DIV.filter(d => t > d).length;
+        if (t > 14.0) {
+          const a = seg(t, 14, 14.6);
+          readout(ctx, '分裂次数', String(nDiv), 170, 520, { size: 32, minW: 230, alpha: a });
+          const flash = S76_DIV.some(d => t > d && t < d + 0.9);
+          if (flash) tag(ctx, '分裂', 285, 600, { color: C.orange, size: 30 });
+          // 柱状图
+          const bx = 560, by = 830, bw = 70, gap = 110, unit = 40;
+          line(ctx, bx - 30, by, bx + 6 * gap + 40, by, { color: C.axis, w: 3, alpha: a });
+          line(ctx, bx - 30, by, bx - 30, by - S76_TEL0 * unit - 40, { color: C.axis, w: 3, alpha: a });
+          txt(ctx, '端粒长度', bx - 50, by - S76_TEL0 * unit - 60, { size: 28, color: C.teal, bold: true, align: 'left', alpha: a });
+          txt(ctx, '分裂次数', bx + 6 * gap + 60, by, { size: 28, color: C.sub, align: 'left', alpha: a });
+          for (let i = 0; i <= 6; i++) {
+            const show = i === 0 ? a : seg(t, S76_DIV[i - 1] + 0.9, S76_DIV[i - 1] + 1.3);
+            if (show <= 0) continue;
+            const L = Math.max(0, S76_TEL0 - i), x = bx + i * gap;
+            if (L > 0) rect(ctx, x - bw / 2, by - L * unit * show, bw, L * unit * show, { fill: C.tealL, color: C.teal, w: 3, alpha: show });
+            txt(ctx, String(i), x, by + 30, { size: 28, color: C.ink, alpha: show });
+            if (i >= 5) txt(ctx, '0', x, by - 24, { size: 28, color: C.red, bold: true, alpha: show });
+          }
+        }
+        if (t > 23.2 && t < 28.0) tag(ctx, '端粒已经很短', 1500, 520, { color: C.teal, size: 30, alpha: vis(t, 23.4, 28.0) });
+        if (t > 28.6) {
+          const a = seg(t, 28.6, 29.3);
+          tag(ctx, '内侧正常基因受损', 1500, 520, { color: C.red, size: 32, alpha: a });
+          leaderLabel(ctx, '受损', X1 - 10, Y + 30, X1 + 120, Y + 120, { size: 28, color: C.red, bold: true, alpha: a });
+        }
+        if (t > 32.8) {
+          const a = seg(t, 32.8, 33.5);
+          rect(ctx, 1330, 620, 440, 150, { fill: C.brownL, color: C.brown, w: 4, r: 16, alpha: a });
+          txt(ctx, '细胞活动渐趋异常', 1550, 670, { size: 32, bold: true, color: C.brown, alpha: a });
+          txt(ctx, '→ 细胞衰老', 1550, 724, { size: 32, bold: true, color: C.brown, alpha: a });
+        }
+        note(ctx, '（示意：每次缩短 1 段）');
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '细胞凋亡', dur: 44,
+      caps: [
+        [0.6, 4.4, '细胞的死亡有{凋亡}和{坏死}等方式'],
+        [4.6, 9.0, '细胞凋亡：由{基因}所决定的'],
+        [9.2, 13.2, '细胞自动结束生命的过程'],
+        [13.4, 17.8, '受严格的遗传机制程序性调控'],
+        [18.0, 21.8, '所以也叫{细胞编程性死亡}'],
+        [22.0, 26.4, '胎儿手指间的细胞凋亡，手指分开'],
+        [26.6, 30.8, '蝌蚪尾部细胞凋亡，尾巴消失'],
+        [31.0, 35.4, '被病原体感染的细胞，也靠凋亡清除'],
+        [35.6, 39.6, '成熟个体中细胞的{自然更新}也靠凋亡'],
+        [39.8, 43.6, '凋亡对维持内部环境稳定至关重要'],
+      ],
+      ev: [[0.8, 'pop'], [4.8, 'ding', .5], [18.2, 'chime', .5], [22.4, 'bubble', .4], [27, 'bubble', .4], [31.2, 'tick'], [35.8, 'tick'], [40, 'ding', .5]],
+      draw(ctx, u, t) {
+        // 左上：细胞死亡的方式
+        if (t < 22.0) {
+          const a = vis(t, .3, 22.0, .5);
+          ctx.save(); ctx.globalAlpha *= a;
+          tag(ctx, '细胞死亡', 560, 300, { color: C.ink, size: 40 });
+          arrow(ctx, 520, 340, 390, 470, { color: C.gray, w: 5 });
+          arrow(ctx, 600, 340, 730, 470, { color: C.gray, w: 5 });
+          tag(ctx, '细胞凋亡', 360, 520, { color: C.green, size: 40 });
+          ctx.save(); ctx.globalAlpha *= 1 - 0.65 * seg(t, 4.6, 5.4);
+          tag(ctx, '细胞坏死', 760, 520, { color: C.red, size: 40 });
+          ctx.restore();
+          if (t > 4.6) hlBox(ctx, 200, 465, 320, 110, { color: C.green, alpha: seg(t, 4.6, 5.2) });
+          if (t > 13.4) {
+            const b = seg(t, 13.4, 14);
+            ['①', '②', '③'].forEach((s, i) => { circle(ctx, 250 + i * 110, 680, 36, { fill: C.greenL, color: C.green, w: 4, alpha: b * stagger(t, 13.6, i, .4, .4) }); txt(ctx, s, 250 + i * 110, 682, { size: 36, color: C.green, bold: true, alpha: b * stagger(t, 13.6, i, .4, .4) }); if (i < 2) arrow(ctx, 290 + i * 110, 680, 320 + i * 110, 680, { color: C.green, w: 4, head: 12, alpha: b * stagger(t, 13.6, i, .4, .4) }); });
+            txt(ctx, '按程序进行（示意）', 360, 760, { size: 28, color: C.green, bold: true, alpha: b });
+          }
+          ctx.restore();
+        }
+        // 右上：定义卡
+        const ad = seg(t, 4.6, 5.3);
+        if (ad > 0) {
+          card(ctx, 1100, 100, 760, 340, { title: '细胞凋亡', titleFill: C.greenL, color: C.green, alpha: ad });
+          const L = [['由{基因}所决定的', 4.6], ['细胞自动结束生命的过程', 9.2], ['受严格的遗传机制程序性调控', 13.4], ['又称{细胞编程性死亡}', 18.0]];
+          L.forEach(([s, t0], i) => rich(ctx, s, 1140, 200 + i * 60, { size: 32, align: 'left', hl: C.green, alpha: seg(t, t0, t0 + .6) }));
+        }
+        // 左下：手指形成（示意）
+        if (t > 22.0) {
+          const a = seg(t, 22.0, 22.7);
+          ctx.save(); ctx.globalAlpha *= a;
+          const fx = [215, 285, 350, 415, 478], ftop = [600, 520, 500, 515, 545], fw = 44;
+          const kW = segL(t, 22.6, 25.8);
+          // 指间蹼（逐渐消失）
+          for (let g = 0; g < 4; g++) {
+            const xa = fx[g] + fw / 2, xb = fx[g + 1] - fw / 2, top = Math.max(ftop[g], ftop[g + 1]) + 30;
+            const kk = clamp(kW * 1.25 - g * 0.08);
+            const yTop = lerp(top, 700, kk);
+            if (yTop < 700) rect(ctx, xa - 2, yTop, xb - xa + 4, 700 - yTop, { fill: C.goldL, color: null });
+            for (let j = 0; j < 8; j++) {
+              const cy = top + 12 + j * 21; if (cy > 690) continue;
+              const die = clamp((yTop + 10 - cy) / 25);
+              if (die >= 1) continue;
+              circle(ctx, (xa + xb) / 2, cy, 9 * (1 - 0.5 * die), { fill: C.orangeL, color: C.orange, w: 3, alpha: 1 - die });
+            }
+          }
+          fx.forEach((x, i) => rect(ctx, x - fw / 2, ftop[i], fw, 720 - ftop[i], { fill: C.goldL, color: C.brown, w: 4, r: fw / 2 }));
+          rect(ctx, 180, 680, 335, 170, { fill: C.goldL, color: C.brown, w: 4, r: 40 });
+          for (let g = 0; g < 4; g++) rect(ctx, fx[g] - fw / 2 + 4, 690, fx[g + 1] - fx[g] + fw - 8, 30, { fill: C.goldL, color: null });
+          ctx.restore();
+          txt(ctx, '指间细胞凋亡（示意）', 347, 885, { size: 28, color: C.brown, bold: true, alpha: a });
+        }
+        // 蝌蚪尾消失（示意）
+        if (t > 26.6) {
+          const a = seg(t, 26.6, 27.3), k = seg(t, 27.2, 30.6);
+          ctx.save(); ctx.globalAlpha *= a;
+          const bx = 740, by = 660, L = lerp(250, 0, k);
+          if (L > 2) {
+            const top = [], bot = [];
+            for (let i = 0; i <= 30; i++) { const s = i / 30, x = bx + 60 + s * L, wv = 10 * Math.sin(s * 5 + t * 3) * s, hh = 34 * (1 - s) + 3; top.push([x, by + wv - hh]); bot.push([x, by + wv + hh]); }
+            poly(ctx, top.concat(bot.reverse()), { close: true, fill: C.greenL, color: C.green, w: 4 });
+          }
+          if (k > 0.4) { const b = seg(t, 28.6, 30.4); line(ctx, bx + 30, by + 40, bx + 30 + 50 * b, by + 90 * b, { color: C.green, w: 8 }); line(ctx, bx - 20, by + 44, bx - 40 - 30 * b, by + 44 + 60 * b, { color: C.green, w: 8 }); }
+          circle(ctx, bx, by, 72, { fill: C.greenL, color: C.green, w: 4 });
+          dot(ctx, bx - 35, by - 25, 8, { color: C.ink });
+          ctx.restore();
+          txt(ctx, '蝌蚪尾消失（示意）', 830, 885, { size: 28, color: C.green, bold: true, alpha: a });
+        }
+        // 右下：凋亡的意义
+        if (t > 22.0) {
+          const a = seg(t, 22.0, 22.7);
+          card(ctx, 1100, 480, 760, 400, { title: '细胞凋亡的作用', titleFill: C.greenL, color: C.green, alpha: a });
+          const L = [['保证多细胞生物体完成正常发育', 22.0], ['清除被病原体感染的细胞', 31.0], ['完成细胞的自然更新', 35.6], ['维持内部环境的稳定', 39.8], ['抵御外界各种因素的干扰', 40.4]];
+          L.forEach(([s, t0], i) => {
+            const b = seg(t, t0, t0 + .6); if (b <= 0) return;
+            dot(ctx, 1140, 580 + i * 62, 8, { color: C.green, alpha: b });
+            txt(ctx, s, 1164, 580 + i * 62, { size: 30, align: 'left', alpha: b });
+          });
+        }
+        schematic(ctx);
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '凋亡与坏死', dur: 32,
+      caps: [
+        [0.6, 4.4, '细胞坏死和凋亡有什么不同？'],
+        [4.6, 9.0, '坏死：在种种{不利因素}影响下'],
+        [9.2, 13.8, '细胞正常代谢受损或中断引起的死亡'],
+        [14.0, 18.4, '比如高温烫伤造成的细胞死亡'],
+        [18.6, 22.8, '凋亡是主动的、由基因决定的'],
+        [23.0, 27.2, '坏死是被动的，对机体{不利}'],
+        [27.4, 31.4, '凋亡是正常生命现象，对机体{有利}'],
+      ],
+      ev: [[0.8, 'pop'], [5, 'tick'], [9.6, 'thud', .5], [18.8, 'tick'], [27.6, 'ding', .6]],
+      draw(ctx, u, t) {
+        const a0 = seg(t, .3, 1.1);
+        const AX = 520, NX = 1400, CY = 330, R = 130;
+        tag(ctx, '细胞凋亡', AX, 120, { color: C.green, size: 34, alpha: a0 });
+        tag(ctx, '细胞坏死', NX, 120, { color: C.red, size: 34, alpha: a0 });
+        // 凋亡：皱缩 → 分成几个膜包着的小泡
+        const ka = seg(t, 18.8, 20.6), ks = seg(t, 20.6, 22.4);
+        if (ks < 1) s76Cell(ctx, AX, CY, R, { shrink: ka, nuc: ka, alpha: a0 * (1 - ks) });
+        if (ks > 0) {
+          [[-1, -0.7], [1, -0.7], [-1, 0.7], [1, 0.7]].forEach(([dx, dy]) => {
+            const p = [AX + dx * 85, CY + dy * 80];
+            circle(ctx, p[0], p[1], 50, { fill: C.brownL, color: C.orange, w: 4, alpha: ks });
+            dot(ctx, p[0], p[1], 12, { color: C.purple, alpha: ks });
+          });
+        }
+        if (t > 22.4) txt(ctx, '皱缩，形成小泡，被清除（示意）', AX, 548, { size: 28, color: C.green, bold: true, alpha: seg(t, 22.4, 23) });
+        // 坏死：肿胀 → 膜破裂、内容物流出
+        const sw = seg(t, 5, 9), br = seg(t, 9.6, 13);
+        const rN = R * (1 + 0.22 * sw);
+        ctx.save(); ctx.globalAlpha *= a0;
+        circle(ctx, NX, CY, rN, { fill: C.goldL, color: null });
+        circle(ctx, NX, CY, R * 0.3, { fill: C.purpleL, color: C.purple, w: 4, alpha: 1 - 0.6 * br });
+        if (br <= 0) circle(ctx, NX, CY, rN, { color: C.orange, w: 5 });
+        else for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2, gap = 0.28 * br; circle(ctx, NX, CY, rN, { color: C.orange, w: 5, a0: a + gap, a1: a + Math.PI / 4 - gap }); }
+        S76_SPILL.forEach(([a, d, sp]) => {
+          const dist = rN * d + br * 75 * sp;
+          dot(ctx, NX + Math.cos(a) * dist, CY + Math.sin(a) * dist, 7, { color: C.brown, alpha: dist > rN ? 1 - 0.5 * br : 1 });
+        });
+        ctx.restore();
+        if (t > 9.6) txt(ctx, '肿胀，膜破裂，内容物流出（示意）', NX, 548, { size: 28, color: C.red, bold: true, alpha: seg(t, 9.6, 10.2) });
+        if (t > 14) tag(ctx, '高温烫伤', NX + 230, 160, { color: C.gray, size: 28, alpha: seg(t, 14, 14.6) });
+        // 对比表
+        const rows = [['', '细胞凋亡', '细胞坏死'], ['原因', '由基因决定', '种种不利因素'], ['特点', '主动、程序性', '被动、代谢受损或中断'], ['对机体', '有利', '不利']];
+        const k = (seg(t, .6, 1.4) + seg(t, 9.2, 10) + seg(t, 18.6, 19.4) + seg(t, 27.4, 28.2)) / 4;
+        table(ctx, 360, 600, rows, { colW: [200, 500, 500], rowH: 74, size: 30, k });
+        schematic(ctx);
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '例子检验', dur: 18,
+      caps: [
+        [0.6, 4.4, '用学到的知识判断几个例子'],
+        [4.6, 8.8, '老人头发变白：{酪氨酸酶}活性降低'],
+        [9.0, 13.0, '开水烫伤皮肤，细胞死亡：{坏死}'],
+        [13.2, 17.2, '清除被病原体感染的细胞：{凋亡}'],
+      ],
+      ev: [[0.8, 'pop'], [4.8, 'ding', .5], [9.2, 'ding', .5], [13.4, 'ding', .5]],
+      draw(ctx, u, t) {
+        const X = [110, 690, 1270], W0 = 540;
+        const Q = [['老人头发变白', 4.6, ['酪氨酸酶活性降低', '黑色素合成减少'], '细胞衰老', C.brown],
+          ['开水烫伤皮肤', 9.0, ['不利因素导致', '代谢中断'], '细胞坏死', C.red],
+          ['清除被病原体', 13.2, ['基因调控的', '程序性死亡'], '细胞凋亡', C.green]];
+        Q.forEach(([q, t0, exp, ans, col], i) => {
+          const a = stagger(t, .6, i, .4, .6); if (a <= 0) return;
+          const x = X[i], cx = x + W0 / 2;
+          const cur = t > t0;
+          rect(ctx, x, 140, W0, 700, { fill: '#FFFFFF', color: cur ? col : '#AEB5BF', w: cur ? 5 : 3, r: 18, alpha: a });
+          ctx.save(); ctx.globalAlpha *= a;
+          if (i === 0) { // 头像与白发（示意）
+            circle(ctx, cx, 330, 90, { fill: C.orangeL, color: C.brown, w: 4 });
+            circle(ctx, cx, 300, 98, { color: C.gray, w: 16, a0: Math.PI * 1.08, a1: Math.PI * 1.92 });
+            dot(ctx, cx - 30, 330, 7, { color: C.ink }); dot(ctx, cx + 30, 330, 7, { color: C.ink });
+          } else if (i === 1) { // 热水杯（示意）
+            rect(ctx, cx - 70, 290, 140, 140, { fill: C.blueL, color: C.blue, w: 4, r: 10 });
+            circle(ctx, cx + 90, 360, 34, { color: C.blue, w: 6, a0: -Math.PI / 2, a1: Math.PI / 2 });
+            [-36, 0, 36].forEach(d => { const pts = []; for (let j = 0; j <= 12; j++) pts.push([cx + d + 8 * Math.sin(j / 12 * Math.PI * 2 + t * 2), 270 - j * 6]); poly(ctx, pts, { color: C.gray, w: 4 }); });
+          } else { // 被感染的细胞（示意）
+            circle(ctx, cx, 330, 100, { fill: C.goldL, color: C.orange, w: 4 });
+            circle(ctx, cx - 10, 325, 34, { fill: C.purpleL, color: C.purple, w: 4 });
+            [[50, -40], [40, 45], [-55, 50], [-50, -45]].forEach(([dx, dy]) => { const pts = []; for (let j = 0; j < 6; j++) { const an = j / 6 * Math.PI * 2; pts.push([cx + dx + 13 * Math.cos(an), 330 + dy + 13 * Math.sin(an)]); } poly(ctx, pts, { close: true, fill: C.redL, color: C.red, w: 3 }); });
+          }
+          ctx.restore();
+          txt(ctx, q, cx, 500, { size: 36, bold: true, alpha: a });
+          if (i === 2) txt(ctx, '感染的细胞', cx, 548, { size: 36, bold: true, alpha: a });
+          if (cur) {
+            const b = seg(t, t0, t0 + .6);
+            lines(ctx, exp, cx, i === 2 ? 610 : 590, { size: 30, lh: 46, color: C.sub, alpha: b });
+            tag(ctx, ans, cx, 760, { color: col, size: 36, alpha: b });
+          } else txt(ctx, '？', cx, 700, { size: 64, bold: true, color: C.sub, alpha: a });
+        });
+        schematic(ctx);
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 24,
+      caps: [
+        [0.6, 4.4, '错误一：细胞衰老就是个体衰老'],
+        [4.6, 8.8, '只有单细胞生物才是这样'],
+        [9.0, 12.8, '错误二：衰老细胞的细胞核变小'],
+        [13.0, 16.4, '细胞变小，细胞核反而{增大}'],
+        [16.6, 20.2, '错误三：细胞凋亡对身体有害'],
+        [20.4, 23.6, '凋亡受基因调控，对机体{有利}'],
+      ],
+      ev: [[0.8, 'pop'], [4.8, 'tick'], [9.2, 'pop'], [13.2, 'tick'], [16.8, 'pop'], [20.6, 'ding', .5]],
+      draw(ctx, u, t) {
+        const E = [
+          ['细胞衰老就是个体衰老', '单细胞生物才如此；多细胞生物的个体衰老是细胞普遍衰老的过程', 0.6, 4.6],
+          ['衰老细胞的细胞核变小', '细胞体积变小，细胞核体积增大', 9.0, 13.0],
+          ['细胞凋亡对身体有害', '凋亡由基因决定，对机体有利；坏死才对机体不利', 16.6, 20.4],
+        ];
+        E.forEach(([w, r, t0, t1], i) => {
+          const a = seg(t, t0, t0 + .6); if (a <= 0) return;
+          const y = 130 + i * 255;
+          rect(ctx, 110, y, 1700, 220, { fill: '#FFFFFF', color: '#AEB5BF', w: 3, r: 16, alpha: a });
+          tag(ctx, ['错误一', '错误二', '错误三'][i], 210, y + 60, { color: C.red, size: 30, alpha: a });
+          s76Cross(ctx, 330, y + 60, 16, a);
+          txt(ctx, w, 370, y + 60, { size: 34, bold: true, align: 'left', alpha: a });
+          const b = seg(t, t1, t1 + .6); if (b <= 0) return;
+          s76Check(ctx, 330, y + 150, 18, b);
+          txt(ctx, r, 370, y + 152, { size: 32, align: 'left', color: C.green, bold: true, alpha: b });
+        });
+      },
+    },
+    /* 10 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 18,
+      caps: [
+        [0.6, 4.4, '衰老细胞：一大一小一多两低'],
+        [4.6, 8.6, '衰老原因：自由基学说、端粒学说'],
+        [8.8, 12.8, '凋亡：由基因决定的程序性死亡'],
+        [13.0, 17.2, '坏死：不利因素导致，对机体不利'],
+      ],
+      ev: [[0.8, 'chime']],
+      draw(ctx, u, t) {
+        title(ctx, '细胞的衰老和死亡', 960, 160, { size: 64, alpha: seg(t, .3, 1) });
+        const items = [
+          ['衰老细胞', '核大、细胞小、色素多、酶活性低、运输功能低', C.brown, 0.6],
+          ['衰老原因', '自由基学说 · 端粒学说', C.red, 4.6],
+          ['细胞凋亡', '基因决定的程序性死亡，对机体有利', C.green, 8.8],
+          ['细胞坏死', '不利因素导致的损伤和死亡，对机体不利', C.orange, 13.0],
+        ];
+        items.forEach(([h, s, col, t0], i) => {
+          const a = seg(t, t0, t0 + .7); if (a <= 0) return;
+          const y = 300 + i * 140;
+          tag(ctx, h, 330, y, { color: col, size: 36, alpha: a });
+          txt(ctx, s, 480, y, { size: 36, align: 'left', bold: true, alpha: a });
+        });
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒：端粒学说 ---------------- */
+  sandbox: {
+    title: '端粒学说沙盒', hint: '设定端粒初始长度和每次缩短的量，点「分裂一次」，看端粒变短、基因受损（示意）',
+    controls: [
+      { key: 'L0', label: '端粒初始长度（段）', min: 3, max: 10, step: 1, value: 6, reset: true },
+      { key: 'loss', label: '每次分裂缩短（段）', min: 1, max: 3, step: 1, value: 1, reset: true },
+    ],
+    buttons: [
+      { label: '分裂一次', action(P, S) { return s76SbDivide(P, S); } },
+      { label: '连续分裂 5 次', action(P, S) { for (let i = 0; i < 5; i++) S = s76SbDivide(P, S); return S; } },
+      { label: '重新开始', action(P, S) { return { n: 0, len: P.L0, dmg: 0, hist: [P.L0] }; } },
+    ],
+    init(P) { return { n: 0, len: P.L0, dmg: 0, hist: [P.L0] }; },
+    draw(ctx, P, S) {
+      const geneW = 440, X0 = 960 - geneW / 2, X1 = 960 + geneW / 2;
+      s76Chromo(ctx, { x0: X0, x1: X1, y: 260, len: S.len, dmg: Math.min(1, S.dmg / 2) });
+      txt(ctx, '染色体（示意：拉直来画）', 960, 350, { size: 28, color: C.sub });
+      tag(ctx, '端粒', X0 - 60, 175, { color: C.teal, size: 28 });
+      tag(ctx, '端粒', X1 + 60, 175, { color: C.teal, size: 28 });
+      readout(ctx, '分裂次数', String(S.n), 90, 140, { size: 32, minW: 230 });
+      readout(ctx, '每端端粒', `${S.len} 段`, 90, 220, { size: 32, minW: 230, color: C.teal, vcolor: C.teal });
+      // 柱状图：每次分裂后的端粒长度
+      const bx = 260, by = 840, maxN = 20, gap = 64, bw = 44, unit = 34;
+      line(ctx, bx - 40, by, bx + maxN * gap, by, { color: C.axis, w: 3 });
+      line(ctx, bx - 40, by, bx - 40, by - 10 * unit - 20, { color: C.axis, w: 3 });
+      txt(ctx, '端粒长度（段）', bx - 50, by - 10 * unit - 50, { size: 28, color: C.teal, bold: true, align: 'left' });
+      txt(ctx, '分裂次数', bx + maxN * gap - 40, by + 34, { size: 28, color: C.sub, align: 'right' });
+      for (let v = 0; v <= 10; v += 5) txt(ctx, String(v), bx - 56, by - v * unit, { size: 26, color: C.sub, align: 'right' });
+      S.hist.forEach((L, i) => {
+        if (i > maxN) return;
+        const x = bx + i * gap;
+        if (L > 0) rect(ctx, x - bw / 2, by - L * unit, bw, L * unit, { fill: C.tealL, color: C.teal, w: 3 });
+        else txt(ctx, '0', x, by - 20, { size: 26, color: C.red, bold: true });
+        if (i % 2 === 0) txt(ctx, String(i), x, by + 34, { size: 26, color: C.ink });
+      });
+      let st, col;
+      if (S.dmg > 0) { st = '端粒耗尽，内侧正常基因受损 → 细胞活动渐趋异常'; col = C.red; }
+      else if (S.len === 0) { st = '端粒已耗尽：再分裂就会损伤内侧正常基因'; col = C.orange; }
+      else { st = '端粒还在：内侧的正常基因受到保护'; col = C.green; }
+      tag(ctx, st, 960, 440, { color: col, size: 30 });
+      if (S.n >= maxN) txt(ctx, '（已到演示上限，点「重新开始」）', 960, 500, { size: 28, color: C.sub });
+      note(ctx, '（示意）');
+    },
+  },
+};
+
+/** 沙盒：分裂一次（端粒先缩短，耗尽后损伤基因区） */
+function s76SbDivide(P, S) {
+  if (S.n >= 20) return S;
+  const n = S.n + 1;
+  let len = S.len, dmg = S.dmg;
+  if (len > 0) len = Math.max(0, len - P.loss); else dmg += 1;
+  return { n, len, dmg, hist: S.hist.concat([len]) };
+}
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

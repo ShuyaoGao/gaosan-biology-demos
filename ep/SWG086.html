@@ -1,0 +1,734 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>神经系统的分级调节 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG086 神经系统的分级调节（高中生物学 · 选择性必修 1《稳态与调节》）
+ * 结构：问题引入 → 中枢的层级 → 躯体运动的分级调节 → 内脏活动：排尿反射 → 规范表述 → 例子检验 → 常见错误 → 小结
+ * 与 SWC006 / SWG006 / SWG024 衔接：冲动用 impulseDot（橙色光点），传入神经蓝、传出神经绿。
+ * 排尿分级控制图由本集 s86Geo / s86Hier 按几何坐标画出（示意，不写实）；第一运动区各代表区大小为示意比例，不是实测面积。 */
+
+/* ---------- 排尿分级控制示意图：几何 ---------- */
+function s86Geo(o = {}) {
+  const ox = o.ox || 0, oy = o.oy || 0, f = o.fill == null ? .5 : o.fill;
+  const P = (x, y) => [x + ox, y + oy];
+  const br = 62 + 46 * f, bc = P(820, 690), ry = br * .88;
+  const at = a => [bc[0] + br * Math.cos(deg(a)), bc[1] + ry * Math.sin(deg(a))];
+  const rp = at(205), ep = at(150);
+  return {
+    ox, oy, P, f, br, ry, bc, rp, ep,
+    brain: { c: P(430, 190), rx: 210, ry: 115 },
+    center: P(430, 700),
+    paths: {
+      aff: [rp, P(640, 628), P(560, 640), P(490, 680), P(448, 696)],
+      eff: [P(448, 712), P(490, 730), P(570, 790), P(680, 800), ep],
+      up: [P(406, 682), P(406, 250)],
+      down: [P(455, 250), P(455, 680)],
+    },
+    cutY: oy + 470,
+    urethra: [bc[0], bc[1] + ry],
+  };
+}
+const s86Len = pts => polyAt(pts, 0).L;
+const s86PathCol = () => ({ aff: C.blue, eff: C.green, up: C.teal, down: C.purple });
+
+/* ---------- 排尿分级控制示意图：画 ---------- */
+// o: k{brain,cord,bladder,aff,eff,up,down}, labels（true / {键:透明度}）, urge（0~1 大脑皮层产生尿意）, contract（0~1 膀胱收缩）,
+//    voidK（0~1 尿液排出）, t, cut（'up'|'center'）, cutK, dots（[{path, s}]）, hl（路径键）, weak（大脑皮层发育尚未完善：虚线、淡色）,
+//    downTag（下行通路旁的小字，如「抑制」「允许」）, alpha
+function s86Hier(ctx, g, o = {}) {
+  const K = Object.assign({ brain: 1, cord: 1, bladder: 1, aff: 1, eff: 1, up: 1, down: 1 }, o.k || {});
+  const L = o.labels === true ? { cortex: 1, cord: 1, stem: 1, center: 1, aff: 1, eff: 1, up: 1, down: 1, bladder: 1, rec: 1 } : (o.labels || {});
+  const P = g.P, cols = s86PathCol();
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  // 脊髓与脑干
+  if (K.cord > 0) {
+    ctx.save(); ctx.globalAlpha *= K.cord;
+    rect(ctx, P(405, 288)[0], P(405, 288)[1], 50, 60, { fill: C.grayL, color: C.gray, w: 3 });
+    rect(ctx, P(385, 330)[0], P(385, 330)[1], 90, 460, { fill: C.grayL, color: C.gray, w: 4, r: 36 });
+    circle(ctx, g.center[0], g.center[1], 22, { fill: C.redL, color: C.red, w: 4 });
+    ctx.restore();
+  }
+  // 大脑
+  if (K.brain > 0) {
+    const b = g.brain, u = clamp(o.urge || 0);
+    ctx.save(); ctx.globalAlpha *= K.brain;
+    ctx.beginPath(); ctx.ellipse(b.c[0], b.c[1], b.rx, b.ry, 0, 0, Math.PI * 2);
+    ctx.fillStyle = o.weak ? '#F6F2FB' : C.purpleL; ctx.fill();
+    if (u > 0) { ctx.globalAlpha *= .25 + .35 * u; ctx.fillStyle = C.orangeL; ctx.fill(); ctx.globalAlpha /= (.25 + .35 * u); }
+    ctx.lineWidth = o.weak ? 4 : 5; ctx.strokeStyle = u > .5 ? C.orange : C.purple;
+    if (o.weak) ctx.setLineDash(DASHES[1]);
+    ctx.stroke(); ctx.setLineDash([]);
+    // 几道沟回（示意）
+    [[-120, -40, 50], [-30, -70, 45], [70, -30, 55], [140, 30, 40], [-150, 40, 40]].forEach(([dx, dy, r]) => {
+      ctx.beginPath(); ctx.arc(b.c[0] + dx, b.c[1] + dy + 40, r, Math.PI * 1.15, Math.PI * 1.75);
+      ctx.strokeStyle = '#B9A7D6'; ctx.lineWidth = 3; ctx.stroke();
+    });
+    ctx.restore();
+  }
+  // 通路
+  ['aff', 'eff', 'up', 'down'].forEach(key => {
+    const k = K[key]; if (k <= 0) return;
+    const pts = g.paths[key], hl = o.hl === key || (Array.isArray(o.hl) && o.hl.includes(key));
+    const dash = key === 'down' && o.weak ? DASHES[2] : null;
+    const w = hl ? 8 : 5;
+    polyPart(ctx, pts, k, { color: cols[key], w, dash });
+    if (k >= 1) {
+      const a = pts[pts.length - 2], z = pts[pts.length - 1];
+      const d = Math.hypot(z[0] - a[0], z[1] - a[1]), ux = (z[0] - a[0]) / d, uy = (z[1] - a[1]) / d;
+      arrow(ctx, z[0] - ux * 30, z[1] - uy * 30, z[0] + ux * 2, z[1] + uy * 2, { color: cols[key], w, head: 22 });
+    }
+  });
+  // 膀胱
+  if (K.bladder > 0) {
+    const c = g.bc, r = g.br, ry = g.ry, ct = clamp(o.contract || 0);
+    ctx.save(); ctx.globalAlpha *= K.bladder;
+    const [ux, uy] = g.urethra;
+    rect(ctx, ux - 10, uy - 4, 20, 56, { fill: '#FFFFFF', color: C.brown, w: 3 });
+    ctx.beginPath(); ctx.ellipse(c[0], c[1], r, ry, 0, 0, Math.PI * 2); ctx.fillStyle = '#FFFFFF'; ctx.fill();
+    ctx.save(); ctx.clip();
+    const lvl = c[1] + ry - 2 * ry * clamp(.15 + .8 * g.f);
+    rect(ctx, c[0] - r, lvl, 2 * r, c[1] + ry - lvl, { fill: C.goldL, color: null });
+    line(ctx, c[0] - r, lvl, c[0] + r, lvl, { color: C.gold, w: 3 });
+    ctx.restore();
+    ctx.beginPath(); ctx.ellipse(c[0], c[1], r, ry, 0, 0, Math.PI * 2);
+    ctx.strokeStyle = C.brown; ctx.lineWidth = 5 + 5 * ct; ctx.stroke();
+    if (ct > 0) {
+      ctx.globalAlpha *= ct;
+      [0, 90, 180, 270].forEach(a => {
+        const ax = c[0] + (r + 46) * Math.cos(deg(a + 45)), ay = c[1] + (ry + 40) * Math.sin(deg(a + 45));
+        const bx = c[0] + (r + 12) * Math.cos(deg(a + 45)), by = c[1] + (ry + 10) * Math.sin(deg(a + 45));
+        arrow(ctx, ax, ay, bx, by, { color: C.brown, w: 4, head: 16 });
+      });
+      ctx.globalAlpha /= ct;
+    }
+    const vk = clamp(o.voidK || 0);
+    if (vk > 0) {
+      const tt = o.t || 0;
+      for (let i = 0; i < 4; i++) {
+        const ph = (tt * 1.4 + i / 4) % 1;
+        circle(ctx, ux, uy + 58 + ph * 36, 8, { fill: C.goldL, color: C.gold, w: 3, alpha: vk * (1 - ph * .6) });
+      }
+    }
+    // 感受器
+    circle(ctx, g.rp[0], g.rp[1], 9, { fill: C.blue, color: '#FFFFFF', w: 3 });
+    ctx.restore();
+  }
+  // 损伤
+  if (o.cut) {
+    const a = o.cutK == null ? 1 : o.cutK;
+    if (o.cut === 'up') {
+      line(ctx, P(372, 0)[0], g.cutY, P(488, 0)[0], g.cutY, { color: C.red, w: 5, dash: DASHES[1], alpha: a });
+      crossMark(ctx, P(430, 0)[0], g.cutY, 50, { alpha: a });
+    } else crossMark(ctx, g.center[0], g.center[1], 54, { alpha: a });
+  }
+  // 冲动
+  (o.dots || []).forEach(d => {
+    const pts = g.paths[d.path]; const q = polyAt(pts, clamp(d.s) * s86Len(pts)).p;
+    impulseDot(ctx, q[0], q[1], { r: 11, alpha: d.a == null ? 1 : d.a });
+  });
+  // 标注
+  const la = k => (L[k] || 0);
+  if (la('cortex') > 0) {
+    txt(ctx, '大脑皮层', g.brain.c[0], g.brain.c[1] - 40, { size: 36, bold: true, color: C.purple, alpha: la('cortex') });
+    if (o.weak) txt(ctx, '（发育尚未完善）', g.brain.c[0], g.brain.c[1] + 4, { size: 28, color: C.sub, alpha: la('cortex') });
+  }
+  if (la('stem') > 0) leaderLabel(ctx, '脑干', P(455, 318)[0], P(455, 318)[1], P(560, 330)[0], P(560, 330)[1], { size: 28, alpha: la('stem'), align: 'left' });
+  if (la('cord') > 0) leaderLabel(ctx, '脊髓', P(386, 390)[0], P(386, 390)[1], P(300, 390)[0], P(300, 390)[1], { size: 30, bold: true, alpha: la('cord'), align: 'right' });
+  if (la('center') > 0) leaderLabel(ctx, '排尿中枢', P(408, 712)[0], P(408, 712)[1], P(300, 740)[0], P(300, 740)[1], { size: 30, bold: true, color: C.red, alpha: la('center'), align: 'right' });
+  if (la('up') > 0) leaderLabel(ctx, '上行传导', P(406, 560)[0], P(406, 560)[1], P(300, 560)[0], P(300, 560)[1], { size: 28, color: C.teal, bold: true, alpha: la('up'), align: 'right' });
+  if (la('down') > 0) leaderLabel(ctx, '下行调控', P(455, 520)[0], P(455, 520)[1], P(530, 520)[0], P(530, 520)[1], { size: 28, color: C.purple, bold: true, alpha: la('down'), align: 'left' });
+  if (o.downTag && K.down > 0) tag(ctx, o.downTag, P(600, 450)[0], P(600, 450)[1], { color: C.purple, size: 28, alpha: o.downTagK == null ? 1 : o.downTagK });
+  if (la('aff') > 0) txt(ctx, '传入神经', P(612, 674)[0], P(612, 674)[1], { size: 28, bold: true, color: C.blue, alpha: la('aff') });
+  if (la('eff') > 0) txt(ctx, '传出神经（副交感神经）', P(590, 842)[0], P(590, 842)[1], { size: 28, bold: true, color: C.green, alpha: la('eff') });
+  if (la('bladder') > 0) txt(ctx, '膀胱', g.bc[0] + g.br + 20, g.bc[1], { size: 32, bold: true, color: C.brown, align: 'left', alpha: la('bladder') });
+  if (la('rec') > 0) leaderLabel(ctx, '感受器', g.rp[0], g.rp[1], P(700, 560)[0], P(700, 560)[1], { size: 28, color: C.blue, alpha: la('rec'), align: 'left' });
+  if ((o.urge || 0) > .3) tag(ctx, o.urgeText || '产生尿意', P(740, 130)[0], P(740, 130)[1], { color: C.orange, size: 30, alpha: clamp((o.urge - .3) / .4) });
+  ctx.restore();
+}
+// 沿某通路循环跑的一串冲动：t 秒时，周期 T，n 个
+const s86Loop = (path, t, T = 1.6, n = 2, sMax = 1) => {
+  const r = [];
+  for (let i = 0; i < n; i++) { const s = ((t / T) + i / n) % 1; if (s <= sMax) r.push({ path, s }); }
+  return r;
+};
+
+/* ---------- 简单方框 ---------- */
+function s86Box(ctx, x, y, w, h, t1, t2, col, o = {}) {
+  const a = o.alpha == null ? 1 : o.alpha; if (a <= 0) return;
+  ctx.save(); ctx.globalAlpha *= a;
+  rect(ctx, x, y, w, h, { fill: o.fill || bioLight(col), color: col, w: o.hl ? 7 : 4, r: 14 });
+  ctx.restore();
+  const ty = t2 ? y + h / 2 - 20 : y + h / 2;
+  txt(ctx, t1, x + w / 2, ty, { size: o.size || 34, bold: true, color: col, alpha: a });
+  if (t2) txt(ctx, t2, x + w / 2, y + h / 2 + 24, { size: 28, color: C.sub, alpha: a });
+}
+function s86Dot(ctx, pts, k, o = {}) {
+  if (k <= 0 || k >= 1) return;
+  const q = polyAt(pts, k * s86Len(pts)).p; impulseDot(ctx, q[0], q[1], o);
+}
+
+/* ---------- 第一运动区（侧视大脑，示意） ---------- */
+const S86_PARTS = [['下肢', 1.2, 'blue'], ['躯干', .7, 'teal'], ['上肢', 1.0, 'green'], ['手', 2.4, 'orange'], ['头面部', 2.4, 'red']];
+const S86_SUM = S86_PARTS.reduce((a, p) => a + p[1], 0);
+const S86_CUM = S86_PARTS.reduce((a, p) => { a.push(a[a.length - 1] + p[1] / S86_SUM); return a; }, [0]);
+const S86_BR = { cx: 500, cy: 480, rx: 330, ry: 230 };
+const S86_STRIP = (() => { const A = [492, 262], M = [470, 410], B = [398, 566], r = []; for (let i = 0; i <= 24; i++) { const u = i / 24; r.push([(1 - u) ** 2 * A[0] + 2 * u * (1 - u) * M[0] + u * u * B[0], (1 - u) ** 2 * A[1] + 2 * u * (1 - u) * M[1] + u * u * B[1]]); } return r; })();
+const S86_SUL = S86_STRIP.map(p => [p[0] + 44, p[1] - 4]);
+function s86BrainPts() {
+  const b = S86_BR, r = [];
+  for (let i = 0; i < 72; i++) { const a = i / 72 * Math.PI * 2, s = Math.sin(a); r.push([b.cx + b.rx * Math.cos(a), b.cy + b.ry * s * (s > 0 ? .72 : 1)]); }
+  return r;
+}
+const S86_BPTS = s86BrainPts();
+function s86StripPart(i) { // 第 i 个代表区在中央前回折线上的那一段
+  const L = s86Len(S86_STRIP), a = S86_CUM[i] * L, b = S86_CUM[i + 1] * L, r = [];
+  for (let s = a; s < b; s += 4) r.push(polyAt(S86_STRIP, s).p);
+  r.push(polyAt(S86_STRIP, b).p); return r;
+}
+function s86MotorBrain(ctx, o = {}) {
+  const a = o.alpha == null ? 1 : o.alpha; if (a <= 0) return;
+  ctx.save(); ctx.globalAlpha *= a;
+  // 小脑与脑干
+  rect(ctx, 640, 600, 64, 190, { fill: C.grayL, color: C.gray, w: 3, r: 20 });
+  ctx.beginPath(); ctx.ellipse(740, 640, 110, 62, 0, 0, Math.PI * 2); ctx.fillStyle = C.grayL; ctx.fill(); ctx.strokeStyle = C.gray; ctx.lineWidth = 3; ctx.stroke();
+  poly(ctx, S86_BPTS, { close: true, fill: C.purpleL, color: C.purple, w: 5 });
+  // 外侧沟、中央沟
+  poly(ctx, [[260, 590], [380, 570], [520, 560], [620, 530]], { color: '#9B86BF', w: 4 });
+  poly(ctx, S86_SUL, { color: C.purple, w: 4, dash: DASHES[1] });
+  // 中央前回各代表区
+  const hl = o.hl || [];
+  S86_PARTS.forEach((p, i) => {
+    const on = hl.includes(i);
+    poly(ctx, s86StripPart(i), { color: o.parts === false ? C.orange : C[p[2]], w: on ? 34 : 24 });
+  });
+  ctx.restore();
+  txt(ctx, '前', 140, 470, { size: 30, color: C.sub, bold: true, alpha: a });
+  txt(ctx, '后', 862, 470, { size: 30, color: C.sub, bold: true, alpha: a });
+  txt(ctx, '小脑', 770, 640, { size: 26, color: C.sub, alpha: a });
+}
+// 「展开」的代表区柱：x,y 顶端，h 总高
+function s86Column(ctx, x, y, w, h, o = {}) {
+  const a = o.alpha == null ? 1 : o.alpha; if (a <= 0) return;
+  const hl = o.hl || [];
+  S86_PARTS.forEach((p, i) => {
+    const y0 = y + S86_CUM[i] * h, y1 = y + S86_CUM[i + 1] * h, on = hl.includes(i);
+    rect(ctx, x, y0, w, y1 - y0, { fill: bioLight(C[p[2]]), color: C[p[2]], w: on ? 7 : 3, alpha: a });
+    txt(ctx, p[0], x + w + 20, (y0 + y1) / 2, { size: on ? 36 : 32, bold: true, color: C[p[2]], align: 'left', alpha: a });
+  });
+}
+
+/* ---------- 情况判断（沙盒与例子共用） ---------- */
+const S86_THR = .6;
+function s86Status(mode, will, fill) {
+  const reach = fill >= S86_THR;
+  if (mode === 'center') return { reach, urge: false, fires: false, ctrl: '—', note: '反射弧不完整' };
+  if (mode === 'cutUp') return { reach, urge: false, fires: reach, ctrl: '不能', note: '上行、下行传导中断' };
+  if (mode === 'infant') return { reach, urge: reach, fires: reach, ctrl: '弱', note: '大脑皮层发育尚未完善' };
+  return { reach, urge: reach, fires: reach && will === 'go', ctrl: '能', note: will === 'go' ? '大脑皮层允许排尿' : '大脑皮层暂时抑制' };
+}
+
+/* ---------- 各段几何 ---------- */
+const S86_G2 = s86Geo({ ox: 40, oy: 30, fill: .4 });
+const s86Fill4 = t => t < 5 ? .2 : t < 13 ? lerp(.2, .85, seg(t, 5, 13)) : t < 19.6 ? .85 : t < 24 ? lerp(.85, .3, segL(t, 19.6, 24)) : t < 38 ? .3 : lerp(.3, .85, seg(t, 38, 44));
+
+const EPISODE = {
+  id: 'SWG086', title: '神经系统的分级调节', subtitle: '躯体运动与排尿的分级控制',
+  subject: '生物学', stage: '高中', grade: '高二·选择性必修1', outline: 'SWG-14.5',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）·选择性必修 1 稳态与调节 1.3：分析位于脊髓的低级神经中枢和脑中相应的高级神经中枢相互联系、相互协调，共同调控器官和系统的活动，维持机体的稳态',
+  music: { seed: 86 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 24,
+      caps: [
+        [0.6, 4.6, '婴儿常常尿床，长大后就能控制了'],
+        [4.8, 9.0, '成年人有尿意时，可以{暂时憋住}'],
+        [9.2, 13.4, '到了卫生间，再有意识地排尿'],
+        [13.6, 18.2, '排尿是反射，为什么能受意识控制？'],
+        [18.4, 23.4, '答案是：神经系统的{分级调节}'],
+      ],
+      ev: [[1.0, 'pop'], [5.0, 'pop'], [13.8, 'chime'], [18.6, 'ding']],
+      draw(ctx, u, t) {
+        const a1 = seg(t, .3, 1.1), a2 = seg(t, 4.8, 5.6), up = 1 - .55 * seg(t, 13.6, 14.4);
+        ctx.save(); ctx.globalAlpha = up;
+        card(ctx, 160, 130, 700, 600, { title: '婴儿', titleFill: C.blueL, alpha: a1 });
+        if (a1 > 0) {
+          rect(ctx, 220, 560, 360, 50, { fill: C.blueL, color: C.blue, w: 4, r: 10, alpha: a1 });
+          rect(ctx, 230, 520, 110, 40, { fill: '#FFFFFF', color: C.blue, w: 3, r: 10, alpha: a1 });
+          person(ctx, 710, 610, { h: 210, color: C.blue, pose: 'stand', alpha: a1 });
+          txt(ctx, '常常尿床', 510, 670, { size: 40, bold: true, color: C.blue, alpha: a1 });
+        }
+        card(ctx, 1060, 130, 700, 600, { title: '成年人', titleFill: C.greenL, alpha: a2 });
+        if (a2 > 0) {
+          person(ctx, 1220, 640, { h: 320, color: C.green, pose: 'think', alpha: a2 });
+          bubble(ctx, '先忍一忍', 1380, 290, 1260, 360, { size: 32, alpha: seg(t, 5.4, 6.2) });
+          const a3 = seg(t, 9.2, 10);
+          rect(ctx, 1520, 420, 190, 86, { fill: C.blueL, color: C.blue, w: 4, r: 10, alpha: a3 });
+          txt(ctx, '卫生间', 1615, 463, { size: 34, bold: true, color: C.blue, alpha: a3 });
+          arrow(ctx, 1300, 560, 1560, 530, { color: C.green, w: 5, dash: DASHES[1], alpha: a3 });
+          txt(ctx, '有意识地控制', 1500, 640, { size: 34, bold: true, color: C.green, alpha: a3 });
+        }
+        ctx.restore();
+        if (t > 13.6) {
+          const a = seg(t, 13.6, 14.4);
+          rect(ctx, 460, 300, 1000, 200, { fill: '#FFFFFF', color: C.orange, w: 5, r: 18, alpha: a });
+          title(ctx, '排尿反射  能受意识控制？', 960, 400, { size: 52, color: C.orange, alpha: a });
+        }
+        if (t > 18.4) title(ctx, '神经系统的{分级调节}', 960, 820, { size: 64, hl: C.purple, alpha: seg(t, 18.4, 19.4) });
+        note(ctx, '（示意）');
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '中枢的层级', dur: 34,
+      caps: [
+        [0.6, 4.8, '中枢神经系统包括{脑}和{脊髓}'],
+        [5.0, 9.4, '脊髓里有许多{低级中枢}，如排尿中枢'],
+        [9.6, 13.8, '脑干等连接着低级中枢和高级中枢'],
+        [14.0, 18.6, '{大脑皮层}是调节机体活动的最高级中枢'],
+        [18.8, 23.6, '高级中枢能够调控相应的低级中枢'],
+        [23.8, 28.4, '层层调控，这就是{分级调节}'],
+        [28.6, 33.4, '先看躯体运动，再看内脏活动'],
+      ],
+      ev: [[1, 'pop'], [5.2, 'pop'], [14.2, 'pop'], [19, 'whoosh', .5], [24, 'ding']],
+      draw(ctx, u, t) {
+        const g = S86_G2;
+        s86Hier(ctx, g, {
+          k: { brain: seg(t, .4, 1.2), cord: seg(t, .6, 1.4), bladder: 0, aff: 0, eff: 0, up: 0, down: seg(t, 18.8, 20.4) },
+          labels: { cortex: seg(t, 1, 1.8), cord: seg(t, 1.2, 2), stem: seg(t, 9.6, 10.4), center: seg(t, 5.0, 5.8) },
+          hl: t > 18.8 && t < 23.6 ? 'down' : null,
+        });
+        const X = 1000, W = 800;
+        s86Box(ctx, X, 130, W, 150, '大脑皮层', '最高级中枢', C.purple, { alpha: seg(t, 14, 14.8), hl: t > 14 && t < 18.6 });
+        if (t > 9.6) {
+          const a = seg(t, 9.6, 10.4);
+          ctx.save(); ctx.globalAlpha = a;
+          rect(ctx, X, 360, W, 200, { fill: C.blueL, color: C.blue, w: 4, r: 14 });
+          ctx.restore();
+          txt(ctx, '脑干、下丘脑、小脑等', X + W / 2, 400, { size: 34, bold: true, color: C.blue, alpha: a });
+          txt(ctx, '脑干：调节呼吸、心血管活动等', X + W / 2, 460, { size: 28, color: C.sub, alpha: a });
+          txt(ctx, '下丘脑：调节体温、水平衡等', X + W / 2, 510, { size: 28, color: C.sub, alpha: a });
+        }
+        s86Box(ctx, X, 640, W, 150, '脊髓', '低级中枢：排尿、膝跳、缩手等', C.green, { alpha: seg(t, 5.0, 5.8) });
+        if (t > 18.8) {
+          const a = seg(t, 18.8, 19.8);
+          [[280, 360], [560, 640]].forEach(([y0, y1]) => {
+            arrow(ctx, X + 140, y0 + 4, X + 140, y1 - 4, { color: C.purple, w: 6, alpha: a });
+            txt(ctx, '调控', X + 170, (y0 + y1) / 2, { size: 30, bold: true, color: C.purple, align: 'left', alpha: a });
+          });
+        }
+        if (t > 23.8) tag(ctx, '分级调节', X + W / 2, 850, { color: C.purple, size: 36, alpha: seg(t, 23.8, 24.6) });
+        note(ctx, '（示意）');
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '躯体运动的分级调节', dur: 48,
+      caps: [
+        [0.6, 4.8, '缩手反射、膝跳反射，中枢在{脊髓}'],
+        [5.0, 9.4, '可抽血时，人能忍住不把手缩回'],
+        [9.6, 14.0, '因为脊髓的低级中枢受{大脑皮层}调控'],
+        [14.2, 18.8, '大脑皮层的中央前回是{第一运动区}'],
+        [19.0, 23.8, '刺激它的顶部，引起{下肢}运动'],
+        [24.0, 28.6, '刺激它的下部，引起{头面部}运动'],
+        [28.8, 33.4, '代表区位置与躯体各部分是{倒置}的'],
+        [33.6, 38.4, '只是头面部代表区内部的排列是正立的'],
+        [38.6, 43.2, '手、唇、舌的动作精细，代表区{范围大}'],
+        [43.4, 47.6, '范围与运动的{精细程度}有关'],
+      ],
+      ev: [[0.8, 'click'], [5.2, 'pop'], [9.8, 'swish', .5], [14.4, 'whoosh', .5], [19.2, 'tick'], [24.2, 'tick'], [29, 'ding'], [38.8, 'pop']],
+      draw(ctx, u, t) {
+        if (t < 14.2) {
+          const a = 1 - seg(t, 13.6, 14.2);
+          ctx.save(); ctx.globalAlpha = a;
+          const bw = 340, bh = 130, yb = 620;
+          const xR = 120, xN = 790, xM = 1460, yC = 210;
+          const inhib = t > 9.6;
+          s86Box(ctx, xR, yb, bw, bh, '手指皮肤', '感受器', C.blue);
+          s86Box(ctx, xN, yb, bw, bh, '脊髓', '缩手反射的中枢', C.green);
+          s86Box(ctx, xM, yb, bw, bh, '手臂肌肉', '效应器', C.red);
+          s86Box(ctx, xN, yC, bw, bh, '大脑皮层', '高级中枢', C.purple, { alpha: seg(t, 5, 5.8), hl: inhib });
+          const pRN = [[xR + bw, yb + 65], [xN, yb + 65]], pNM = [[xN + bw, yb + 65], [xM, yb + 65]];
+          const pUp = [[xN + 100, yb], [xN + 100, yC + bh]], pDn = [[xN + 240, yC + bh], [xN + 240, yb]];
+          arrow(ctx, ...pRN[0], ...pRN[1], { color: C.blue, w: 5 });
+          arrow(ctx, ...pNM[0], ...pNM[1], { color: C.green, w: 5, dash: inhib ? DASHES[1] : null, alpha: inhib ? .5 : 1 });
+          if (t > 5) {
+            const b = seg(t, 5, 5.8);
+            arrow(ctx, ...pUp[0], ...pUp[1], { color: C.teal, w: 5, alpha: b });
+            txt(ctx, '上行', xN + 80, 470, { size: 28, bold: true, color: C.teal, align: 'right', alpha: b });
+          }
+          if (inhib) {
+            const b = seg(t, 9.6, 10.4);
+            arrow(ctx, ...pDn[0], ...pDn[1], { color: C.purple, w: 7, alpha: b });
+            tag(ctx, '抑制', xN + 330, 470, { color: C.purple, size: 30, alpha: b });
+          }
+          // 冲动
+          const run = (t0) => { const tt = t - t0; s86Dot(ctx, pRN, tt / 1.2); if (!inhib || t0 < 9.6) s86Dot(ctx, pNM, (tt - 1.3) / 1.2); };
+          if (t < 5) run(1.0);
+          else { const tt = (t - 5.2) % 2.2; s86Dot(ctx, pRN, tt / 1.0); s86Dot(ctx, pUp, (tt - 1.0) / 1.0); if (inhib) s86Dot(ctx, pDn, ((t - 9.8) % 2.2) / 1.0); }
+          if (t > 3.4 && t < 5) tag(ctx, '缩手', xM + bw / 2, yb + bh + 60, { color: C.red, size: 32, alpha: vis(t, 3.4, 5) });
+          if (inhib) tag(ctx, '不缩手', xM + bw / 2, yb + bh + 60, { color: C.purple, size: 32, alpha: seg(t, 10.4, 11.2) });
+          if (t > 5) txt(ctx, '抽血时', 290, 300, { size: 40, bold: true, color: C.sub, alpha: seg(t, 5, 5.8) });
+          ctx.restore();
+          note(ctx, '（示意）');
+          return;
+        }
+        const a = seg(t, 14.2, 15);
+        const hl = t > 19 && t < 23.8 ? [0] : t > 24 && t < 28.6 ? [4] : t > 38.6 ? [3, 4] : [];
+        s86MotorBrain(ctx, { alpha: a, hl });
+        leaderLabel(ctx, '中央前回（第一运动区）', 470, 330, 400, 190, { size: 30, bold: true, color: C.orange, alpha: seg(t, 14.6, 15.4), align: 'right' });
+        // 展开成柱
+        const cx = 1060, cy = 180, cw = 110, ch = 580;
+        if (t > 19) {
+          const b = seg(t, 19, 19.8);
+          line(ctx, S86_STRIP[0][0] + 14, S86_STRIP[0][1], cx, cy, { color: C.gray, w: 3, dash: DASHES[2], alpha: b });
+          const e = S86_STRIP[S86_STRIP.length - 1];
+          line(ctx, e[0] + 14, e[1], cx, cy + ch, { color: C.gray, w: 3, dash: DASHES[2], alpha: b });
+          s86Column(ctx, cx, cy, cw, ch, { alpha: b, hl });
+          txt(ctx, '顶部', cx + cw / 2, cy - 30, { size: 26, color: C.sub, alpha: b });
+          txt(ctx, '下部', cx + cw / 2, cy + ch + 30, { size: 26, color: C.sub, alpha: b });
+        }
+        if (t > 28.8) {
+          const b = seg(t, 28.8, 29.6);
+          person(ctx, 1660, 780, { h: 540, color: C.ink, alpha: b });
+          curveArrow(ctx, [1380, 220], [1520, 360], [1600, 740], { color: C.blue, w: 4, alpha: b });
+          curveArrow(ctx, [1380, 690], [1500, 560], [1610, 300], { color: C.red, w: 4, alpha: b });
+          tag(ctx, '倒置', 1500, 860, { color: C.orange, size: 34, alpha: b });
+        }
+        if (t > 33.6 && t < 38.6) {
+          const b = vis(t, 33.6, 38.6);
+          card(ctx, 1290, 120, 560, 90, { alpha: b });
+          txt(ctx, '头面部代表区内部：正立', 1570, 165, { size: 30, bold: true, color: C.red, alpha: b });
+        }
+        if (t > 38.6) {
+          const b = seg(t, 38.6, 39.4);
+          card(ctx, 1290, 120, 560, 90, { alpha: b });
+          txt(ctx, '范围大小 ≠ 身体部位大小', 1570, 165, { size: 30, bold: true, color: C.orange, alpha: b });
+        }
+        note(ctx, '（示意，代表区比例不精确）');
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '内脏活动：排尿反射', dur: 62,
+      caps: [
+        [0.6, 4.8, '内脏活动同样受到分级调节'],
+        [5.0, 9.4, '以排尿为例：尿液暂时储存在{膀胱}'],
+        [9.6, 14.0, '膀胱充盈，膀胱壁上的{感受器}兴奋'],
+        [14.2, 18.6, '兴奋经传入神经，传到脊髓{排尿中枢}'],
+        [18.8, 23.6, '再经传出神经，使膀胱收缩、排尿'],
+        [23.8, 28.4, '支配膀胱的是{自主神经系统}'],
+        [28.6, 33.2, '{副交感神经}兴奋，会使膀胱缩小'],
+        [33.4, 37.6, '交感神经兴奋，不会导致膀胱缩小'],
+        [37.8, 42.4, '这就是{排尿反射}，脊髓就能完成'],
+        [42.6, 47.2, '膀胱充盈时，兴奋还上行到{大脑皮层}'],
+        [47.4, 51.4, '在大脑皮层产生{尿意}'],
+        [51.6, 56.2, '大脑皮层再经下行通路调控排尿中枢'],
+        [56.4, 61.4, '{允许}或{暂时抑制}排尿：有意识地控制'],
+      ],
+      ev: [[1, 'pop'], [9.8, 'tick'], [14.4, 'click'], [19, 'swish', .5], [24, 'pop'], [28.8, 'ding'], [38, 'chime'], [47.6, 'pop'], [56.6, 'ding']],
+      draw(ctx, u, t) {
+        const g = s86Geo({ ox: 60, oy: 30, fill: s86Fill4(t) });
+        const dots = [];
+        if (t > 9.6 && t < 19.0) dots.push(...s86Loop('aff', t - 9.6, 1.8, 2));
+        if (t > 18.8 && t < 24) dots.push(...s86Loop('eff', t - 18.8, 1.6, 2));
+        if (t > 42.6 && t < 51.4) { dots.push(...s86Loop('aff', t - 42.6, 1.8, 2)); dots.push(...s86Loop('up', t - 43.4, 1.6, 2)); }
+        if (t > 51.6) dots.push(...s86Loop('down', t - 51.6, 1.6, 2));
+        const ct = t > 19.4 && t < 24.4 ? vis(t, 19.4, 24.4, .6) : 0;
+        s86Hier(ctx, g, {
+          k: { brain: seg(t, .4, 1.2), cord: seg(t, .4, 1.2), bladder: seg(t, 5, 5.8), aff: seg(t, 14.2, 15.4), eff: seg(t, 18.8, 20), up: seg(t, 42.6, 43.8), down: seg(t, 51.6, 52.8) },
+          labels: { cortex: seg(t, .8, 1.6), cord: seg(t, .8, 1.6), bladder: seg(t, 5.2, 6), rec: seg(t, 9.8, 10.6), aff: seg(t, 14.6, 15.4), center: seg(t, 15.4, 16.2), eff: seg(t, 19.2, 20), up: seg(t, 43, 43.8), down: seg(t, 52, 52.8) },
+          dots, contract: ct, voidK: ct, t, urge: t > 47.4 ? seg(t, 47.4, 48.6) : 0,
+          hl: t > 28.6 && t < 33.2 ? 'eff' : t > 42.6 && t < 51.4 ? 'up' : t > 51.6 ? 'down' : null,
+          downTag: t > 56.4 ? (Math.floor((t - 56.4) / 1.6) % 2 ? '暂时抑制' : '允许') : null,
+        });
+        // 右侧卡片
+        const X = 1150, W = 700;
+        card(ctx, X, 120, W, 760, { title: '排尿的分级控制', titleFill: C.goldL, alpha: seg(t, 9.6, 10.4) });
+        const step = (s, y, t0, col) => { const b = seg(t, t0, t0 + .7); if (b > 0) txt(ctx, s, X + 36, y, { size: 30, bold: true, color: col, align: 'left', alpha: b }); };
+        step('① 膀胱充盈 → 感受器兴奋', 230, 9.6, C.blue);
+        step('② 传入神经 → 脊髓排尿中枢', 295, 14.2, C.red);
+        step('③ 传出神经 → 膀胱收缩、排尿', 360, 18.8, C.green);
+        if (t > 23.8 && t < 42.6) {
+          const b = vis(t, 23.8, 42.6, .6);
+          ctx.save(); ctx.globalAlpha = b;
+          rect(ctx, X + 30, 420, W - 60, 300, { fill: C.grayL, color: C.gray, w: 3, r: 14 });
+          ctx.restore();
+          txt(ctx, '自主神经系统对膀胱的支配', X + W / 2, 462, { size: 30, bold: true, alpha: b });
+          if (t > 28.6) {
+            const c = seg(t, 28.6, 29.4) * b;
+            txt(ctx, '副交感神经兴奋：膀胱缩小', X + 60, 540, { size: 30, bold: true, color: C.green, align: 'left', alpha: c });
+            checkMark(ctx, X + W - 70, 540, 34, { alpha: c, w: 6 });
+          }
+          if (t > 33.4) {
+            const c = seg(t, 33.4, 34.2) * b;
+            txt(ctx, '交感神经兴奋：不导致缩小', X + 60, 620, { size: 30, bold: true, color: C.sub, align: 'left', alpha: c });
+            crossMark(ctx, X + W - 70, 620, 30, { alpha: c, w: 6 });
+          }
+          if (t > 37.8) tag(ctx, '排尿反射：中枢在脊髓', X + W / 2, 685, { color: C.red, size: 30, alpha: seg(t, 37.8, 38.6) * b });
+        }
+        step('④ 上行传导 → 大脑皮层：尿意', 460, 42.6, C.teal);
+        step('⑤ 大脑皮层 → 下行 → 排尿中枢', 525, 51.6, C.purple);
+        if (t > 56.4) {
+          const b = seg(t, 56.4, 57.2);
+          tag(ctx, '允许', X + 200, 620, { color: C.green, size: 32, alpha: b });
+          tag(ctx, '暂时抑制', X + 450, 620, { color: C.purple, size: 32, alpha: b });
+          txt(ctx, '= 有意识地控制排尿', X + W / 2, 720, { size: 32, bold: true, color: C.purple, alpha: seg(t, 57, 57.8) });
+        }
+        note(ctx, '（示意）');
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '规范表述', dur: 30,
+      caps: [
+        [0.6, 5.0, '人之所以能有意识地控制排尿'],
+        [5.2, 9.8, '是因为{大脑皮层}对脊髓进行着调控'],
+        [10.0, 14.6, '内脏活动受大脑皮层、下丘脑、脑干、脊髓调节'],
+        [14.8, 19.2, '可见自主神经系统并{不完全自主}'],
+        [19.4, 24.0, '它也受大脑皮层等高级中枢的控制'],
+        [24.2, 29.4, '分级调节，让机体的调控更加{精准}'],
+      ],
+      ev: [[1, 'pop'], [10.2, 'whoosh', .5], [15, 'ding'], [24.4, 'chime']],
+      draw(ctx, u, t) {
+        card(ctx, 140, 150, 860, 640, { title: '结论', titleFill: C.purpleL, alpha: seg(t, .4, 1.2) });
+        const ln = (s, y, t0, o = {}) => { const b = seg(t, t0, t0 + .8); if (b > 0) rich(ctx, s, 180, y, { size: o.size || 34, align: 'left', hl: o.hl || C.purple, bold: o.bold, alpha: b }); };
+        ln('能有意识地控制排尿，', 270, .6);
+        ln('是因为{大脑皮层}对脊髓进行着调控。', 330, 5.2);
+        ln('内脏活动的调节：', 430, 10.0);
+        ln('{大脑皮层}、下丘脑、脑干、脊髓', 490, 10.6);
+        ln('自主神经系统{并不完全自主}，', 590, 14.8);
+        ln('也受大脑皮层等高级中枢控制。', 650, 19.4);
+        if (t > 24.2) tag(ctx, '调控更加精准', 570, 740, { color: C.purple, size: 32, alpha: seg(t, 24.2, 25) });
+        // 右：层级
+        const X = 1240, W = 480, H = 92;
+        const rows = [['大脑皮层', C.purple], ['下丘脑', C.blue], ['脑干', C.teal], ['脊髓', C.green], ['内脏（如膀胱）', C.brown]];
+        rows.forEach((r, i) => {
+          const b = seg(t, 10 + i * .6, 10.8 + i * .6); if (b <= 0) return;
+          const y = 140 + i * 150;
+          s86Box(ctx, X, y, W, H, r[0], null, r[1], { alpha: b, size: 34, hl: i === 0 && t > 19.4 });
+          if (i > 0) arrow(ctx, X + W / 2, y - 56, X + W / 2, y - 4, { color: C.ink, w: 5, alpha: b });
+        });
+        if (t > 14.8) {
+          const b = seg(t, 14.8, 15.6);
+          line(ctx, X - 40, 186, X - 40, 640, { color: C.purple, w: 5, alpha: b });
+          arrow(ctx, X - 40, 640, X - 4, 640, { color: C.purple, w: 5, alpha: b });
+          txt(ctx, '调控', X - 60, 420, { size: 30, bold: true, color: C.purple, align: 'right', alpha: b });
+        }
+        note(ctx, '（示意）');
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '例子检验', dur: 38,
+      caps: [
+        [0.6, 5.0, '例：某成年人外伤，{胸段}脊髓横断'],
+        [5.2, 9.4, '排尿中枢在损伤处下方，反射弧完整'],
+        [9.6, 13.8, '膀胱充盈时，仍能完成{排尿反射}'],
+        [14.0, 18.6, '但上行、下行传导都在此中断'],
+        [18.8, 23.2, '不能产生尿意，也{不能有意识控制}'],
+        [23.4, 27.6, '排尿就不再受意识支配'],
+        [28.0, 32.6, '婴儿呢？大脑皮层发育尚未完善'],
+        [32.8, 37.4, '对排尿的控制能力弱，所以常尿床'],
+      ],
+      ev: [[1, 'thud', .5], [9.8, 'tick'], [14.2, 'click'], [19, 'pop'], [28.2, 'whoosh', .5], [33, 'pop']],
+      draw(ctx, u, t) {
+        const infant = t >= 27.8;
+        const a = infant ? seg(t, 27.8, 28.6) : 1 - seg(t, 27.2, 27.8);
+        const tt = infant ? t - 27.8 : t;
+        const fill = infant ? lerp(.4, .8, seg(t, 28.6, 31)) : lerp(.4, .8, seg(t, 5.2, 9.4));
+        const g = s86Geo({ ox: 40, oy: 30, fill });
+        const dots = [];
+        if (!infant) {
+          if (t > 9.6) dots.push(...s86Loop('aff', t - 9.6, 1.8, 2));
+          if (t > 11) dots.push(...s86Loop('eff', t - 11, 1.6, 2));
+          if (t > 14) dots.push(...s86Loop('up', t - 14, 2.0, 2, .45));
+        } else if (t > 31) { dots.push(...s86Loop('aff', t - 31, 1.8, 2)); dots.push(...s86Loop('eff', t - 32, 1.6, 2)); dots.push(...s86Loop('up', t - 31.6, 1.8, 2)); }
+        const vk = infant ? seg(t, 33, 34) : seg(t, 11.5, 12.5);
+        s86Hier(ctx, g, {
+          alpha: a, labels: { cortex: 1, cord: 1, center: 1, bladder: 1, up: 1, down: 1 },
+          cut: infant ? null : 'up', cutK: seg(t, 1.2, 2),
+          k: { down: infant ? 1 : 1, up: 1 }, dots, contract: vk * .8, voidK: vk, t, weak: infant,
+          hl: !infant && t > 14 && t < 23.2 ? ['up', 'down'] : null,
+        });
+        if (!infant && t > 1.2) leaderLabel(ctx, '胸段横断', 528, g.cutY, 640, g.cutY - 60, { size: 30, bold: true, color: C.red, alpha: seg(t, 1.6, 2.4), align: 'left' });
+        // 结果卡
+        const X = 1180, W = 640;
+        ctx.save(); ctx.globalAlpha = a;
+        card(ctx, X, 160, W, 560, { title: infant ? '婴儿' : '胸段脊髓横断的成年人', titleFill: infant ? C.blueL : C.redL });
+        ctx.restore();
+        const row = (s, y, t0, ok, extra) => {
+          const b = seg(tt, t0, t0 + .7) * a; if (b <= 0) return;
+          txt(ctx, s, X + 40, y, { size: 34, bold: true, align: 'left', alpha: b });
+          if (ok === true) checkMark(ctx, X + W - 90, y, 40, { alpha: b });
+          else if (ok === false) crossMark(ctx, X + W - 90, y, 34, { alpha: b });
+          else txt(ctx, extra, X + W - 90, y, { size: 34, bold: true, color: C.orange, alpha: b });
+        };
+        if (!infant) {
+          row('反射弧完整', 280, 5.2, true);
+          row('完成排尿反射', 380, 9.6, true);
+          row('产生尿意', 480, 18.8, false);
+          row('有意识地控制排尿', 580, 18.8, false);
+          if (t > 23.4) tag(ctx, '排尿不受意识支配', X + W / 2, 790, { color: C.red, size: 32, alpha: seg(t, 23.4, 24.2) * a });
+        } else {
+          row('完成排尿反射', 300, 1.0, true);
+          row('有意识地控制排尿', 420, 5.0, null, '弱');
+          if (tt > 5.0) txt(ctx, '（大脑皮层发育尚未完善）', X + W / 2, 530, { size: 28, color: C.sub, alpha: seg(tt, 5.4, 6.2) * a });
+          if (tt > 5.0) tag(ctx, '常常尿床', X + W / 2, 790, { color: C.blue, size: 32, alpha: seg(tt, 5.6, 6.4) * a });
+        }
+        note(ctx, '（示意）');
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 30,
+      caps: [
+        [0.6, 5.0, '错误一：排尿反射的中枢在大脑皮层'],
+        [5.2, 9.4, '其实中枢在{脊髓}，大脑皮层对它调控'],
+        [9.6, 14.0, '错误二：交感神经兴奋使膀胱缩小'],
+        [14.2, 18.4, '其实是{副交感神经}兴奋使膀胱缩小'],
+        [18.6, 23.0, '错误三：脊髓受伤，就一定不能排尿'],
+        [23.2, 29.2, '排尿中枢{以上}受损，仍能排尿，只是不受控'],
+      ],
+      ev: [[0.8, 'pop'], [5.4, 'ding', .6], [9.8, 'pop'], [14.4, 'ding', .6], [18.8, 'pop'], [23.4, 'ding', .6]],
+      draw(ctx, u, t) {
+        const items = [
+          ['排尿反射的中枢在大脑皮层', '中枢在脊髓；大脑皮层是高级中枢，对它调控', 0.6, 5.2],
+          ['交感神经兴奋使膀胱缩小', '副交感神经兴奋使膀胱缩小', 9.6, 14.2],
+          ['脊髓受伤就一定不能排尿', '排尿中枢以上受损：能排尿，但不受意识控制', 18.6, 23.2],
+        ];
+        items.forEach((it, i) => {
+          const y = 120 + i * 260, a = seg(t, it[2], it[2] + .7); if (a <= 0) return;
+          card(ctx, 160, y, 1600, 220, { alpha: a });
+          tag(ctx, '错误' + '一二三'[i], 270, y + 60, { color: C.red, size: 30, alpha: a });
+          txt(ctx, it[0], 380, y + 60, { size: 36, bold: true, color: C.sub, align: 'left', alpha: a });
+          crossMark(ctx, 1680, y + 60, 34, { alpha: a, w: 6 });
+          const b = seg(t, it[3], it[3] + .7);
+          if (b > 0) {
+            checkMark(ctx, 270, y + 150, 40, { alpha: b });
+            txt(ctx, it[1], 330, y + 150, { size: 36, bold: true, color: C.green, align: 'left', alpha: b });
+          }
+        });
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 20,
+      caps: [
+        [0.6, 4.8, '低级中枢在脊髓，最高级中枢是大脑皮层'],
+        [5.0, 9.2, '第一运动区：倒置分布，按精细程度分大小'],
+        [9.4, 13.8, '排尿反射在脊髓完成，副交感神经使膀胱缩小'],
+        [14.0, 19.4, '大脑皮层调控脊髓，所以能有意识地排尿'],
+      ],
+      ev: [[0.8, 'chime']],
+      draw(ctx, u, t) {
+        title(ctx, '神经系统的{分级调节}', 960, 170, { size: 64, hl: C.purple, alpha: seg(t, .3, 1.1) });
+        const items = [['高级中枢调控低级中枢', C.purple], ['第一运动区：倒置、看精细程度', C.orange], ['排尿反射：中枢在脊髓', C.red], ['副交感神经兴奋 → 膀胱缩小', C.green], ['大脑皮层调控 → 有意识地排尿', C.blue]];
+        const T0 = [0.6, 5.0, 9.4, 11.2, 14.0];
+        items.forEach((it, i) => {
+          const a = seg(t, T0[i], T0[i] + .8); if (a <= 0) return;
+          const y = 320 + i * 110;
+          circle(ctx, 560, y, 28, { fill: it[1], color: null, alpha: a });
+          txt(ctx, String(i + 1), 560, y + 1, { size: 30, bold: true, color: '#FFFFFF', alpha: a });
+          txt(ctx, it[0], 620, y, { size: 42, bold: true, align: 'left', alpha: a });
+        });
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: '排尿的分级控制', hint: '选择情况，打开「膀胱持续充盈」，看尿意、排尿反射和意识控制',
+    controls: [
+      { key: 'mode', label: '情况', type: 'select', options: [['adult', '正常成年人'], ['infant', '婴儿'], ['cutUp', '胸段脊髓横断'], ['center', '排尿中枢受损']], value: 'adult' },
+      { key: 'will', label: '大脑皮层', type: 'select', options: [['hold', '暂时抑制（憋住）'], ['go', '允许排尿']], value: 'hold', hidden: P => P.mode !== 'adult' },
+      { key: 'fill', label: '膀胱充盈', min: .1, max: 1, step: .01, value: .3, fmt: v => Math.round(v * 100) + '%' },
+      { key: 'run', label: '膀胱持续充盈', type: 'toggle', value: false },
+    ],
+    buttons: [
+      { label: '充盈到 80%', action(P, S) { P.fill = .8; S.voiding = false; return S; } },
+      { label: '排空膀胱', action(P, S) { P.fill = .15; S.voiding = false; return S; } },
+    ],
+    init(P) { return { time: 0, voiding: false }; },
+    update(P, S, dt) {
+      S.time += dt;
+      const st = s86Status(P.mode, P.will, P.fill);
+      if (S.voiding) {
+        P.fill = Math.max(.1, P.fill - dt * .25);
+        if (P.fill <= .12 || !st.fires && P.fill < S86_THR) S.voiding = false;
+        if (P.mode === 'adult' && P.will !== 'go') S.voiding = false;
+      } else {
+        if (P.run) P.fill = Math.min(1, P.fill + dt * .05);
+        if (st.fires) S.voiding = true;
+      }
+    },
+    draw(ctx, P, S) {
+      const st = s86Status(P.mode, P.will, P.fill), tt = S.time || 0;
+      const voiding = S.voiding || st.fires;
+      const g = s86Geo({ ox: 40, oy: 30, fill: P.fill });
+      const dots = [], cut = P.mode === 'cutUp' ? 'up' : P.mode === 'center' ? 'center' : null;
+      if (st.reach || voiding) {
+        dots.push(...s86Loop('aff', tt, 1.8, 2, P.mode === 'center' ? .9 : 1));
+        if (P.mode === 'adult' || P.mode === 'infant') dots.push(...s86Loop('up', tt, 1.8, 2));
+        if (P.mode === 'cutUp') dots.push(...s86Loop('up', tt, 2.0, 2, .45));
+        if (P.mode === 'adult') dots.push(...s86Loop('down', tt + .5, 1.8, 2));
+      }
+      if (voiding) dots.push(...s86Loop('eff', tt, 1.6, 2));
+      s86Hier(ctx, g, {
+        labels: { cortex: 1, cord: 1, center: 1, aff: 1, eff: 1, bladder: 1, up: 1, down: 1 },
+        cut, dots, contract: voiding ? .8 : 0, voidK: voiding ? 1 : 0, t: tt, weak: P.mode === 'infant',
+        urge: st.urge ? 1 : 0, urgeText: P.mode === 'infant' ? '控制能力弱' : '产生尿意',
+        downTag: P.mode === 'adult' && st.reach ? (P.will === 'go' ? '允许' : '抑制') : null,
+      });
+      // 读数卡
+      const X = 1180, W = 660;
+      card(ctx, X, 130, W, 640, { title: '此刻的情况' });
+      const row = (s, v, y, col) => { txt(ctx, s, X + 36, y, { size: 32, align: 'left' }); txt(ctx, v, X + W - 40, y, { size: 32, bold: true, align: 'right', color: col }); };
+      row('膀胱充盈', Math.round(P.fill * 100) + '%', 240, C.brown);
+      row('达到排尿阈值（示意 60%）', st.reach ? '是' : '否', 310, st.reach ? C.orange : C.sub);
+      row('产生尿意', P.mode === 'infant' ? (st.reach ? '有' : '无') : st.urge ? '有' : '无', 380, st.urge ? C.orange : C.sub);
+      row('排尿反射', voiding ? '正在发生' : '未发生', 450, voiding ? C.green : C.sub);
+      row('有意识地控制', st.ctrl, 520, st.ctrl === '能' ? C.green : C.red);
+      line(ctx, X + 30, 575, X + W - 30, 575, { color: C.grid, w: 2 });
+      txt(ctx, st.note, X + W / 2, 630, { size: 32, bold: true, color: C.purple });
+      if (P.mode === 'center') txt(ctx, '膀胱充盈也不能完成排尿反射', X + W / 2, 700, { size: 28, color: C.red });
+      note(ctx, '（示意）');
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

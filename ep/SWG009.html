@@ -1,0 +1,689 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>遗传信息的转录和翻译 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG009 遗传信息的转录和翻译（高中生物学 · 必修 2《遗传与进化》）
+ * 结构：问题引入 → RNA 与 DNA 的区别 → 转录（动画真配对） → 转录归纳 → 密码子 → 翻译（逐个密码子查表）
+ *       → 翻译归纳与中心法则 → 练一练 → 常见错误 → 小结
+ * 数字：基因由 geneRandCodons(1, 6) 生成（种子 1，第一次就用的，没有挑选）：mRNA 以 AUG 开头、中间 6 个非终止密码子、以终止密码子结尾；
+ *       模板链 = dnaComp(编码链)，mRNA = rnaFromTemplate(模板链)，氨基酸按 CODON_TABLE（标准遗传密码表，内置自检）逐个查出。 */
+
+/* ---------- 预计算 ---------- */
+const GENE = geneRandCodons(1, 6);           // 正片用的基因
+const EX = geneRandCodons(2, 2);             // 练一练用的另一段（种子 2）
+const GAP = 56;
+const FLANK = dnaRandSeq(7, 4);              // 基因两侧各 2 个碱基对（示意：基因只是 DNA 上的一段）
+function txLayout(g) {
+  const seq = FLANK.slice(0, 2) + g.coding + FLANK.slice(2), n = seq.length;
+  return { g, seq, n, x0: 960 - (n - 1) / 2 * GAP, region: [2, n - 3], len: g.mrna.length };
+}
+const TXL = txLayout(GENE);
+const TR = GENE.tr, NC = TR.length;          // 8 个密码子（含终止）
+
+/* ---------- 转录画面：st = {open, synth, lift, dim, exit, poly, hl} ---------- */
+const TX_Y = 330, TX_W = 140;
+function txDraw(ctx, L, st, o = {}) {
+  const D = dnaDuplexH(ctx, L.x0, TX_Y, { seq: L.seq, gap: GAP, width: TX_W, region: L.region, open: st.open, topAlpha: 1 - 0.6 * (st.dim || 0), botColor: C.blue, ends: true });
+  const ym = TX_Y + 60 - 190 * easeIO(st.lift || 0), xs = L.x0 + L.region[0] * GAP;
+  const ex = st.exit || 0;
+  if (st.synth > 0) {
+    rnaStrandH(ctx, xs + 240 * ex, ym, { seq: L.g.mrna, gap: GAP, dir: 1, half: 70, synth: st.synth, ends: (st.lift || 0) > 0.9, alpha: 1 - ex });
+  }
+  // 正在配对的那一对
+  if (st.hl && st.synth > 0 && st.synth < L.len) {
+    const i = Math.floor(st.synth), x = xs + i * GAP;
+    hlBox(ctx, x - GAP / 2 + 2, ym - 8, GAP - 4, D.yBot(L.region[0] + i) - ym + 16, { color: C.orange, w: 5 });
+  }
+  if (st.poly > 0) {
+    const fx = xs + Math.min(st.synth, L.len) * GAP + 6;
+    rnaPolyBlob(ctx, fx, TX_Y + 70, { rx: 74, ry: 46, label: 'RNA 聚合酶', size: 24, alpha: st.poly });
+  }
+  return { D, ym, xs };
+}
+// 第 3 段的时间表
+const txAt = t => {
+  const op = seg(t, 9.0, 11.8) * (1 - seg(t, 39.8, 42.6));
+  return {
+    open: op, synth: TXL.len * segL(t, 22.0, 34.6), lift: seg(t, 35.6, 38.4),
+    dim: Math.min(seg(t, 35.4, 36.0), 1 - seg(t, 38.2, 38.8)), exit: seg(t, 44.4, 48.6),
+    poly: Math.min(seg(t, 4.6, 5.4), 1 - segL(t, 34.8, 35.6)), hl: t > 22 && t < 30.8,
+  };
+};
+
+/* ---------- 翻译画面：p 从 0 到 N（N 为密码子数，含终止） ---------- */
+const TL_YM = 700, TL_HALF = 60, TL_YA = TL_YM - 2 * TL_HALF, TL_AAY = TL_YA - 110 - 49;
+function tlGeo(g) { const len = g.mrna.length, x0 = 960 - (len - 1) / 2 * GAP; return { x0, cx: c => x0 + (3 * c + 1) * GAP }; }
+function tlState(N, p) {
+  // 核糖体位置 rp（覆盖 rp、rp+1 两个密码子）
+  let rp = 0;
+  for (let j = 1; j <= N - 2; j++) if (p > j) rp = j - 1 + seg(p - j, .65, 1);
+  const arr = j => j === 0 ? segL(p, .4, 1) : segL(p, j, j + .45);
+  const leave = j => j <= N - 3 ? segL(p, j + 1.65, j + 2) : segL(p, N - 1 + .4, N - .1);
+  const bond = j => j === 0 ? 0 : segL(p, j + .45, j + .65);
+  const rel = seg(p, N - 1 + .4, N);
+  return { rp, arr, leave, bond, rel, joined: Math.min(N - 1, Math.max(0, Math.floor(p + 1e-9) + (p % 1 >= .45 || p >= N - 1 ? 1 : 0))) };
+}
+function tlDraw(ctx, g, p, o = {}) {
+  const tr = g.tr, N = tr.length, G = tlGeo(g), S = tlState(N, p);
+  const ribA = Math.min(seg(p, 0, .4), 1 - S.rel);
+  const rx = (G.cx(S.rp) + G.cx(S.rp + 1)) / 2;
+  if (ribA > 0) {
+    ribosomeIcon(ctx, rx, TL_YM + 40 * S.rel, { w: 380, hBig: 230, hSmall: 90, label: false, alpha: ribA });
+    txt(ctx, '核糖体', rx, TL_YM + 112, { size: 28, bold: true, color: C.brown, alpha: ribA });
+  }
+  const aSite = p >= 1 ? Math.min(N - 1, Math.round(S.rp) + 1 + (p % 1 < .65 || p >= N - 1 ? 0 : 0)) : 0;
+  const hlC = o.hl === false ? null : (p >= .4 && S.rel < .5 ? (p < 1 ? 0 : Math.min(N - 1, Math.floor(p))) : null);
+  rnaStrandH(ctx, G.x0, TL_YM, { seq: g.mrna, gap: GAP, dir: -1, half: TL_HALF, codons: true, codonHl: hlC, ends: true });
+  // tRNA
+  for (let j = 0; j <= N - 2; j++) {
+    const a = S.arr(j), lv = S.leave(j);
+    let al = j === 0 ? Math.max(clamp(a * 2), o.pre0 || 0) : clamp(a * 2);
+    if (al <= 0 || lv >= 1) continue;
+    al *= 1 - lv;
+    const x = G.cx(j) - 140 * easeIO(lv), y = TL_YA - 260 * (1 - easeIO(a)) - 200 * easeIO(lv);
+    tRNAIcon(ctx, x, y, { anti: tr[j].anti, gap: GAP, half: TL_HALF, alpha: al });
+  }
+  // 氨基酸与肽键
+  const rl = 170 * S.rel;
+  for (let j = 0; j <= N - 2; j++) {
+    const a = S.arr(j);
+    let al = j === 0 ? Math.max(clamp(a * 2), o.pre0 || 0) : clamp(a * 2);
+    if (al <= 0) continue;
+    const y = a < 1 ? TL_AAY - 260 * (1 - easeIO(a)) : TL_AAY - rl;
+    if (j > 0 && S.bond(j) > 0) line(ctx, G.cx(j - 1) + 68, TL_AAY - rl, G.cx(j - 1) + 68 + (G.cx(j) - G.cx(j - 1) - 136) * S.bond(j), TL_AAY - rl, { color: C.ink, w: 7 });
+    aaBead(ctx, G.cx(j), y, tr[j].name, { w: 136, alpha: al });
+  }
+  if (p >= N - 1) {
+    const a = seg(p, N - 1, N - 1 + .3) * (1 - S.rel);
+    tag(ctx, '终止密码子', G.cx(N - 1), TL_YA - 30, { color: C.red, size: 26, alpha: a });
+  }
+  return { G, S, rx };
+}
+// 当前 A 位（或刚进入）的密码子下标，用于读数
+function tlCurrent(N, p) { if (p < .4) return -1; if (p < 1) return 0; return Math.min(N - 1, Math.floor(p)); }
+// 第 6 段的时间表
+const tlP = t => {
+  if (t < 13.6) return .4 * seg(t, 4.6, 6.2);
+  if (t < 17.0) return lerp(.4, 1, segL(t, 13.6, 17.0));
+  if (t < 22.4) return 1;
+  if (t < 29.6) return 1 + segL(t, 22.4, 29.6);
+  if (t < 39.6) return 2 + (NC - 3) * segL(t, 29.6, 39.6);
+  if (t < 44.0) return lerp(NC - 1, NC - 1 + .4, segL(t, 39.8, 42.0));
+  return lerp(NC - 1 + .4, NC, segL(t, 44.0, 47.0));
+};
+
+/* ---------- 本集小部件 ---------- */
+// 细胞简图（第 1 段）
+function miniRibo(ctx, x, y, s = 1, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  ctx.beginPath(); ctx.ellipse(x, y - 9 * s, 22 * s, 15 * s, 0, 0, Math.PI * 2); ctx.fillStyle = C.brownL; ctx.fill(); ctx.strokeStyle = C.brown; ctx.lineWidth = 3; ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(x, y + 10 * s, 16 * s, 9 * s, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.restore();
+}
+function pairMini(ctx, x, y, bt, br, o = {}) {   // 一对：下面是 DNA 模板链碱基（朝上），上面是 RNA 碱基（朝下）
+  const al = o.alpha == null ? 1 : o.alpha, h = o.half || 46;
+  ctx.save(); ctx.globalAlpha *= al;
+  line(ctx, x - 26, y + 2 * h, x + 26, y + 2 * h, { color: C.blue, w: 7 });
+  line(ctx, x - 26, y, x + 26, y, { color: C.orange, w: 7, dash: [10, 6], cap: 'butt' });
+  ctx.restore();
+  rnaBasePiece(ctx, x, y + 2 * h, bt, -1, { half: h, th: 36, size: 24, alpha: al });
+  rnaBasePiece(ctx, x, y, br, 1, { half: h, th: 36, size: 24, alpha: al });
+}
+const POOL = (() => { const r = rng(5), a = []; for (let i = 0; i < 8; i++) a.push({ b: 'AUGC'[i % 4], ph: r() * 6.28 }); return a; })();
+const seqSp = s => s.replace(/(.{3})/g, '$1 ').trim();
+
+const EPISODE = {
+  id: 'SWG009', title: '遗传信息的转录和翻译', subtitle: '基因指导蛋白质的合成',
+  subject: '生物学', stage: '高中', grade: '高一·必修2', outline: 'SWG-10.1,SWG-10.2',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）·必修 2 遗传与进化 3.1.4：概述 DNA 分子上的遗传信息通过 RNA 指导蛋白质的合成，细胞分化的本质是基因选择性表达的结果，生物的性状主要通过蛋白质表现（条目号待核）',
+  music: { seed: 29 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 21,
+      caps: [
+        [0.6, 4.6, '遗传信息储存在细胞核的 {DNA} 里'],
+        [4.8, 9.0, '蛋白质却在细胞质的{核糖体}上合成'],
+        [9.2, 12.8, 'DNA 并不离开细胞核'],
+        [13.0, 17.0, '遗传信息是怎样{传过去}的？'],
+        [17.2, 20.6, '今天学习：{转录}和{翻译}'],
+      ],
+      ev: [[1.0, 'whoosh', .4], [5.0, 'pop'], [13.2, 'tick'], [17.4, 'chime']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const a0 = seg(t, .3, 1.2);
+        ctx.save(); ctx.globalAlpha *= a0;
+        ctx.beginPath(); ctx.ellipse(760, 490, 600, 350, 0, 0, Math.PI * 2);
+        ctx.fillStyle = C.orangeL; ctx.fill(); ctx.strokeStyle = C.orange; ctx.lineWidth = 5; ctx.stroke();
+        circle(ctx, 500, 490, 215, { fill: C.purpleL, color: C.purple, w: 5 });
+        ctx.restore();
+        dnaHelix(ctx, 500, 320, { len: 300, amp: 50, turns: 1.5, phase: t * 0.8, seq: GENE.coding, alpha: a0 });
+        txt(ctx, '细胞核', 500, 660, { size: 32, bold: true, color: C.purple, alpha: a0 });
+        txt(ctx, '细胞质', 1060, 200, { size: 32, bold: true, color: C.orange, alpha: a0 });
+        if (t > 0.6) leaderLabel(ctx, 'DNA', 530, 420, 860, 330, { size: 32, bold: true, color: C.purple, alpha: seg(t, .6, 1.4) });
+        const ka = seg(t, 4.8, 5.6);
+        [[1000, 420], [1130, 560], [960, 690], [1200, 380]].forEach(([x, y], i) => miniRibo(ctx, x, y, 1.2, { alpha: ka * (i === 1 ? 1 : .8) }));
+        if (ka > 0) {
+          for (let i = 0; i < 5; i++) aaBead(ctx, 1170 + i * 30, 640 + i * 18, '', { w: 26, h: 26, alpha: ka });
+          leaderLabel(ctx, '核糖体', 1130, 548, 1300, 470, { size: 30, bold: true, color: C.brown, alpha: ka });
+          leaderLabel(ctx, '蛋白质', 1250, 712, 1340, 790, { size: 30, bold: true, color: C.green, alpha: ka });
+        }
+        if (t > 9.2) {
+          const a = seg(t, 9.2, 10);
+          hlBox(ctx, 285, 275, 430, 430, { color: C.blue, w: 5, r: 215, alpha: a });
+        }
+        if (t > 13) {
+          const a = seg(t, 13, 14);
+          curveArrow(ctx, [700, 440], [870, 330], [1100, 530], { color: C.ink, w: 6, dash: [14, 10], alpha: a });
+          label(ctx, '？', 885, 465, { size: 56, bold: true, color: C.red, alpha: a });
+        }
+        if (t > 17.2) {
+          const a = seg(t, 17.2, 18.2);
+          title(ctx, '转录', 1650, 400, { size: 64, color: C.blue, alpha: a });
+          title(ctx, '翻译', 1650, 560, { size: 64, color: C.green, alpha: a });
+          arrow(ctx, 1650, 445, 1650, 512, { color: C.ink, w: 5, alpha: a });
+        }
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: 'RNA 与 DNA', dur: 27,
+      caps: [
+        [0.6, 4.6, '担任「信使」的是另一种核酸：{RNA}'],
+        [4.8, 9.0, 'RNA 的基本单位是{核糖核苷酸}'],
+        [9.2, 13.4, '五碳糖是{核糖}，不是脱氧核糖'],
+        [13.6, 17.8, '碱基有 A、G、C，还有 {U}（尿嘧啶）'],
+        [18.0, 21.8, 'RNA 中没有 T，{U} 和 A 配对'],
+        [22.0, 26.6, 'RNA 一般是{单链}，比 DNA 短'],
+      ],
+      ev: [[0.8, 'pop'], [5, 'tick'], [9.4, 'tick'], [13.8, 'tick'], [22.2, 'tick']],
+      draw(ctx, u, t) {
+        const aD = seg(t, .3, 1.1), aR = seg(t, .6, 1.4);
+        txt(ctx, 'DNA', 330, 140, { size: 40, bold: true, alpha: aD });
+        dnaDuplexH(ctx, 190, 220, { seq: 'ATGCAT', gap: 56, width: 120, ends: true, alpha: aD });
+        txt(ctx, '通常双链', 330, 400, { size: 28, color: C.sub, alpha: aD });
+        txt(ctx, 'RNA', 330, 500, { size: 40, bold: true, color: C.orange, alpha: aR });
+        rnaStrandH(ctx, 190, 570, { seq: 'AUGCAU', gap: 56, dir: 1, half: 60, ends: true, alpha: aR });
+        txt(ctx, '通常单链', 330, 700, { size: 28, color: C.sub, alpha: aR });
+        if (t > 13.6) {
+          const a = seg(t, 13.6, 14.4);
+          [1, 5].forEach(i => hlBox(ctx, 190 + i * 56 - 26, 556, 52, 92, { color: C.pink, w: 5, alpha: a }));
+          [1, 5].forEach(i => hlBox(ctx, 190 + i * 56 - 26, 206, 52, 76, { color: C.blue, w: 5, alpha: a }));
+        }
+        const rows = [['', 'DNA', 'RNA'], ['基本单位', '脱氧核苷酸', '核糖核苷酸'], ['五碳糖', '脱氧核糖', '核糖'], ['碱基', 'A、T、G、C', 'A、U、G、C'], ['结构', '一般是双链', '一般是单链']];
+        const shown = t < 4.8 ? (t > .6 ? 1 : 0) : t < 9.2 ? 2 : t < 13.6 ? 3 : t < 22 ? 4 : 5;
+        const hr = t > 13.6 && t < 22 ? 3 : t > 22 ? 4 : t > 9.2 ? 2 : t > 4.8 ? 1 : null;
+        table(ctx, 680, 150, rows, { colW: [240, 400, 400], rowH: 92, size: 32, head: true, k: shown / rows.length, hlRow: hr });
+        if (t > 18) {
+          const a = seg(t, 18, 18.8);
+          pairMini(ctx, 820, 690, 'A', 'U', { alpha: a });
+          txt(ctx, 'A — U 配对', 900, 735, { size: 32, bold: true, align: 'left', alpha: a });
+        }
+        if (t > 22) txt(ctx, '因此能通过核孔，从细胞核进入细胞质', 1180, 850, { size: 30, bold: true, color: C.blue, alpha: seg(t, 22.2, 23) });
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '转录', dur: 50,
+      caps: [
+        [0.6, 4.4, '第一步：在细胞核里{转录}'],
+        [4.6, 8.8, '{RNA 聚合酶}结合到 DNA 上'],
+        [9.0, 12.8, 'DNA 双链在这一段{解开}'],
+        [13.0, 17.2, '只以其中{一条链}作{模板}'],
+        [17.4, 21.8, '原料：游离的{四种核糖核苷酸}'],
+        [22.0, 26.6, '模板上是 {A} 就配 {U}，T 配 A'],
+        [26.8, 30.8, 'G 配 C，C 配 G'],
+        [31.0, 35.4, '核糖核苷酸逐个连接成 {mRNA}'],
+        [35.6, 39.6, 'mRNA 从 DNA 上{释放}出来'],
+        [39.8, 43.8, 'DNA 双链{恢复}原状'],
+        [44.0, 49.4, 'mRNA 通过{核孔}进入细胞质'],
+      ],
+      ev: [[4.8, 'pop'], [9.2, 'whoosh', .5], [22.2, 'click'], [31.2, 'ding'], [35.8, 'swish'], [44.2, 'whoosh', .4]],
+      draw(ctx, u, t) {
+        note(ctx, '（示意）');
+        tag(ctx, '细胞核内', 180, 120, { color: C.purple, size: 28 });
+        const st = txAt(t), R = txDraw(ctx, TXL, st);
+        if (t > 13 && t < 39.8) {
+          const a = vis(t, 13, 39.8);
+          tag(ctx, '模板链', TXL.x0 + (TXL.n - 1) * GAP / 2, R.D.yBot(10) + 50, { color: C.blue, size: 28, alpha: a });
+        }
+        if (t > 44) {
+          const a = Math.min(seg(t, 44.2, 45), 1 - segL(t, 48.6, 49.4));
+          arrow(ctx, 1240, 150, 1560, 150, { color: C.orange, w: 6, alpha: a });
+          txt(ctx, '经核孔 → 细胞质', 1400, 105, { size: 30, bold: true, color: C.orange, alpha: a });
+        }
+        // 下方：原料与配对
+        const A1 = Math.min(seg(t, 17.4, 18.2), 1 - segL(t, 43.4, 44.2));
+        if (A1 > 0) {
+          card(ctx, 110, 650, 760, 240, { title: '原料：四种游离的核糖核苷酸', titleFill: C.orangeL, alpha: A1 });
+          POOL.forEach((p, i) => {
+            const x = 190 + i * 86 + 12 * Math.sin(t * 0.9 + p.ph);
+            rnaBasePiece(ctx, x, 750, p.b, 1, { half: 64, th: 38, alpha: A1, dashed: true });
+          });
+        }
+        const A2 = Math.min(seg(t, 22, 22.8), 1 - segL(t, 43.4, 44.2));
+        if (A2 > 0) {
+          card(ctx, 950, 650, 860, 240, { title: '配对：模板链（下）→ mRNA（上）', titleFill: C.blueL, alpha: A2 });
+          [['A', 'U', 22], ['T', 'A', 24], ['G', 'C', 26.8], ['C', 'G', 28.4]].forEach(([b1, b2, t0], i) => {
+            pairMini(ctx, 1040 + i * 190, 724, b1, b2, { half: 38, alpha: Math.min(A2, seg(t, t0, t0 + .8)) });
+            txt(ctx, `${b1}–${b2}`, 1110 + i * 190, 762, { size: 30, bold: true, align: 'left', font: 'math', alpha: Math.min(A2, seg(t, t0, t0 + .8)) });
+          });
+        }
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '转录的要点', dur: 21,
+      caps: [
+        [0.6, 4.4, '归纳一下：什么是{转录}？'],
+        [4.6, 8.8, '在{细胞核}中，以 DNA 的{一条链}为模板'],
+        [9.0, 13.0, '以四种{核糖核苷酸}为原料'],
+        [13.2, 17.0, '在 {RNA 聚合酶}作用下合成 RNA'],
+        [17.2, 20.6, '遵循{碱基互补配对原则}'],
+      ],
+      ev: [[4.8, 'pop'], [9.2, 'pop'], [13.4, 'pop'], [17.4, 'ding']],
+      draw(ctx, u, t) {
+        title(ctx, '转录', 960, 140, { size: 60, color: C.blue, alpha: seg(t, .3, 1) });
+        const items = [
+          ['场所', '主要在细胞核', C.purple, 4.6],
+          ['模板', 'DNA 的一条链', C.blue, 4.6],
+          ['原料', '四种游离的核糖核苷酸', C.orange, 9.0],
+          ['酶', 'RNA 聚合酶（还需要能量）', C.pink, 13.2],
+          ['产物', 'RNA（如 mRNA）', C.orange, 13.2],
+          ['原则', '碱基互补配对', C.green, 17.2],
+        ];
+        items.forEach(([k, v, col, t0], i) => {
+          const a = seg(t, t0 + (i % 2) * .5, t0 + (i % 2) * .5 + .8); if (a <= 0) return;
+          const y = 250 + i * 96;
+          tag(ctx, k, 250, y, { color: col, size: 32, alpha: a });
+          txt(ctx, v, 340, y, { size: 36, align: 'left', alpha: a });
+        });
+        if (t > 17.2) {
+          const a = seg(t, 17.6, 18.4);
+          card(ctx, 1150, 560, 660, 300, { title: '模板链 → RNA', titleFill: C.greenL, alpha: a });
+          [['A', 'U'], ['T', 'A'], ['G', 'C'], ['C', 'G']].forEach(([b1, b2], i) => {
+            pairMini(ctx, 1240 + i * 160, 650, b1, b2, { half: 40, alpha: a });
+            txt(ctx, `${b1}–${b2}`, 1240 + i * 160, 820, { size: 30, bold: true, font: 'math', alpha: a });
+          });
+        }
+        if (t > 4.6) {
+          const a = seg(t, 4.6, 5.4);
+          dnaDuplexH(ctx, 1240, 230, { seq: 'TACG', gap: 56, width: 110, region: [0, 3], open: 1, up: 40, dn: 50, botColor: C.blue, alpha: a });
+          rnaStrandH(ctx, 1240, 230 + 50, { seq: 'AUGC', gap: 56, dir: 1, half: 55, synth: lerp(0, 4, segL(t, 9.0, 12.0)), alpha: a });
+          txt(ctx, '模板链', 1550, 390, { size: 28, bold: true, color: C.blue, align: 'left', alpha: a });
+          txt(ctx, 'RNA', 1550, 285, { size: 28, bold: true, color: C.orange, align: 'left', alpha: seg(t, 9, 9.8) });
+          txt(ctx, '（示意）', 1350, 470, { size: 26, color: C.sub, alpha: a });
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '密码子', dur: 27,
+      caps: [
+        [0.6, 4.6, 'mRNA 上的碱基怎样决定氨基酸？'],
+        [4.8, 9.0, '{3 个相邻的碱基}决定 1 个氨基酸'],
+        [9.2, 13.0, '这 3 个碱基叫作 1 个{密码子}'],
+        [13.2, 17.6, '{AUG} 是起始密码子，决定甲硫氨酸'],
+        [17.8, 22.0, '{UAA、UAG、UGA} 是终止密码子'],
+        [22.2, 26.6, '对照密码子表，依次查出氨基酸'],
+      ],
+      ev: [[5, 'tick'], [9.4, 'pop'], [13.4, 'ding'], [18, 'ding'], [22.4, 'click']],
+      draw(ctx, u, t) {
+        const G = tlGeo(GENE), y = 520;
+        rnaStrandH(ctx, G.x0, y, { seq: GENE.mrna, gap: GAP, dir: -1, half: 60, codons: t > 4.8, ends: true, alpha: seg(t, .3, 1.1) });
+        txt(ctx, 'mRNA', G.x0 - 120, y - 120, { size: 32, bold: true, color: C.orange, alpha: seg(t, .3, 1.1) });
+        if (t > 4.8 && t < 13.2) {
+          const a = vis(t, 4.8, 13.2);
+          hlBox(ctx, G.cx(1) - 1.5 * GAP + 2, y - 86, 3 * GAP - 4, 106, { color: C.blue, w: 5, alpha: a });
+          tag(ctx, t > 9.2 ? '1 个密码子' : '3 个相邻碱基', G.cx(1), y - 140, { color: C.blue, size: 28, alpha: a });
+        }
+        for (let c = 0; c < NC; c++) {
+          const a = seg(t, 9.2 + c * .25, 9.8 + c * .25);
+          if (a > 0) txt(ctx, TR[c].codon, G.cx(c), y + 60, { size: 34, bold: true, font: 'math', alpha: a });
+        }
+        if (t > 13.2) tag(ctx, '起始密码子', G.cx(0), y - 140, { color: C.green, size: 28, alpha: seg(t, 13.2, 14) });
+        if (t > 17.8) tag(ctx, '终止密码子', G.cx(NC - 1), y - 140, { color: C.red, size: 28, alpha: seg(t, 17.8, 18.6) });
+        if (t > 22.2) {
+          for (let c = 0; c < NC; c++) {
+            const a = seg(t, 22.2 + c * .4, 22.8 + c * .4); if (a <= 0) continue;
+            arrow(ctx, G.cx(c), y + 92, G.cx(c), y + 142, { color: C.gray, w: 4, alpha: a });
+            if (TR[c].stop) txt(ctx, '终止', G.cx(c), y + 180, { size: 30, bold: true, color: C.red, alpha: a });
+            else aaBead(ctx, G.cx(c), y + 180, TR[c].name, { w: 136, alpha: a });
+          }
+        }
+        if (t > 13.2) {
+          const a = seg(t, 13.2, 14);
+          txt(ctx, '起始：AUG（甲硫氨酸）　　终止：UAA、UAG、UGA', 960, 230, { size: 32, bold: true, alpha: a });
+        }
+        if (t > 17.8) txt(ctx, '终止密码子一般不决定氨基酸', 960, 820, { size: 28, color: C.sub, alpha: seg(t, 18.4, 19.2) });
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '翻译', dur: 50,
+      caps: [
+        [0.6, 4.4, '第二步：在细胞质中{翻译}'],
+        [4.6, 8.6, 'mRNA 与{核糖体}结合'],
+        [8.8, 13.4, '{tRNA} 一端携带氨基酸，另一端有{反密码子}'],
+        [13.6, 17.8, '反密码子与密码子{互补配对}'],
+        [18.0, 22.2, `${TR[0].codon} 对应的 tRNA 带来{${TR[0].name}}`],
+        [22.4, 26.8, '下一个 tRNA 进入，氨基酸{脱水缩合}'],
+        [27.0, 31.0, '核糖体沿 mRNA {移动}一个密码子'],
+        [31.2, 35.4, '空的 tRNA 离开，可以再去运载'],
+        [35.6, 39.6, '一个接一个，肽链越来越长'],
+        [39.8, 43.8, '读到{终止密码子}，翻译停止'],
+        [44.0, 49.4, '{多肽链}释放，再盘曲折叠成蛋白质'],
+      ],
+      ev: [[4.8, 'pop'], [14, 'click'], [18.2, 'ding'], [25.6, 'click'], [27.4, 'swish'], [40, 'ding'], [44.4, 'success']],
+      draw(ctx, u, t) {
+        note(ctx, '（示意）');
+        tag(ctx, '细胞质中', 180, 120, { color: C.orange, size: 28 });
+        const p = tlP(t);
+        const R = tlDraw(ctx, GENE, p, { pre0: seg(t, 8.8, 9.6) });
+        txt(ctx, 'mRNA', R.G.x0 + (GENE.mrna.length - 1) * GAP + 100, TL_YM, { size: 30, bold: true, color: C.orange, align: 'left', alpha: seg(t, .3, 1) });
+        if (t > 8.8 && t < 18) {
+          const a = vis(t, 8.8, 18), x0 = R.G.cx(0), yA = TL_YA - 260 * (1 - easeIO(segL(p, .4, 1)));
+          leaderLabel(ctx, '反密码子', x0 + 80, yA + 40, x0 + 300, yA + 40, { size: 30, bold: true, color: C.teal, alpha: a });
+          leaderLabel(ctx, '氨基酸', x0 + 68, yA - 159, x0 + 300, yA - 159, { size: 30, bold: true, color: C.green, alpha: a });
+        }
+        if (t > 13.6 && t < 22.2) {
+          const a = vis(t, 13.6, 22.2);
+          txt(ctx, `密码子 ${TR[0].codon}　↔　反密码子 ${TR[0].anti}`, 960, 820, { size: 32, bold: true, font: 'math', color: C.blue, alpha: a });
+        }
+        const cur = tlCurrent(NC, p);
+        if (t > 18 && cur >= 0 && p < NC - 1 + .4) {
+          const c = TR[cur];
+          const s = c.stop ? `密码子 ${c.codon} → 终止，没有对应的 tRNA` : `密码子 ${c.codon} → 反密码子 ${c.anti} → ${c.name}`;
+          txt(ctx, s, 960, 130, { size: 32, bold: true, color: c.stop ? C.red : C.ink, font: 'sans', alpha: seg(t, 18, 18.8) });
+        }
+        if (t > 22.4 && t < 27) {
+          const a = vis(t, 25.4, 27);
+          label(ctx, '肽键', (R.G.cx(0) + R.G.cx(1)) / 2, TL_AAY - 50, { size: 28, bold: true, color: C.ink, alpha: a });
+        }
+        if (t > 44) {
+          const a = seg(t, 45.5, 46.5);
+          txt(ctx, `多肽链（${TR.length - 1} 个氨基酸）`, 960, 160, { size: 34, bold: true, color: C.green, alpha: a });
+        }
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '翻译与中心法则', dur: 27,
+      caps: [
+        [0.6, 4.6, '归纳：翻译以 {mRNA} 为模板'],
+        [4.8, 9.0, '原料是{氨基酸}，由 {tRNA} 运载'],
+        [9.2, 13.4, '场所是{核糖体}，产物是多肽链'],
+        [13.6, 17.6, '{rRNA} 是核糖体的组成成分'],
+        [17.8, 22.0, '信息流向：DNA → RNA → 蛋白质'],
+        [22.2, 26.6, '加上 DNA 复制，就是{中心法则}的主要内容'],
+      ],
+      ev: [[0.8, 'pop'], [5, 'pop'], [9.4, 'pop'], [18, 'whoosh', .4], [22.4, 'success']],
+      draw(ctx, u, t) {
+        title(ctx, '翻译', 470, 140, { size: 60, color: C.green, alpha: seg(t, .3, 1) });
+        const items = [
+          ['模板', 'mRNA', C.orange, .6],
+          ['原料', '游离的氨基酸', C.green, 4.8],
+          ['运载', 'tRNA（每种运一种氨基酸）', C.teal, 4.8],
+          ['场所', '核糖体（细胞质中）', C.brown, 9.2],
+          ['产物', '多肽链', C.green, 9.2],
+        ];
+        items.forEach(([k, v, col, t0], i) => {
+          const a = seg(t, t0 + (i === 2 || i === 4 ? .6 : 0), t0 + (i === 2 || i === 4 ? 1.4 : .8)); if (a <= 0) return;
+          const y = 250 + i * 92;
+          tag(ctx, k, 170, y, { color: col, size: 30, alpha: a });
+          txt(ctx, v, 250, y, { size: 34, align: 'left', alpha: a });
+        });
+        if (t > 13.6) {
+          const a = seg(t, 13.6, 14.4);
+          card(ctx, 110, 720, 760, 150, { title: '三种 RNA', titleFill: C.orangeL, alpha: a });
+          txt(ctx, 'mRNA 作模板　tRNA 运氨基酸　rRNA 组成核糖体', 130, 820, { size: 28, align: 'left', alpha: a });
+        }
+        // 中心法则
+        if (t > 17.8) {
+          const box = (x, s, col, a, w = 150) => { rect(ctx, x - w / 2, 470, w, 76, { r: 12, fill: bioLight(col), color: col, w: 4, alpha: a }); txt(ctx, s, x, 509, { size: 36, bold: true, color: col, alpha: a }); };
+          const xs = [1110, 1430, 1730];
+          box(xs[0], 'DNA', C.blue, seg(t, 17.8, 18.4));
+          const k1 = seg(t, 18.6, 19.4), k2 = seg(t, 20.0, 20.8);
+          if (k1 > 0) { arrow(ctx, xs[0] + 80, 508, xs[1] - 80, 508, { color: C.ink, w: 6, alpha: k1 }); txt(ctx, '转录', (xs[0] + xs[1]) / 2, 470, { size: 30, bold: true, color: C.blue, alpha: k1 }); box(xs[1], 'RNA', C.orange, k1); }
+          if (k2 > 0) { arrow(ctx, xs[1] + 80, 508, xs[2] - 95, 508, { color: C.ink, w: 6, alpha: k2 }); txt(ctx, '翻译', (xs[1] + xs[2]) / 2 - 8, 470, { size: 30, bold: true, color: C.green, alpha: k2 }); box(xs[2], '蛋白质', C.green, k2, 180); }
+          if (t > 22.2) {
+            const a = seg(t, 22.2, 23);
+            arcArrow(ctx, xs[0], 420, 50, Math.PI * 0.8, Math.PI * 2.2, { color: C.ink, w: 6, alpha: a });
+            txt(ctx, '复制', xs[0], 335, { size: 30, bold: true, color: C.blue, alpha: a });
+            tag(ctx, '中心法则（克里克提出）', 1430, 680, { color: C.purple, size: 32, alpha: seg(t, 23, 23.8) });
+            txt(ctx, '后来又补充了 RNA 复制和逆转录（拓展）', 1430, 750, { size: 28, color: C.sub, alpha: seg(t, 24, 24.8) });
+          }
+        }
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '练一练', dur: 23,
+      caps: [
+        [0.6, 4.6, '练一练：已知 DNA 模板链的一段'],
+        [4.8, 9.0, '按配对规则，写出 {mRNA}'],
+        [9.2, 13.2, '每 3 个碱基一组，就是密码子'],
+        [13.4, 18.0, `查表：${EX.names.join('、')}`],
+        [18.2, 22.6, '最后一个是终止密码子，翻译到此停止'],
+      ],
+      ev: [[1, 'pop'], [5, 'click'], [9.4, 'tick'], [13.6, 'ding'], [18.4, 'ding']],
+      draw(ctx, u, t) {
+        const n = EX.mrna.length, X = i => 620 + i * 64 + Math.floor(i / 3) * 36;
+        const rowY = [260, 430, 600], names = ['DNA 模板链', 'mRNA', '氨基酸'];
+        const cols = [C.blue, C.orange, C.green];
+        names.forEach((s, r) => {
+          const t0 = [.6, 4.8, 13.4][r], a = seg(t, t0, t0 + .8); if (a <= 0) return;
+          txt(ctx, s, 200, rowY[r], { size: 34, bold: true, color: cols[r], align: 'left', alpha: a });
+        });
+        const aT = seg(t, .6, 1.4);
+        txt(ctx, '3′', X(0) - 60, rowY[0], { size: 32, bold: true, alpha: aT }); txt(ctx, '5′', X(n - 1) + 60, rowY[0], { size: 32, bold: true, alpha: aT });
+        for (let i = 0; i < n; i++) {
+          txt(ctx, EX.template[i], X(i), rowY[0], { size: 44, bold: true, font: 'math', color: C.blue, alpha: aT });
+          const a = seg(t, 5.2 + i * .28, 5.6 + i * .28);
+          if (a > 0) {
+            line(ctx, X(i), rowY[0] + 34, X(i), rowY[1] - 34, { color: C.gray, w: 3, dash: [6, 6], alpha: a });
+            txt(ctx, EX.mrna[i], X(i), rowY[1], { size: 44, bold: true, font: 'math', color: C.orange, alpha: a });
+          }
+        }
+        if (t > 5) {
+          const a = seg(t, 5, 5.8);
+          txt(ctx, '5′', X(0) - 60, rowY[1], { size: 32, bold: true, alpha: a }); txt(ctx, '3′', X(n - 1) + 60, rowY[1], { size: 32, bold: true, alpha: a });
+        }
+        for (let c = 0; c < n / 3; c++) {
+          const a = seg(t, 9.2 + c * .4, 9.8 + c * .4); if (a <= 0) continue;
+          const x1 = X(3 * c) - 30, x2 = X(3 * c + 2) + 30;
+          hlBox(ctx, x1, rowY[1] - 38, x2 - x1, 76, { color: C.orange, w: 4, alpha: a });
+          const ab = seg(t, 13.4 + c * .8, 14 + c * .8);
+          if (ab > 0) {
+            arrow(ctx, (x1 + x2) / 2, rowY[1] + 44, (x1 + x2) / 2, rowY[2] - 34, { color: C.gray, w: 4, alpha: ab });
+            const tr = EX.tr[c];
+            if (tr.stop) { if (t > 18.2) txt(ctx, '终止', (x1 + x2) / 2, rowY[2], { size: 32, bold: true, color: C.red, alpha: seg(t, 18.2, 19) }); }
+            else aaBead(ctx, (x1 + x2) / 2, rowY[2], tr.name, { w: 150, alpha: ab });
+          }
+        }
+        if (t > 18.2) {
+          const a = seg(t, 18.6, 19.4);
+          txt(ctx, EX.names.join(' — '), 960, 760, { size: 40, bold: true, color: C.green, alpha: a });
+          txt(ctx, '（数字原创，按标准遗传密码表查出）', 960, 840, { size: 26, color: C.sub, alpha: a });
+        }
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 30,
+      caps: [
+        [0.6, 4.8, '错误一：转录以 DNA {两条链}为模板'],
+        [5.0, 9.4, '正确：转录只以{一条链}为模板'],
+        [9.6, 13.8, '错误二：翻译的模板是 DNA'],
+        [14.0, 18.4, '正确：翻译的模板是 {mRNA}'],
+        [18.6, 22.8, '错误三：一个 tRNA 能运多种氨基酸'],
+        [23.0, 29.4, '正确：每种 tRNA 只能识别并转运{一种}氨基酸'],
+      ],
+      ev: [[0.8, 'pop'], [5.2, 'ding'], [9.8, 'pop'], [14.2, 'ding'], [18.8, 'pop'], [23.2, 'ding']],
+      draw(ctx, u, t) {
+        const LX = 520, RX = 1400;
+        const panel = (t0, t1) => Math.min(seg(t, t0, t0 + .8), 1 - segL(t, t1 - .4, t1));
+        const strands = (x, y, both, a) => {
+          line(ctx, x - 260, y, x + 260, y, { color: C.sub, w: 10, alpha: a });
+          line(ctx, x - 260, y + 200, x + 260, y + 200, { color: C.blue, w: 10, alpha: a });
+          line(ctx, x - 220, y + 140, x + 220, y + 140, { color: C.orange, w: 9, dash: [16, 9], cap: 'butt', alpha: a });
+          if (both) line(ctx, x - 220, y + 60, x + 220, y + 60, { color: C.orange, w: 9, dash: [16, 9], cap: 'butt', alpha: a });
+          txt(ctx, 'DNA 链', x - 290, y, { size: 26, align: 'right', alpha: a });
+          txt(ctx, both ? 'DNA 链' : '模板链', x - 290, y + 200, { size: 26, align: 'right', color: both ? C.ink : C.blue, bold: !both, alpha: a });
+          txt(ctx, 'RNA', x + 250, y + 140, { size: 26, align: 'left', color: C.orange, bold: true, alpha: a });
+          if (both) txt(ctx, 'RNA', x + 250, y + 60, { size: 26, align: 'left', color: C.orange, bold: true, alpha: a });
+        };
+        if (t < 9.6) {
+          const a = panel(.4, 9.6);
+          tag(ctx, '错误一', 160, 140, { color: C.red, size: 32, alpha: a });
+          strands(LX, 300, true, a);
+          crossMark(ctx, LX, 640, 70, { alpha: a, w: 9 });
+          const a2 = seg(t, 5, 5.8) * a;
+          if (a2 > 0) { strands(RX, 300, false, a2); checkMark(ctx, RX, 640, 70, { alpha: a2, w: 9 }); txt(ctx, '另一条链不作模板', RX, 760, { size: 30, bold: true, color: C.green, alpha: a2 }); }
+          note(ctx, '（示意）');
+        } else if (t < 18.6) {
+          const a = panel(9.6, 18.6);
+          tag(ctx, '错误二', 160, 140, { color: C.red, size: 32, alpha: a });
+          ctx.save(); ctx.globalAlpha *= a;
+          dnaDuplexH(ctx, LX - 140, 330, { seq: 'TACGGT', gap: 56, width: 110 });
+          ribosomeIcon(ctx, LX, 470, { w: 300, hBig: 150, hSmall: 60, alpha: .55, label: false });
+          ctx.restore();
+          txt(ctx, 'DNA 直接 → 蛋白质？', LX, 580, { size: 32, bold: true, color: C.red, alpha: a });
+          crossMark(ctx, LX, 680, 70, { alpha: a, w: 9 });
+          const a2 = seg(t, 14, 14.8) * a;
+          if (a2 > 0) {
+            ribosomeIcon(ctx, RX, 470, { w: 300, hBig: 150, hSmall: 60, alpha: a2, label: false });
+            rnaStrandH(ctx, RX - 140, 470, { seq: 'AUGCCA', gap: 56, dir: -1, half: 46, alpha: a2 });
+            txt(ctx, 'mRNA → 蛋白质（在核糖体上）', RX, 580, { size: 30, bold: true, color: C.green, alpha: a2 });
+            checkMark(ctx, RX, 680, 70, { alpha: a2, w: 9 });
+            txt(ctx, 'DNA 留在细胞核内，不直接参与翻译', RX, 790, { size: 28, color: C.sub, alpha: a2 });
+          }
+        } else {
+          const a = seg(t, 18.6, 19.4);
+          tag(ctx, '错误三', 160, 140, { color: C.red, size: 32, alpha: a });
+          tRNAIcon(ctx, LX, 600, { anti: 'CCG', gap: 56, half: 50, alpha: a });
+          ['甘氨酸', '丙氨酸', '亮氨酸'].forEach((s, i) => aaBead(ctx, LX - 160 + i * 160, 390 - (i === 1 ? 50 : 0), s, { w: 136, alpha: a }));
+          crossMark(ctx, LX, 760, 70, { alpha: a, w: 9 });
+          const a2 = seg(t, 23, 23.8);
+          if (a2 > 0) {
+            tRNAIcon(ctx, RX, 600, { anti: 'CCG', gap: 56, half: 50, aa: AA_NAME[codonAA(rnaComp('CCG'))], aaW: 136, alpha: a2 });
+            checkMark(ctx, RX, 760, 70, { alpha: a2, w: 9 });
+            txt(ctx, `反密码子 CCG ↔ 密码子 ${rnaComp('CCG')}（${AA_NAME[codonAA(rnaComp('CCG'))]}）`, RX, 850, { size: 28, bold: true, color: C.green, alpha: a2 });
+          }
+        }
+      },
+    },
+    /* 10 ----------------------------------------------------------- */
+    {
+      name: '小结', dur: 17,
+      caps: [
+        [0.6, 4.4, '转录：DNA → mRNA，主要在细胞核'],
+        [4.6, 8.4, '翻译：mRNA → 多肽链，在核糖体上'],
+        [8.6, 12.4, '密码子：mRNA 上 3 个相邻碱基'],
+        [12.6, 16.6, 'DNA 上的遗传信息通过 RNA 指导{蛋白质合成}'],
+      ],
+      ev: [[0.8, 'chime']],
+      draw(ctx, u, t) {
+        title(ctx, '遗传信息的转录和翻译', 960, 140, { size: 60, color: C.blue, alpha: seg(t, .3, 1) });
+        const items = [
+          ['转录：以 DNA 一条链为模板合成 RNA（主要在细胞核）', C.blue, .6],
+          ['翻译：以 mRNA 为模板合成多肽链（在核糖体上）', C.green, 4.6],
+          ['密码子：mRNA 上决定 1 个氨基酸的 3 个相邻碱基', C.orange, 8.6],
+          ['遗传信息：DNA → RNA → 蛋白质', C.purple, 12.6],
+        ];
+        items.forEach(([s, col, t0], i) => {
+          const a = seg(t, t0, t0 + .8); if (a <= 0) return;
+          const y = 290 + i * 130;
+          circle(ctx, 200, y, 28, { fill: col, color: null, alpha: a });
+          txt(ctx, String(i + 1), 200, y + 1, { size: 30, bold: true, color: '#FFFFFF', alpha: a });
+          txt(ctx, s, 250, y, { size: 38, align: 'left', bold: true, alpha: a });
+        });
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: '转录与翻译沙盒', hint: '拖「进度」：前半段转录、后半段翻译；「换一段基因」换种子（序列由固定种子生成，氨基酸按标准密码子表查出）',
+    controls: [
+      { key: 'seed', label: '基因种子', min: 1, max: 99, step: 1, value: 1, reset: true, fmt: v => String(v) },
+      { key: 'mid', label: '中间密码子数', min: 3, max: 7, step: 1, value: 6, reset: true, fmt: v => String(v) },
+      { key: 'prog', label: '进度（转录→翻译）', min: 0, max: 1, step: 0.005, value: 0.3, fmt: v => (v < 0.5 ? '转录 ' + Math.round(v / 0.5 * 100) : '翻译 ' + Math.round((v - 0.5) / 0.5 * 100)) + '%' },
+      { key: 'auto', label: '自动推进', type: 'toggle', value: false },
+    ],
+    buttons: [
+      { label: '换一段基因', action(P, S) { P.seed = P.seed % 99 + 1; return EPISODE.sandbox.init(P); } },
+      { label: '从头开始', action(P, S) { P.prog = 0; return S; } },
+    ],
+    init(P) { const g = geneRandCodons(P.seed, P.mid); return { g, L: txLayout(g) }; },
+    update(P, S, dt) { if (P.auto) { P.prog = Math.round(Math.min(1, P.prog + dt * 0.03) * 1000) / 1000; if (P.prog >= 1) P.auto = false; } },
+    draw(ctx, P, S) {
+      const g = S.g, L = S.L, len = g.mrna.length, N = g.tr.length;
+      let synthN = 0, anti = [], chain = [];
+      if (P.prog < 0.5) {
+        const q = P.prog / 0.5;
+        const st = { open: seg(q, 0, .12) * (1 - seg(q, .9, 1)), synth: len * segL(q, .12, .75), lift: seg(q, .78, .9), dim: Math.min(seg(q, .77, .8), 1 - seg(q, .88, .91)), poly: Math.min(seg(q, 0, .05), 1 - segL(q, .75, .78)), hl: q > .12 && q < .75 };
+        tag(ctx, '细胞核内：转录', 230, 110, { color: C.purple, size: 30 });
+        const R = txDraw(ctx, L, st);
+        tag(ctx, '模板链', 960, R.D.yBot(Math.floor(L.n / 2)) + 50, { color: C.blue, size: 28 });
+        synthN = Math.floor(st.synth + 1e-6);
+      } else {
+        const p = N * (P.prog - 0.5) / 0.5;
+        tag(ctx, '细胞质中：翻译', 230, 110, { color: C.orange, size: 30 });
+        tlDraw(ctx, g, p, {});
+        const cur = tlCurrent(N, p);
+        if (cur >= 0) {
+          const c = g.tr[cur];
+          txt(ctx, c.stop ? `密码子 ${c.codon} → 终止` : `密码子 ${c.codon} → 反密码子 ${c.anti} → ${c.name}`, 1100, 110, { size: 30, bold: true, color: c.stop ? C.red : C.ink });
+        }
+        synthN = len;
+        const S2 = tlState(N, p);
+        for (let j = 0; j <= N - 2; j++) if (S2.arr(j) > 0) { anti.push(g.tr[j].anti); if (S2.arr(j) >= 1) chain.push(g.tr[j].name); }
+      }
+      // 底部读数
+      const yy = 868, fs = { size: 28, align: 'left', font: 'math' };
+      const rowsB = [['DNA 模板链', `3′-${seqSp(g.template)}-5′`, C.ink], ['mRNA', `5′-${seqSp(g.mrna.split('').map((b, i) => i < synthN ? b : '·').join(''))}-3′`, C.orange],
+        ['反密码子', anti.length ? anti.join(' ') : '—', C.teal], ['肽链', chain.length ? chain.join('—') : '—', C.green]];
+      rowsB.forEach(([k, v, col], i) => {
+        txt(ctx, k, 70, yy + i * 40, { size: 28, align: 'left', bold: true, color: col });
+        txt(ctx, v, 250, yy + i * 40, { size: 28, align: 'left', font: i === 3 ? 'sans' : 'math', bold: i === 3, color: col });
+      });
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

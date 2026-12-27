@@ -1,0 +1,624 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>植物生长调节剂的应用 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG093 植物生长调节剂的应用（高中生物学 · 选择性必修 1《稳态与调节》）
+ * 结构：问题引入（整批青香蕉怎样变黄；乙烯是气体不好用）→ 概念、两类分子结构与优点
+ *       → 乙烯利催熟（pH 升高分解放出乙烯）→ 赤霉素与啤酒生产（无须发芽产生 α-淀粉酶）
+ *       → 无子葡萄、膨大剂（过量：口感差、不耐储）→ 施用注意事项（浓度、时间与部位、残留；预实验一句）
+ *       → 例子检验（残留每 3 天减半，示意：浓度加倍要多等 3 天）→ 常见错误 → 小结
+ * 衔接 SWG092（乙烯、赤霉素的作用已讲，只复习一句）；SWG057（插条生根最适浓度）已讲预实验，这里只一句带过。
+ * 不给任何具体施药剂量：浓度、残留都用相对值并标「示意」。
+ * 部件：90-SWG092.js 的 sw92HTag（激素配色：赤霉素蓝、乙烯紫），新部件 90-SWG093.js。 */
+
+/* ---------- 字幕自动排时 ---------- */
+function e93Caps(list, t0 = 0.6) {
+  let t = t0; const out = [];
+  list.forEach(it => {
+    const s = Array.isArray(it) ? it[0] : it, extra = Array.isArray(it) ? it[1] : 0;
+    const d = Math.max(1.9, capPlain(s).length / 4.6 + 0.6) + extra;
+    out.push([+t.toFixed(1), +(t + d).toFixed(1), s]); t += d + 0.2;
+  });
+  return out;
+}
+const e93End = caps => +(caps[caps.length - 1][1] + 0.7).toFixed(1);
+const e93T0 = (caps, i) => caps[i][0];
+const e93T1 = (caps, i) => caps[i][1];
+
+/* ---------- 预计算：残留示意模型 ---------- */
+// 残留（相对）R(d) = R0 · (1/2)^(d/3)：每 3 天减半（示意）；推荐浓度施用当天 R0 = 8，可采收限值 1（示意）
+const E93_HALF = 3, E93_LIMIT = 1, E93_R0 = 8;
+const e93Res = (c, d) => E93_R0 * c * Math.pow(0.5, d / E93_HALF);
+// 残留降到不超过限值所需天数（逐日查，含浮点容差）
+const e93Wait = c => { for (let d = 0; d <= 60; d++) if (e93Res(c, d) <= E93_LIMIT + 1e-9) return d; return 60; };
+const E93_W1 = e93Wait(1), E93_W2 = e93Wait(2);                     // 9、12
+const E93_STEPS1 = [0, 3, 6, 9].map(d => e93Res(1, d));            // 8 4 2 1
+const E93_STEPS2 = [0, 3, 6, 9, 12].map(d => e93Res(2, d));        // 16 8 4 2 1
+// 果实大小、口感（相对，示意）
+const e93Size = c => 1 + 0.45 * (1 - Math.exp(-2 * c));
+const e93Taste = c => c <= 1 ? 100 : Math.max(20, 100 - 40 * (c - 1));
+// 浓度—效应示意曲线（低浓度促进，过高抑制；只表示趋势）
+const e93Dose = L => 0.9 * Math.sin(Math.PI * L / 0.65);
+
+/* ---------- 小部件 ---------- */
+function e93ErrRow(ctx, y, t, t0, t1, tg, wrong, right) {
+  const a = seg(t, t0, t0 + .6); if (a <= 0) return;
+  tag(ctx, tg, 200, y + 40, { color: C.red, size: 30, alpha: a });
+  txt(ctx, '✗ ' + wrong, 310, y + 40, { size: 34, bold: true, align: 'left', color: C.red, alpha: a });
+  const b = seg(t, t1, t1 + .6); if (b <= 0) return;
+  txt(ctx, '✓ ' + right, 310, y + 108, { size: 34, bold: true, align: 'left', color: C.green, alpha: b });
+}
+// 果箱（示意）
+function e93Crate(ctx, x, y, w, h, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  rect(ctx, x, y, w, h, { fill: C.brownL, color: C.brown, w: 5, r: 8 });
+  line(ctx, x, y + h / 2, x + w, y + h / 2, { color: C.brown, w: 3 });
+  ctx.restore();
+}
+// 乙烯小点（示意）：从 src 飘向 dir 方向，k 为已放出比例
+const E93_GAS = (() => { const r = rng(193), a = []; for (let i = 0; i < 20; i++) a.push([r(), r() * 2 - 1, r() * 6.28]); return a; })();
+function e93Gas(ctx, src, len, spread, k, t, o = {}) {
+  if (k <= 0) return;
+  E93_GAS.forEach(([d, v, ph], i) => {
+    if (i / E93_GAS.length > k) return;
+    const f = ((d + t * .18) % 1);
+    const px = src[0] + v * spread * f + Math.sin(t * 1.7 + ph) * 8, py = src[1] - len * f;
+    dot(ctx, px, py, 8, { color: C.purple, alpha: (o.alpha == null ? 1 : o.alpha) * (1 - f * .6) });
+  });
+}
+// 残留坐标（例子与沙盒共用）
+function e93ResAxes(x, y, w, h, ymax) {
+  return axes({ x, y, w, h, xr: [0, 15], yr: [0, ymax], xstep: 3, ystep: ymax > 10 ? 4 : 2, xlabel: '天', ylabel: '残留（相对）', numSize: 26 });
+}
+function e93ResCurve(ctx, A, c, o = {}) {
+  const pts = []; const dEnd = o.dEnd == null ? 15 : o.dEnd;
+  for (let i = 0; i <= 150; i++) { const d = i / 10; if (d > dEnd) break; pts.push(A.P([d, Math.min(A.yr[1], e93Res(c, d))])); }
+  if (pts.length > 1) poly(ctx, pts, { color: o.color || C.teal, w: 5, dash: o.dash, alpha: o.alpha });
+}
+
+/* ---------- 字幕 ---------- */
+const CAP1 = e93Caps([
+  '刚从产地运来的香蕉，又青又硬',
+  '上市前，常要让它们{整批}均匀地变黄',
+  '上一集讲过：乙烯能促进果实成熟',
+  '可乙烯是{气体}，不好储存，也不好施用',
+  '能不能用人工合成的物质代替它？',
+  '今天学习{植物生长调节剂}的应用',
+]);
+const CAP2 = e93Caps([
+  '由{人工合成}的，对植物的生长、发育',
+  '有调节作用的化学物质',
+  '叫作{植物生长调节剂}',
+  '一类：分子结构和生理效应与植物激素类似',
+  '如{吲哚丁酸}',
+  '另一类：分子结构完全不同，生理效应类似',
+  '如{α-萘乙酸}、矮壮素',
+  '优点：{原料广泛、容易合成、效果稳定}',
+  '能提高作物产量、改善产品品质',
+  '还能减轻人工劳动，如减少园林修剪次数',
+]);
+const CAP3 = e93Caps([
+  '{乙烯利}是一种常用的调节剂，工业品为液体',
+  '溶液 pH 低于 3.5 时，它比较稳定',
+  '随着 pH 升高，它会分解，{释放出乙烯}',
+  '用乙烯利处理青香蕉',
+  '放出的乙烯促进果实成熟，整批变黄',
+  '液体好储存、好施用：这正是调节剂的方便',
+]);
+const CAP4 = e93Caps([
+  '啤酒生产，要用大麦里的{α-淀粉酶}',
+  '它把淀粉水解成糖，供酵母菌发酵',
+  '平常，大麦种子要{发芽}后才产生这种酶',
+  '萌发时，胚产生赤霉素，诱导糊粉层合成它',
+  '发芽要花时间，还会消耗一部分养分',
+  '现在直接用{赤霉素}处理大麦',
+  '种子{无须发芽}，就能产生 α-淀粉酶',
+  '这样可以简化工艺、降低成本',
+]);
+const CAP5 = e93Caps([
+  '赤霉素还用于葡萄生产',
+  '在适宜时期处理，可得到{无子葡萄}',
+  '还能使果粒增大',
+  '{膨大剂}能使水果的个头增大',
+  '但施用过量：长势加快，个头变大',
+  '口感却较差，也{不宜长时间储存}',
+]);
+const CAP6 = e93Caps([
+  '选用调节剂，要考虑施用目的、效果和毒性',
+  '还要考虑残留、价格、施用是否方便',
+  '施用时，首先要注意{浓度}',
+  '浓度不当，达不到效果，甚至起反作用',
+  '还要注意{施用时间}和施用部位',
+  '同一种调节剂，时期不同，效果可能不同',
+  '还要考虑植物的生理状态和气候条件',
+  '最后注意{残留}：采收前要留够间隔',
+  '残留量要符合国家规定的标准',
+  '不知道最适浓度？先做{预实验}摸出范围',
+  '再缩小梯度细找（见「插条生根」一集）',
+]);
+const CAP7 = e93Caps([
+  '检验：果农用膨大剂处理猕猴桃',
+  '设当天残留为 8，每 3 天减半（示意）',
+  '残留不超过 1 才能采收，要等几天？',
+  '8 → 4 → 2 → 1：要等 {9 天}',
+  '若把浓度加倍，当天残留变成 16',
+  '16 → 8 → 4 → 2 → 1：要等 {12 天}',
+  '而且过量还会让果实口感变差、不耐储',
+  '浓度加倍，有害无益',
+]);
+const CAP8 = e93Caps([
+  '错误一：植物生长调节剂就是植物激素',
+  '调节剂是{人工合成}的，激素是植物体内产生的',
+  '错误二：浓度越高，效果越好',
+  '浓度过高可能起反作用，还会增加残留',
+  '错误三：用过调节剂的果蔬都不能吃',
+  '合理施用、残留符合标准，就可以放心食用',
+]);
+const CAP9 = e93Caps([
+  '调节剂：人工合成，原料广泛、效果稳定',
+  '乙烯利催熟；赤霉素用于啤酒、无子葡萄',
+  '膨大剂增大果实，过量则口感差、不耐储',
+  '施用要看浓度、时间和部位，注意残留',
+]);
+
+const EPISODE = {
+  id: 'SWG093', title: '植物生长调节剂的应用', subtitle: '乙烯利、赤霉素、膨大剂与施用注意事项',
+  subject: '生物学', stage: '高中', grade: '高二·选择性必修1', outline: 'SWG-17.4',
+  std: '《普通高中生物学课程标准（2017 年版 2025 年修订）》选择性必修 1「稳态与调节」1.6 植物生命活动的调节：举例说明生长素、细胞分裂素、赤霉素、脱落酸和乙烯等植物激素及其类似物在生产上得到了广泛应用（按通行表述摘要，条目编号与原文措辞待核）',
+  music: { seed: 93 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '整批变黄', dur: e93End(CAP1), caps: CAP1,
+      ev: [[e93T0(CAP1, 1) + .3, 'whoosh', .5], [e93T0(CAP1, 2) + .2, 'pop'], [e93T0(CAP1, 3) + .4, 'bubble', .5], [e93T0(CAP1, 5) + .2, 'chime']],
+      draw(ctx, u, t) {
+        const c = CAP1, T = i => e93T0(c, i); note(ctx, '（示意）');
+        const a0 = seg(t, .3, 1);
+        // 左：青香蕉
+        e93Crate(ctx, 200, 470, 560, 170, { alpha: a0 });
+        [290, 470].forEach(x => sw93Banana(ctx, x, 470, 240, { ripe: 0, alpha: a0 }));
+        txt(ctx, '刚运到：青、硬', 480, 690, { size: 32, bold: true, color: C.green, alpha: a0 });
+        // 右：目标
+        if (t > T(1)) {
+          const a = seg(t, T(1), T(1) + .7);
+          arrow(ctx, 800, 470, 1060, 470, { color: C.sub, w: 5, alpha: a });
+          txt(ctx, '？', 930, 420, { size: 56, bold: true, color: C.purple, alpha: a });
+          e93Crate(ctx, 1100, 470, 560, 170, { alpha: a });
+          [1190, 1370].forEach(x => sw93Banana(ctx, x, 470, 240, { ripe: 1, alpha: a }));
+          txt(ctx, '上市前：整批均匀变黄', 1380, 690, { size: 32, bold: true, color: C.gold, alpha: a });
+        }
+        if (t > T(2) && t < T(4) + .4) tag(ctx, '已学：乙烯促进果实成熟', 960, 210, { color: C.purple, size: 32, alpha: vis(t, T(2), T(4) + .4) });
+        if (t > T(3) && t < T(5)) {
+          const a = vis(t, T(3), T(5));
+          e93Gas(ctx, [960, 600], 330, 120, seg(t, T(3), T(3) + 1), t, { alpha: a });
+          label(ctx, '乙烯（气体）：容易散失', 960, 780, { size: 32, bold: true, color: C.purple, border: C.purple, alpha: a });
+        }
+        if (t > T(4) && t < T(5)) bubble(ctx, '人工合成的「替身」？', 1500, 230, 1400, 390, { size: 32, alpha: vis(t, T(4), T(5)) });
+        if (t > T(5)) title(ctx, '植物生长调节剂的应用', 960, 820, { size: 60, color: C.green, alpha: seg(t, T(5), T(5) + .8) });
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '概念与优点', dur: e93End(CAP2), caps: CAP2,
+      ev: [[e93T0(CAP2, 2) + .2, 'ding', .6], [e93T0(CAP2, 3) + .2, 'pop'], [e93T0(CAP2, 5) + .2, 'pop'], [e93T0(CAP2, 7) + .2, 'ding', .6], [e93T0(CAP2, 9) + .2, 'tick']],
+      draw(ctx, u, t) {
+        const c = CAP2, T = i => e93T0(c, i), kA = i => seg(t, T(i), T(i) + .6);
+        // 定义卡
+        const a0 = seg(t, .3, 1);
+        card(ctx, 160, 110, 1600, 230, { title: '概念', titleFill: C.greenL, alpha: a0 });
+        if (kA(0) > 0) rich(ctx, '由{人工合成}的，对植物的生长、发育', 220, 210, { size: 38, bold: true, align: 'left', hl: C.orange, alpha: kA(0) });
+        if (kA(1) > 0) txt(ctx, '有调节作用的化学物质', 220 + txtW(ctx, '由人工合成的，对植物的生长、发育', 38, true) + 4, 210, { size: 38, bold: true, align: 'left', alpha: kA(1) });
+        if (kA(2) > 0) {
+          txt(ctx, '→  植物生长调节剂', 220, 285, { size: 42, bold: true, align: 'left', color: C.green, alpha: kA(2) });
+          txt(ctx, '（植物激素：植物体内产生）', 760, 285, { size: 30, align: 'left', color: C.sub, alpha: kA(2) });
+        }
+        // 两类
+        if (kA(3) > 0) {
+          card(ctx, 160, 390, 900, 470, { title: '从分子结构看：两类', titleFill: C.blueL, alpha: kA(3) });
+          tag(ctx, '一', 230, 500, { color: C.blue, size: 32, alpha: kA(3) });
+          txt(ctx, '结构和生理效应都与植物激素类似', 290, 500, { size: 34, bold: true, align: 'left', alpha: kA(3) });
+          if (kA(4) > 0) txt(ctx, '例：吲哚丁酸（生长素类）', 290, 570, { size: 32, bold: true, align: 'left', color: C.blue, alpha: kA(4) });
+          if (kA(5) > 0) {
+            tag(ctx, '二', 230, 670, { color: C.orange, size: 32, alpha: kA(5) });
+            txt(ctx, '结构完全不同，但生理效应类似', 290, 670, { size: 34, bold: true, align: 'left', alpha: kA(5) });
+          }
+          if (kA(6) > 0) txt(ctx, '例：α-萘乙酸（NAA）、矮壮素', 290, 740, { size: 32, bold: true, align: 'left', color: C.orange, alpha: kA(6) });
+        }
+        // 优点与作用
+        if (kA(7) > 0) {
+          card(ctx, 1110, 390, 650, 470, { title: '优点与作用', titleFill: C.goldL, alpha: kA(7) });
+          ['原料广泛', '容易合成', '效果稳定'].forEach((s, i) => tag(ctx, s, 1215 + i * 220, 500, { color: C.gold, size: 32, alpha: stagger(t, T(7), i, .35) }));
+          if (kA(8) > 0) txt(ctx, '● 提高作物产量、改善产品品质', 1150, 610, { size: 32, bold: true, align: 'left', alpha: kA(8) });
+          if (kA(9) > 0) {
+            txt(ctx, '● 减轻人工劳动', 1150, 690, { size: 32, bold: true, align: 'left', alpha: kA(9) });
+            txt(ctx, '如减少园林植物的修剪次数', 1185, 750, { size: 30, align: 'left', color: C.sub, alpha: kA(9) });
+          }
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '乙烯利催熟', dur: e93End(CAP3), caps: CAP3,
+      ev: [[e93T0(CAP3, 1) + .3, 'tick'], [e93T0(CAP3, 2) + .3, 'bubble', .6], [e93T0(CAP3, 3) + .3, 'swish'], [e93T0(CAP3, 4) + .6, 'ding']],
+      draw(ctx, u, t) {
+        const c = CAP3, T = i => e93T0(c, i); note(ctx, '（示意）');
+        const a0 = seg(t, .3, 1);
+        // pH 轴
+        const NL = numberLine({ x: 260, y: 300, w: 1300, from: 1, to: 8, step: 1, numSize: 30 });
+        const X35 = NL.X(3.5);
+        const aAx = seg(t, T(1), T(1) + .6);
+        if (aAx > 0) {
+          rect(ctx, NL.X(1), 200, X35 - NL.X(1), 70, { fill: C.greenL, color: C.green, w: 3, alpha: aAx });
+          txt(ctx, 'pH < 3.5：比较稳定', (NL.X(1) + X35) / 2, 235, { size: 30, bold: true, color: C.green, alpha: aAx });
+          const aR = seg(t, T(2), T(2) + .6);
+          rect(ctx, X35, 200, NL.X(8) - X35, 70, { fill: C.purpleL, color: C.purple, w: 3, alpha: aR });
+          txt(ctx, 'pH 升高：分解，释放出乙烯', (X35 + NL.X(8)) / 2, 235, { size: 30, bold: true, color: C.purple, alpha: aR });
+          NL.draw(ctx, { alpha: aAx });
+          txt(ctx, 'pH', NL.X(8) + 90, 300, { size: 32, bold: true, alpha: aAx });
+        }
+        // 溶液 pH 指针
+        const ph = t < T(2) ? 2.5 : lerp(2.5, 6.5, seg(t, T(2), T(2) + 2.2));
+        if (aAx > 0) {
+          const px = NL.X(ph);
+          poly(ctx, [[px, 330], [px - 16, 360], [px + 16, 360]], { close: true, fill: C.ink, color: null, alpha: aAx });
+          label(ctx, 'pH ' + ph.toFixed(1), px, 390, { size: 28, bold: true, alpha: aAx });
+          const rel = clamp((ph - 3.5) / 3);
+          if (rel > 0 && t < T(3) + .3) e93Gas(ctx, [px, 190], 90, 60, rel, t, { alpha: vis(t, T(2), T(3) + .3) });
+        }
+        // 喷壶 + 香蕉
+        const sp = sw93Sprayer(ctx, 360, 840, { h: 230, text: '乙烯利', color: C.teal, mist: t > T(3) ? seg(t, T(3), T(3) + .8) * (1 - seg(t, T(4) + .8, T(4) + 1.4)) : 0, t, alpha: a0 });
+        if (t < T(1)) txt(ctx, '工业品为液体', 360, 540, { size: 30, bold: true, color: C.teal, alpha: seg(t, .6, 1.2) });
+        const ripe = seg(t, T(4), T(4) + 2.4);
+        e93Crate(ctx, 700, 700, 620, 150, { alpha: a0 });
+        [790, 990].forEach(x => sw93Banana(ctx, x, 700, 240, { ripe, alpha: a0 }));
+        if (t > T(4)) e93Gas(ctx, [1010, 690], 200, 260, seg(t, T(4), T(4) + 1), t);
+        if (t > T(4)) txt(ctx, ripe < .5 ? '青香蕉' : '整批变黄', 1010, 890, { size: 32, bold: true, color: ripe < .5 ? C.green : C.gold, alpha: seg(t, T(4), T(4) + .5) });
+        if (t > T(4)) sw92HTag(ctx, 'eth', 1500, 560, { size: 32, text: '乙烯：促进果实成熟', alpha: seg(t, T(4), T(4) + .6) });
+        if (t > T(5)) {
+          const a = seg(t, T(5), T(5) + .6);
+          rect(ctx, 1360, 650, 440, 170, { fill: C.tealL, color: C.teal, w: 4, r: 16, alpha: a });
+          txt(ctx, '液体：好储存', 1580, 705, { size: 32, bold: true, alpha: a });
+          txt(ctx, '施用后再放出乙烯', 1580, 765, { size: 32, bold: true, alpha: a });
+        }
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '赤霉素与啤酒', dur: e93End(CAP4), caps: CAP4,
+      ev: [[e93T0(CAP4, 2) + .3, 'pop'], [e93T0(CAP4, 3) + .3, 'bubble', .5], [e93T0(CAP4, 5) + .3, 'swish'], [e93T0(CAP4, 6) + .4, 'ding'], [e93T0(CAP4, 7) + .2, 'tick']],
+      draw(ctx, u, t) {
+        const c = CAP4, T = i => e93T0(c, i), kA = i => seg(t, T(i), T(i) + .6); note(ctx, '（示意）');
+        const a0 = seg(t, .3, 1);
+        // 右：啤酒生产卡
+        card(ctx, 1320, 120, 520, 330, { title: '啤酒生产', titleFill: C.goldL, alpha: a0 });
+        txt(ctx, '淀粉', 1420, 240, { size: 34, bold: true, alpha: a0 });
+        arrow(ctx, 1480, 240, 1640, 240, { color: C.teal, w: 5, alpha: a0 });
+        txt(ctx, 'α-淀粉酶', 1560, 205, { size: 28, bold: true, color: C.teal, alpha: a0 });
+        txt(ctx, '糖', 1690, 240, { size: 34, bold: true, alpha: a0 });
+        if (kA(1) > 0) {
+          arrow(ctx, 1690, 270, 1690, 350, { color: C.brown, w: 5, alpha: kA(1) });
+          txt(ctx, '酵母菌发酵', 1600, 390, { size: 32, bold: true, color: C.brown, alpha: kA(1) });
+        }
+        // 上道：发芽
+        const y1 = 330;
+        if (t > T(2)) {
+          const a = kA(2);
+          tag(ctx, '平常', 160, y1 - 150, { color: C.sub, size: 30, alpha: a });
+          const sp = seg(t, T(2) + .5, T(2) + 2.5);
+          const P = sw93Barley(ctx, 420, y1, 280, { sprout: sp, amy: seg(t, T(2) + 2, T(2) + 3), labels: t < T(5), alpha: a });
+          if (t > T(3) && t < T(5)) {
+            const b = vis(t, T(3), T(5));
+            // 胚 → 糊粉层：赤霉素（示意箭头）
+            curveArrow(ctx, [P.embryo[0] + 20, P.embryo[1] - 30], [P.embryo[0] + 60, y1 - 120], [P.aleurone[0] - 40, P.aleurone[1] + 6], { color: C.blue, w: 4, alpha: b });
+            label(ctx, '赤霉素', 400, y1 - 110, { size: 28, bold: true, color: C.blue, border: C.blue, alpha: b });
+          }
+          arrow(ctx, 640, y1, 800, y1, { color: C.sub, w: 5, alpha: a });
+          txt(ctx, '发芽（数天）', 720, y1 - 40, { size: 28, bold: true, color: C.sub, alpha: a });
+          txt(ctx, '产生 α-淀粉酶', 1010, y1, { size: 32, bold: true, color: C.teal, alpha: seg(t, T(2) + 2, T(2) + 2.6) });
+          if (kA(4) > 0) tag(ctx, '费时；消耗部分养分', 1010, y1 + 70, { color: C.orange, size: 28, alpha: kA(4) });
+        }
+        // 下道：赤霉素处理
+        const y2 = 700;
+        if (t > T(5)) {
+          const a = kA(5);
+          line(ctx, 140, 520, 1780, 520, { color: C.grid, w: 3, alpha: a });
+          tag(ctx, '现在', 160, y2 - 150, { color: C.blue, size: 30, alpha: a });
+          const P = sw93Barley(ctx, 420, y2, 280, { sprout: 0, ga: seg(t, T(5) + .3, T(5) + 1.6), amy: seg(t, T(6), T(6) + 1.2), alpha: a });
+          sw92HTag(ctx, 'ga', 420, y2 - 115, { size: 30, text: '赤霉素处理', alpha: a });
+          arrow(ctx, 640, y2, 800, y2, { color: C.blue, w: 5, alpha: kA(6) });
+          txt(ctx, '无须发芽', 720, y2 - 40, { size: 28, bold: true, color: C.blue, alpha: kA(6) });
+          txt(ctx, '产生 α-淀粉酶', 1010, y2, { size: 32, bold: true, color: C.teal, alpha: kA(6) });
+          if (kA(7) > 0) {
+            rect(ctx, 1320, 620, 520, 160, { fill: C.greenL, color: C.green, w: 4, r: 16, alpha: kA(7) });
+            txt(ctx, '简化工艺', 1580, 675, { size: 36, bold: true, color: C.green, alpha: kA(7) });
+            txt(ctx, '降低成本', 1580, 730, { size: 36, bold: true, color: C.green, alpha: kA(7) });
+          }
+          txt(ctx, '● α-淀粉酶（示意）', 420, y2 + 150, { size: 28, color: C.teal, bold: true, alpha: kA(6) });
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '无子葡萄与膨大剂', dur: e93End(CAP5), caps: CAP5,
+      ev: [[e93T0(CAP5, 1) + .3, 'pop'], [e93T0(CAP5, 2) + .3, 'swish'], [e93T0(CAP5, 3) + .3, 'pop'], [e93T0(CAP5, 5) + .2, 'tick']],
+      draw(ctx, u, t) {
+        const c = CAP5, T = i => e93T0(c, i), kA = i => seg(t, T(i), T(i) + .6); note(ctx, '（示意）');
+        const a0 = seg(t, .3, 1);
+        sw92HTag(ctx, 'ga', 520, 140, { size: 32, text: '赤霉素：葡萄', alpha: a0 });
+        sw93Grapes(ctx, 230, 210, 26, { cut: 'seed', cutLabel: '有子', label: '未处理', alpha: a0 });
+        if (t > T(1)) {
+          const big = lerp(1, 1.22, seg(t, T(2), T(2) + 1));
+          sw93Grapes(ctx, 650, 210, 26, { big, cut: 'none', cutLabel: '无子', label: '赤霉素处理', alpha: kA(1) });
+          if (kA(2) > 0) tag(ctx, '果粒增大', 650, 600, { color: C.blue, size: 30, alpha: kA(2) });
+        }
+        line(ctx, 1080, 150, 1080, 860, { color: C.grid, w: 3, alpha: a0 });
+        // 膨大剂
+        if (t > T(3)) {
+          const a = kA(3);
+          tag(ctx, '膨大剂：猕猴桃', 1460, 140, { color: C.teal, size: 32, alpha: a });
+          txt(ctx, '常见的膨大剂属细胞分裂素类', 1460, 205, { size: 28, color: C.sub, alpha: a });
+          sw93Kiwi(ctx, 1260, 420, 80, { label: '适量', alpha: a });
+          const kk = lerp(1, 1.4, seg(t, T(4), T(4) + 1.2));
+          sw93Kiwi(ctx, 1620, 420, 80, { k: kk, label: t > T(4) ? '过量' : '适量', alpha: a });
+          if (kA(4) > 0) tag(ctx, '长势加快、个头变大', 1460, 640, { color: C.orange, size: 30, alpha: kA(4) });
+          if (kA(5) > 0) {
+            tag(ctx, '口感较差', 1330, 730, { color: C.red, size: 32, alpha: kA(5) });
+            tag(ctx, '不宜长时间储存', 1600, 730, { color: C.red, size: 32, alpha: kA(5) });
+          }
+        }
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '施用注意事项', dur: e93End(CAP6), caps: CAP6,
+      ev: [[e93T0(CAP6, 2) + .2, 'pop'], [e93T0(CAP6, 4) + .2, 'pop'], [e93T0(CAP6, 7) + .2, 'pop'], [e93T0(CAP6, 9) + .2, 'ding', .6]],
+      draw(ctx, u, t) {
+        const c = CAP6, T = i => e93T0(c, i), kA = i => seg(t, T(i), T(i) + .6);
+        // 阶段 A：选用时考虑
+        if (t < T(2) + .2) {
+          const a = seg(t, .3, 1) * (1 - seg(t, T(2) - .4, T(2) + .2));
+          title(ctx, '选用调节剂时要考虑', 960, 220, { size: 52, alpha: a });
+          const items = [['施用目的', 0], ['效果', 0], ['毒性', 0], ['残留', 1], ['价格', 1], ['施用是否方便', 1]];
+          items.forEach(([s, row], i) => {
+            const j = row ? i - 3 : i, b = a * seg(t, T(row), T(row) + .6) * stagger(t, T(row), j, .3);
+            tag(ctx, s, 520 + j * 440, 420 + row * 160, { color: row ? C.teal : C.blue, size: 40, alpha: b });
+          });
+          return;
+        }
+        note(ctx, '（示意）');
+        const pw = 540, px = [120, 690, 1260], py = 120, ph = 560;
+        // 面板 1：浓度
+        if (kA(2) > 0) {
+          const a = kA(2);
+          card(ctx, px[0], py, pw, ph, { title: '① 浓度', titleFill: C.orangeL, alpha: a });
+          const x0 = px[0] + 60, x1 = px[0] + pw - 60, y0 = py + 330;
+          arrow(ctx, x0, y0, x1 + 10, y0, { color: C.axis, w: 4, head: 18, alpha: a });
+          txt(ctx, '浓度', x1 - 20, y0 + 36, { size: 28, color: C.sub, alpha: a });
+          const kc = kA(3);
+          const pts = []; for (let i = 0; i <= 100; i++) { const L = i / 100; if (L > .25 + .75 * kc) break; pts.push([lerp(x0, x1, L), y0 - e93Dose(L) * 150]); }
+          if (pts.length > 1) poly(ctx, pts, { color: C.orange, w: 5, alpha: a });
+          txt(ctx, '促进', x0 + 120, y0 - 180, { size: 30, bold: true, color: C.green, alpha: a });
+          if (kc > .6) txt(ctx, '抑制（反作用）', x0 + 120, y0 + 110, { size: 30, bold: true, color: C.red, alpha: a });
+          txt(ctx, '0 线：与不施用相比', px[0] + pw / 2, py + ph - 50, { size: 28, color: C.sub, alpha: a });
+        }
+        // 面板 2：时间、部位
+        if (kA(4) > 0) {
+          const a = kA(4);
+          card(ctx, px[1], py, pw, ph, { title: '② 时间与部位', titleFill: C.blueL, alpha: a });
+          const lx0 = px[1] + 60, lx1 = px[1] + pw - 60, ly = py + 220;
+          arrow(ctx, lx0, ly, lx1, ly, { color: C.axis, w: 4, head: 18, alpha: a });
+          ['开花前', '开花', '结果'].forEach((s, i) => { const x = lerp(lx0 + 30, lx1 - 50, i / 2); line(ctx, x, ly - 10, x, ly + 10, { color: C.axis, w: 3, alpha: a }); txt(ctx, s, x, ly + 40, { size: 28, alpha: a }); });
+          if (kA(5) > 0) {
+            const b = kA(5), xa = lerp(lx0 + 30, lx1 - 50, .25), xb = lerp(lx0 + 30, lx1 - 50, .8);
+            dot(ctx, xa, ly - 40, 12, { color: C.blue, alpha: b }); txt(ctx, '时期甲', xa, ly - 80, { size: 28, bold: true, color: C.blue, alpha: b });
+            dot(ctx, xb, ly - 40, 12, { color: C.purple, alpha: b }); txt(ctx, '时期乙', xb, ly - 80, { size: 28, bold: true, color: C.purple, alpha: b });
+            txt(ctx, '效果可能不同', px[1] + pw / 2, ly + 100, { size: 30, bold: true, alpha: b });
+          }
+          if (kA(6) > 0) {
+            ['施用部位', '植物的生理状态', '气候条件'].forEach((s, i) => tag(ctx, s, px[1] + pw / 2, py + 380 + i * 58, { color: C.blue, size: 28, alpha: stagger(t, T(6), i, .3) }));
+          }
+        }
+        // 面板 3：残留
+        if (kA(7) > 0) {
+          const a = kA(7);
+          card(ctx, px[2], py, pw, ph, { title: '③ 残留', titleFill: C.tealL, alpha: a });
+          const A = e93ResAxes(px[2] + 80, py + 130, pw - 170, 300, 8);
+          A.draw(ctx, { alpha: a });
+          ctx.save(); ctx.globalAlpha *= a;
+          e93ResCurve(ctx, A, 1, { dEnd: 15 * seg(t, T(7), T(7) + 1.6) });
+          line(ctx, A.X(0), A.Y(1), A.X(15), A.Y(1), { color: C.red, w: 3, dash: [12, 8] });
+          ctx.restore();
+          label(ctx, '限量', A.X(13), A.Y(1) - 26, { size: 26, bold: true, color: C.red, alpha: a });
+          if (kA(8) > 0) txt(ctx, '符合国家规定的标准', px[2] + pw / 2, py + ph - 50, { size: 30, bold: true, color: C.teal, alpha: kA(8) });
+        }
+        // 底部：预实验一句
+        if (kA(9) > 0) {
+          const a = kA(9);
+          rect(ctx, 120, 720, 1680, 160, { fill: C.goldL, color: C.gold, w: 4, r: 16, alpha: a });
+          txt(ctx, '最适浓度未知：先做预实验', 160, 770, { size: 34, bold: true, align: 'left', alpha: a });
+          const NL = numberLine({ x: 640, y: 830, w: 560, from: 0, to: 8, step: 2, nums: false, arrow: false });
+          NL.draw(ctx, { alpha: a });
+          [0, 2, 4, 6, 8].forEach(v => dot(ctx, NL.X(v), 830, 10, { color: C.orange, alpha: a }));
+          txt(ctx, '大梯度 → 确定范围', 920, 780, { size: 28, bold: true, color: C.orange, alpha: a });
+          if (kA(10) > 0) {
+            const b = kA(10);
+            arrow(ctx, 1240, 820, 1330, 820, { color: C.sub, w: 4, alpha: b });
+            const N2 = numberLine({ x: 1370, y: 830, w: 360, from: 2, to: 4, step: .5, nums: false, arrow: false });
+            N2.draw(ctx, { alpha: b });
+            [2, 2.5, 3, 3.5, 4].forEach(v => dot(ctx, N2.X(v), 830, 8, { color: C.green, alpha: b }));
+            txt(ctx, '小梯度 → 细找', 1550, 780, { size: 28, bold: true, color: C.green, alpha: b });
+          }
+        }
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '检验：等几天采收', dur: e93End(CAP7), caps: CAP7,
+      ev: [[e93T0(CAP7, 1) + .3, 'pop'], [e93T0(CAP7, 3) + .3, 'tick'], [e93T0(CAP7, 3) + 1.6, 'ding', .6], [e93T0(CAP7, 4) + .3, 'swish'], [e93T0(CAP7, 5) + 2, 'ding', .6], [e93T0(CAP7, 7) + .2, 'tick']],
+      draw(ctx, u, t) {
+        const c = CAP7, T = i => e93T0(c, i), kA = i => seg(t, T(i), T(i) + .6); note(ctx, '（数字为示意）');
+        const a0 = seg(t, .3, 1);
+        const A = e93ResAxes(200, 170, 900, 600, 16);
+        if (kA(1) > 0) {
+          A.draw(ctx, { alpha: kA(1) });
+          ctx.save(); ctx.globalAlpha *= kA(1);
+          line(ctx, A.X(0), A.Y(E93_LIMIT), A.X(15), A.Y(E93_LIMIT), { color: C.red, w: 3, dash: [12, 8] });
+          ctx.restore();
+          label(ctx, '可采收限值 1', A.X(2.2), A.Y(E93_LIMIT) - 28, { size: 26, bold: true, color: C.red, alpha: kA(1) });
+          // 推荐浓度
+          const d1 = t < T(3) ? 0 : 9 * seg(t, T(3), T(3) + 1.6);
+          ctx.save(); ctx.globalAlpha *= kA(1);
+          e93ResCurve(ctx, A, 1, { dEnd: Math.max(.01, d1), color: C.teal });
+          E93_STEPS1.forEach((v, i) => { if (i * 3 <= d1 + 1e-6) { dot(ctx, A.X(i * 3), A.Y(v), 10, { color: C.teal }); if (i < 3) label(ctx, String(v), A.X(i * 3) + (i ? -30 : 30), A.Y(v) + 30, { size: 28, bold: true, color: C.teal }); } });
+          ctx.restore();
+          // 浓度加倍
+          if (t > T(4)) {
+            const d2 = t < T(5) ? 0 : 12 * seg(t, T(5), T(5) + 2);
+            ctx.save(); ctx.globalAlpha *= kA(4);
+            dot(ctx, A.X(0), A.Y(16), 10, { color: C.orange });
+            e93ResCurve(ctx, A, 2, { dEnd: Math.max(.01, d2), color: C.orange, dash: [16, 10] });
+            E93_STEPS2.forEach((v, i) => { if (i * 3 <= d2 + 1e-6) { poly(ctx, [[A.X(i * 3) - 11, A.Y(v) - 11], [A.X(i * 3) + 11, A.Y(v) - 11], [A.X(i * 3) + 11, A.Y(v) + 11], [A.X(i * 3) - 11, A.Y(v) + 11]], { close: true, fill: C.orange, color: null }); if (i > 0) label(ctx, String(v), A.X(i * 3) + 30, A.Y(v) - 28, { size: 28, bold: true, color: C.orange }); } });
+            ctx.restore();
+            label(ctx, '16', A.X(0) + 34, A.Y(16) + 4, { size: 28, bold: true, color: C.orange, alpha: kA(4) });
+          }
+          // 图例
+          ctx.save(); ctx.globalAlpha *= kA(1);
+          line(ctx, 760, 210, 820, 210, { color: C.teal, w: 5 }); dot(ctx, 790, 210, 9, { color: C.teal });
+          txt(ctx, '推荐浓度', 840, 210, { size: 28, bold: true, align: 'left', color: C.teal });
+          if (t > T(4)) { line(ctx, 760, 260, 820, 260, { color: C.orange, w: 5, dash: [16, 10] }); rect(ctx, 780, 250, 20, 20, { fill: C.orange, color: null }); txt(ctx, '浓度加倍', 840, 260, { size: 28, bold: true, align: 'left', color: C.orange }); }
+          ctx.restore();
+        }
+        if (t < T(1)) {
+          sw93Kiwi(ctx, 520, 470, 110, { alpha: a0 });
+          sw93Sprayer(ctx, 220, 640, { h: 220, text: '膨大剂', alpha: a0 });
+        }
+        // 右：推理
+        const X = 1280;
+        card(ctx, X, 150, 560, 680, { title: '推理', titleFill: C.tealL, alpha: a0 });
+        const steps = [
+          [1, '当天 8，每 3 天减半', C.ink],
+          [3, '8 → 4 → 2 → 1', C.teal], [3, '等 ' + E93_W1 + ' 天', C.teal],
+          [5, '16 → 8 → 4 → 2 → 1', C.orange], [5, '等 ' + E93_W2 + ' 天，多等 3 天', C.orange],
+          [6, '还会口感差、不耐储', C.red], [7, '浓度加倍：有害无益', C.red],
+        ];
+        steps.forEach(([i, s, col], k) => { const a = seg(t, T(i) + (k === 2 || k === 4 ? 1.2 : 0), T(i) + (k === 2 || k === 4 ? 1.8 : .6)); if (a > 0) txt(ctx, s, X + 30, 250 + k * 82, { size: 34, bold: true, align: 'left', color: col, alpha: a }); });
+        if (t > T(2) && t < T(3)) txt(ctx, '？', 650, 560, { size: 90, bold: true, color: C.purple, alpha: vis(t, T(2), T(3)) });
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: e93End(CAP8), caps: CAP8,
+      ev: [[e93T0(CAP8, 0) + .2, 'pop'], [e93T0(CAP8, 1) + .2, 'tick'], [e93T0(CAP8, 2) + .1, 'pop'], [e93T0(CAP8, 3) + .2, 'tick'], [e93T0(CAP8, 4) + .1, 'pop'], [e93T0(CAP8, 5) + .2, 'tick']],
+      draw(ctx, u, t) {
+        const c = CAP8;
+        e93ErrRow(ctx, 140, t, e93T0(c, 0), e93T0(c, 1), '错误一', '植物生长调节剂就是植物激素', '调节剂人工合成；激素由植物体内产生');
+        e93ErrRow(ctx, 390, t, e93T0(c, 2), e93T0(c, 3), '错误二', '浓度越高，效果越好', '浓度过高可能起反作用，还会增加残留');
+        e93ErrRow(ctx, 640, t, e93T0(c, 4), e93T0(c, 5), '错误三', '用过调节剂的果蔬都不能吃', '合理施用、残留符合国家标准，可放心食用');
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: e93End(CAP9), caps: CAP9,
+      ev: [[0.8, 'chime']],
+      draw(ctx, u, t) {
+        const c = CAP9;
+        title(ctx, '植物生长调节剂的应用', 960, 130, { size: 56, alpha: seg(t, .3, 1) });
+        const rows = [
+          [0, '概念', '人工合成；原料广泛、容易合成、效果稳定', C.green],
+          [1, '应用', '乙烯利催熟；赤霉素用于啤酒生产、无子葡萄', C.purple],
+          [2, '膨大剂', '增大果实；过量则口感较差、不宜长时间储存', C.teal],
+          [3, '施用', '注意浓度、时间和部位；残留符合标准', C.orange],
+        ];
+        rows.forEach(([i, h, s, col], k) => {
+          const a = seg(t, e93T0(c, i), e93T0(c, i) + .6); if (a <= 0) return;
+          tag(ctx, h, 250, 290 + k * 140, { color: col, size: 32, alpha: a });
+          txt(ctx, s, 390, 290 + k * 140, { size: 36, bold: true, align: 'left', alpha: a });
+        });
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: '膨大剂：浓度与采收时间', hint: '拖动「浓度」和「施用后到采收的天数」，点「施用 / 重来」看果实长大；右侧看采收时的残留是否超过限值（相对值，定性示意）',
+    controls: [
+      { key: 'c', label: '浓度（相对，1 = 推荐）', min: 0, max: 3, step: 0.25, value: 1 },
+      { key: 'd', label: '施用后到采收（天）', min: 0, max: 15, step: 1, value: 9 },
+    ],
+    buttons: [
+      { label: '施用 / 重来', action(P, S) { S.tau = 0; S.play = true; return S; } },
+    ],
+    init(P) { return { tau: 1, play: false }; },
+    update(P, S, dt) {
+      if (S.play) { S.tau = Math.min(1, S.tau + Math.min(dt, .05) / 2.5); if (S.tau >= 1) S.play = false; }
+      return S;
+    },
+    draw(ctx, P, S) {
+      note(ctx, '（示意）');
+      const c = +P.c, d = +P.d, tau = S.tau;
+      // 左：猕猴桃
+      card(ctx, 100, 110, 560, 770, { title: '果实', titleFill: C.greenL });
+      const size = lerp(1, e93Size(c), tau), taste = lerp(100, e93Taste(c), tau);
+      sw93Kiwi(ctx, 380, 380, 120, { k: size * .85 });
+      txt(ctx, '个头（相对）：' + size.toFixed(2), 380, 600, { size: 32, bold: true });
+      // 口感条
+      txt(ctx, '口感、耐储（相对）', 380, 670, { size: 30, color: C.sub });
+      rect(ctx, 170, 700, 420, 44, { fill: C.grayL, color: C.gray, w: 3, r: 8 });
+      const tc = taste >= 90 ? C.green : taste >= 60 ? C.orange : C.red;
+      rect(ctx, 170, 700, 420 * taste / 100, 44, { fill: tc, color: null, r: 8 });
+      txt(ctx, Math.round(taste) + ' / 100', 380, 790, { size: 32, bold: true, color: tc });
+      const msg = c < 0.5 ? '浓度太低：效果不明显' : c <= 1 ? '浓度适宜' : '过量：口感较差、不耐储';
+      txt(ctx, msg, 380, 845, { size: 30, bold: true, color: c < .5 ? C.sub : c <= 1 ? C.green : C.red });
+      // 右：残留曲线
+      card(ctx, 720, 110, 1100, 770, { title: '残留（每 3 天减半，示意）', titleFill: C.tealL });
+      const A = e93ResAxes(820, 230, 860, 470, 24);
+      A.draw(ctx);
+      line(ctx, A.X(0), A.Y(E93_LIMIT), A.X(15), A.Y(E93_LIMIT), { color: C.red, w: 3, dash: [12, 8] });
+      label(ctx, '限值 1', A.X(14), A.Y(E93_LIMIT) - 26, { size: 26, bold: true, color: C.red });
+      if (c > 0) e93ResCurve(ctx, A, c, { color: C.teal });
+      const R = e93Res(c, d), ok = R <= E93_LIMIT + 1e-9;
+      line(ctx, A.X(d), A.Y(0), A.X(d), A.Y(24), { color: C.ink, w: 3, dash: [6, 6] });
+      dot(ctx, A.X(d), A.Y(Math.min(24, R)), 12, { color: ok ? C.green : C.red });
+      label(ctx, '采收', A.X(d) + (d < 4 ? 50 : 0), A.Y(24) + (d < 4 ? 30 : -4), { size: 28, bold: true });
+      const w = c > 0 ? e93Wait(c) : 0;
+      txt(ctx, '采收时残留 ' + (Math.round(R * 100) / 100) + (ok ? '：可以采收 ✓' : '：超过限值 ✗'), 1270, 790, { size: 34, bold: true, color: ok ? C.green : C.red });
+      txt(ctx, c > 0 ? '这个浓度至少要等 ' + w + ' 天' : '未施用：无残留', 1270, 845, { size: 30, color: C.sub, bold: true });
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

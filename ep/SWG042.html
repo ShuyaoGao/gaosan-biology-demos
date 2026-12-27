@@ -1,0 +1,587 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>群落的演替 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG042 群落的演替（高中生物学 · 选择性必修 2《生物与环境》）
+ * 结构：问题引入（新火山岛）→ 初生演替（裸岩→地衣→苔藓→草本→灌木→乔木）→ 演替的规律（优势取代、土壤与物种、垂直层次）
+ *       → 次生演替（弃耕农田）→ 两种演替的比较与判断 → 人类活动的影响 → 常见错误 → 小结
+ * 画面全部是侧视示意（sucScene，图库 90-SWG042.js；地下剖面复用 KXX037 的 rkwProfile）。
+ * 「垂直层次数」按画面里出现的层真数：地被层（地衣、苔藓）、草本层、灌木层、乔木层。
+ * 土壤厚度、物种数的变化趋势只画示意曲线，不给数值。 */
+
+/* ---------- 预计算 ---------- */
+// 关键帧插值：[[t, v1, v2…]…] → 时刻 t 的第 j 列
+function sw42Key(K, t, j) {
+  if (t <= K[0][0]) return K[0][j];
+  for (let i = 1; i < K.length; i++) if (t <= K[i][0]) { const a = K[i - 1], b = K[i]; return lerp(a[j], b[j], (t - a[0]) / (b[0] - a[0] || 1)); }
+  return K[K.length - 1][j];
+}
+// 第 2 段（初生演替）：[时刻, 植物进度, 地下剖面进度]——土壤积累比植物更替先走一步
+const SW42_P = [[0, 0, 0], [5, 0, 0], [9, 1, 1], [17, 1, 1.6], [18.2, 1, 1.6], [27.4, 2, 2.2], [32, 2, 2.6], [37, 3, 3.2], [46, 3, 3.6], [51, 4, 4.3], [55.4, 4, 4.4], [60, 5, 5]];
+// 第 4 段（次生演替）
+const SW42_S = [[0, 0], [9.6, 0], [13.6, 1], [14.2, 1], [18.4, 2], [19, 2], [23, 3], [23.6, 3], [27.6, 4]];
+// 规律段：垂直层次数（按画面里的层真数）与示意趋势
+const SW42_LAYERS = [0, 1, 1, 2, 3, 4];
+const SW42_SOIL = [0, 0.04, 0.12, 0.28, 0.5, 0.72];     // 示意
+const SW42_SPEC = [0, 0.12, 0.25, 0.5, 0.74, 1];       // 示意
+const SW42_SHORT = ['裸岩', '地衣', '苔藓', '草本', '灌木', '乔木'];
+// 次生演替起点：第一颗种子的位置（与 sucScene 里 rng(83) 的取法一致）
+const SW42_SEED0 = (() => { const R = rng(83), x = 80, w = 1240, y = 640, ys = 640 + 0.42 * 170; return [x + 30 + R() * (w - 60), y + 14 + R() * (ys - y - 28)]; })();
+
+/* ---------- 共用小部件 ---------- */
+function sw42Cross(ctx, x, y, s, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  line(ctx, x - s, y - s, x + s, y + s, { color: C.red, w: 7 }); line(ctx, x - s, y + s, x + s, y - s, { color: C.red, w: 7 });
+  ctx.restore();
+}
+function sw42Check(ctx, x, y, s, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  poly(ctx, [[x - s, y], [x - s * 0.3, y + s * 0.7], [x + s, y - s * 0.8]], { color: C.green, w: 7 });
+  ctx.restore();
+}
+// 右侧说明卡：标题 + 几行要点
+function sw42Card(ctx, x, y, w, h, head, rows, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  card(ctx, x, y, w, h, { color: o.color || C.green, w: 4 });
+  txt(ctx, head, x + w / 2, y + 52, { size: o.hs || 42, bold: true, color: o.color || C.green });
+  rows.forEach((s, i) => rich(ctx, s, x + 34, y + 124 + i * 62, { size: 30, align: 'left', color: C.ink, hl: o.color || C.green }));
+  ctx.restore();
+}
+// 蚯蚓（示意）
+function sw42Worm(ctx, x, y, L, ph) {
+  const pts = []; for (let i = 0; i <= 12; i++) { const u = i / 12; pts.push([x + u * L, y + Math.sin(u * 6 + ph) * 6]); }
+  poly(ctx, pts, { color: C.pink, w: 8 });
+}
+
+const EPISODE = {
+  id: 'SWG042', title: '群落的演替', subtitle: '初生演替与次生演替',
+  subject: '生物学', stage: '高中', grade: '高二·选择性必修2', outline: 'SWG-19.4',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）选择性必修 2 概念 2.1：阐明一个群落替代另一个群落的演替过程，包括初生演替和次生演替两种类型（逐字原文待核）',
+  music: { seed: 42 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '新岛上会长出什么', dur: 20,
+      caps: [
+        [0.6, 4.4, '海底火山喷发，冒出一座新岛'],
+        [4.6, 8.4, '岛上全是光秃秃的岩石'],
+        [8.6, 12.8, '很多很多年后，这里会是什么样？'],
+        [13.0, 17.2, '随着时间推移，一个群落被另一个代替'],
+        [17.4, 19.6, '这个过程叫{群落的演替}'],
+      ],
+      ev: [[1, 'whoosh', .6], [13.2, 'pop'], [17.5, 'chime']],
+      draw(ctx, u, t) {
+        const a1 = 1 - seg(t, 12.6, 13.4);
+        if (a1 > 0) {
+          ctx.save(); ctx.globalAlpha *= a1;
+          const rise = seg(t, 0.5, 4.2), wy = 640;
+          ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, wy); ctx.clip();
+          rkwRock(ctx, 960, wy + 20 + (1 - rise) * 300, 760, 300, { seed: 9 });
+          ctx.restore();
+          rect(ctx, 80, wy, 1760, 240, { fill: C.water, color: null });
+          for (let i = 0; i < 9; i++) { const x0 = 140 + i * 190 + Math.sin(t * 1.2 + i) * 14; poly(ctx, [[x0, wy + 70 + (i % 2) * 70], [x0 + 40, wy + 58 + (i % 2) * 70], [x0 + 80, wy + 70 + (i % 2) * 70]], { color: C.waterEdge, w: 4 }); }
+          line(ctx, 80, wy, 1840, wy, { color: C.waterEdge, w: 4 });
+          if (t > 4.6) { const a = seg(t, 4.6, 5.4); leaderLabel(ctx, '裸露的岩石', 1180, 470, 1420, 300, { size: 34, alpha: a, bold: true }); }
+          if (t > 8.6) { const a = seg(t, 8.6, 9.4); txt(ctx, '？', 960, 200, { size: 120, bold: true, color: C.orange, alpha: a }); }
+          ctx.restore();
+        }
+        if (t > 13) {
+          const st = [0, 2.6, 5], xs = [100, 720, 1340], nm = ['裸岩', '苔藓和草', '森林'];
+          st.forEach((s, i) => {
+            const a = seg(t, 13.2 + i * 0.9, 14 + i * 0.9); if (a <= 0) return;
+            sucScene(ctx, xs[i], 560, 480, { stage: s, scale: 0.6, depth: 80, alpha: a, t });
+            txt(ctx, nm[i], xs[i] + 240, 690, { size: 34, bold: true, color: C.green, alpha: a });
+            if (i < 2) arrow(ctx, xs[i] + 500, 520, xs[i] + 600, 520, { color: C.gray, w: 5, alpha: a });
+          });
+          if (t > 17.4) title(ctx, '群落的演替', 960, 800, { size: 72, color: C.green, alpha: seg(t, 17.4, 18.2) });
+          note(ctx, '（示意）');
+        }
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '初生演替：从裸岩开始', dur: 77,
+      caps: [
+        [0.6, 4.6, '裸岩上没有土壤，也存不住水'],
+        [4.8, 9.0, '最先站住脚的，往往是{地衣}'],
+        [9.2, 13.6, '地衣分泌有机酸，加速岩石风化'],
+        [13.8, 18.0, '岩石表面慢慢有了一薄层土壤'],
+        [18.2, 22.6, '{苔藓}来了，它比地衣长得高'],
+        [22.8, 27.4, '苔藓遮住阳光，地衣得不到光'],
+        [27.6, 32.0, '地衣退居次要，土壤继续变厚'],
+        [32.2, 36.6, '土壤够厚了，{草本植物}长起来'],
+        [36.8, 41.4, '草本植物更高，争到更多阳光'],
+        [41.6, 46.0, '土壤里的小动物和微生物也多了'],
+        [46.2, 50.6, '接着，{灌木}长得比草更高大'],
+        [50.8, 55.2, '灌木逐渐取代草本，成为优势种'],
+        [55.4, 60.0, '最后{乔木}长起来，形成森林'],
+        [60.2, 64.8, '这种从裸岩开始的演替，叫{初生演替}'],
+        [65.0, 70.4, '起点：从没有植被，或植被被彻底消灭的地方'],
+        [70.6, 75.4, '比如沙丘、火山岩、冰川泥上的演替'],
+      ],
+      ev: [[5, 'pop'], [18.4, 'pop'], [32.4, 'pop'], [46.4, 'pop'], [55.6, 'pop'], [60.4, 'chime']],
+      draw(ctx, u, t) {
+        const s = sw42Key(SW42_P, t, 1), gs = sw42Key(SW42_P, t, 2);
+        const idx = t < 4.8 ? 0 : t < 18.2 ? 1 : t < 32.2 ? 2 : t < 46.2 ? 3 : t < 55.4 ? 4 : 5;
+        sun(ctx, 1250, 140, 34);
+        const sc = sucScene(ctx, 80, 640, 1240, { stage: s, groundStage: gs, depth: 170, t });
+        sucStrip(ctx, 82, 846, { mode: 'primary', cur: idx, bw: 176, gap: 36, size: 26, k: seg(t, .4, 2) * 6 });
+        // 有机酸、风化
+        if (t > 9.2 && t < 18) {
+          const a = vis(t, 9.2, 18);
+          for (let i = 0; i < 4; i++) { const x0 = 260 + i * 280, k = ((t - 9.2) * 0.6 + i * 0.25) % 1; arrow(ctx, x0, 600 + k * 20, x0, 640 + k * 30, { color: C.orange, w: 4, head: 12, alpha: a * (1 - k) }); }
+          leaderLabel(ctx, '有机酸', 540, 640, 640, 520, { size: 30, color: C.orange, alpha: a, bold: true });
+          if (t > 13.8) leaderLabel(ctx, '薄层土壤', 900, sc.ySoil - 2, 1000, 760, { size: 30, color: C.brown, alpha: seg(t, 13.8, 14.6) * a, bold: true });
+        }
+        // 土壤小动物
+        if (t > 41.6 && t < 55) {
+          const a = vis(t, 41.6, 55);
+          ctx.save(); ctx.globalAlpha *= a;
+          [[200, 0], [520, 1.5], [860, 3], [1120, 4.2]].forEach(([x0, ph]) => sw42Worm(ctx, x0, 668 + (x0 % 3) * 6, 70, ph + t * 2));
+          ctx.restore();
+          leaderLabel(ctx, '土壤小动物', 555, 674, 640, 770, { size: 30, color: C.pink, alpha: a, bold: true });
+        }
+        // 右侧说明
+        const RX = 1380, RW = 500;
+        const P = [
+          ['裸岩阶段', ['没有土壤', '存不住水', '养分极少']],
+          ['地衣阶段', ['分泌{有机酸}', '加速岩石{风化}', '积累少量土壤']],
+          ['苔藓阶段', ['长得比地衣高', '遮光，地衣退居次要', '土壤继续积累']],
+          ['草本植物阶段', ['比苔藓高，争得更多阳光', '土壤小动物、微生物增多', '土壤更厚']],
+          ['灌木阶段', ['比草本植物高大', '逐渐取代草本植物', '成为{优势种}']],
+          ['乔木阶段', ['乔木成为优势种', '形成{森林}', '群落结构最复杂']],
+        ];
+        if (t < 60.2) {
+          const a = Math.min(seg(t, .4, 1.2), 1 - seg(t, 59.6, 60.2));
+          const sw = [0, 4.8, 18.2, 32.2, 46.2, 55.4][idx], ka = seg(t, sw, sw + .6);
+          sw42Card(ctx, RX, 110, RW, 330, P[idx][0], P[idx][1], { alpha: a * (idx ? ka : 1) });
+        } else {
+          const a = seg(t, 60.2, 61);
+          card(ctx, RX, 110, RW, 700, { color: C.orange, w: 4, alpha: a });
+          txt(ctx, '初生演替', RX + RW / 2, 166, { size: 44, bold: true, color: C.orange, alpha: a });
+          if (t > 65) lines(ctx, ['起点：', '从来没有被植物覆盖', '的地面，或原来存在过', '植被、但被{彻底消灭}', '了的地方'], RX + 36, 250, { size: 32, align: 'left', alpha: seg(t, 65, 66), hl: C.orange, lh: 56 });
+          if (t > 70.6) lines(ctx, ['实例：', '沙丘、火山岩、', '冰川泥上的演替'], RX + 36, 580, { size: 32, align: 'left', alpha: seg(t, 70.6, 71.4), lh: 56 });
+        }
+        // 放大：谁遮住谁
+        const inset = (t0, t1, f) => {
+          if (t < t0 || t > t1) return; const a = vis(t, t0, t1);
+          ctx.save(); ctx.globalAlpha *= a;
+          card(ctx, RX, 470, RW, 340, { title: '放大（示意）', color: C.gray });
+          ctx.save(); ctx.beginPath(); ctx.rect(RX + 4, 530, RW - 8, 276); ctx.clip();
+          rect(ctx, RX + 4, 760, RW - 8, 46, { fill: C.grayL, color: null }); line(ctx, RX + 4, 760, RX + RW - 4, 760, { color: C.gray, w: 3 });
+          f(); ctx.restore(); ctx.restore();
+        };
+        inset(22.8, 27.4, () => {
+          sucLichen(ctx, RX + 110, 760, 120, { seed: 3 });
+          sucMoss(ctx, RX + 300, 760, 200, { seed: 4 });
+          sun(ctx, RX + 440, 580, 24, { rays: 8 });
+          for (const dx of [-30, 10, 50]) arrow(ctx, RX + 410 + dx * .2, 605, RX + 300 + dx, 680, { color: C.gold, w: 4, dash: [10, 8], head: 14 });
+          leaderLabel(ctx, '地衣', RX + 100, 748, RX + 40, 610, { size: 28, color: C.gold, bold: true, align: 'left' });
+          leaderLabel(ctx, '苔藓', RX + 250, 700, RX + 200, 600, { size: 28, color: C.green, bold: true });
+        });
+        inset(36.8, 41.4, () => {
+          sucMoss(ctx, RX + 150, 760, 130, { seed: 4 });
+          sucHerb(ctx, RX + 300, 760, 170, { type: 'perennial', seed: 6, t });
+          sun(ctx, RX + 450, 580, 24, { rays: 8 });
+          for (const dx of [-20, 30]) arrow(ctx, RX + 420 + dx * .2, 610, RX + 320 + dx, 640, { color: C.gold, w: 4, dash: [10, 8], head: 14 });
+          leaderLabel(ctx, '苔藓', RX + 120, 738, RX + 80, 620, { size: 28, color: C.green, bold: true });
+          leaderLabel(ctx, '草本植物', RX + 260, 700, RX + 150, 570, { size: 28, color: C.green, bold: true });
+        });
+        note(ctx, '（示意）');
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '演替的规律', dur: 29,
+      caps: [
+        [0.6, 4.8, '森林里，地衣和苔藓消失了吗？'],
+        [5.0, 9.4, '没有！林下仍然能找到它们'],
+        [9.6, 14.2, '演替是{优势取代}，不是全部消灭'],
+        [14.4, 19.0, '一路下来，土壤越来越厚'],
+        [19.2, 23.8, '物种越来越多，群落结构越来越复杂'],
+        [24.0, 28.6, '更高的植物争得更多阳光，逐渐占优势'],
+      ],
+      ev: [[5.2, 'ding'], [9.8, 'chime'], [19.4, 'tick']],
+      draw(ctx, u, t) {
+        const hl = t > 5 && t < 7.4 ? 'lichen' : t > 7.4 && t < 9.6 ? 'moss' : null;
+        sucScene(ctx, 70, 600, 900, { stage: 5, depth: 150, scale: 0.9, hl, t });
+        if (hl) tag(ctx, hl === 'lichen' ? '地衣还在' : '苔藓还在', 520, 820, { color: hl === 'lichen' ? C.gold : C.green, size: 34 });
+        if (t > 9.6) txt(ctx, '优势取代，不是全部消灭', 520, 820, { size: 40, bold: true, color: C.green, alpha: seg(t, 9.6, 10.4) });
+        // 右：趋势（示意）+ 垂直层次数
+        const X0 = 1100, X1 = 1820, Y0 = 470, Y1 = 170, cx = i => X0 + 40 + i * (X1 - X0 - 80) / 5;
+        if (t > 14.4) {
+          const a = seg(t, 14.4, 15.2);
+          ctx.save(); ctx.globalAlpha *= a;
+          line(ctx, X0, Y0, X1, Y0, { color: C.axis, w: 3 }); arrow(ctx, X0, Y0, X0, Y1 - 30, { color: C.axis, w: 3, head: 14 });
+          txt(ctx, '变化趋势（示意）', X0 + 20, Y1 - 40, { size: 28, color: C.sub, align: 'left' });
+          SW42_SHORT.forEach((nm, i) => txt(ctx, nm, cx(i), Y0 + 30, { size: 26, color: C.sub }));
+          const k1 = seg(t, 14.6, 17.4) * 5;
+          const P1 = SW42_SOIL.map((v, i) => [cx(i), Y0 - v * (Y0 - Y1)]);
+          polyPart(ctx, P1, k1 / 5, { color: C.brown, w: 5 });
+          P1.forEach((p, i) => { if (i <= k1) rect(ctx, p[0] - 8, p[1] - 8, 16, 16, { fill: C.brown, color: null }); });
+          txt(ctx, '土壤厚度', P1[4][0] + 20, P1[4][1] + 52, { size: 28, color: C.brown, bold: true, align: 'left', alpha: seg(t, 17, 17.6) });
+          ctx.restore();
+        }
+        if (t > 19.2) {
+          const k2 = seg(t, 19.4, 22) * 5;
+          const P2 = SW42_SPEC.map((v, i) => [cx(i), Y0 - v * (Y0 - Y1) * 0.9 - 6]);
+          polyPart(ctx, P2, k2 / 5, { color: C.blue, w: 5, dash: DASHES[1] });
+          P2.forEach((p, i) => { if (i <= k2) dot(ctx, p[0], p[1], 9, { fill: C.blue }); });
+          txt(ctx, '物种数', P2[3][0] - 20, P2[3][1] - 36, { size: 28, color: C.blue, bold: true, align: 'right', alpha: seg(t, 21.6, 22.2) });
+          // 垂直层次数：真数
+          const BY = 780, BH = 48;
+          txt(ctx, '垂直层次数', X0 + 20, 560, { size: 28, color: C.green, bold: true, align: 'left', alpha: seg(t, 19.4, 20) });
+          line(ctx, X0, BY, X1, BY, { color: C.axis, w: 3, alpha: seg(t, 19.4, 20) });
+          SW42_LAYERS.forEach((n, i) => {
+            const a = seg(t, 20 + i * .3, 20.6 + i * .3); if (a <= 0) return;
+            if (n > 0) rect(ctx, cx(i) - 30, BY - n * BH * a, 60, n * BH * a, { fill: C.greenL, color: C.green, w: 3 });
+            txt(ctx, String(n), cx(i), BY - n * BH - 22, { size: 30, bold: true, color: C.green, alpha: a, font: 'math' });
+            txt(ctx, SW42_SHORT[i], cx(i), BY + 30, { size: 26, color: C.sub, alpha: a });
+          });
+        }
+        if (t > 24) { const a = seg(t, 24, 24.8); sun(ctx, 1000, 150, 30, { alpha: a }); }
+        note(ctx, '（示意）');
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '次生演替：弃耕农田', dur: 43,
+      caps: [
+        [0.6, 4.8, '一块农田没人种了，会怎样？'],
+        [5.0, 9.4, '土壤还在，里面还有草籽和地下茎'],
+        [9.6, 14.0, '很快，{一年生杂草}长满了地'],
+        [14.2, 18.8, '接着，{多年生杂草}占了上风'],
+        [19.0, 23.4, '再往后，{灌木}长起来'],
+        [23.6, 28.0, '气候适宜的话，最后会形成{乔木林}'],
+        [28.2, 32.8, '原有土壤基本保留，还有种子等繁殖体'],
+        [33.0, 37.4, '在这样的地方发生的演替，叫{次生演替}'],
+        [37.6, 42.0, '起点有土壤，所以演替快得多'],
+      ],
+      ev: [[5.2, 'tick'], [9.8, 'pop'], [14.4, 'pop'], [19.2, 'pop'], [23.8, 'pop'], [33.2, 'chime']],
+      draw(ctx, u, t) {
+        const s = sw42Key(SW42_S, t, 1);
+        const idx = t < 9.6 ? 0 : t < 14.2 ? 1 : t < 19 ? 2 : t < 23.6 ? 3 : 4;
+        sun(ctx, 1250, 140, 34);
+        const seeds = t < 5 ? 0 : t < 14 ? seg(t, 5, 5.8) : 1 - seg(t, 14, 15);
+        const sc = sucScene(ctx, 80, 640, 1240, { mode: 'secondary', stage: s, depth: 170, seeds, t });
+        sucStrip(ctx, 82, 846, { mode: 'secondary', cur: idx, bw: 210, gap: 47, size: 28, k: seg(t, .4, 2) * 5 });
+        if (t > 5 && t < 14) {
+          const a = vis(t, 5, 14);
+          leaderLabel(ctx, '种子', SW42_SEED0[0], SW42_SEED0[1], SW42_SEED0[0] + 120, 770, { size: 30, color: C.gold, alpha: a, bold: true });
+          const ry = 640 + (sc.ySoil - 640) * 0.55;
+          leaderLabel(ctx, '地下茎', 80 + 1240 * (1.3 / 3) + 60, ry + 4, 80 + 1240 * (1.3 / 3) + 180, 770, { size: 30, color: C.purple, alpha: a, bold: true });
+        }
+        if (t < 2 || (t > 0.6 && t < 5)) { const a = vis(t, .6, 5); leaderLabel(ctx, '原来的田垄', 300, 630, 380, 520, { size: 30, color: C.brown, alpha: a, bold: true }); }
+        const RX = 1380, RW = 500;
+        const P = [
+          ['弃耕农田', ['不再耕种', '土壤基本保留', '土里有种子、地下茎']],
+          ['一年生杂草', ['种子很快萌发', '一年内完成生活史']],
+          ['多年生杂草', ['可以连续生长多年', '逐渐取代一年生杂草']],
+          ['灌木阶段', ['比草本植物高大', '逐渐成为优势种']],
+          ['乔木阶段', ['气候适宜时', '形成{乔木林}']],
+        ];
+        if (t < 28.2) {
+          const a = Math.min(seg(t, .4, 1.2), 1 - seg(t, 27.6, 28.2));
+          const sw = [0, 9.6, 14.2, 19, 23.6][idx], ka = seg(t, sw, sw + .6);
+          sw42Card(ctx, RX, 110, RW, 330, P[idx][0], P[idx][1], { alpha: a * (idx ? ka : 1), color: C.teal });
+        } else {
+          const a = seg(t, 28.2, 29);
+          card(ctx, RX, 110, RW, 700, { color: C.teal, w: 4, alpha: a });
+          txt(ctx, '次生演替', RX + RW / 2, 166, { size: 44, bold: true, color: C.teal, alpha: a });
+          lines(ctx, ['起点：', '原有植被虽已不存在，', '但原有{土壤条件}基本', '保留，甚至还保留了', '植物的{种子}或其他', '{繁殖体}的地方'], RX + 36, 250, { size: 32, align: 'left', alpha: a, hl: C.teal, lh: 56 });
+          if (t > 37.6) { const b = seg(t, 37.6, 38.4); lines(ctx, ['特点：', '演替{快}，经历时间{短}'], RX + 36, 640, { size: 32, align: 'left', alpha: b, hl: C.teal, lh: 56 }); }
+        }
+        note(ctx, '（示意）');
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '两种演替的比较', dur: 34,
+      caps: [
+        [0.6, 4.6, '把两种演替放在一起比一比'],
+        [4.8, 9.6, '关键看起点：有没有{土壤和繁殖体}'],
+        [9.8, 14.4, '初生演替从零开始，经历时间长'],
+        [14.6, 19.0, '次生演替有底子，经历时间短'],
+        [19.2, 22.6, '来判断几个例子'],
+        [22.8, 26.8, '冰川退去后露出的冰川泥：{初生}'],
+        [27.0, 31.0, '山火烧过、土壤还在的林地：{次生}'],
+        [31.2, 33.8, '围栏封育的退化草场：{次生}'],
+      ],
+      ev: [[4.9, 'tick'], [9.9, 'tick'], [14.7, 'tick'], [23, 'ding'], [27.2, 'ding'], [31.4, 'ding']],
+      draw(ctx, u, t) {
+        const X = 100, CW = [200, 780, 780], RH = [64, 112, 66, 66], Y = 96;
+        const cxs = [X + CW[0] / 2, X + CW[0] + CW[1] / 2, X + CW[0] + CW[1] + CW[2] / 2];
+        const rows = [
+          ['', ['初生演替'], ['次生演替'], 0.6, 0.6],
+          ['起点', ['从来没有被植物覆盖，或原有植被被彻底消灭'], ['原有植被已不存在，但土壤条件基本保留，', '甚至保留了种子或其他繁殖体'], 4.8, 4.8],
+          ['经历时间', ['长，速度慢'], ['短，速度快'], 9.8, 14.6],
+          ['实例', ['沙丘、火山岩、冰川泥上的演替'], ['弃耕农田、火灾过后的草原、过量砍伐的森林'], 17, 17.6],
+        ];
+        let y = Y;
+        rows.forEach((r, i) => {
+          const a0 = seg(t, r[3], r[3] + .6), a1 = seg(t, r[3], r[3] + .6), a2 = seg(t, r[4], r[4] + .6);
+          if (a0 <= 0) { y += RH[i]; return; }
+          ctx.save(); ctx.globalAlpha *= a0;
+          if (i === 0) rect(ctx, X, y, CW[0] + CW[1] + CW[2], RH[i], { fill: C.grayL, color: null });
+          rect(ctx, X, y, CW[0] + CW[1] + CW[2], RH[i], { color: C.gray, w: 2 });
+          line(ctx, X + CW[0], y, X + CW[0], y + RH[i], { color: C.gray, w: 2 }); line(ctx, X + CW[0] + CW[1], y, X + CW[0] + CW[1], y + RH[i], { color: C.gray, w: 2 });
+          txt(ctx, r[0], cxs[0], y + RH[i] / 2, { size: 30, bold: true, color: C.ink });
+          ctx.restore();
+          const cell = (arr, j, a, col) => { ctx.save(); ctx.globalAlpha *= a; arr.forEach((s, k) => txt(ctx, s, cxs[j], y + RH[i] / 2 + (k - (arr.length - 1) / 2) * 42, { size: i === 0 ? 34 : 30, bold: i === 0, color: i === 0 ? col : C.ink })); ctx.restore(); };
+          cell(r[1], 1, a1, C.orange); cell(r[2], 2, a2, C.teal);
+          y += RH[i];
+        });
+        if (t > 4.8 && t < 9.6) hlBox(ctx, X + CW[0] + 6, Y + RH[0] + 6, CW[1] + CW[2] - 12, RH[1] - 12, { color: C.purple });
+        // 判断例子
+        const ex = [
+          ['冰川退去后', '露出的冰川泥', '初生', C.orange, 22.8],
+          ['山火烧过、', '土壤还在的林地', '次生', C.teal, 27.0],
+          ['围栏封育的', '退化草场', '次生', C.teal, 31.2],
+        ];
+        if (t > 19.2) ex.forEach((e, i) => {
+          const a = seg(t, 19.4 + i * .3, 20 + i * .3); if (a <= 0) return;
+          const cx = 100 + i * 593, cw = 560;
+          card(ctx, cx, 470, cw, 400, { alpha: a, color: '#AEB5BF' });
+          lines(ctx, [e[0], e[1]], cx + cw / 2, 540, { size: 34, align: 'center', alpha: a, lh: 52 });
+          if (t > e[4]) {
+            const b = seg(t, e[4], e[4] + .6);
+            tag(ctx, e[2] + '演替', cx + cw / 2, 700, { color: e[3], size: 38, alpha: b });
+            txt(ctx, e[2] === '初生' ? '原来没有土壤和植被' : '土壤和繁殖体还在', cx + cw / 2, 800, { size: 28, color: C.sub, alpha: b });
+          }
+        });
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '人类活动的影响', dur: 34,
+      caps: [
+        [0.6, 5.0, '人类活动会影响演替的{速度}和{方向}'],
+        [5.2, 9.8, '过度放牧，草原退化，甚至沙化'],
+        [10.0, 14.4, '演替的方向被改变了'],
+        [14.6, 19.0, '退耕还林还草，封山育林'],
+        [19.2, 23.6, '再种树种草，恢复大大加快'],
+        [23.8, 28.2, '人类活动往往会使群落演替'],
+        [28.4, 33.2, '按照不同于自然演替的{速度和方向}进行'],
+      ],
+      ev: [[5.4, 'thud', .5], [10.2, 'tick'], [14.8, 'pop'], [19.4, 'success']],
+      draw(ctx, u, t) {
+        // 左：过度放牧
+        const gk = seg(t, 5.2, 13.8);
+        const LX = 90, RX = 1030, WW = 800, GY = 560;
+        txt(ctx, '过度放牧', LX + WW / 2, 120, { size: 40, bold: true, color: C.red, alpha: seg(t, .4, 1.2) });
+        sucScene(ctx, LX, GY, WW, { mode: 'secondary', stage: lerp(2.3, 0.15, gk), soilK: lerp(1, 0.3, gk), depth: 110, scale: 0.75, furrow: 0, t, seed: 51 });
+        if (gk > 0.6) { const a = seg(t, 9.8, 10.8); rect(ctx, LX, GY, WW, 20, { fill: C.goldL, color: C.gold, w: 2, alpha: a }); for (let i = 0; i < 12; i++) poly(ctx, [[LX + 20 + i * 65, GY + 14], [LX + 40 + i * 65, GY + 6], [LX + 60 + i * 65, GY + 14]], { color: C.gold, w: 3, alpha: a }); }
+const nSheep = Math.round(lerp(2, 7, seg(t, 5.2, 9)));
+        for (let i = 0; i < nSheep; i++) organism(ctx, 'sheep', LX + 70 + i * 110, GY - 0.42 * 70 - 4, 70, { dir: i % 2 ? -1 : 1 });
+        sucStrip(ctx, LX + 10, 730, { names: ['草原', '退化草原', '沙化土地'], cur: gk < .4 ? 0 : gk < .85 ? 1 : 2, bw: 220, gap: 50, size: 28, alpha: seg(t, .4, 1.2) });
+        // 右：退耕还林还草、封山育林
+        const rk = seg(t, 15, 23.4);
+        txt(ctx, '封山育林、种树种草', RX + WW / 2, 120, { size: 40, bold: true, color: C.green, alpha: seg(t, .4, 1.2) });
+        sucScene(ctx, RX, GY, WW, { mode: 'secondary', stage: lerp(0.15, 4, rk), soilK: lerp(0.3, 1, rk), depth: 110, scale: 0.75, furrow: 0, t, seed: 52 });
+        if (t > 14.6 && t < 23.8) { const a = vis(t, 14.6, 23.8); person(ctx, RX + 120, GY, { h: 130, color: C.blue, pose: 'point', alpha: a }); person(ctx, RX + 680, GY, { h: 130, color: C.purple, pose: 'stand', dir: -1, alpha: a }); }
+        // 速度对比：进度条
+        const bar = (y, k, col, name, dash) => {
+          txt(ctx, name, RX, y, { size: 28, color: col, bold: true, align: 'left' });
+          rect(ctx, RX + 250, y - 16, 520, 32, { color: C.gray, w: 2 });
+          if (k > 0) rect(ctx, RX + 250, y - 16, 520 * k, 32, { fill: bioLight(col), color: col, w: 3, dash });
+        };
+        if (t > 14.6) {
+          const a = seg(t, 14.6, 15.4);
+          ctx.save(); ctx.globalAlpha *= a;
+          bar(730, rk, C.green, '封育 + 种植', []);
+          bar(800, rk * 0.35, C.gray, '只靠自然恢复', DASHES[1]);
+          txt(ctx, '（恢复进度，示意）', RX + 510, 860, { size: 26, color: C.sub });
+          ctx.restore();
+        }
+        line(ctx, 960, 110, 960, 880, { color: '#AEB5BF', w: 3 });
+        if (t > 23.8) { const a = seg(t, 23.8, 24.6); dim(ctx, .82 * a); rect(ctx, 360, 380, 1200, 200, { fill: '#FFFFFF', color: C.green, w: 5, r: 18, alpha: a }); lines(ctx, ['人类活动往往会使群落演替按照不同于', '自然演替的{速度}和{方向}进行'], 960, 440, { size: 42, align: 'center', alpha: a, hl: C.green, lh: 72 }); }
+        note(ctx, '（示意）');
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 34,
+      caps: [
+        [0.6, 4.6, '这几种说法，对不对？'],
+        [4.8, 9.4, '后期地衣、苔藓都消失了？{不对}'],
+        [9.6, 14.2, '是优势取代，它们仍然存在'],
+        [14.4, 19.0, '演替最后一定形成森林？{不一定}'],
+        [19.2, 24.2, '干旱地区，可能只到草本或稀疏灌木阶段'],
+        [24.4, 29.0, '次生演替起点没有生物？{不对}'],
+        [29.2, 33.6, '土壤里保留着种子和其他繁殖体'],
+      ],
+      ev: [[5, 'zap', .5], [14.6, 'zap', .5], [24.6, 'zap', .5]],
+      draw(ctx, u, t) {
+        const R = [
+          ['演替到后期，地衣、苔藓都消失了', '优势取代：它们仍然存在，只是不再占优势', 4.8, 9.6],
+          ['群落演替最后一定会形成森林', '还要看气候等条件：干旱地区可能只到草本或稀疏灌木阶段', 14.4, 19.2],
+          ['次生演替的起点没有任何生物', '保留了土壤，还有种子或其他繁殖体', 24.4, 29.2],
+        ];
+        R.forEach((r, i) => {
+          const y = 130 + i * 260, a = seg(t, r[2] - 0.2, r[2] + .5); if (a <= 0) return;
+          ctx.save(); ctx.globalAlpha *= a;
+          card(ctx, 90, y, 1740, 230, { color: '#AEB5BF' });
+          txt(ctx, '“' + r[0] + '”', 190, y + 62, { size: 36, bold: true, align: 'left', color: C.ink });
+          sw42Cross(ctx, 140, y + 62, 18);
+          ctx.restore();
+          if (t > r[3]) { const b = seg(t, r[3], r[3] + .6); sw42Check(ctx, 140, y + 150, 18, { alpha: b }); txt(ctx, r[1], 190, y + 150, { size: 30, align: 'left', color: C.green, alpha: b, maxW: 860 }); }
+          // 右侧小图
+          const sx = 1180, sw = 600, gy = y + 160;
+          ctx.save(); ctx.beginPath(); ctx.rect(sx - 10, y + 6, sw + 20, 220); ctx.clip();
+          if (i === 0) sucScene(ctx, sx, gy, sw, { stage: 5, depth: 50, scale: 0.4, hl: t > 9.6 ? (Math.floor(t * 0.8) % 2 ? 'moss' : 'lichen') : null, alpha: a, t });
+          if (i === 1) { sucScene(ctx, sx, gy, sw, { stage: 4, cap: 3.5, depth: 50, scale: 0.4, alpha: a, t, seed: 61 }); if (t > r[3]) sun(ctx, sx + sw - 50, y + 50, 26, { alpha: seg(t, r[3], r[3] + .6) }); }
+          if (i === 2) sucScene(ctx, sx, gy, sw, { mode: 'secondary', stage: 0, depth: 60, scale: 0.4, seeds: t > r[3] ? 1 : 0, alpha: a, t });
+          ctx.restore();
+        });
+        note(ctx, '（示意）');
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 21,
+      caps: [
+        [0.6, 5.0, '群落演替：一个群落被另一个群落代替'],
+        [5.2, 10.0, '初生演替：裸岩→地衣→苔藓→草本→灌木→乔木'],
+        [10.2, 14.6, '次生演替：有土壤和繁殖体，更快'],
+        [14.8, 19.4, '人类活动影响演替的速度和方向'],
+      ],
+      ev: [[0.8, 'chime'], [5.4, 'tick'], [10.4, 'tick'], [15, 'success']],
+      draw(ctx, u, t) {
+        title(ctx, '群落的演替', 960, 130, { size: 64, color: C.green, alpha: seg(t, .3, 1) });
+        txt(ctx, '随着时间的推移，一个群落被另一个群落代替的过程', 960, 220, { size: 34, color: C.ink, alpha: seg(t, .6, 1.4) });
+        if (t > 5.2) {
+          const a = seg(t, 5.2, 6);
+          tag(ctx, '初生演替', 220, 340, { color: C.orange, size: 34, alpha: a });
+          sucStrip(ctx, 360, 312, { names: SW42_SHORT.map((s, i) => i === 3 ? '草本植物' : s), bw: 180, gap: 46, size: 28, k: seg(t, 5.4, 9) * 6 });
+        }
+        if (t > 10.2) {
+          const a = seg(t, 10.2, 11);
+          tag(ctx, '次生演替', 220, 480, { color: C.teal, size: 34, alpha: a });
+          sucStrip(ctx, 360, 452, { names: ['弃耕农田', '一年生杂草', '多年生杂草', '灌木', '乔木'], bw: 196, gap: 46, size: 28, k: seg(t, 10.4, 13) * 5 });
+          txt(ctx, '起点有土壤和繁殖体 → 演替快、经历时间短', 960, 570, { size: 32, color: C.teal, alpha: seg(t, 12.4, 13.2) });
+        }
+        if (t > 14.8) {
+          const a = seg(t, 14.8, 15.6);
+          lines(ctx, ['演替是{优势取代}，不是全部消灭；能否形成森林还要看气候', '人类活动往往使演替按不同于自然演替的{速度}和{方向}进行'], 960, 680, { size: 34, align: 'center', alpha: a, hl: C.green, lh: 70 });
+        }
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: '演替模拟（示意模型）', hint: '选起点、气候和人类活动，点「开始」；运行中可以随时切换人类活动，看演替的速度和方向怎么变',
+    controls: [
+      { key: 'mode', label: '起点', type: 'select', options: [['primary', '裸岩（初生演替）'], ['secondary', '弃耕农田（次生演替）']], value: 'primary', reset: true },
+      { key: 'clim', label: '气候', type: 'select', options: [['wet', '湿润'], ['dry', '干旱']], value: 'wet' },
+      { key: 'hum', label: '人类活动', type: 'select', options: [['none', '无干预'], ['restore', '封育 + 种树种草'], ['graze', '过度放牧、砍伐']], value: 'none' },
+      { key: 'spd', label: '速度', min: 0.5, max: 4, step: 0.5, value: 2 },
+    ],
+    buttons: [
+      { label: '开始 / 暂停', action(P, S) { S.run = !S.run; return S; } },
+      { label: '重新开始', action(P, S) { const n = sw42SbInit(P); n.run = true; return n; } },
+    ],
+    init(P) { return sw42SbInit(P); },
+    update(P, S, dt) {
+      if (!S.run || S.t >= SW42_TMAX) return S;
+      const d = Math.min(dt, .1) * P.spd, prim = P.mode === 'primary';
+      const top = prim ? 5 : 4, cap = P.clim === 'dry' ? (prim ? 3.5 : 2.5) : top, smax = Math.min(top, cap + 0.5);
+      if (P.hum === 'graze') {
+        const floor = prim ? 1.5 : 0.15;
+        S.s = Math.max(Math.min(S.s, floor), S.s - 0.35 * d);
+        S.soilK = Math.max(0.3, S.soilK - 0.06 * d);
+      } else {
+        const base = prim ? 0.2 : 0.6, f = P.hum === 'restore' ? 2.5 : 1;
+        if (S.s < smax) S.s = Math.min(smax, S.s + base * f * d * (0.4 + 0.6 * S.soilK));
+        else S.s = Math.max(smax, S.s - 0.3 * d);
+        S.soilK = Math.min(1, S.soilK + (P.hum === 'restore' ? 0.08 : 0.02) * d);
+      }
+      S.t += d;
+      const last = S.hist[S.hist.length - 1];
+      if (S.t - last[0] >= 0.2) S.hist.push([S.t, S.s, P.hum]);
+      return S;
+    },
+    draw(ctx, P, S) {
+      const prim = P.mode === 'primary', mode = prim ? 'primary' : 'secondary';
+      const top = prim ? 5 : 4, cap = P.clim === 'dry' ? (prim ? 3.5 : 2.5) : null;
+      sun(ctx, 1150, 130, 30);
+      sucScene(ctx, 100, 520, 1100, { mode, stage: S.s, soilK: S.soilK, cap, depth: 130, scale: 0.85, t: S.t });
+      const names = SUC_STAGES[mode];
+      const cur = Math.min(top, Math.round(S.s));
+      sucStrip(ctx, 100, 680, { mode, cur, bw: prim ? 164 : 200, gap: prim ? 23 : 25, size: 24 });
+      // 进度—时间图
+      const X0 = 160, X1 = 1180, Y0 = 900, Y1 = 770, X = v => X0 + v / SW42_TMAX * (X1 - X0), Y = v => Y0 - v / 5 * (Y0 - Y1);
+      line(ctx, X0, Y0, X1, Y0, { color: C.axis, w: 3 }); line(ctx, X0, Y0, X0, Y1 - 10, { color: C.axis, w: 3 });
+      txt(ctx, '时间（示意）', X1, Y0 + 28, { size: 24, color: C.sub, align: 'right' });
+      txt(ctx, '进度', X0 - 12, Y1 - 4, { size: 24, color: C.sub, align: 'right' });
+      for (let i = 1; i < S.hist.length; i++) {
+        const a = S.hist[i - 1], b = S.hist[i];
+        line(ctx, X(a[0]), Y(a[1]), X(b[0]), Y(b[1]), { color: b[2] === 'graze' ? C.red : b[2] === 'restore' ? C.green : C.blue, w: 5 });
+      }
+      dot(ctx, X(S.t), Y(S.s), 8, { fill: C.ink });
+      // 右侧读数
+      const RX = 1290;
+      card(ctx, RX, 100, 580, 800, { color: '#AEB5BF' });
+      txt(ctx, prim ? '初生演替' : '次生演替', RX + 290, 150, { size: 40, bold: true, color: prim ? C.orange : C.teal });
+      txt(ctx, '当前：' + names[cur], RX + 40, 230, { size: 32, align: 'left', color: C.ink, bold: true });
+      const G = SUC_GROUPS[mode], NM = { lichen: '地衣', moss: '苔藓', herb: '草本植物', annual: '一年生杂草', perennial: '多年生杂草', shrub: '灌木', tree: '乔木' };
+      let best = null, bv = 0.05;
+      for (const [g] of G) { const v = sucAbund(mode, g, S.s, cap); if (v > bv) { bv = v; best = g; } }
+      txt(ctx, '优势类群：' + (best ? NM[best] : '（无）'), RX + 40, 290, { size: 30, align: 'left', color: C.ink });
+      txt(ctx, '土壤保留：', RX + 40, 350, { size: 30, align: 'left', color: C.ink });
+      rect(ctx, RX + 200, 334, 320, 32, { color: C.gray, w: 2 });
+      rect(ctx, RX + 200, 334, 320 * S.soilK, 32, { fill: C.brownL, color: C.brown, w: 3 });
+      txt(ctx, '经历时间：' + S.t.toFixed(1) + '（示意）', RX + 40, 410, { size: 30, align: 'left', color: C.ink });
+      const msg = [];
+      if (cap != null) msg.push('干旱：很难形成森林，', '可能只到草本或稀疏灌木');
+      if (P.hum === 'graze') msg.push('过度放牧、砍伐：', '群落退化，演替方向改变');
+      if (P.hum === 'restore') msg.push('封育 + 种植：', '演替加快');
+      lines(ctx, msg, RX + 40, 490, { size: 28, align: 'left', color: C.purple, lh: 48 });
+      // 图例
+      [['无干预', C.blue], ['封育 + 种植', C.green], ['放牧、砍伐', C.red]].forEach(([s, c], i) => { line(ctx, RX + 40 + i * 180, 830, RX + 80 + i * 180, 830, { color: c, w: 5 }); txt(ctx, s, RX + 88 + i * 180, 830, { size: 24, align: 'left', color: C.ink }); });
+      note(ctx, '（示意模型）');
+    },
+  },
+};
+
+const SW42_TMAX = 40;
+function sw42SbInit(P) {
+  const prim = P.mode === 'primary';
+  return { run: false, t: 0, s: 0, soilK: 1, hist: [[0, 0, P.hum]], prim };
+}
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

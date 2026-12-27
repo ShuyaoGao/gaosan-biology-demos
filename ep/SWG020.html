@@ -1,0 +1,672 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>肺炎链球菌的转化实验 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG020 肺炎链球菌的转化实验（高中生物学 · 必修 2《遗传与进化》）
+ * 结构：问题引入（蛋白质还是 DNA？）→ 两种肺炎链球菌 → 格里菲思体内转化四组实验 → 转化因子
+ *       → 艾弗里体外实验（细胞提取物 + 四种酶）→ 减法原理与结论 → 想一想（失活的 DNA 酶）→ 常见错误 → 小结
+ * 实验步骤与结论按人教版 2019 版必修 2 的表述；细菌、菌落、小鼠都是几何示意（90-SWG020.js）。
+ * 平板菌落用 trfPlateSim（rng 真抽样）：每个菌落以概率 p 为 S 型，画面显示真实计数。
+ * p 取 0.15 只为画面上看得见 S 型菌落（示意）：真实的转化效率远低于此，旁白稿里说明。 */
+
+/* ---------- 字幕自动排时 ---------- */
+// 每句停留 ≈ 字数 ÷ 4.8 + 0.55 秒（≥1.9 秒），句间留 0.2 秒；项可写成 [句子, 额外停留秒数]
+function s20Caps(list, t0 = 0.6) {
+  let t = t0; const out = [];
+  list.forEach(it => {
+    const s = Array.isArray(it) ? it[0] : it, extra = Array.isArray(it) ? it[1] : 0;
+    const d = Math.max(1.9, capPlain(s).length / 4.8 + 0.55) + extra;
+    out.push([+t.toFixed(1), +(t + d).toFixed(1), s]); t += d + 0.2;
+  });
+  return out;
+}
+const s20End = caps => caps[caps.length - 1][1];
+const S20A = (caps, i) => caps[i][0];
+const S20B = (caps, i) => caps[i][1];
+
+/* ---------- 预计算：艾弗里实验五组平板（rng 真抽样） ---------- */
+const S20_P = 0.15;   // 示意用的「菌落为 S 型」概率
+const S20_GROUPS = [
+  { name: '不处理', enz: null, cut: null },
+  { name: '+ 蛋白酶', enz: '蛋白酶', cut: 'prot' },
+  { name: '+ RNA 酶', enz: 'RNA 酶', cut: 'rna' },
+  { name: '+ 酯酶', enz: '酯酶', cut: 'lip' },
+  { name: '+ DNA 酶', enz: 'DNA 酶', cut: 'dna' },
+];
+const S20_PLATES = S20_GROUPS.map((g, i) => trfPlateSim(31 + i * 7, 18, g.cut === 'dna' ? 0 : S20_P, { rMin: .075, rMax: .1, margin: .08 }));
+const S20_CHECK = trfPlateSim(77, 18, S20_P, { rMin: .075, rMax: .1, margin: .08 });   // 想一想：失活的 DNA 酶
+const S20_COMP = [
+  { key: 'prot', name: '蛋白质', color: C.green },
+  { key: 'rna', name: 'RNA', color: C.teal },
+  { key: 'lip', name: '脂质', color: C.gold },
+  { key: 'dna', name: 'DNA', color: C.purple },
+];
+
+/* ---------- 本集小部件 ---------- */
+// 成分小标签：cross>0 时盖上红叉、变淡（被酶除去）
+function s20Chip(ctx, name, x, y, color, o = {}) {
+  const cr = o.cross || 0, a = (o.alpha == null ? 1 : o.alpha) * (1 - .6 * cr);
+  ctx.save(); ctx.globalAlpha *= a;
+  tag(ctx, name, x, y, { color, size: o.size || 26 });
+  ctx.restore();
+  if (cr > 0) {
+    const w = txtW(ctx, name, o.size || 26, true) / 2 + 22;
+    ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+    line(ctx, x - w, y - 18, lerp(x - w, x + w, cr), lerp(y - 18, y + 18, cr), { color: C.red, w: 4 });
+    line(ctx, x - w, y + 18, lerp(x - w, x + w, cr), lerp(y + 18, y - 18, cr), { color: C.red, w: 4 });
+    ctx.restore();
+  }
+}
+// 一段游离的 DNA 片段（紫色波浪线）
+function s20Frag(ctx, x, y, L, ang, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  ctx.beginPath();
+  for (let j = 0; j <= 16; j++) {
+    const u = j / 16 - .5, qx = x + Math.cos(ang) * u * L - Math.sin(ang) * Math.sin(u * 12) * 6, qy = y + Math.sin(ang) * u * L + Math.cos(ang) * Math.sin(u * 12) * 6;
+    j ? ctx.lineTo(qx, qy) : ctx.moveTo(qx, qy);
+  }
+  ctx.strokeStyle = C.purple; ctx.lineWidth = 5; ctx.lineCap = 'round'; ctx.stroke();
+  ctx.restore();
+}
+// 错误对比行
+function s20ErrRow(ctx, y, t, t0, t1, tagS, wrong, right) {
+  const a = seg(t, t0, t0 + .6); if (a <= 0) return;
+  tag(ctx, tagS, 200, y + 40, { color: C.red, size: 30, alpha: a });
+  txt(ctx, '✗ ' + wrong, 310, y + 40, { size: 36, bold: true, align: 'left', color: C.red, alpha: a });
+  const b = seg(t, t1, t1 + .6); if (b <= 0) return;
+  txt(ctx, '✓ ' + right, 310, y + 104, { size: 34, bold: true, align: 'left', color: C.green, alpha: b });
+}
+// 平板下方的计数
+function s20Count(ctx, x, y, P, a) {
+  txt(ctx, P.nS > 0 ? 'R 型 + S 型' : '只有 R 型', x, y, { size: 32, bold: true, color: P.nS > 0 ? C.blue : C.orange, alpha: a });
+  txt(ctx, 'S ' + P.nS + ' 个 · R ' + P.nR + ' 个', x, y + 44, { size: 26, color: C.sub, alpha: a });
+}
+// 图例：S 型 / R 型 / 加热致死
+function s20Legend(ctx, x, y, a = 1) {
+  trfCoccus(ctx, x, y, { type: 'S', r: 14, alpha: a }); txt(ctx, 'S 型', x + 58, y, { size: 26, bold: true, align: 'left', color: C.blue, alpha: a });
+  trfCoccus(ctx, x + 190, y, { type: 'R', r: 14, alpha: a }); txt(ctx, 'R 型', x + 230, y, { size: 26, bold: true, align: 'left', color: C.orange, alpha: a });
+  trfCoccus(ctx, x + 360, y, { type: 'dead', r: 14, frag: 0, alpha: a }); txt(ctx, '加热致死的 S 型', x + 400, y, { size: 26, bold: true, align: 'left', color: C.gray, alpha: a });
+}
+
+/* ---------- 格里菲思四组 ---------- */
+const S20_GX = [330, 750, 1170, 1590];
+const S20_GR = [
+  { head: '① R 型活细菌', inj: ['R'], dead: false, iso: false },
+  { head: '② S 型活细菌', inj: ['S'], dead: true, iso: true },
+  { head: '③ 加热致死的 S 型', inj: ['dead'], dead: false, iso: false },
+  { head: '④ R 型活 + 加热致死 S 型', inj: ['R', 'dead'], dead: true, iso: true },
+];
+
+/* ---------- 字幕 ---------- */
+const CAP1 = s20Caps([
+  '孩子像父母，是因为遗传物质代代相传',
+  '20 世纪初，人们已知染色体主要由{蛋白质}和{DNA}组成',
+  '蛋白质由多种氨基酸组成，排列顺序千变万化',
+  '当时不少科学家认为：{蛋白质}是遗传物质',
+  '真的是这样吗？细菌实验给出了答案',
+  '今天学习：{肺炎链球菌的转化实验}',
+]);
+const CAP2 = s20Caps([
+  '肺炎链球菌有两种类型：S 型和 R 型',
+  'S 型细菌有{荚膜}，形成的菌落表面{光滑}',
+  'S 型有致病性，可使小鼠患败血症死亡',
+  'R 型细菌{没有荚膜}，菌落表面{粗糙}',
+  'R 型细菌{没有致病性}',
+]);
+const CAP3 = s20Caps([
+  '1928 年，格里菲思用小鼠做了四组实验',
+  '① 注射 R 型活细菌：小鼠{不死亡}',
+  '② 注射 S 型活细菌：小鼠{死亡}',
+  '③ 注射{加热致死}的 S 型细菌：小鼠不死亡',
+  '④ 把 R 型活细菌和加热致死的 S 型细菌混合',
+  '注射后，小鼠竟然{死亡}了！',
+  '从死亡小鼠体内，分离出了 {S 型活细菌}',
+  '而且它们的后代，也是有荚膜的 S 型细菌',
+]);
+const CAP4 = s20Caps([
+  '格里菲思推论：已经加热致死的 S 型细菌中',
+  '含有某种促使 R 型活细菌转化为 S 型的',
+  '活性物质，称为{转化因子}',
+  '转化成的 S 型细菌，性状能{遗传}给后代',
+  '注意：并不是每个 R 型细菌都发生了转化',
+  '转化因子究竟是什么？体内实验回答不了',
+]);
+const CAP5 = s20Caps([
+  '1944 年，艾弗里和同事在体外做实验',
+  '把加热致死的 S 型细菌破碎',
+  '设法去除绝大部分糖类、蛋白质和脂质',
+  '制成{细胞提取物}',
+  '把提取物分成五组，第一组不作处理',
+  '其余四组分别加入蛋白酶、RNA 酶、酯酶、DNA 酶',
+  '每种酶特异地除去提取物中的{一种物质}',
+  '再把各组加入有 {R 型细菌}的培养基中',
+  '前四组：培养基上都出现了 {S 型细菌}',
+  '加 {DNA 酶}的一组：只有 R 型细菌',
+]);
+const CAP6 = s20Caps([
+  '每组人为{去除}一种物质，看结果变不变',
+  '这种控制自变量的方法，叫作{减法原理}',
+  '去除蛋白质、RNA、脂质，转化照常发生',
+  '只有去除 {DNA}，转化就不再发生',
+  '结论：{DNA} 才是使 R 型细菌产生稳定遗传变化的物质',
+  '也就是说，转化因子是 {DNA}',
+  '与之相对，人为增加某种因素，叫{加法原理}',
+]);
+const CAP7 = s20Caps([
+  '想一想：先把 DNA 酶{加热}，使它失去活性',
+  '再加到提取物里，结果会怎样？先想一想',
+  ['失活的酶不能再水解 DNA', .3],
+  '提取物中的 DNA 完好，R 型细菌仍能转化',
+  '培养基上会出现 {S 型细菌}',
+]);
+const CAP8 = s20Caps([
+  '错误一：格里菲思证明了 DNA 是遗传物质',
+  '他只推断出存在「转化因子」，没有说是什么',
+  '错误二：R 型细菌全都变成了 S 型',
+  '只有少数发生转化，R 型和 S 型都有',
+  '错误三：加热致死的 S 型细菌「复活」了',
+  '是 R 型细菌获得了 S 型细菌的 DNA',
+]);
+const CAP9 = s20Caps([
+  '格里菲思体内实验：推断存在{转化因子}',
+  '艾弗里体外实验：用{减法原理}逐一去除',
+  '证明 {DNA} 是使 R 型细菌转化的物质',
+  '噬菌体侵染细菌的实验，将提供另一份证据',
+]);
+
+const EPISODE = {
+  id: 'SWG020', title: '肺炎链球菌的转化实验', subtitle: '转化因子与减法原理',
+  subject: '生物学', stage: '高中', grade: '高一·必修2', outline: 'SWG-9.1',
+  std: '《普通高中生物学课程标准（2017 年版 2025 年修订）》必修 2「遗传与进化」概念 3.1 亲代传递给子代的遗传信息主要编码在 DNA 分子上；3.1.1 概述多数生物的基因是 DNA 分子的功能片段，有些病毒的基因在 RNA 分子上（按通行表述摘要，修订版原文措辞待核）',
+  music: { seed: 20 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '遗传物质是什么', dur: s20End(CAP1) + .6, caps: CAP1,
+      ev: [[1.0, 'pop'], [S20A(CAP1, 1) + .4, 'pop'], [S20A(CAP1, 3) + .3, 'tick'], [S20A(CAP1, 5) + .2, 'chime']],
+      draw(ctx, u, t) {
+        const c = CAP1;
+        // 一家三口（几何小人）
+        const a0 = seg(t, .4, 1.2) * (1 - seg(t, S20A(c, 1) - .3, S20A(c, 1) + .3));
+        if (a0 > 0) {
+          person(ctx, 760, 760, { h: 330, color: C.blue, alpha: a0 });
+          person(ctx, 1160, 760, { h: 310, color: C.pink, alpha: a0 });
+          person(ctx, 960, 760, { h: 190, color: C.green, alpha: a0, pose: 'wave', t });
+          txt(ctx, '遗传物质 → 代代相传', 960, 260, { size: 44, bold: true, color: C.purple, alpha: a0 });
+        }
+        if (t > S20A(c, 1) - .3) {
+          const a = seg(t, S20A(c, 1), S20A(c, 1) + .8) * (1 - seg(t, S20A(c, 5) - .4, S20A(c, 5)));
+          note(ctx, '（示意）');
+          chromosomeM(ctx, 560, 480, { a: 170, b: 210, w: 30, theta: Math.PI / 2, sis: 1, cond: 1, alpha: a });
+          txt(ctx, '染色体', 560, 790, { size: 34, bold: true, alpha: a });
+          const b = seg(t, S20A(c, 1) + 1, S20A(c, 1) + 1.8) * a;
+          s20Chip(ctx, '蛋白质', 1000, 380, C.green, { size: 36, alpha: b });
+          s20Chip(ctx, 'DNA', 1000, 560, C.purple, { size: 36, alpha: b });
+          if (b > 0) { arrow(ctx, 660, 440, 880, 390, { color: C.gray, w: 4, alpha: b }); arrow(ctx, 660, 520, 900, 560, { color: C.gray, w: 4, alpha: b }); }
+          if (t > S20A(c, 2)) {
+            const k = seg(t, S20A(c, 2), S20A(c, 2) + .8) * a;
+            // 一串氨基酸（不同颜色、形状的小珠）
+            const cols = [C.green, C.blue, C.orange, C.teal, C.pink, C.gold, C.green, C.purple, C.brown, C.blue];
+            for (let i = 0; i < 10; i++) {
+              const x = 1150 + i * 58, y = 380 + 18 * Math.sin(i * 1.3);
+              if (i) line(ctx, x - 58, 380 + 18 * Math.sin((i - 1) * 1.3), x, y, { color: C.gray, w: 3, alpha: k });
+              if (i % 3 === 0) rect(ctx, x - 17, y - 17, 34, 34, { fill: bioLight(cols[i]), color: cols[i], w: 3, alpha: k });
+              else circle(ctx, x, y, 18, { fill: bioLight(cols[i]), color: cols[i], w: 3, alpha: k });
+            }
+            txt(ctx, '20 多种氨基酸，排列千变万化', 1410, 460, { size: 30, color: C.green, bold: true, alpha: k });
+          }
+          if (t > S20A(c, 3)) {
+            const k = seg(t, S20A(c, 3), S20A(c, 3) + .6) * a;
+            hlBox(ctx, 880, 340, 240, 80, { color: C.green, alpha: k });
+            bubble(ctx, '遗传物质是蛋白质？', 1420, 640, 1120, 400, { size: 34, alpha: k });
+          }
+          if (t > S20A(c, 4)) txt(ctx, '？', 1000, 690, { size: 96, bold: true, color: C.orange, alpha: seg(t, S20A(c, 4), S20A(c, 4) + .5) * a });
+        }
+        if (t > S20A(c, 5)) {
+          const a = seg(t, S20A(c, 5), S20A(c, 5) + .8);
+          title(ctx, '肺炎链球菌的转化实验', 960, 420, { size: 68, color: C.blue, alpha: a });
+          s20Legend(ctx, 640, 560, a);
+        }
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '两种肺炎链球菌', dur: s20End(CAP2) + .6, caps: CAP2,
+      ev: [[S20A(CAP2, 1) + .2, 'pop'], [S20A(CAP2, 3) + .2, 'pop']],
+      draw(ctx, u, t) {
+        const c = CAP2; note(ctx, '（示意）');
+        const sides = [
+          { x: 120, type: 'S', name: 'S 型细菌', col: C.blue, fill: C.blueL, t0: S20A(c, 1), feat: ['有荚膜', '菌落表面光滑', '有致病性'], tp: S20A(c, 2) },
+          { x: 1000, type: 'R', name: 'R 型细菌', col: C.orange, fill: C.orangeL, t0: S20A(c, 3), feat: ['无荚膜', '菌落表面粗糙', '无致病性'], tp: S20A(c, 4) },
+        ];
+        sides.forEach((sd, i) => {
+          const a = seg(t, i ? sd.t0 - .3 : .4, (i ? sd.t0 - .3 : .4) + .8); if (a <= 0) return;
+          card(ctx, sd.x, 110, 800, 760, { title: sd.name, titleFill: sd.fill, alpha: a });
+          trfCoccus(ctx, sd.x + 230, 340, { type: sd.type, r: 54, alpha: a });
+          txt(ctx, '细菌（双球菌）', sd.x + 230, 480, { size: 28, color: C.sub, alpha: a });
+          const P = trfPlateSim(sd.type === 'S' ? 5 : 6, 9, sd.type === 'S' ? 1 : 0, { rMin: .15, rMax: .19, margin: .06 });
+          trfPlate(ctx, sd.x + 590, 340, 140, { cols: P.cols, k: seg(t, sd.t0 + .3, sd.t0 + 1.8), alpha: a });
+          txt(ctx, '菌落', sd.x + 590, 520, { size: 28, color: C.sub, alpha: a });
+          if (sd.type === 'S' && t > sd.t0) leaderLabel(ctx, '荚膜', sd.x + 230 + 120, 300, sd.x + 400, 210, { size: 30, bold: true, color: C.blue, alpha: seg(t, sd.t0, sd.t0 + .6) });
+          sd.feat.forEach((f, j) => {
+            const tj = j < 2 ? sd.t0 + j * 1.2 : sd.tp;
+            const b = seg(t, tj, tj + .6) * a; if (b <= 0) return;
+            txt(ctx, '· ' + f, sd.x + 90, 610 + j * 70, { size: 38, bold: true, align: 'left', color: j === 2 ? sd.col : C.ink, alpha: b });
+          });
+        });
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '格里菲思的体内转化实验', dur: s20End(CAP3) + .6, caps: CAP3,
+      ev: [[S20A(CAP3, 1) + 1.2, 'click'], [S20A(CAP3, 2) + 1.2, 'click'], [S20A(CAP3, 3) + 1.2, 'click'], [S20A(CAP3, 4) + 1.2, 'click'], [S20A(CAP3, 5) + .3, 'thud', .6], [S20A(CAP3, 6) + .2, 'ding']],
+      draw(ctx, u, t) {
+        const c = CAP3; note(ctx, '（示意）');
+        if (t < S20A(c, 1)) {
+          const a = seg(t, .4, 1.2);
+          trfMouse(ctx, 960, 640, 260, { alpha: a });
+          trfSyringe(ctx, 1040, 470, { rot: 25, push: 0, fill: C.grayL, alpha: a, len: 160 });
+          txt(ctx, '小鼠 + 注射', 960, 760, { size: 36, bold: true, alpha: a });
+          return;
+        }
+        S20_GR.forEach((g, i) => {
+          const x = S20_GX[i], t0 = S20A(c, 1 + i);
+          const a = seg(t, t0 - .2, t0 + .4); if (a <= 0) return;
+          const isMix = i === 3;
+          txt(ctx, g.head, x, 130, { size: isMix ? 26 : 30, bold: true, alpha: a });
+          // 注入的细菌
+          const n = g.inj.length;
+          g.inj.forEach((ty, j) => trfCoccus(ctx, x + (j - (n - 1) / 2) * 120, 210, { type: ty, r: 20, frag: ty === 'dead' ? 2 : 0, seed: 4 + i, alpha: a }));
+          // 注射动作
+          const tIn = isMix ? S20A(c, 4) + .6 : t0 + .6;
+          const push = seg(t, tIn, tIn + 1.1);
+          const sa = a * (1 - seg(t, tIn + 1.4, tIn + 2));
+          const fillC = g.inj.includes('S') ? C.blueL : g.inj.includes('R') ? C.orangeL : C.grayL;
+          if (sa > 0) trfSyringe(ctx, x + 18, 618, { rot: 18, push, fill: fillC, alpha: sa, len: 130, needle: 56 });
+          // 小鼠
+          const tRes = isMix ? S20A(c, 5) + .2 : tIn + 1.4;
+          const dk = g.dead ? seg(t, tRes, tRes + .6) : 0;
+          if (dk < 1) trfMouse(ctx, x, 730, 160, { alpha: a * (1 - dk) });
+          if (dk > 0) trfMouse(ctx, x, 730, 160, { state: 'dead', alpha: a * dk });
+          const rk = seg(t, tRes, tRes + .6);
+          if (rk > 0) txt(ctx, g.dead ? '死亡' : '不死亡', x, 790, { size: 36, bold: true, color: g.dead ? C.red : C.green, alpha: rk });
+          if (g.iso && t > S20A(c, 6)) {
+            const k = seg(t, S20A(c, 6), S20A(c, 6) + .6);
+            trfCoccus(ctx, x - 110, 850, { type: 'S', r: 14, alpha: k });
+            txt(ctx, '分离出 S 型活菌', x + 30, 850, { size: 28, bold: true, color: C.blue, alpha: k });
+          }
+        });
+        if (t > S20A(c, 4) - .2 && t < S20A(c, 7) + 4) {
+          const k = vis(t, S20A(c, 4) - .2, S20B(c, 7) + 1);
+          hlBox(ctx, S20_GX[3] - 200, 95, 400, 790, { color: C.orange, alpha: k });
+        }
+        if (t > S20A(c, 7)) {
+          const k = seg(t, S20A(c, 7), S20A(c, 7) + .6);
+          // 后代仍是 S 型：一个变两个
+          const sp = seg(t, S20A(c, 7) + .4, S20A(c, 7) + 2);
+          ctx.save(); ctx.globalAlpha *= k;
+          rect(ctx, 1000, 290, 380, 300, { fill: '#FFFFFF', color: C.blue, w: 4, r: 16 });
+          txt(ctx, '繁殖', 1190, 330, { size: 30, bold: true, color: C.blue });
+          trfCoccus(ctx, 1080, 450, { type: 'S', r: 22 });
+          arrow(ctx, 1150, 450, 1220, 450, { color: C.gray, w: 4 });
+          trfCoccus(ctx, 1300, lerp(450, 400, sp), { type: 'S', r: 22, alpha: sp });
+          trfCoccus(ctx, 1300, lerp(450, 500, sp), { type: 'S', r: 22, alpha: sp });
+          txt(ctx, '后代仍是 S 型', 1190, 560, { size: 30, bold: true, color: C.blue, alpha: sp });
+          ctx.restore();
+        }
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '转化因子', dur: s20End(CAP4) + .6, caps: CAP4,
+      ev: [[S20A(CAP4, 1) + .5, 'whoosh', .5], [S20A(CAP4, 2) + .2, 'ding'], [S20A(CAP4, 3) + .4, 'pop'], [S20A(CAP4, 5) + .2, 'tick']],
+      draw(ctx, u, t) {
+        const c = CAP4; note(ctx, '（示意）');
+        const a = seg(t, .3, 1);
+        // 加热致死的 S 型（散出 DNA 片段）
+        trfCoccus(ctx, 420, 430, { type: 'dead', r: 46, frag: 0, alpha: a });
+        txt(ctx, '加热致死的 S 型', 420, 590, { size: 30, bold: true, color: C.gray, alpha: a });
+        s20Frag(ctx, 330, 300, 70, .5, { alpha: a }); s20Frag(ctx, 520, 330, 60, -.6, { alpha: a });
+        // 运动的片段：从死菌飞向 R 型菌
+        const fly = seg(t, S20A(c, 1) + .2, S20A(c, 1) + 2.2);
+        const P0 = [520, 470], P1 = [930, 450], fp = lerp2(P0, P1, fly);
+        const tf = seg(t, S20A(c, 2) - .2, S20A(c, 2) + .6);   // 进入细胞后淡出
+        if (fly > 0 || t < S20A(c, 2) + .6) s20Frag(ctx, fp[0], fp[1], 70, .2 + fly * 1.2, { alpha: a * (1 - tf) });
+        if (t > S20A(c, 1) + 1.5) {
+          const k = seg(t, S20A(c, 1) + 1.5, S20A(c, 1) + 2.1) * (1 - seg(t, S20A(c, 5) - .3, S20A(c, 5)));
+          tag(ctx, '转化因子', 720, 360, { color: C.purple, size: 32, alpha: k });
+        }
+        // 被转化的 R 型菌：长出荚膜，变成 S 型
+        const conv = seg(t, S20A(c, 2) + .3, S20A(c, 2) + 1.8);
+        trfCoccus(ctx, 1000, 450, { type: 'R', r: 40, alpha: a * (1 - conv) });
+        trfCoccus(ctx, 1000, 450, { type: 'S', r: 40, capsule: conv, alpha: a * conv });
+        // 其他 R 型菌（未转化）
+        [[930, 700, .3], [1120, 250, -.4], [760, 720, 1.1]].forEach(([x, y, r], i) => trfCoccus(ctx, x, y, { type: 'R', r: 30, rot: r, alpha: a }));
+        if (t > S20A(c, 4)) {
+          const k = seg(t, S20A(c, 4), S20A(c, 4) + .6);
+          [[930, 700], [1120, 250], [760, 720]].forEach(([x, y]) => circle(ctx, x, y, 66, { color: C.orange, w: 4, dash: [10, 8], alpha: k }));
+          txt(ctx, '多数 R 型细菌没有转化', 1000, 820, { size: 32, bold: true, color: C.orange, alpha: k });
+        }
+        // 繁殖：后代都是 S 型
+        if (t > S20A(c, 3)) {
+          const k = seg(t, S20A(c, 3), S20A(c, 3) + 1.4);
+          arrow(ctx, 1110, 450, 1260, 450, { color: C.gray, w: 5, alpha: k });
+          trfCoccus(ctx, 1380, lerp(450, 350, k), { type: 'S', r: 34, alpha: k });
+          trfCoccus(ctx, 1380, lerp(450, 550, k), { type: 'S', r: 34, alpha: k });
+          trfCoccus(ctx, 1600, lerp(450, 300, k), { type: 'S', r: 28, alpha: seg(t, S20A(c, 3) + .8, S20A(c, 3) + 1.8) });
+          trfCoccus(ctx, 1600, lerp(450, 600, k), { type: 'S', r: 28, alpha: seg(t, S20A(c, 3) + .8, S20A(c, 3) + 1.8) });
+          txt(ctx, '性状可遗传', 1490, 690, { size: 34, bold: true, color: C.blue, alpha: k });
+        }
+        // 推论卡
+        if (t > S20A(c, 0)) {
+          const k = seg(t, S20A(c, 0), S20A(c, 0) + .6) * (1 - seg(t, S20A(c, 3) - .4, S20A(c, 3)));
+          txt(ctx, '加热致死的 S 型细菌中含有「转化因子」', 960, 150, { size: 40, bold: true, color: C.purple, alpha: k });
+        }
+        if (t > S20A(c, 5)) {
+          const k = seg(t, S20A(c, 5), S20A(c, 5) + .6);
+          txt(ctx, '转化因子 = ？', 720, 360, { size: 52, bold: true, color: C.purple, alpha: k });
+          bubble(ctx, '蛋白质？DNA？还是别的？', 760, 170, 720, 320, { size: 32, alpha: k });
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '艾弗里的体外转化实验', dur: s20End(CAP5) + .6, caps: CAP5,
+      ev: [[S20A(CAP5, 1) + .3, 'swish'], [S20A(CAP5, 3) + .2, 'pop'], [S20A(CAP5, 6) + .3, 'zap', .5], [S20A(CAP5, 8) + .2, 'ding'], [S20A(CAP5, 9) + .2, 'ding']],
+      draw(ctx, u, t) {
+        const c = CAP5; note(ctx, '（示意）');
+        const t4 = S20A(c, 4);
+        if (t < t4) {
+          // 制备细胞提取物
+          const a = seg(t, .3, 1) * (1 - seg(t, t4 - .4, t4));
+          const br = seg(t, S20A(c, 1) + .2, S20A(c, 1) + 1.4);
+          [[300, 360], [420, 300], [400, 450], [260, 500]].forEach(([x, y], i) => {
+            trfCoccus(ctx, x, y, { type: 'dead', r: 30, frag: 0, rot: i * .7, alpha: a * (1 - br) });
+          });
+          if (br > 0) for (let i = 0; i < 6; i++) s20Frag(ctx, 260 + (i % 3) * 80, 330 + Math.floor(i / 3) * 120, 60, i * .9, { alpha: a * br });
+          txt(ctx, '加热致死的 S 型细菌', 340, 650, { size: 30, bold: true, color: C.gray, alpha: a });
+          if (br > 0) { arrow(ctx, 560, 420, 760, 420, { color: C.gray, w: 5, alpha: a * br }); txt(ctx, '破碎', 660, 380, { size: 30, bold: true, alpha: a * br }); }
+          // 烧杯里的成分
+          const kb = seg(t, S20A(c, 1) + 1, S20A(c, 1) + 1.8) * a;
+          if (kb > 0) {
+            beaker(ctx, 1000, 720, { w: 360, h: 460, level: .8, liquid: C.grayL, alpha: kb });
+            const rm = seg(t, S20A(c, 2) + .2, S20A(c, 2) + 1.6);
+            const items = [['糖类', C.brown, 1], ['蛋白质', C.green, 1], ['脂质', C.gold, 1], ['RNA', C.teal, 0], ['DNA', C.purple, 0]];
+            items.forEach(([n, col, rem], i) => {
+              const y = 400 + i * 62;
+              s20Chip(ctx, n, 1000, y, col, { alpha: kb * (rem ? 1 - .65 * rm : 1) });
+              if (rem && rm > 0) txt(ctx, '去除绝大部分', 1250, y, { size: 26, color: C.red, bold: true, align: 'left', alpha: kb * rm });
+            });
+            if (t > S20A(c, 3)) {
+              const k = seg(t, S20A(c, 3), S20A(c, 3) + .6);
+              tag(ctx, '细胞提取物', 1000, 790, { color: C.purple, size: 36, alpha: k * a });
+            }
+          }
+          return;
+        }
+        // 五组
+        const aIn = seg(t, t4, t4 + .8);
+        S20_GROUPS.forEach((g, i) => {
+          const x = 240 + i * 360;
+          const a = seg(t, i === 0 ? t4 : S20A(c, 5) + (i - 1) * .7, (i === 0 ? t4 : S20A(c, 5) + (i - 1) * .7) + .6) * aIn;
+          if (i === 0 && t < S20A(c, 5)) { /* 只出第一组 */ }
+          const aCol = i === 0 ? aIn : a; if (aCol <= 0) return;
+          tag(ctx, g.name, x, 120, { color: g.cut === 'dna' ? C.purple : g.cut ? C.gray : C.ink, size: 30, alpha: aCol });
+          const cr = g.cut ? seg(t, S20A(c, 6) + i * .4, S20A(c, 6) + i * .4 + .6) : 0;
+          S20_COMP.forEach((cp, j) => {
+            s20Chip(ctx, cp.name, x + (j % 2 ? 78 : -78), 200 + Math.floor(j / 2) * 56, cp.color, { size: 26, alpha: aCol, cross: cp.key === g.cut ? cr : 0 });
+          });
+          const kp = seg(t, S20A(c, 7), S20A(c, 7) + .8);
+          if (kp > 0) {
+            arrow(ctx, x, 290, x, 340, { color: C.gray, w: 4, alpha: kp });
+            const grow = seg(t, S20A(c, 7) + .8, S20A(c, 8) + .3, easeOut);
+            trfPlate(ctx, x, 500, 140, { cols: S20_PLATES[i].cols, k: grow, alpha: kp });
+          }
+          const tr = g.cut === 'dna' ? S20A(c, 9) : S20A(c, 8);
+          if (t > tr) s20Count(ctx, x, 700, S20_PLATES[i], seg(t, tr, tr + .6));
+        });
+        if (t > S20A(c, 7)) txt(ctx, '培养基中都先加入了 R 型细菌', 960, 830, { size: 30, color: C.sub, bold: true, alpha: seg(t, S20A(c, 7), S20A(c, 7) + .6) * (1 - seg(t, S20A(c, 8) - .3, S20A(c, 8))) });
+        if (t > S20A(c, 8)) s20Legend(ctx, 640, 830, seg(t, S20A(c, 8), S20A(c, 8) + .6));
+        if (t > S20A(c, 9)) hlBox(ctx, 240 + 4 * 360 - 175, 85, 350, 710, { color: C.purple, alpha: seg(t, S20A(c, 9), S20A(c, 9) + .6) });
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '减法原理', dur: s20End(CAP6) + .6, caps: CAP6,
+      ev: [[S20A(CAP6, 1) + .2, 'pop'], [S20A(CAP6, 3) + .2, 'tick'], [S20A(CAP6, 4) + .2, 'success']],
+      draw(ctx, u, t) {
+        const c = CAP6;
+        const rows = [['去除的物质', '出现 S 型细菌？'], ['无（对照）', '✓ 有'], ['蛋白质', '✓ 有'], ['RNA', '✓ 有'], ['脂质', '✓ 有'], ['DNA', '✗ 没有']];
+        const nRow = seg(t, .4, 1) * 2 + 3 * segL(t, S20A(c, 2), S20B(c, 2)) + segL(t, S20A(c, 3), S20A(c, 3) + .5);
+        const kk = nRow / 6;
+        table(ctx, 140, 160, rows, { colW: [300, 340], rowH: 92, size: 36, k: kk, hlRow: t > S20A(c, 3) ? 5 : undefined });
+        // 「✗」行的红字强调
+        if (t > S20A(c, 3)) hlBox(ctx, 140, 160 + 5 * 92, 640, 92, { color: C.red, alpha: seg(t, S20A(c, 3), S20A(c, 3) + .5) });
+        // 减法原理卡
+        if (t > S20A(c, 1)) {
+          const k = seg(t, S20A(c, 1), S20A(c, 1) + .6);
+          card(ctx, 900, 150, 880, 210, { title: '减法原理', titleFill: C.purpleL, alpha: k });
+          txt(ctx, '与常态比较，人为去除某种影响因素', 1340, 260, { size: 36, bold: true, alpha: k });
+          txt(ctx, '（每组只去除一种物质）', 1340, 315, { size: 30, color: C.sub, alpha: k });
+        }
+        if (t > S20A(c, 3)) {
+          const sh = 1 + 3 * segL(t, S20A(c, 3), S20A(c, 3) + 1.2);
+          fml(ctx, '\\text{去除 DNA}\\Rightarrow\\text{转化不再发生}', 1340, 450, { size: 44, align: 'center', show: Math.min(3, sh), color: C.purple });
+        }
+        if (t > S20A(c, 4)) {
+          const k = seg(t, S20A(c, 4), S20A(c, 4) + .6);
+          rect(ctx, 900, 520, 880, 160, { fill: C.purpleL, color: C.purple, w: 4, r: 16, alpha: k });
+          txt(ctx, 'DNA 才是使 R 型细菌', 1340, 572, { size: 40, bold: true, color: C.purple, alpha: k });
+          txt(ctx, '产生稳定遗传变化的物质', 1340, 630, { size: 40, bold: true, color: C.purple, alpha: k });
+        }
+        if (t > S20A(c, 5)) txt(ctx, '转化因子 = DNA', 1340, 740, { size: 44, bold: true, color: C.ink, alpha: seg(t, S20A(c, 5), S20A(c, 5) + .6) });
+        if (t > S20A(c, 6)) {
+          const k = seg(t, S20A(c, 6), S20A(c, 6) + .6);
+          txt(ctx, '对比：人为增加某种因素 → 加法原理', 960, 860, { size: 32, color: C.sub, bold: true, alpha: k });
+        }
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '想一想', dur: s20End(CAP7) + .6, caps: CAP7,
+      ev: [[S20A(CAP7, 0) + .8, 'bubble', .5], [S20A(CAP7, 2) + .2, 'tick'], [S20A(CAP7, 4) + .2, 'ding']],
+      draw(ctx, u, t) {
+        const c = CAP7; note(ctx, '（示意）');
+        const a = seg(t, .3, 1);
+        // DNA 酶 → 加热 → 失活
+        const heat = seg(t, S20A(c, 0) + .6, S20A(c, 0) + 2.2);
+        tag(ctx, heat < 1 ? 'DNA 酶' : 'DNA 酶（已失活）', 330, 200, { color: heat < 1 ? C.purple : C.gray, size: 34, alpha: a });
+        testTube(ctx, 330, 260, { len: 260, w: 70, level: .5, liquid: C.purpleL, alpha: a });
+        alcoholLamp(ctx, 330, 700, { lit: heat > 0 && heat < 1 ? 1 : 0, t, alpha: a });
+        if (heat > 0 && heat < 1) txt(ctx, '加热', 470, 520, { size: 32, bold: true, color: C.red, alpha: a });
+        // 加到提取物里
+        if (t > S20A(c, 1)) {
+          const k = seg(t, S20A(c, 1), S20A(c, 1) + .6);
+          arrow(ctx, 470, 300, 640, 300, { color: C.gray, w: 5, alpha: k });
+          tag(ctx, '细胞提取物', 860, 160, { color: C.purple, size: 30, alpha: k });
+          S20_COMP.forEach((cp, j) => s20Chip(ctx, cp.name, 860 + (j % 2 ? 80 : -80), 240 + Math.floor(j / 2) * 60, cp.color, { size: 28, alpha: k }));
+          const q = vis(t, S20A(c, 1) + .4, S20A(c, 2) + .2);
+          if (q > 0) txt(ctx, '？', 1310, 480, { size: 120, bold: true, color: C.orange, alpha: q });
+        }
+        if (t > S20A(c, 2)) {
+          const k = seg(t, S20A(c, 2), S20A(c, 2) + .6);
+          txt(ctx, '酶失活 → DNA 不被水解', 860, 400, { size: 34, bold: true, color: C.purple, alpha: k });
+          hlBox(ctx, 860 + 80 - 70, 240 + 60 - 28, 140, 56, { color: C.purple, alpha: k });
+        }
+        if (t > S20A(c, 3)) {
+          const k = seg(t, S20A(c, 3), S20A(c, 3) + .6);
+          arrow(ctx, 1000, 300, 1140, 380, { color: C.gray, w: 5, alpha: k });
+          trfPlate(ctx, 1380, 530, 220, { cols: S20_CHECK.cols, k: seg(t, S20A(c, 3) + .4, S20A(c, 4) + .4, easeOut), alpha: k });
+          txt(ctx, '含 R 型细菌的培养基', 1380, 270, { size: 30, bold: true, color: C.sub, alpha: k });
+        }
+        if (t > S20A(c, 4)) {
+          const k = seg(t, S20A(c, 4), S20A(c, 4) + .6);
+          s20Count(ctx, 1380, 800, S20_CHECK, k);
+          s20Legend(ctx, 360, 860, k);
+        }
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: s20End(CAP8) + .6, caps: CAP8,
+      ev: [[S20A(CAP8, 0) + .2, 'tick'], [S20A(CAP8, 2) + .2, 'tick'], [S20A(CAP8, 4) + .2, 'tick']],
+      draw(ctx, u, t) {
+        const c = CAP8;
+        s20ErrRow(ctx, 140, t, S20A(c, 0), S20A(c, 1), '错误一', '格里菲思证明了 DNA 是遗传物质', '只推断出存在「转化因子」，未指明是什么物质');
+        s20ErrRow(ctx, 390, t, S20A(c, 2), S20A(c, 3), '错误二', 'R 型细菌全都转化成了 S 型', '只有少数转化，培养基上 R 型和 S 型都有');
+        s20ErrRow(ctx, 640, t, S20A(c, 4), S20A(c, 5), '错误三', '加热致死的 S 型细菌「复活」了', 'R 型细菌获得 S 型细菌的 DNA 而转化');
+        // 错误二旁边放一小皿作证
+        if (t > S20A(c, 3)) {
+          const k = seg(t, S20A(c, 3), S20A(c, 3) + .6);
+          trfPlate(ctx, 1640, 470, 110, { cols: S20_PLATES[0].cols, alpha: k });
+        }
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: s20End(CAP9) + .8, caps: CAP9,
+      ev: [[S20A(CAP9, 0) + .2, 'pop'], [S20A(CAP9, 1) + .2, 'pop'], [S20A(CAP9, 2) + .2, 'chime']],
+      draw(ctx, u, t) {
+        const c = CAP9;
+        const k0 = seg(t, S20A(c, 0), S20A(c, 0) + .6), k1 = seg(t, S20A(c, 1), S20A(c, 1) + .6);
+        card(ctx, 120, 120, 800, 560, { title: '格里菲思（1928）· 体内', titleFill: C.orangeL, alpha: k0 });
+        txt(ctx, 'R 型活菌 + 加热致死 S 型', 520, 260, { size: 34, bold: true, alpha: k0 });
+        trfMouse(ctx, 520, 430, 150, { state: 'dead', alpha: k0 });
+        txt(ctx, '小鼠死亡，分离出 S 型活菌', 520, 500, { size: 32, alpha: k0 });
+        txt(ctx, '推断：存在「转化因子」', 520, 600, { size: 38, bold: true, color: C.orange, alpha: k0 });
+        card(ctx, 1000, 120, 800, 560, { title: '艾弗里（1944）· 体外', titleFill: C.purpleL, alpha: k1 });
+        txt(ctx, '细胞提取物 + 不同的酶', 1400, 260, { size: 34, bold: true, alpha: k1 });
+        txt(ctx, '减法原理：每组去除一种物质', 1400, 350, { size: 32, alpha: k1 });
+        txt(ctx, '只有加 DNA 酶的一组不转化', 1400, 420, { size: 32, alpha: k1 });
+        if (t > S20A(c, 2)) {
+          const k = seg(t, S20A(c, 2), S20A(c, 2) + .6);
+          txt(ctx, '结论：DNA 是遗传物质', 1400, 600, { size: 40, bold: true, color: C.purple, alpha: k });
+          arrow(ctx, 920, 600, 1000, 600, { color: C.gray, w: 5, alpha: k });
+        }
+        if (t > S20A(c, 3)) txt(ctx, '下一步：噬菌体侵染细菌的实验', 960, 800, { size: 38, bold: true, color: C.blue, alpha: seg(t, S20A(c, 3), S20A(c, 3) + .6) });
+      },
+    },
+  ],
+
+  /* ---------- 沙盒 ---------- */
+  sandbox: {
+    title: '转化实验台', hint: '体内：勾选要注射的细菌，点「注射 / 培养」看小鼠结果；体外：选一种酶处理细胞提取物，看培养基上的菌落（示意）',
+    controls: [
+      { key: 'mode', label: '实验', type: 'select', reset: true, options: [['vivo', '格里菲思·体内（小鼠）'], ['vitro', '艾弗里·体外（培养基）']], value: 'vivo' },
+      { key: 'R', label: '注射 R 型活细菌', type: 'toggle', value: true, reset: true, hidden: P => P.mode !== 'vivo' },
+      { key: 'S', label: '注射 S 型活细菌', type: 'toggle', value: false, reset: true, hidden: P => P.mode !== 'vivo' },
+      { key: 'K', label: '注射加热致死的 S 型细菌', type: 'toggle', value: true, reset: true, hidden: P => P.mode !== 'vivo' },
+      { key: 'enz', label: '提取物的处理', type: 'select', reset: true, options: [['none', '不处理'], ['prot', '加蛋白酶'], ['rna', '加 RNA 酶'], ['lip', '加酯酶'], ['dna', '加 DNA 酶'], ['dnaOff', '加失活的 DNA 酶']], value: 'none', hidden: P => P.mode !== 'vitro' },
+      { key: 'frac', label: '每个菌落为 S 型的概率 %（示意）', min: 1, max: 40, step: 1, value: 15, reset: true, hidden: P => P.mode !== 'vitro' },
+    ],
+    buttons: [
+      { label: '注射 / 培养', action(P, S) { S.tau = 0; S.play = true; return S; } },
+      { label: '换一批（重新抽样）', action(P, S) { S.seed += 1; S.tau = 0; S.play = true; return S; }, hidden: P => P.mode !== 'vitro' },
+    ],
+    init(P) { return { tau: 0, play: false, seed: 1 }; },
+    update(P, S, dt) {
+      if (S.play) { S.tau = Math.min(1, S.tau + Math.min(dt, .05) / 2.5); if (S.tau >= 1) S.play = false; }
+      return S;
+    },
+    draw(ctx, P, S) {
+      note(ctx, '（示意）');
+      if (String(P.mode) === 'vitro') {
+        const enz = String(P.enz);
+        const cutKey = enz === 'dnaOff' ? null : enz === 'none' ? null : enz;
+        const p = enz === 'dna' ? 0 : P.frac / 100;
+        const key = S.seed + '|' + p;
+        if (S.key !== key) { S.key = key; S.sim = trfPlateSim(100 + S.seed * 13, 40, p, { rMin: .045, rMax: .065, margin: .06 }); }
+        const sim = S.sim;
+        tag(ctx, '细胞提取物', 300, 140, { color: C.purple, size: 32 });
+        S20_COMP.forEach((cp, j) => s20Chip(ctx, cp.name, 300 + (j % 2 ? 90 : -90), 220 + Math.floor(j / 2) * 64, cp.color, { size: 30, cross: cp.key === cutKey ? 1 : 0 }));
+        const en = { none: '不处理', prot: '蛋白酶', rna: 'RNA 酶', lip: '酯酶', dna: 'DNA 酶', dnaOff: '失活的 DNA 酶' }[enz];
+        txt(ctx, '处理：' + en, 300, 380, { size: 32, bold: true, color: enz === 'dna' ? C.purple : C.ink });
+        arrow(ctx, 470, 300, 560, 380, { color: C.gray, w: 5 });
+        trfPlate(ctx, 860, 500, 300, { cols: sim.cols, k: S.play || S.tau > 0 ? S.tau : 1 });
+        txt(ctx, '含 R 型细菌的培养基', 860, 860, { size: 30, bold: true, color: C.sub });
+        card(ctx, 1260, 150, 600, 560, { title: '培养结果', titleFill: C.goldL });
+        const done = !S.play;
+        if (done) {
+          txt(ctx, 'S 型菌落：' + sim.nS + ' 个', 1560, 270, { size: 38, bold: true, color: C.blue });
+          txt(ctx, 'R 型菌落：' + sim.nR + ' 个', 1560, 340, { size: 38, bold: true, color: C.orange });
+          const tot = sim.nS + sim.nR;
+          txt(ctx, 'S 型占 ' + (tot ? (100 * sim.nS / tot).toFixed(1) : '0') + '%', 1560, 410, { size: 34, color: C.ink });
+          const msg = enz === 'dna' ? ['DNA 被水解', '转化不发生，只有 R 型'] : enz === 'dnaOff' ? ['酶已失活，DNA 完好', 'R 型仍能转化为 S 型'] : ['DNA 完好', 'R 型部分转化为 S 型'];
+          txt(ctx, msg[0], 1560, 510, { size: 32, bold: true, color: C.purple });
+          txt(ctx, msg[1], 1560, 560, { size: 32, bold: true, color: C.purple });
+        } else txt(ctx, '培养中……', 1560, 400, { size: 36, color: C.sub });
+        txt(ctx, '比例为示意，真实转化效率远低于此', 1560, 660, { size: 24, color: C.sub });
+        s20Legend(ctx, 1180, 800);
+        return;
+      }
+      // 体内
+      const inj = []; if (P.R) inj.push('R'); if (P.S) inj.push('S'); if (P.K) inj.push('dead');
+      txt(ctx, '注射的菌液', 360, 140, { size: 32, bold: true });
+      if (!inj.length) txt(ctx, '（未选细菌：只注射无菌生理盐水）', 360, 210, { size: 28, color: C.sub });
+      inj.forEach((ty, j) => trfCoccus(ctx, 360 + (j - (inj.length - 1) / 2) * 130, 210, { type: ty, r: 26, frag: ty === 'dead' ? 2 : 0 }));
+      const push = seg(S.tau, 0, .4);
+      const fillC = P.S ? C.blueL : P.R ? C.orangeL : P.K ? C.grayL : C.water;
+      if (S.tau < .55) trfSyringe(ctx, 560, 560, { rot: 30, push, fill: fillC, len: 170, alpha: 1 - seg(S.tau, .45, .55) });
+      const dies = !!(P.S || (P.R && P.K));
+      const shown = S.tau >= .6 || (!S.play && S.tau === 0);
+      const started = S.tau > 0;
+      const dk = started && dies ? seg(S.tau, .6, .8) : 0;
+      if (dk < 1) trfMouse(ctx, 520, 720, 260, { alpha: 1 - dk });
+      if (dk > 0) trfMouse(ctx, 520, 720, 260, { state: 'dead', alpha: dk });
+      card(ctx, 1060, 150, 800, 600, { title: '结果', titleFill: C.goldL });
+      if (!started) { txt(ctx, '点「注射 / 培养」开始', 1460, 400, { size: 36, color: C.sub }); }
+      else if (S.tau < .6) { txt(ctx, '观察中……', 1460, 400, { size: 36, color: C.sub }); }
+      else {
+        const k = seg(S.tau, .6, .8);
+        txt(ctx, '小鼠：' + (dies ? '死亡' : '不死亡'), 1460, 270, { size: 44, bold: true, color: dies ? C.red : C.green, alpha: k });
+        let iso = '—', why = '';
+        if (P.S) { iso = 'S 型活细菌'; why = '注入的 S 型活菌有致病性'; }
+        else if (P.R && P.K) { iso = 'S 型活细菌'; why = '部分 R 型被转化为 S 型'; }
+        else if (P.R) why = 'R 型无致病性';
+        else if (P.K) why = 'S 型已被加热致死';
+        else why = '没有注射细菌（空白对照）';
+        if (dies) txt(ctx, '体内分离出：' + iso, 1460, 360, { size: 36, bold: true, color: C.blue, alpha: k });
+        txt(ctx, why, 1460, dies ? 440 : 360, { size: 34, color: C.ink, alpha: k });
+        if (P.R && P.K && !P.S) txt(ctx, '→ 推断存在「转化因子」', 1460, 530, { size: 34, bold: true, color: C.purple, alpha: k });
+      }
+      s20Legend(ctx, 1110, 830);
+      void shown;
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

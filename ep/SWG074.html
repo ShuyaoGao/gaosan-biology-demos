@@ -1,0 +1,756 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>细胞核的结构和功能 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG074 细胞核的结构和功能（高中生物学 · 高一·必修1）
+ * 结构：问题引入 → 细胞核的结构（核膜、核孔、核仁、染色质）→ 染色质与染色体 → 四个功能实验
+ *       （美西螈核移植、蝾螈受精卵横缢、变形虫切割、伞藻嫁接与核移植）→ 发现规律 → 例子检验 → 常见错误 → 小结
+ * 画面均为示意。细胞核用 90-SWG033 的 orgNucleus；伞藻用 90-SWC044 的 sazAlga；
+ * 美西螈、变形虫、横缢受精卵、染色质⇄染色体用本集新增的 90-SWG074（nuf 前缀）。
+ * 衔接：初中 SWC044 已讲伞藻嫁接与克隆羊（细胞核是遗传信息库）；本集补核的亚显微结构与四个实验的完整逻辑。 */
+
+/* ---------- 细胞核（大图）几何 ---------- */
+const S74_N = [700, 500], S74_R = 290, S74_NP = 8;
+const s74Pore = (i, k = 1) => { const a = i / S74_NP * Math.PI * 2; return [S74_N[0] + Math.cos(a) * S74_R * k, S74_N[1] + Math.sin(a) * S74_R * k]; };
+const S74_NUCLEOLUS = [S74_N[0] + S74_R * 0.18, S74_N[1] + S74_R * 0.12, S74_R * 0.26];
+
+
+/* ---------- 两种伞藻（与 SWC044 同色同名） ---------- */
+const S74_SP = {
+  A: { name: '甲', cap: 'umbrella', capName: '伞形', col: C.green, nuc: C.purple },
+  B: { name: '乙', cap: 'flower', capName: '菊花形', col: C.blue, nuc: C.orange },
+};
+
+/* ---------- 小部件 ---------- */
+function s74Cross(ctx, x, y, r, a = 1) {
+  if (a <= 0) return;
+  line(ctx, x - r, y - r, x + r, y + r, { color: C.red, w: 6, alpha: a });
+  line(ctx, x - r, y + r, x + r, y - r, { color: C.red, w: 6, alpha: a });
+}
+function s74Check(ctx, x, y, r, a = 1) {
+  if (a <= 0) return;
+  poly(ctx, [[x - r, y], [x - r * 0.3, y + r * 0.7], [x + r, y - r * 0.8]], { color: C.green, w: 6, alpha: a });
+}
+/** 右侧要点卡：标题 + 若干行 */
+function s74Card(ctx, y, col, ttl, arr, a = 1, h = 160) {
+  if (a <= 0) return;
+  ctx.save(); ctx.globalAlpha *= a;
+  rect(ctx, 1180, y, 680, h, { fill: '#FFFFFF', color: col, w: 4, r: 14 });
+  txt(ctx, ttl, 1210, y + 36, { size: 34, bold: true, color: col, align: 'left' });
+  lines(ctx, arr, 1210, y + 82, { size: 30, lh: 42, align: 'left', hl: col });
+  ctx.restore();
+}
+/** 一个细胞核（小）：黑色美西螈的核用深色描边 */
+function s74Nuc(ctx, x, y, r, col, a = 1) {
+  if (a <= 0) return;
+  circle(ctx, x, y, r, { fill: col === C.ink ? C.grayL : bioLight(col), color: col, w: 4, alpha: a });
+  dot(ctx, x + r * 0.2, y - r * 0.15, Math.max(4, r * 0.24), { color: col, alpha: a });
+}
+function s74Egg(ctx, x, y, r, a = 1) { circle(ctx, x, y, r, { fill: C.orangeL, color: C.orange, w: 4, alpha: a }); }
+/** 红细胞（正面观，示意）：中央较薄、颜色较浅 */
+function s74Rbc(ctx, x, y, r, a = 1) {
+  circle(ctx, x, y, r, { fill: C.redL, color: C.red, w: 4, alpha: a });
+  circle(ctx, x, y, r * 0.42, { fill: '#FFFFFF', color: null, alpha: a * 0.55 });
+}
+/** 核孔进出的小分子（示意）：RNA 为蓝色短波线，蛋白质为橙色小圆 */
+function s74Rna(ctx, x, y, ang, a) {
+  if (a <= 0) return;
+  const pts = [];
+  for (let i = 0; i <= 12; i++) { const s = (i / 12 - 0.5) * 44, w = 6 * Math.sin(i / 12 * Math.PI * 3); pts.push([x + Math.cos(ang) * s - Math.sin(ang) * w, y + Math.sin(ang) * s + Math.cos(ang) * w]); }
+  poly(ctx, pts, { color: C.blue, w: 4, alpha: a });
+}
+
+/* 横缢受精卵的细胞数 */
+function s74Cells(t, steps) { let n = 1; steps.forEach(([tt, v]) => { if (t >= tt) n = v; }); return n; }
+
+const EPISODE = {
+  id: 'SWG074', title: '细胞核的结构和功能', subtitle: '核膜、核孔、核仁、染色质；四个经典实验',
+  subject: '生物学', stage: '高中', grade: '高一·必修1', outline: 'SWG-3.5',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）必修 1「分子与细胞」1.2：阐明遗传信息主要贮存在细胞核中（摘要，条目编号与原文措辞待核）；教材「细胞核的结构和功能」一节：细胞核的功能实验、细胞核的结构（核膜、核孔、核仁、染色质）、染色质与染色体',
+  music: { seed: 74 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 16,
+      caps: [
+        [0.6, 4.4, '绝大多数真核细胞都有{细胞核}'],
+        [4.6, 8.4, '它的结构是什么样的？'],
+        [8.6, 12.0, '它在细胞里起什么作用？'],
+        [12.2, 15.4, '先看结构，再看四个经典实验'],
+      ],
+      ev: [[0.8, 'pop'], [4.8, 'tick'], [8.8, 'tick'], [12.4, 'whoosh', .5]],
+      draw(ctx, u, t) {
+        const a0 = seg(t, .3, 1.1);
+        const A = animalCell(ctx, 620, 480, 640, 480, { labels: ['membrane', 'cytoplasm', 'nucleus'], labelK: segL(t, .8, 3.4) * 3, hl: t > 1.5 ? 'nucleus' : null, size: 32, alpha: a0 });
+        if (t > 4.6) tag(ctx, '结构？', A.nucleus[0] + 120, A.nucleus[1] - 120, { color: C.purple, size: 36, alpha: seg(t, 4.6, 5.3) * (1 - seg(t, 11.8, 12.4)) });
+        if (t > 8.6) tag(ctx, '功能？', A.nucleus[0] + 140, A.nucleus[1] + 110, { color: C.orange, size: 36, alpha: seg(t, 8.6, 9.3) * (1 - seg(t, 11.8, 12.4)) });
+        if (t > 12.2) {
+          const ex = [['美西螈核移植', C.gray], ['蝾螈受精卵横缢', C.orange], ['变形虫切割', C.blue], ['伞藻嫁接与核移植', C.green]];
+          tag(ctx, '细胞核的结构', 1520, 230, { color: C.purple, size: 34, alpha: seg(t, 12.3, 12.9) });
+          ex.forEach(([s, col], i) => tag(ctx, s, 1520, 360 + i * 110, { color: col, size: 32, alpha: stagger(t, 12.8, i, .35, .5) }));
+        }
+        schematic(ctx);
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '细胞核的结构', dur: 48,
+      caps: [
+        [0.6, 4.6, '把细胞核放大，看它由哪几部分构成'],
+        [4.8, 8.8, '最外面是{核膜}，由两层膜构成'],
+        [9.0, 13.0, '核膜把核内物质与细胞质分开'],
+        [13.2, 17.2, '核膜上有许多{核孔}'],
+        [17.4, 21.8, '核孔实现核质之间频繁的物质交换和信息交流'],
+        [22.0, 26.0, '例如某些 {RNA} 出核，{蛋白质}入核'],
+        [26.2, 30.0, '核孔有选择性，DNA 不能经核孔出核'],
+        [30.2, 34.4, '核内颜色较深的小体是{核仁}'],
+        [34.6, 39.0, '核仁与 rRNA 的合成及{核糖体}的形成有关'],
+        [39.2, 43.2, '丝状的是{染色质}，主要由 DNA 和蛋白质组成'],
+        [43.4, 47.4, 'DNA 是遗传信息的{载体}'],
+      ],
+      ev: [[0.8, 'pop'], [5, 'ding', .5], [13.4, 'ding', .5], [22.2, 'bubble', .4], [26.4, 'tick'], [30.4, 'ding', .5], [35, 'bubble', .4], [39.4, 'ding', .5], [43.6, 'chime', .6]],
+      draw(ctx, u, t) {
+        const [X, Y] = S74_N, r = S74_R;
+        const a0 = seg(t, .3, 1.1);
+        // 细胞质背景
+        rect(ctx, 90, 110, 1040, 780, { fill: C.orangeL, color: null, r: 40, alpha: a0 * .55 });
+        txt(ctx, '细胞质', 1040, 860, { size: 30, bold: true, color: C.orange, alpha: a0 });
+        orgNucleus(ctx, X, Y, r, { pores: S74_NP, hl: t > 4.8 && t < 13.1, alpha: a0 });
+        // 核孔强调
+        if (t > 13.2 && t < 17.6) for (let i = 0; i < S74_NP; i++) { const p = s74Pore(i, 0.985); circle(ctx, p[0], p[1], 24, { color: C.orange, w: 4, alpha: seg(t, 13.2, 13.8) * (1 - seg(t, 17, 17.6)) }); }
+        // 物质进出核孔
+        if (t > 17.4 && t < 30.2) {
+          const A = vis(t, 17.6, 30.2, .6);
+          [1, 2, 6, 7].forEach((i, j) => {
+            const ang = i / S74_NP * Math.PI * 2;
+            const f1 = ((t * .32 + j * .27) % 1), r1 = lerp(.5, 1.32, f1);
+            const p1 = [X + Math.cos(ang) * r * r1, Y + Math.sin(ang) * r * r1];
+            s74Rna(ctx, p1[0], p1[1], ang, A * Math.min(1, Math.sin(f1 * Math.PI) * 2.5));
+            const f2 = ((t * .3 + j * .27 + .5) % 1), r2 = lerp(1.36, .58, f2);
+            const p2 = [X + Math.cos(ang + .05) * r * r2, Y + Math.sin(ang + .05) * r * r2];
+            dot(ctx, p2[0], p2[1], 10, { color: C.orange, alpha: A * Math.min(1, Math.sin(f2 * Math.PI) * 2.5) });
+          });
+          if (t > 22) {
+            const b = seg(t, 22, 22.6) * vis(t, 22, 30.2);
+            ctx.save(); ctx.globalAlpha *= b;
+            rect(ctx, 120, 130, 290, 110, { fill: '#FFFFFF', color: C.gray, w: 3, r: 12 });
+            s74Rna(ctx, 160, 162, 0, 1); txt(ctx, 'RNA 出核', 200, 162, { size: 28, bold: true, color: C.blue, align: 'left' });
+            dot(ctx, 160, 210, 10, { color: C.orange }); txt(ctx, '蛋白质入核', 200, 210, { size: 28, bold: true, color: C.orange, align: 'left' });
+            ctx.restore();
+          }
+          if (t > 26.2) {
+            const b = vis(t, 26.2, 30.2), p = s74Pore(0, 1.0);
+            s74Cross(ctx, p[0] + 34, p[1], 16, b);
+            label(ctx, 'DNA 不出核', p[0] + 34, p[1] + 52, { size: 28, bold: true, color: C.red, alpha: b });
+          }
+        }
+        // 核仁 → 核糖体
+        const [nx, ny, nr] = S74_NUCLEOLUS;
+        if (t > 30.2) circle(ctx, nx, ny, nr + 12, { color: C.orange, w: 5, alpha: vis(t, 30.2, 39.2, .5) });
+        if (t > 34.6 && t < 39.4) {
+          const pr = s74Pore(7, 1), out = s74Pore(7, 1.33);
+          for (let j = 0; j < 3; j++) {
+            const k = segL(t, 34.8 + j * 1.0, 37.4 + j * 0.6);
+            if (k <= 0) continue;
+            const p = k < .55 ? lerp2([nx, ny], pr, k / .55) : lerp2(pr, out, (k - .55) / .45);
+            orgRibosome(ctx, p[0] + j * 6, p[1] + j * 8, 15, { alpha: vis(t, 34.8, 39.4) });
+          }
+          label(ctx, '核糖体', out[0] + 40, out[1] - 40, { size: 28, bold: true, color: C.brown, alpha: vis(t, 36, 39.4) });
+        }
+        // 引线标注
+        const L = (s, ax, ay, ly, t0, col) => { if (t > t0) leaderLabel(ctx, s, ax, ay, 330, ly, { size: 30, bold: true, color: col, align: 'right', alpha: seg(t, t0, t0 + .6) }); };
+        const mA = Math.PI * 1.11;
+        L('核膜（双层）', X + Math.cos(mA) * r, Y + Math.sin(mA) * r, 300, 4.8, C.purple);
+        L('染色质', 521, 545, 470, 39.2, C.purple);
+        L('核仁', nx - nr, ny, 580, 30.2, C.purple);
+        const p3 = s74Pore(3, 0.985);
+        L('核孔', p3[0], p3[1], 760, 13.2, C.orange);
+        // 右侧要点卡
+        s74Card(ctx, 110, C.purple, '核膜', ['双层膜，把核内物质', '与细胞质分开'], seg(t, 4.8, 5.4));
+        s74Card(ctx, 285, C.orange, '核孔', ['核质之间物质交换', '和信息交流的通道'], seg(t, 13.2, 13.8));
+        s74Card(ctx, 460, C.purple, '核仁', ['与 rRNA 的合成及', '{核糖体}的形成有关'], seg(t, 30.2, 30.8));
+        s74Card(ctx, 635, C.purple, '染色质', ['主要由 DNA 和蛋白质组成', t > 43.4 ? 'DNA 是遗传信息的{载体}' : ''], seg(t, 39.2, 39.8));
+        schematic(ctx);
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '染色质与染色体', dur: 28,
+      caps: [
+        [0.6, 4.6, '染色质容易被{碱性染料}染成深色'],
+        [4.8, 9.0, '细胞分裂时，染色质高度螺旋化、缩短变粗'],
+        [9.2, 12.8, '成为光学显微镜下清晰可见的{染色体}'],
+        [13.0, 17.2, '分裂结束，染色体解螺旋，又成为染色质'],
+        [17.4, 22.4, '它们是{同一种物质}在不同时期的两种状态'],
+        [22.6, 27.0, '名称不同，成分都是 DNA 和蛋白质'],
+      ],
+      ev: [[0.8, 'pop'], [5, 'whoosh', .5], [9.4, 'ding', .5], [13.2, 'whoosh', .5], [17.6, 'chime', .6], [22.8, 'tick']],
+      draw(ctx, u, t) {
+        const k = t < 13 ? seg(t, 4.8, 9.6) : 1 - seg(t, 13.2, 16.6);
+        const a0 = seg(t, .3, 1.1);
+        nufChromatin(ctx, 960, 360, k, { alpha: a0 });
+        if (t < 4.8) label(ctx, '被碱性染料染成深色的细丝（示意）', 960, 520, { size: 30, color: C.purple, bold: true, alpha: seg(t, .6, 1.3) * (1 - seg(t, 4.4, 4.8)) });
+        const nm = k > .6 ? '染色体（圆柱状或杆状）' : '染色质（细丝状）';
+        if (t > 4.8) tag(ctx, nm, 960, 540, { color: C.purple, size: 32, alpha: seg(t, 4.8, 5.4) });
+        // 下方循环图
+        if (t > 9.2) {
+          const b = seg(t, 9.2, 9.9);
+          nufChromatin(ctx, 480, 760, 0, { L0: 300, alpha: b });
+          nufChromatin(ctx, 1440, 760, 1, { L1: 110, w1: 18, alpha: b });
+          txt(ctx, '染色质', 480, 868, { size: 32, bold: true, color: C.purple, alpha: b });
+          txt(ctx, '染色体', 1440, 868, { size: 32, bold: true, color: C.purple, alpha: b });
+          arrow(ctx, 700, 715, 1260, 715, { color: C.orange, w: 5, alpha: b });
+          label(ctx, '分裂期：高度螺旋化、缩短变粗', 980, 676, { size: 28, bold: true, color: C.orange, alpha: b });
+        }
+        if (t > 13) {
+          const b = seg(t, 13, 13.7);
+          arrow(ctx, 1260, 805, 700, 805, { color: C.blue, w: 5, alpha: b });
+          label(ctx, '分裂结束：解螺旋', 980, 845, { size: 28, bold: true, color: C.blue, alpha: b });
+        }
+        if (t > 17.4) {
+          const b = seg(t, 17.4, 18.1);
+          rect(ctx, 1290, 120, 570, 150, { fill: C.purpleL, color: C.purple, w: 4, r: 16, alpha: b });
+          lines(ctx, ['同一种物质', '不同时期的两种状态'], 1575, 168, { size: 34, lh: 52, bold: true, color: C.purple, alpha: b });
+        }
+        if (t > 22.6) {
+          const b = seg(t, 22.6, 23.3);
+          rect(ctx, 60, 120, 500, 150, { fill: '#FFFFFF', color: C.gray, w: 3, r: 16, alpha: b });
+          lines(ctx, ['成分相同：', '{DNA} ＋ {蛋白质}'], 310, 168, { size: 34, lh: 52, bold: true, hl: C.blue, alpha: b });
+        }
+        schematic(ctx);
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '实验一 美西螈核移植', dur: 28,
+      caps: [
+        [0.6, 4.6, '美西螈有{黑色}和{白色}两种'],
+        [4.8, 8.8, '取黑色美西螈胚胎细胞的{细胞核}'],
+        [9.0, 13.0, '移植到白色美西螈的{去核卵细胞}中'],
+        [13.2, 17.2, '重组细胞发育成的美西螈，全是黑色的'],
+        [17.4, 22.0, '美西螈皮肤的颜色，由{细胞核}控制'],
+        [22.2, 27.0, '这说明：生物性状的{遗传}受细胞核控制'],
+      ],
+      ev: [[0.8, 'pop'], [5, 'pop'], [9.2, 'pop'], [10.8, 'swish', .5], [13.6, 'zap', .4], [15.8, 'bubble', .4], [17.6, 'chime'], [22.4, 'success', .6]],
+      draw(ctx, u, t) {
+        const a0 = seg(t, .3, 1.1);
+        nufAxolotl(ctx, 240, 250, 300, { skin: 'black', t, alpha: a0 });
+        txt(ctx, '黑色美西螈', 240, 372, { size: 30, bold: true, alpha: a0 });
+        nufAxolotl(ctx, 240, 640, 300, { skin: 'white', t, alpha: a0 });
+        txt(ctx, '白色美西螈', 240, 762, { size: 30, bold: true, alpha: a0 });
+        // 黑色：胚胎细胞的细胞核
+        const pA = [700, 270];
+        if (t > 4.8) {
+          const a = seg(t, 4.8, 5.5);
+          arrow(ctx, 410, 260, 470, 260, { color: C.gray, w: 4, alpha: a });
+          scnEmbryo(ctx, 560, 260, 66, 8, { nuc: C.ink, alpha: a * (1 - seg(t, 17, 17.4) * 0) });
+          txt(ctx, '胚胎', 560, 362, { size: 28, bold: true, color: C.ink, alpha: a });
+        }
+        // 白色：卵细胞
+        const pB = [560, 650], F = [930, 460];
+        if (t > 9) {
+          const a = seg(t, 9, 9.7);
+          arrow(ctx, 410, 650, 470, 650, { color: C.gray, w: 4, alpha: a });
+          const mv = seg(t, 12.2, 13.2), q = lerp2(pB, F, mv);
+          s74Egg(ctx, q[0], q[1], 80, a * (1 - seg(t, 15.6, 16.2)));
+          if (mv < .1) txt(ctx, t < 11.2 ? '卵细胞' : '去核卵细胞', pB[0], 762, { size: 28, bold: true, color: C.orange, alpha: a });
+          if (t < 12.4) {
+            const k = seg(t, 10.4, 11.6), n = lerp2(pB, [pB[0] + 140, pB[1] + 50], k);
+            s74Nuc(ctx, n[0], n[1], 24, C.gray, a * (1 - seg(t, 11.8, 12.4)));
+            if (k > .5) s74Cross(ctx, n[0], n[1], 20, 1 - seg(t, 11.8, 12.4));
+          }
+        }
+        // 黑色胚胎细胞的核移入
+        if (t > 4.8 && t < 16.2) {
+          const k = seg(t, 13.2, 14.6), q = lerp2(pA, F, k);
+          s74Nuc(ctx, q[0], q[1], 28, C.ink, seg(t, 5.6, 6.3) * (1 - seg(t, 15.6, 16.2)));
+          if (k < .05 && t > 5.6) label(ctx, '细胞核', pA[0], pA[1] - 60, { size: 28, bold: true, color: C.ink, alpha: seg(t, 5.6, 6.3) });
+          if (t > 13.2) arrow(ctx, 740, 300, 860, 400, { color: C.ink, w: 4, dash: [12, 8], alpha: vis(t, 13.2, 16) });
+        }
+        if (t > 14.6 && t < 16.4) label(ctx, '重组细胞', F[0], F[1] - 120, { size: 28, bold: true, color: C.purple, alpha: vis(t, 14.6, 16.4) });
+        // 发育
+        if (t > 15.6) {
+          const n = t < 16.4 ? 2 : t < 17.2 ? 4 : 8, a = seg(t, 15.6, 16.2);
+          scnEmbryo(ctx, F[0], F[1], 80, n, { nuc: C.ink, alpha: a });
+          txt(ctx, '胚胎', F[0], F[1] + 130, { size: 28, bold: true, alpha: a });
+          arrow(ctx, 1040, 460, 1170, 460, { color: C.gray, w: 4, alpha: seg(t, 16, 16.6) });
+          nufAxolotl(ctx, 1450, 450, 400, { skin: 'black', t, alpha: seg(t, 16.4, 17.2) });
+          txt(ctx, '黑色', 1450, 610, { size: 34, bold: true, alpha: seg(t, 16.4, 17.2) });
+        }
+        if (t > 17.4) {
+          const a = seg(t, 17.4, 18.1);
+          rect(ctx, 1080, 130, 760, 90, { fill: '#FFFFFF', color: C.purple, w: 4, r: 14, alpha: a });
+          rich(ctx, '皮肤颜色 随{提供细胞核}的一方', 1460, 176, { size: 36, bold: true, hl: C.purple, alpha: a });
+        }
+        if (t > 22.2) {
+          const a = seg(t, 22.2, 22.9);
+          rect(ctx, 1000, 700, 860, 100, { fill: C.purpleL, color: C.purple, w: 4, r: 16, alpha: a });
+          rich(ctx, '美西螈皮肤颜色的遗传受{细胞核}控制', 1430, 750, { size: 36, bold: true, hl: C.purple, alpha: a });
+        }
+        schematic(ctx);
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '实验二 蝾螈受精卵横缢', dur: 30,
+      caps: [
+        [0.6, 4.6, '用头发把蝾螈的受精卵{横缢}'],
+        [4.8, 8.8, '一半有核，一半无核，中间只连着很少的细胞质'],
+        [9.0, 13.0, '有核的一半能分裂，无核的一半{停止}分裂'],
+        [13.2, 17.4, '有核的一半分裂到 16～32 个细胞时'],
+        [17.6, 21.6, '有一个细胞核被挤到{无核的一半}'],
+        [21.8, 25.6, '这一半也开始分裂，最终两半都发育成胚胎'],
+        [25.8, 29.6, '蝾螈的细胞{分裂、分化}受细胞核控制'],
+      ],
+      ev: [[0.8, 'swish', .5], [5, 'pop'], [9.4, 'bubble', .4], [13.4, 'bubble', .4], [18, 'zap', .4], [22, 'bubble', .4], [26, 'success', .6]],
+      draw(ctx, u, t) {
+        const X = 760, Y = 470, R0 = 230;
+        const cl = s74Cells(t, [[9.4, 2], [10.4, 4], [11.4, 8], [13.6, 16]]);
+        const cr = s74Cells(t, [[22.2, 2], [23.2, 4], [24.2, 8]]);
+        const E = nufLigEgg(ctx, X, Y, R0, { pinch: seg(t, 1.2, 4.2), cellsL: cl, cellsR: cr, nucL: true, nucR: t > 21, alpha: seg(t, .3, 1.1) });
+        if (t > 2.6 && t < 9) leaderLabel(ctx, '头发', X + 12, Y - E.h - 20, X + 140, 150, { size: 30, bold: true, color: C.ink, alpha: vis(t, 2.6, 9) });
+        if (t > 4.8) {
+          const a = seg(t, 4.8, 5.4);
+          tag(ctx, '有核', E.L[0], 210, { color: C.purple, size: 32, alpha: a });
+          tag(ctx, t < 21.8 ? '无核' : '挤入一个核', E.Rt[0], 210, { color: t < 21.8 ? C.gray : C.purple, size: 32, alpha: a });
+          if (t < 9) label(ctx, '很少的细胞质相连', X, Y + E.r + 50, { size: 28, bold: true, color: C.orange, alpha: vis(t, 5, 9) });
+        }
+        // 挤入一个细胞核
+        if (t > 17.6 && t < 21.4) {
+          const k = seg(t, 18, 20.6), p = k < .5 ? lerp2([E.L[0] + 90, Y], [X, Y], k / .5) : lerp2([X, Y], E.Rt, (k - .5) / .5);
+          dot(ctx, p[0], p[1], 12, { color: C.purple });
+          circle(ctx, p[0], p[1], 26, { color: C.orange, w: 4, alpha: pulse(t, 17.6, 21.4, 1.5) });
+        }
+        // 结果标签
+        if (t > 9) {
+          const a = seg(t, 9.2, 9.9);
+          tag(ctx, '能分裂', E.L[0], 760, { color: C.green, size: 30, alpha: a });
+          tag(ctx, t < 21.8 ? '停止分裂' : '开始分裂', E.Rt[0], 760, { color: t < 21.8 ? C.red : C.green, size: 30, alpha: a });
+        }
+        if (t > 13.2) readout(ctx, '有核一半', `${cl} 个细胞`, 1500, 300, { alpha: seg(t, 13.2, 13.8) });
+        if (t > 21.8) readout(ctx, '另一半', `${cr} 个细胞`, 1500, 400, { alpha: seg(t, 21.8, 22.4) });
+        if (t > 21.8) label(ctx, '两半都发育成胚胎', 1500, 520, { size: 30, bold: true, color: C.green, alpha: seg(t, 24.4, 25) });
+        if (t > 25.8) {
+          const a = seg(t, 25.8, 26.5);
+          rect(ctx, 360, 815, 1200, 90, { fill: C.purpleL, color: C.purple, w: 4, r: 16, alpha: a });
+          rich(ctx, '细胞的{分裂、分化}受细胞核控制', 960, 860, { size: 38, bold: true, hl: C.purple, alpha: a });
+        }
+        schematic(ctx);
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '实验三 变形虫切割', dur: 24,
+      caps: [
+        [0.6, 4.6, '把一只变形虫切成两半'],
+        [4.8, 8.8, '有核的一半：照样摄食，能生长、分裂'],
+        [9.0, 13.4, '无核的一半：不能摄食，对刺激不再反应'],
+        [13.6, 17.6, '无核的一半，不久就{死亡}了'],
+        [17.8, 23.4, '变形虫的生命活动离不开{细胞核}'],
+      ],
+      ev: [[1.8, 'swish', .6], [5, 'pop'], [9.2, 'tick'], [13.8, 'thud', .4], [18, 'success', .6]],
+      draw(ctx, u, t) {
+        const X = 900, Y = 450, r = 170, cutX = X + 60;
+        const k = seg(t, 3.2, 4.4), sw = seg(t, 4.4, 5.0);
+        if (sw < 1) {
+          const a = seg(t, .3, 1.1) * (1 - sw);
+          ctx.save(); ctx.beginPath(); ctx.rect(0, 0, cutX, H); ctx.clip(); ctx.translate(-k * 260, 0);
+          nufAmoeba(ctx, X, Y, r, { t, alpha: a }); ctx.restore();
+          ctx.save(); ctx.beginPath(); ctx.rect(cutX, 0, W - cutX, H); ctx.clip(); ctx.translate(k * 280, 0);
+          nufAmoeba(ctx, X, Y, r, { t, alpha: a }); ctx.restore();
+          if (t > 1.6) {
+            const b = vis(t, 1.6, 3.6);
+            line(ctx, cutX, Y - 280, cutX, Y + 280, { color: C.red, w: 4, dash: [12, 8], alpha: b });
+            txt(ctx, '切开（示意）', cutX, Y - 310, { size: 28, bold: true, color: C.red, alpha: b });
+          }
+        }
+        if (sw > 0) {
+          const dk = seg(t, 9, 17.4);
+          nufAmoeba(ctx, 620, Y, 140, { t, seed: 5, nuc: [-.1, .05], nr: .26, alpha: sw });
+          nufAmoeba(ctx, 1280, Y, 112, { t, seed: 8, nucleus: false, dying: dk, pods: [0.2, 2.1, 4.0], alpha: sw * (1 - .5 * seg(t, 15, 17.4)) });
+          tag(ctx, '有核的一半', 620, 200, { color: C.purple, size: 32, alpha: sw });
+          tag(ctx, '无核的一半', 1280, 200, { color: C.gray, size: 32, alpha: sw });
+        }
+        if (t > 4.8) {
+          const it = [['摄食', 4.8], ['生长', 5.8], ['分裂', 6.8]];
+          it.forEach(([s, t0], i) => {
+            const a = seg(t, t0, t0 + .5); if (a <= 0) return;
+            const y = 690 + i * 62;
+            txt(ctx, s, 600, y, { size: 32, bold: true, align: 'right', alpha: a });
+            s74Check(ctx, 650, y, 18, a);
+          });
+        }
+        if (t > 9) {
+          const it = [['摄食', 9.0], ['对刺激的反应', 10.6]];
+          it.forEach(([s, t0], i) => {
+            const a = seg(t, t0, t0 + .5); if (a <= 0) return;
+            const y = 690 + i * 62;
+            txt(ctx, s, 1270, y, { size: 32, bold: true, align: 'right', alpha: a });
+            s74Cross(ctx, 1320, y, 15, a);
+          });
+        }
+        if (t > 13.6) label(ctx, '不久死亡', 1280, 830, { size: 34, bold: true, color: C.red, alpha: seg(t, 13.6, 14.3) });
+        if (t > 17.8) {
+          const a = seg(t, 17.8, 18.5);
+          rect(ctx, 1500, 300, 380, 180, { fill: C.purpleL, color: C.purple, w: 4, r: 16, alpha: a });
+          lines(ctx, ['生命活动', '离不开{细胞核}'], 1690, 360, { size: 36, lh: 58, bold: true, hl: C.purple, alpha: a });
+        }
+        schematic(ctx);
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '实验四 伞藻嫁接与核移植', dur: 34,
+      caps: [
+        [0.6, 4.6, '伞藻是单细胞生物，细胞核在{假根}里'],
+        [4.8, 8.8, '甲的伞帽是伞形，乙的是菊花形'],
+        [9.0, 13.0, '乙的伞柄嫁接到甲的假根上，长出{伞形}帽'],
+        [13.2, 17.2, '可假根里除了细胞核，还有{细胞质}'],
+        [17.4, 21.4, '于是再做{核移植}：取出乙的细胞核'],
+        [21.6, 25.6, '放进去掉伞帽和细胞核的甲伞藻中'],
+        [25.8, 29.8, '长出的是{菊花形}帽——随细胞核'],
+        [30.0, 33.6, '伞帽的形态由{细胞核}控制'],
+      ],
+      ev: [[0.8, 'pop'], [5, 'pop'], [9.4, 'swish', .5], [10.4, 'bubble', .4], [13.4, 'tick'], [17.6, 'pop'], [19.4, 'whoosh', .4], [26, 'bubble', .4], [30.2, 'success', .6]],
+      draw(ctx, u, t) {
+        const A = S74_SP.A, B = S74_SP.B, a0 = seg(t, .3, 1.1);
+        // 左：两种伞藻
+        const A0 = sazAlga(ctx, 200, 770, 380, { cap: A.cap, stalkColor: A.col, nuc: A.nuc, alpha: a0 });
+        if (t < 5) {
+          const b = a0 * (1 - seg(t, 4.4, 4.9));
+          leaderLabel(ctx, '伞帽', A0.cap[0] + 60, A0.cap[1], 420, A0.cap[1] - 40, { size: 30, bold: true, color: A.col, align: 'left', alpha: b });
+          leaderLabel(ctx, '伞柄', A0.cap[0] + 6, 560, 420, 560, { size: 30, bold: true, color: A.col, align: 'left', alpha: b });
+          leaderLabel(ctx, '假根（含细胞核）', A0.nuc[0] + 14, A0.nuc[1], 420, A0.nuc[1] + 20, { size: 30, bold: true, color: A.nuc, align: 'left', alpha: b });
+        }
+        if (t > 4.8) {
+          sazAlga(ctx, 420, 770, 380, { cap: B.cap, stalkColor: B.col, nuc: B.nuc, alpha: seg(t, 4.8, 5.5) });
+          tag(ctx, '甲：伞形', 200, 830, { color: A.col, size: 28, alpha: seg(t, 4.8, 5.5) });
+          tag(ctx, '乙：菊花形', 420, 830, { color: B.col, size: 28, alpha: seg(t, 4.8, 5.5) });
+        }
+        // 嫁接
+        if (t > 9) {
+          const a = seg(t, 9, 9.7);
+          txt(ctx, '嫁接：乙的伞柄 ＋ 甲的假根', 450, 140, { size: 30, bold: true, alpha: a });
+          const capK = seg(t, 10.2, 12.6, easeOut);
+          const G = sazAlga(ctx, 700, 790, 440, { cap: A.cap, capK, stalkColor: B.col, rhizColor: A.col, capColor: B.col, nuc: A.nuc, graft: true, alpha: a });
+          if (t > 13.2) {
+            const b = seg(t, 13.2, 13.9);
+            hlBox(ctx, 700 - 70, G.joint[1] - 6, 140, 70, { color: C.orange, alpha: b });
+            label(ctx, '假根 = 细胞核 ＋ 细胞质', 600, 880, { size: 28, bold: true, color: C.orange, alpha: b });
+            if (t < 17.4) txt(ctx, '？', 790, G.joint[1] - 40, { size: 64, bold: true, color: C.orange, alpha: b * (1 - seg(t, 17, 17.4)) });
+          }
+        }
+        line(ctx, 950, 120, 950, 880, { color: C.grayL, w: 3, alpha: seg(t, 17.2, 17.8) });
+        // 核移植
+        if (t > 17.4) {
+          const a = seg(t, 17.4, 18.1);
+          txt(ctx, '核移植：乙的细胞核 → 去核、去帽的甲', 1410, 140, { size: 30, bold: true, alpha: a });
+          const S = sazAlga(ctx, 1090, 790, 300, { cap: B.cap, stalkColor: B.col, nuc: t < 19 ? B.nuc : false, alpha: a });
+          txt(ctx, '乙', 1090, 840, { size: 28, bold: true, color: B.col, alpha: a });
+          const T = sazAlga(ctx, 1560, 800, 440, { cap: t > 25.8 ? B.cap : null, capK: seg(t, 25.8, 28.4, easeOut), stalkColor: A.col, capColor: A.col, nuc: t > 21.2 ? B.nuc : false, alpha: a });
+          txt(ctx, '甲（已去帽、去核）', 1560, 850, { size: 28, bold: true, color: A.col, alpha: a });
+          if (t > 18.6 && t < 21.4) {
+            const k = seg(t, 19, 21), p = lerp2(S.nuc, T.nuc, k), lift = Math.sin(k * Math.PI) * 140;
+            s74Nuc(ctx, p[0], p[1] - lift, 16, B.nuc, 1);
+            circle(ctx, p[0], p[1] - lift, 30, { color: C.orange, w: 4, alpha: pulse(t, 18.6, 21.4, 1.5) });
+          }
+          if (t > 25.8) label(ctx, '新伞帽：菊花形', 1440, 420, { align: 'right', size: 32, bold: true, color: B.col, alpha: seg(t, 27.4, 28) });
+          if (t > 30) {
+            const b = seg(t, 30, 30.7);
+            rect(ctx, 1240, 190, 640, 84, { fill: C.purpleL, color: C.purple, w: 4, r: 14, alpha: b });
+            rich(ctx, '伞帽形态由{细胞核}控制', 1560, 232, { size: 36, bold: true, hl: C.purple, alpha: b });
+          }
+        }
+        schematic(ctx);
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '发现规律', dur: 22,
+      caps: [
+        [0.6, 4.6, '四个实验指向同一个结论'],
+        [4.8, 9.0, '细胞核控制着细胞的{代谢}和{遗传}'],
+        [9.2, 13.4, '因为 DNA 主要在细胞核内，携带遗传信息'],
+        [13.6, 17.6, '细胞核是{遗传信息库}'],
+        [17.8, 21.8, '是细胞{代谢和遗传}的控制中心'],
+      ],
+      ev: [[0.8, 'pop'], [5, 'ding', .5], [9.4, 'tick'], [13.8, 'chime'], [18, 'success', .7]],
+      draw(ctx, u, t) {
+        const cs = [
+          ['美西螈：体色随核', C.gray], ['蝾螈：分裂、分化随核', C.orange], ['变形虫：无核则死', C.blue], ['伞藻：帽形随核', C.green],
+        ];
+        cs.forEach(([s, col], i) => {
+          const a = stagger(t, .5, i, .4, .6); if (a <= 0) return;
+          const x = 90 + i * 445, cx = x + 200;
+          card(ctx, x, 100, 400, 300, { alpha: a, color: col, w: 4 });
+          ctx.save(); ctx.globalAlpha *= a;
+          if (i === 0) nufAxolotl(ctx, cx, 230, 250, { skin: 'black', t });
+          if (i === 1) nufLigEgg(ctx, cx, 230, 90, { pinch: 1, cellsL: 8, cellsR: 4, nucR: true });
+          if (i === 2) nufAmoeba(ctx, cx, 230, 70, { t });
+          if (i === 3) sazAlga(ctx, cx, 340, 220, { cap: 'flower', stalkColor: C.green, nuc: C.orange });
+          txt(ctx, s, cx, 370, { size: 28, bold: true, color: col });
+          ctx.restore();
+        });
+        if (t > 4.8) {
+          const a = seg(t, 4.8, 5.5);
+          rich(ctx, '细胞核控制着细胞的{代谢}和{遗传}', 960, 470, { size: 38, bold: true, hl: C.purple, alpha: a });
+        }
+        if (t > 9.2) {
+          const a = seg(t, 9.2, 9.9);
+          rich(ctx, '原因：{DNA} 主要存在于细胞核（染色质）中，DNA 携带遗传信息', 960, 556, { size: 32, hl: C.blue, alpha: a });
+        }
+        if (t > 13.6) {
+          const a = seg(t, 13.6, 14.3);
+          rect(ctx, 560, 620, 800, 100, { fill: C.purpleL, color: C.purple, w: 5, r: 18, alpha: a });
+          txt(ctx, '细胞核是遗传信息库', 960, 670, { size: 50, bold: true, color: C.purple, alpha: a });
+        }
+        if (t > 17.8) {
+          const a = seg(t, 17.8, 18.5);
+          rect(ctx, 460, 750, 1000, 100, { fill: C.purpleL, color: C.purple, w: 5, r: 18, alpha: a });
+          txt(ctx, '是细胞代谢和遗传的控制中心', 960, 800, { size: 50, bold: true, color: C.purple, alpha: a });
+        }
+        schematic(ctx);
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '例子检验', dur: 22,
+      caps: [
+        [0.6, 4.8, '哺乳动物成熟的{红细胞}没有细胞核'],
+        [5.0, 9.0, '它能分裂产生新的红细胞吗？'],
+        [9.2, 13.4, '不能。它的寿命也只有约 {120 天}'],
+        [13.6, 17.6, '新的红细胞由骨髓中{有核}的造血干细胞产生'],
+        [17.8, 21.6, '没有细胞核，就没有了「控制中心」'],
+      ],
+      ev: [[0.8, 'pop'], [5.2, 'tick'], [9.4, 'thud', .4], [13.8, 'bubble', .4], [18, 'chime']],
+      draw(ctx, u, t) {
+        const a0 = seg(t, .4, 1.2);
+        s74Rbc(ctx, 420, 380, 140, a0);
+        txt(ctx, '成熟红细胞（哺乳动物）', 420, 580, { size: 30, bold: true, color: C.red, alpha: a0 });
+        label(ctx, '没有细胞核', 420, 630, { size: 28, color: C.sub, alpha: a0 });
+        if (t > 5) {
+          const a = seg(t, 5, 5.6);
+          arrow(ctx, 600, 380, 720, 380, { color: C.gray, w: 4, alpha: a });
+          tag(ctx, '分裂？', 820, 380, { color: C.orange, size: 34, alpha: a });
+          if (t > 9.2) { s74Cross(ctx, 920, 380, 18, seg(t, 9.2, 9.8)); readout(ctx, '寿命', '约 120 天', 820, 480, { alpha: seg(t, 9.6, 10.2) }); }
+        }
+        line(ctx, 1080, 140, 1080, 760, { color: C.grayL, w: 3, alpha: seg(t, 13.4, 14) });
+        if (t > 13.6) {
+          const a = seg(t, 13.6, 14.3);
+          circle(ctx, 1300, 380, 100, { fill: C.purpleL, color: C.purple, w: 4, alpha: a });
+          s74Nuc(ctx, 1300, 380, 50, C.purple, a);
+          txt(ctx, '造血干细胞（有核）', 1300, 530, { size: 30, bold: true, color: C.purple, alpha: a });
+          [[1660, 260], [1700, 400], [1640, 540]].forEach((p, i) => {
+            const b = stagger(t, 14.4, i, .5, .6);
+            arrow(ctx, 1410, 380, p[0] - 70, p[1], { color: C.gray, w: 4, alpha: b });
+            s74Rbc(ctx, p[0], p[1], 55, b);
+          });
+          txt(ctx, '新的红细胞', 1680, 640, { size: 28, bold: true, color: C.red, alpha: seg(t, 15.6, 16.2) });
+        }
+        if (t > 17.8) label(ctx, '无核 → 不能分裂、寿命短', 960, 800, { size: 38, bold: true, color: C.purple, alpha: seg(t, 17.8, 18.5) });
+        schematic(ctx);
+      },
+    },
+    /* 10 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 26,
+      caps: [
+        [0.6, 4.6, '错误一：细胞核是细胞代谢的中心'],
+        [4.8, 8.8, '应是代谢的{控制中心}；代谢主要在细胞质'],
+        [9.0, 12.8, '错误二：大分子都能经核孔自由进出'],
+        [13.0, 17.0, '核孔有{选择性}，DNA 不能出核'],
+        [17.2, 21.0, '错误三：染色质和染色体是两种物质'],
+        [21.2, 25.6, '是{同一物质}在不同时期的两种状态'],
+      ],
+      ev: [[0.8, 'pop'], [5, 'tick'], [9.2, 'pop'], [13.2, 'tick'], [17.4, 'pop'], [21.4, 'tick']],
+      draw(ctx, u, t) {
+        const cols = [
+          { t0: .6, t1: 4.8, tg: '错误一', bad: ['细胞核是细胞', '代谢的中心'], good: ['代谢的{控制中心}', '代谢主要在细胞质中'] },
+          { t0: 9, t1: 13, tg: '错误二', bad: ['大分子都能经', '核孔自由进出'], good: ['核孔有{选择性}', 'DNA 不能出核'] },
+          { t0: 17.2, t1: 21.2, tg: '错误三', bad: ['染色质和染色体', '是两种物质'], good: ['{同一物质}', '不同时期的两种状态'] },
+        ];
+        cols.forEach((c, i) => {
+          const a = seg(t, c.t0, c.t0 + .7); if (a <= 0) return;
+          const cx = 330 + i * 630, b = seg(t, c.t1, c.t1 + .7);
+          ctx.save(); ctx.globalAlpha *= a;
+          tag(ctx, c.tg, cx, 130, { color: C.red, size: 32 });
+          s74Cross(ctx, cx - 240, 215, 16);
+          lines(ctx, c.bad, cx - 205, 215, { size: 32, lh: 46, align: 'left', color: C.red });
+          if (i === 0) orgNucleus(ctx, cx, 450, 110, { pores: 8 });
+          if (i === 1) {
+            orgNucleus(ctx, cx - 40, 450, 110, { pores: 8 });
+            if (b > 0) { s74Cross(ctx, cx + 110, 450, 16, b); label(ctx, 'DNA', cx + 110, 505, { size: 28, bold: true, color: C.red, alpha: b }); }
+          }
+          if (i === 2) { nufChromatin(ctx, cx, 400, 0, { L0: 300 }); nufChromatin(ctx, cx, 520, 1, { L1: 110, w1: 18 }); }
+          ctx.restore();
+          if (b <= 0) return;
+          ctx.save(); ctx.globalAlpha *= b;
+          if (i === 2) { txt(ctx, '⇅', cx + 120, 460, { size: 44, bold: true, color: C.purple }); }
+          s74Check(ctx, cx - 245, 690, 20);
+          lines(ctx, c.good, cx - 205, 690, { size: 32, lh: 50, align: 'left', color: C.green, bold: true, hl: C.green });
+          ctx.restore();
+        });
+        schematic(ctx);
+      },
+    },
+    /* 11 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 17,
+      caps: [
+        [0.6, 4.6, '结构：核膜、核孔、核仁、染色质'],
+        [4.8, 8.8, '染色质和染色体是同一物质的两种状态'],
+        [9.0, 12.2, '四个实验：性状和生命活动都随细胞核'],
+        [12.4, 16.6, '细胞核是{遗传信息库}，是代谢和遗传的控制中心'],
+      ],
+      ev: [[0.8, 'chime'], [12.6, 'success', .6]],
+      draw(ctx, u, t) {
+        const items = [
+          ['核膜（双层）、核孔（核质交流）、核仁（rRNA、核糖体）、染色质', C.purple, .6],
+          ['染色质 ⇄ 染色体：同一物质，不同时期的两种状态', C.orange, 4.8],
+          ['美西螈、蝾螈、变形虫、伞藻：都随细胞核', C.green, 9],
+        ];
+        items.forEach(([s, col, t0], i) => {
+          const a = seg(t, t0, t0 + .7); if (a <= 0) return;
+          const y = 220 + i * 120;
+          circle(ctx, 200, y, 26, { fill: col, color: null, alpha: a });
+          txt(ctx, String(i + 1), 200, y + 1, { size: 30, bold: true, color: '#FFFFFF', alpha: a });
+          txt(ctx, s, 250, y, { size: 38, align: 'left', bold: true, alpha: a });
+        });
+        if (t > 12.4) {
+          const a = seg(t, 12.4, 13.1);
+          rect(ctx, 360, 640, 1200, 170, { fill: C.purpleL, color: C.purple, w: 5, r: 18, alpha: a });
+          txt(ctx, '细胞核是遗传信息库', 960, 690, { size: 52, bold: true, color: C.purple, alpha: a });
+          txt(ctx, '是细胞代谢和遗传的控制中心', 960, 765, { size: 44, bold: true, color: C.purple, alpha: a });
+        }
+        schematic(ctx);
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: '谁说了算？细胞核还是细胞质', hint: '选一个实验，设定细胞核和细胞质（或伞柄、卵细胞）各来自谁，点按钮看结果（示意）',
+    controls: [
+      { key: 'mode', label: '实验', type: 'select', options: [['alga', '伞藻：嫁接 / 核移植'], ['axo', '美西螈核移植'], ['amoeba', '变形虫切割']], value: 'alga', reset: true },
+      { key: 'op', label: '操作', type: 'select', options: [['graft', '嫁接（假根含核和细胞质）'], ['nt', '核移植（只移细胞核）']], value: 'nt', reset: true, hidden: P => P.mode !== 'alga' },
+      { key: 'nucSp', label: '细胞核来自', type: 'select', options: [['A', '甲（伞形帽）'], ['B', '乙（菊花形帽）']], value: 'B', reset: true, hidden: P => P.mode !== 'alga' },
+      { key: 'cytSp', label: '另一部分来自', type: 'select', options: [['A', '甲（伞形帽）'], ['B', '乙（菊花形帽）']], value: 'A', reset: true, hidden: P => P.mode !== 'alga' },
+      { key: 'nucA', label: '细胞核来自', type: 'select', options: [['black', '黑色美西螈'], ['white', '白色美西螈']], value: 'black', reset: true, hidden: P => P.mode !== 'axo' },
+      { key: 'eggA', label: '去核卵细胞来自', type: 'select', options: [['black', '黑色美西螈'], ['white', '白色美西螈']], value: 'white', reset: true, hidden: P => P.mode !== 'axo' },
+      { key: 'cut', label: '切口位置', type: 'select', options: [['R', '切在细胞核右侧'], ['L', '切在细胞核左侧']], value: 'R', reset: true, hidden: P => P.mode !== 'amoeba' },
+    ],
+    buttons: [
+      { label: '切去伞帽，等它再生', hidden: P => P.mode !== 'alga', action(P, S) { S.run = true; S.t = 0; return S; } },
+      { label: '培育', hidden: P => P.mode !== 'axo', action(P, S) { S.run = true; S.t = 0; return S; } },
+      { label: '切开，观察几天', hidden: P => P.mode !== 'amoeba', action(P, S) { S.run = true; S.t = 0; return S; } },
+    ],
+    init(P) { return { run: false, t: 0, clock: 0 }; },
+    update(P, S, dt) { const d = Math.min(dt, .05); S.clock += d; if (S.run) S.t = Math.min(S.t + d, 10); return S; },
+    draw(ctx, P, S) {
+      note(ctx, '（示意）');
+      if (P.mode === 'axo') {
+        const nm = { black: '黑色', white: '白色' };
+        nufAxolotl(ctx, 300, 260, 320, { skin: P.nucA, t: S.clock });
+        txt(ctx, `${nm[P.nucA]}美西螈：提供细胞核`, 300, 390, { size: 30, bold: true, color: C.purple });
+        nufAxolotl(ctx, 300, 640, 320, { skin: P.eggA, t: S.clock });
+        txt(ctx, `${nm[P.eggA]}美西螈：提供去核卵细胞`, 300, 770, { size: 30, bold: true, color: C.orange });
+        arrow(ctx, 600, 300, 800, 430, { color: C.purple, w: 4 });
+        arrow(ctx, 600, 620, 800, 500, { color: C.orange, w: 4 });
+        const k = S.run ? S.t : 0;
+        if (k < 2.4) {
+          s74Egg(ctx, 900, 470, 80); s74Nuc(ctx, 900, 470, 28, P.nucA === 'black' ? C.ink : C.gray);
+          if (S.run) scnEmbryo(ctx, 1200, 470, 70, k < .8 ? 2 : k < 1.6 ? 4 : 8, { nuc: P.nucA === 'black' ? C.ink : C.gray });
+          txt(ctx, S.run ? '发育中……' : '点「培育」', 900, 610, { size: 30, color: C.sub });
+        } else {
+          const a = clamp((k - 2.4) / .6);
+          nufAxolotl(ctx, 1380, 460, 440, { skin: P.nucA, t: S.clock, alpha: a });
+          label(ctx, `后代：${nm[P.nucA]}`, 1380, 650, { size: 36, bold: true, color: C.purple, alpha: a });
+          label(ctx, '随提供细胞核的一方', 1380, 720, { size: 32, bold: true, color: C.purple, alpha: a });
+        }
+        return;
+      }
+      if (P.mode === 'amoeba') {
+        const k = S.run ? S.t : 0, X = 960, Y = 450, r = 180;
+        const nucDx = -.15, cutX = X + (P.cut === 'L' ? -.55 : .35) * r;
+        if (!S.run) {
+          nufAmoeba(ctx, X, Y, r, { t: S.clock, nuc: [nucDx, .05] });
+          line(ctx, cutX, Y - 280, cutX, Y + 280, { color: C.red, w: 4, dash: [12, 8] });
+          label(ctx, '点「切开，观察几天」', X, 860, { size: 30, color: C.sub });
+          return;
+        }
+        const nucLeft = P.cut === 'R';
+        const pL = [560, Y], pR = [1360, Y];
+        const rN = P.cut === 'R' ? 150 : 165, rE = P.cut === 'R' ? 105 : 80;
+        const dk = clamp((k - 1) / 4);
+        const pN = nucLeft ? pL : pR, pE = nucLeft ? pR : pL;
+        // 有核一半：长大后分裂成两个
+        const grow = clamp((k - 1) / 2.5), split = clamp((k - 4) / 1.5);
+        if (split <= 0) nufAmoeba(ctx, pN[0], pN[1], rN * (1 + .15 * grow), { t: S.clock, seed: 5, nuc: [-.1, .05], nr: .26 });
+        else [-1, 1].forEach(s => nufAmoeba(ctx, pN[0], pN[1] + s * split * 200, rN * .6, { t: S.clock + s, seed: 6 + s, nuc: [-.1, .05], nr: .28 }));
+        nufAmoeba(ctx, pE[0], pE[1], rE, { t: S.clock, seed: 8, nucleus: false, dying: dk, pods: [0.2, 2.1, 4.0], alpha: 1 - .6 * clamp((k - 5) / 2) });
+        tag(ctx, '有核的一半', pN[0], 140, { color: C.purple, size: 30 });
+        tag(ctx, '无核的一半', pE[0], 140, { color: C.gray, size: 30 });
+        label(ctx, split > .5 ? '长大并分裂成两个' : grow > 0 ? '摄食、生长' : '', pN[0], 820, { size: 30, bold: true, color: C.green });
+        label(ctx, k > 5 ? '不能摄食，不久死亡' : k > 1 ? '停止摄食，伪足缩回' : '', pE[0], 820, { size: 30, bold: true, color: C.red });
+        return;
+      }
+      // 伞藻
+      const N = S74_SP[P.nucSp] || S74_SP.B, Cy = S74_SP[P.cytSp] || S74_SP.A;
+      txt(ctx, '两种伞藻（对照）', 360, 130, { size: 30, bold: true, color: C.sub });
+      [['A', 220], ['B', 500]].forEach(([k, x]) => {
+        const sp = S74_SP[k];
+        sazAlga(ctx, x, 760, 440, { cap: sp.cap, stalkColor: sp.col, nuc: sp.nuc });
+        tag(ctx, `${sp.name}：${sp.capName}`, x, 830, { color: sp.col, size: 28 });
+      });
+      line(ctx, 720, 120, 720, 870, { color: C.grayL, w: 3 });
+      const capK = S.run ? clamp((S.t - .5) / 3) : 0;
+      const graft = P.op === 'graft';
+      txt(ctx, graft ? `${Cy.name}的伞柄 ＋ ${N.name}的假根（含核和细胞质）` : `${N.name}的细胞核 → 去帽、去核的${Cy.name}`, 1260, 140, { size: 32, bold: true });
+      const R = sazAlga(ctx, 1200, 800, 600, graft
+        ? { cap: N.cap, capK, stalkColor: Cy.col, rhizColor: N.col, capColor: Cy.col, nuc: N.nuc, graft: true, labels: true, size: 28 }
+        : { cap: N.cap, capK, stalkColor: Cy.col, capColor: Cy.col, nuc: N.nuc, labels: true, size: 28 });
+      if (!S.run) label(ctx, '伞帽已切去：点「切去伞帽，等它再生」', 1260, 880, { size: 28, color: C.sub });
+      else if (capK < 1) label(ctx, '新伞帽正在长出……', 1260, 880, { size: 30, color: C.sub });
+      else {
+        label(ctx, `新伞帽：${N.capName}（与${N.name}相同）`, 1260, 880, { size: 32, bold: true, color: N.nuc });
+        label(ctx, '形态随细胞核', 1420, R.cap[1] + 10, { size: 30, bold: true, color: C.purple, align: 'left' });
+      }
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

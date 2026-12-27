@@ -1,0 +1,648 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>生态系统的能量流动 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG012 生态系统的能量流动（高中生物学 · 选择性必修 2）
+ * 结构：问题引入（草原能养多少狼）→ 能量的输入 → 第一营养级能量的去向 → 摄入量与同化量
+ *       → 能量流动图 → 传递效率 → 特点与能量金字塔 → 回到问题 → 研究意义 → 常见错误 → 小结
+ * 所有能量数字都是原创示意数字（单位 kJ，一年内），各级去向在下面逐项相加核对；
+ * 方框面积按数值比例画（正方形边长 ∝ √能量），传递效率、各级占比都由程序算出。 */
+
+/* ================= 原创示意数据（kJ） ================= */
+// 第一营养级（草）
+const E1 = { A: 10000, R: 4700, N: 1500, D: 2700, U: 1100, litter: 2300, feces2: 400 };
+// 第二营养级（蝗虫）：摄入 = 同化 + 粪便
+const E2 = { I: 1900, F: 400, A: 1500, R: 800, N: 210, D: 360, U: 130, body: 270, feces3: 90 };
+// 第三营养级（蛙）
+const E3 = { I: 300, F: 90, A: 210, R: 120, N: 25, D: 45, U: 20 };
+// 第四营养级（蛇）
+const E4 = { A: 25, R: 14, D: 6, U: 5 };
+(function check() {
+  const eq = (a, b, m) => { if (Math.abs(a - b) > 1e-9) throw new Error('能量不守恒：' + m); };
+  eq(E1.R + E1.N + E1.D + E1.U, E1.A, 'E1'); eq(E1.litter + E1.feces2, E1.D, 'E1.D');
+  eq(E2.A + E2.F, E2.I, 'E2.I'); eq(E2.F, E1.feces2, '蝗虫粪便'); eq(E2.A, E1.N, 'E2.A');
+  eq(E2.R + E2.N + E2.D + E2.U, E2.A, 'E2'); eq(E2.body + E2.feces3, E2.D, 'E2.D');
+  eq(E3.A + E3.F, E3.I, 'E3.I'); eq(E3.F, E2.feces3, '蛙粪便'); eq(E3.A, E2.N, 'E3.A');
+  eq(E3.R + E3.N + E3.D + E3.U, E3.A, 'E3'); eq(E4.A, E3.N, 'E4.A'); eq(E4.R + E4.D + E4.U, E4.A, 'E4');
+})();
+const AS = [E1.A, E2.A, E3.A, E4.A];
+const EFF = [AS[1] / AS[0], AS[2] / AS[1], AS[3] / AS[2]];      // 0.15, 0.14, 0.119…
+const pct = (x, n = 1) => fmt(x * 100, n) + '%';
+const WRONG = E3.I / E2.I;                                       // 用摄入量算：300/1900 ≈ 15.8%
+const LV_CN = ['第一', '第二', '第三', '第四', '第五', '第六'];
+const CHAIN = [{ kind: 'grass', name: '草' }, { kind: 'insect', name: '蝗虫' }, { kind: 'frog', name: '蛙' }, { kind: 'snake', name: '蛇' }];
+const FLOW_LV = [
+  { A: E1.A, R: E1.R, D: E1.D, color: C.green }, { A: E2.A, R: E2.R, D: E2.D, color: C.gold },
+  { A: E3.A, R: E3.R, D: E3.D, color: C.orange }, { A: E4.A, R: E4.R, D: E4.D, color: C.red },
+];
+const FLOW_X = [330, 800, 1200, 1580];
+// 第 8 段：第 n 营养级最多 / 最少能得到生产者固定能量的多少（按 20% / 10% 连乘）
+const RANGE = [0, 1, 2, 3, 4].map(k => [Math.pow(0.1, k), Math.pow(0.2, k)]);
+const pctR = x => { const v = x * 100; return (v >= 1 ? fmt(v, 1) : String(parseFloat(v.toPrecision(2)))) + '%'; };
+
+/* ================= 分块树（面积按数值比例） ================= */
+const TREE1 = { id: 'A', v: E1.A, color: C.green, dir: 'v', kids: [
+  { id: 'R', v: E1.R, color: C.red },
+  { id: 'G', v: E1.N + E1.D + E1.U, color: C.teal, dir: 'h', kids: [
+    { id: 'N', v: E1.N, color: C.orange }, { id: 'D', v: E1.D, color: C.brown }, { id: 'U', v: E1.U, color: C.gray }] }] };
+const TREE2 = { id: 'I', v: E2.I, color: C.purple, dir: 'v', kids: [
+  { id: 'F', v: E2.F, color: C.gold },
+  { id: 'A', v: E2.A, color: C.blue, dir: 'v', kids: [
+    { id: 'R', v: E2.R, color: C.red },
+    { id: 'G', v: E2.N + E2.D + E2.U, color: C.teal, dir: 'h', kids: [
+      { id: 'N', v: E2.N, color: C.orange }, { id: 'D', v: E2.D, color: C.brown }, { id: 'U', v: E2.U, color: C.gray }] }] }] };
+
+/* ================= 本集小函数 ================= */
+// 块内两行文字（名称 + 数值）
+function swgBlockText(ctx, r, name, val, color, a, size = 28) {
+  if (a <= 0) return;
+  const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+  if (name) txt(ctx, name, cx, cy - (val ? size * 0.65 : 0), { size, bold: true, color, alpha: a });
+  if (val) txt(ctx, val, cx, cy + (name ? size * 0.65 : 0), { size, bold: true, color, alpha: a, font: 'math' });
+}
+// 红叉 / 绿勾
+function swgCross(ctx, x, y, r = 22, a = 1) { line(ctx, x - r, y - r, x + r, y + r, { color: C.red, w: 7, alpha: a }); line(ctx, x + r, y - r, x - r, y + r, { color: C.red, w: 7, alpha: a }); }
+function swgCheck(ctx, x, y, r = 22, a = 1) { poly(ctx, [[x - r, y], [x - r * 0.25, y + r * 0.75], [x + r, y - r * 0.8]], { color: C.green, w: 7, alpha: a }); }
+// 一行色块图例
+function swgLegendRow(ctx, x, y, color, name, val, detail, a) {
+  if (a <= 0) return;
+  rect(ctx, x, y - 18, 36, 36, { fill: bioLight(color), color, w: 3, alpha: a });
+  txt(ctx, name, x + 52, y, { size: 32, bold: true, align: 'left', alpha: a });
+  txt(ctx, val, x + 52 + txtW(ctx, name, 32, true) + 20, y, { size: 32, bold: true, color, align: 'left', font: 'math', alpha: a });
+  if (detail) txt(ctx, detail, x + 52, y + 42, { size: 26, color: C.sub, align: 'left', alpha: a });
+}
+// 链条图标（横排）
+function swgChainIcons(ctx, xs, y, size, a, o = {}) {
+  CHAIN.forEach((c, i) => { if (i < xs.length) organism(ctx, c.kind, xs[i], y, size, { alpha: a * (o.k == null ? 1 : clamp(o.k - i)), t: o.t, label: o.label, name: c.name, size: o.size }); });
+}
+
+/* ================= 沙盒默认 ================= */
+const SB_NAME = ['生产者', '初级消费者', '次级消费者', '三级消费者', '四级消费者', '五级消费者'];
+
+const EPISODE = {
+  id: 'SWG012', title: '生态系统的能量流动', subtitle: '单向流动、逐级递减',
+  subject: '生物学', stage: '高中', grade: '高二·选择性必修2', outline: 'SWG-20.2',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）·选择性必修 2「生物与环境」：分析生态系统中的物质在生物群落与非生物环境之间不断循环，能量在生物群落中单向流动并逐级递减的规律',
+  music: { seed: 12 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 20.4,
+      caps: [
+        [0.6, 4.2, '一片草原，能养活多少只狼？'],
+        [4.4, 8.4, '草原上，草的数量远远多于羊'],
+        [8.6, 12.4, '羊又远远多于狼，这是为什么？'],
+        [12.6, 16.6, '食物链为什么一般不超过 {5 个}营养级？'],
+        [16.8, 20.0, '答案藏在{能量流动}的规律里'],
+      ],
+      ev: [[0.8, 'pop'], [4.6, 'tick'], [8.8, 'tick'], [12.8, 'pop'], [17, 'chime']],
+      draw(ctx, u, t) {
+        line(ctx, 100, 840, 1180, 840, { color: C.green, w: 4, alpha: seg(t, .3, 1) });
+        const rows = [
+          { kind: 'grass', n: 12, y: 780, size: 72, name: '草', t0: .4 },
+          { kind: 'sheep', n: 4, y: 590, size: 130, name: '羊', t0: 4.6 },
+          { kind: 'wolf', n: 1, y: 380, size: 150, name: '狼', t0: .8 },
+        ];
+        rows.forEach(r => {
+          const a = seg(t, r.t0, r.t0 + .8); if (a <= 0) return;
+          txt(ctx, r.name, 160, r.y, { size: 44, bold: true, alpha: a });
+          const x0 = 280, x1 = 1100;
+          for (let j = 0; j < r.n; j++) {
+            const x = r.n === 1 ? (x0 + x1) / 2 : x0 + (x1 - x0) * j / (r.n - 1);
+            organism(ctx, r.kind, x, r.y, r.size, { alpha: a, t, dir: j % 2 ? -1 : 1 });
+          }
+        });
+        if (t > 8.6) {
+          const a = seg(t, 8.6, 9.4);
+          arrow(ctx, 1220, 790, 1220, 610, { color: C.ink, w: 5, alpha: a });
+          arrow(ctx, 1220, 570, 1220, 400, { color: C.ink, w: 5, alpha: a });
+          txt(ctx, '被吃', 1260, 700, { size: 28, color: C.sub, align: 'left', alpha: a });
+          txt(ctx, '被吃', 1260, 485, { size: 28, color: C.sub, align: 'left', alpha: a });
+        }
+        if (t > .6 && t < 12.6) bubble(ctx, '能养活几只狼？', 1500, 240, 760, 340, { size: 34, alpha: vis(t, .6, 12.6) });
+        if (t > 12.6) {
+          const a = seg(t, 12.6, 13.4);
+          card(ctx, 1340, 200, 520, 300, { title: '想一想', titleFill: C.blueL, alpha: a });
+          lines(ctx, ['食物链一般', '不超过 5 个营养级', '为什么？'], 1600, 310, { size: 36, bold: true, lh: 56, alpha: a });
+        }
+        if (t > 16.8) tag(ctx, '能量流动', 1600, 620, { color: C.orange, size: 44, alpha: seg(t, 16.8, 17.6) });
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '能量的输入', dur: 25.4,
+      caps: [
+        [0.6, 5.4, '生态系统中能量的输入、传递、转化和散失'],
+        [5.6, 9.2, '这个过程，叫作{能量流动}'],
+        [9.4, 14.4, '照到草原上的太阳能，大部分没被固定'],
+        [14.6, 20.2, '{生产者固定的太阳能总量}，是流经生态系统的总能量'],
+        [20.4, 25.0, '能量形式：光能 → 化学能 → 热能'],
+      ],
+      ev: [[0.8, 'pop'], [9.6, 'whoosh', .5], [14.8, 'ding'], [20.6, 'tick']],
+      draw(ctx, u, t) {
+        // 右上：定义
+        card(ctx, 1060, 120, 800, 300, { title: '能量流动', titleFill: C.orangeL, alpha: seg(t, .4, 1.2) });
+        txt(ctx, '生态系统中能量的', 1100, 220, { size: 32, align: 'left', alpha: seg(t, .6, 1.4) });
+        ['输入', '传递', '转化', '散失'].forEach((s, i) => tag(ctx, s, 1160 + i * 180, 300, { color: [C.gold, C.blue, C.purple, C.red][i], size: 36, alpha: seg(t, 1.2 + i * .8, 2 + i * .8) }));
+        txt(ctx, '的过程', 1100, 375, { size: 32, align: 'left', alpha: seg(t, 4.4, 5) });
+        // 左：太阳与草地
+        sun(ctx, 200, 220, 64, { alpha: seg(t, .3, 1) });
+        line(ctx, 380, 760, 980, 760, { color: C.green, w: 4 });
+        for (let i = 0; i < 6; i++) organism(ctx, 'grass', 430 + i * 100, 712, 80, { t });
+        if (t > 9.4) {
+          const k = seg(t, 9.4, 10.6);
+          arrow(ctx, 270, 290, lerp(270, 600, k), lerp(290, 610, k), { color: C.gold, w: 16, head: 40 });
+          if (k >= 1) label(ctx, '照到草原的太阳能', 330, 470, { size: 30, color: C.gold, bold: true });
+          const k2 = seg(t, 11.2, 12.4);
+          if (k2 > 0) {
+            [[640, 600, 800, 330], [700, 610, 900, 420], [760, 620, 960, 520]].forEach(p => arrow(ctx, p[0], p[1], lerp(p[0], p[2], k2), lerp(p[1], p[3], k2), { color: C.gray, w: 5, dash: [12, 8], alpha: k2 }));
+            if (k2 >= 1) label(ctx, '大部分没被固定', 870, 270, { size: 28, color: C.gray, bold: true });
+          }
+        }
+        if (t > 14.6) {
+          const k = seg(t, 14.6, 15.8);
+          arrow(ctx, 1000, 700, lerp(1000, 1052, k), lerp(700, 640, k), { color: C.green, w: 8, head: 24 });
+          label(ctx, '光合作用固定', 760, 830, { size: 28, color: C.green, bold: true, alpha: k });
+          card(ctx, 1060, 480, 800, 260, { color: C.green, w: 4, alpha: k });
+          lines(ctx, ['生产者固定的太阳能总量', '= 流经生态系统的总能量'], 1460, 545, { size: 36, bold: true, lh: 56, color: C.green, alpha: k });
+          if (t > 16.2) txt(ctx, '本集的草：一年固定 10000 kJ（示意数字）', 1460, 690, { size: 28, color: C.sub, alpha: seg(t, 16.2, 17) });
+          if (k >= 1) hlBox(ctx, 420, 650, 600, 130, { color: C.green });
+        }
+        if (t > 20.4) {
+          const a = seg(t, 20.4, 21.2);
+          const items = [['光能', C.gold], ['化学能', C.green], ['热能', C.red]];
+          items.forEach((it, i) => { const ai = seg(t, 20.6 + i * .9, 21.4 + i * .9); tag(ctx, it[0], 1170 + i * 290, 820, { color: it[1], size: 34, alpha: ai }); if (i && ai > 0) arrow(ctx, 1170 + (i - 1) * 290 + 80, 820, 1170 + i * 290 - 90, 820, { color: C.ink, w: 4, alpha: ai }); });
+          txt(ctx, '（有机物中）', 1460, 876, { size: 26, color: C.sub, alpha: a * seg(t, 21.5, 22.2) });
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '第一营养级能量的去向', dur: 34.6,
+      caps: [
+        [0.6, 5.0, '草一年固定 {10000 kJ}，方框面积表示能量'],
+        [5.2, 10.0, '一部分在自身{呼吸作用}中以热能形式散失'],
+        [10.2, 15.0, '其余用于生长、发育和繁殖，储存在有机物中'],
+        [15.2, 19.8, '一部分被初级消费者摄入，{流入下一营养级}'],
+        [20.0, 24.6, '残枝败叶等被分解者利用，{流向分解者}'],
+        [24.8, 29.6, '还有一部分{未利用}：没被吃，也没被分解'],
+        [29.8, 34.2, '各去向加起来，正好是 10000 kJ'],
+      ],
+      ev: [[0.8, 'pop'], [5.4, 'whoosh', .5], [10.4, 'tick'], [15.4, 'tick'], [20.2, 'tick'], [25, 'tick'], [30, 'ding']],
+      draw(ctx, u, t) {
+        note(ctx, '（示意数字，单位 kJ）');
+        const X0 = 180, Y0 = 300, S = 440;
+        const show = { N: seg(t, 15.2, 16.2), D: seg(t, 20, 21), U: seg(t, 24.8, 25.8) };
+        const R = ecoTreemap(ctx, X0, Y0, S, S, TREE1, { open: { A: seg(t, 5.2, 6.2), G: 1 }, show, alpha: seg(t, .4, 1.2) });
+        if (t < 5.2) swgBlockText(ctx, R.A, '同化量', '10000', C.green, seg(t, .6, 1.4), 40);
+        txt(ctx, '第一营养级（草）的同化量 10000 kJ', X0, 790, { size: 30, bold: true, align: 'left', alpha: seg(t, .6, 1.4) });
+        txt(ctx, '（正方形面积 ∝ 能量）', X0, 836, { size: 26, color: C.sub, align: 'left', alpha: seg(t, 1.4, 2.2) });
+        const aR = seg(t, 5.6, 6.4);
+        swgBlockText(ctx, R.R, '呼吸作用', '散失 4700', C.red, aR);
+        if (aR > 0) [0.25, 0.5, 0.75].forEach((f, i) => ecoHeatArrow(ctx, R.R.x + R.R.w * f, Y0 - 8, Y0 - 120, { k: seg(t, 6 + i * .2, 7.2 + i * .2), t }));
+        if (t > 7) label(ctx, '热能', R.R.x + R.R.w / 2, Y0 - 150, { size: 28, color: C.red, bold: true, alpha: seg(t, 7, 7.6) });
+        // 生长发育繁殖整块（未细分前）
+        if (t > 10.2 && t < 15.2) { const a = vis(t, 10.2, 15.2); hlBox(ctx, R.G.x, R.G.y, R.G.w, R.G.h, { color: C.teal, alpha: a }); lines(ctx, ['生长、发育', '和繁殖', '5300'], R.G.x + R.G.w / 2, R.G.y + R.G.h / 2 - 50, { size: 28, bold: true, color: C.teal, lh: 46, alpha: a }); }
+        swgBlockText(ctx, R.N, '流入下一营养级', '1500', C.orange, show.N, 26);
+        swgBlockText(ctx, R.D, '流向分解者', '2700', C.brown, show.D);
+        swgBlockText(ctx, R.U, '未利用', '1100', C.gray, show.U);
+        // 右侧
+        const X = 720;
+        fml(ctx, '{\\text{同化量}}={\\text{呼吸作用散失}}+{\\text{用于生长、发育和繁殖}}', X, 310, { size: 40, show: lerp(0, 3, seg(t, 5.4, 6.8)) + lerp(0, 2, seg(t, 10.4, 11.6)) });
+        fml(ctx, '{10000}={4700}+{5300}', X, 380, { size: 40, color: C.sub, show: lerp(0, 3, seg(t, 6.8, 7.8)) + lerp(0, 2, seg(t, 11.6, 12.4)) });
+        if (t > 15.2) txt(ctx, '用于生长、发育和繁殖的 5300 kJ：', X, 470, { size: 30, color: C.teal, bold: true, align: 'left', alpha: seg(t, 15.2, 16) });
+        swgLegendRow(ctx, X, 540, C.orange, '流入下一营养级', '1500', '＝初级消费者（蝗虫）的同化量', seg(t, 15.4, 16.2));
+        swgLegendRow(ctx, X, 650, C.brown, '流向分解者', '2700', '残枝败叶等 2300 ＋ 蝗虫粪便中的 400', seg(t, 20.2, 21));
+        swgLegendRow(ctx, X, 760, C.gray, '未利用', '1100', '一定时间内没被利用的部分', seg(t, 25, 25.8));
+        if (t > 29.8) {
+          const a = seg(t, 29.8, 30.6);
+          const r = fml(ctx, '4700+1500+2700+1100=10000', X + 560, 860, { size: 40, align: 'center', show: lerp(0, 9, seg(t, 29.8, 32)), alpha: a });
+          if (t > 32.2) hlBox(ctx, X + 560 - r.w / 2 - 16, 860 - 34, r.w + 32, 68, { color: C.green, alpha: seg(t, 32.2, 32.8) });
+        }
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '摄入量与同化量', dur: 30,
+      caps: [
+        [0.6, 5.2, '第二营养级：蝗虫吃下 {1900 kJ}，叫{摄入量}'],
+        [5.4, 9.8, '其中 400 kJ 没被消化吸收，随粪便排出'],
+        [10.0, 14.4, '被吸收的 1500 kJ，才是蝗虫的{同化量}'],
+        [14.6, 18.8, '摄入量 = 同化量 + 粪便量'],
+        [19.0, 24.0, '粪便中的能量属于{上一营养级}，流向分解者'],
+        [24.2, 29.4, '同化量再分为呼吸散失、流入下一营养级等'],
+      ],
+      ev: [[0.8, 'pop'], [5.6, 'tick'], [10.2, 'tick'], [14.8, 'ding'], [19.2, 'pop'], [24.4, 'whoosh', .5]],
+      draw(ctx, u, t) {
+        note(ctx, '（示意数字，单位 kJ）');
+        const X0 = 180, Y0 = 300, S = 440;
+        const R = ecoTreemap(ctx, X0, Y0, S, S, TREE2, { open: { I: seg(t, 5.4, 6.4), A: seg(t, 24.2, 25.2), G: 1 }, hatch: { F: true }, alpha: seg(t, .4, 1.2) });
+        organism(ctx, 'insect', X0 + 40, 170, 90, { alpha: seg(t, .3, 1) });
+        txt(ctx, '第二营养级：蝗虫', X0 + 110, 170, { size: 32, bold: true, align: 'left', alpha: seg(t, .3, 1) });
+        txt(ctx, '（放大画，比例与上一画面不同）', X0 + 110, 220, { size: 26, color: C.sub, align: 'left', alpha: seg(t, .8, 1.6) });
+        if (t < 5.4) swgBlockText(ctx, R.I, '摄入量', '1900', C.purple, seg(t, .6, 1.4), 40);
+        swgBlockText(ctx, R.F, '粪便', '400', C.gold, seg(t, 6, 6.8));
+        if (t > 10 && t < 24.2) swgBlockText(ctx, R.A, '同化量', '1500', C.blue, vis(t, 10, 24.2), 40);
+        if (t > 24.2) {
+          const a = seg(t, 24.8, 25.6);
+          swgBlockText(ctx, R.R, '呼吸散失', '800', C.red, a);
+          swgBlockText(ctx, R.N, '下一营养级', '210', C.orange, a, 26);
+          swgBlockText(ctx, R.D, '流向分解者', '360', C.brown, a, 26);
+          swgBlockText(ctx, R.U, '未利用', '130', C.gray, a, 26);
+          rect(ctx, R.A.x, R.A.y, R.A.w, R.A.h, { color: C.blue, w: 6, alpha: a });
+        }
+        // 下方括注
+        const br = (r, s, col, y, a) => { if (a <= 0) return; line(ctx, r.x + 4, y - 16, r.x + 4, y - 4, { color: col, w: 3, alpha: a }); line(ctx, r.x + r.w - 4, y - 16, r.x + r.w - 4, y - 4, { color: col, w: 3, alpha: a }); line(ctx, r.x + 4, y - 4, r.x + r.w - 4, y - 4, { color: col, w: 3, alpha: a }); txt(ctx, s, r.x + r.w / 2, y + 24, { size: 28, bold: true, color: col, alpha: a }); };
+        br(R.F, '粪便', C.gold, 762, seg(t, 6, 6.8));
+        br(R.A, '同化量 1500', C.blue, 762, seg(t, 10.2, 11));
+        br(R.I, '摄入量 1900', C.purple, 830, seg(t, 1, 1.8));
+        // 右侧
+        const X = 760;
+        const r = fml(ctx, '{\\text{摄入量}}={\\text{同化量}}+{\\text{粪便量}}', X, 320, { size: 52, show: lerp(0, 5, seg(t, 14.6, 16.6)) });
+        if (t > 16.6) [[0, C.purple], [2, C.blue], [4, C.gold]].forEach(([i, c]) => line(ctx, r.items[i].x, 362, r.items[i].x + r.items[i].w, 362, { color: c, w: 6 }));
+        if (t > 16.8) fml(ctx, '1900=1500+400', X + r.w / 2, 420, { size: 44, align: 'center', color: C.sub, alpha: seg(t, 16.8, 17.6) });
+        if (t > 19) {
+          const a = seg(t, 19, 19.8);
+          card(ctx, X, 490, 1080, 210, { color: C.gold, w: 4, alpha: a });
+          txt(ctx, '粪便中的 400 kJ：没有被蝗虫同化', X + 40, 545, { size: 32, bold: true, align: 'left', alpha: a });
+          txt(ctx, '属于上一营养级（草）的同化量', X + 40, 600, { size: 32, bold: true, color: C.gold, align: 'left', alpha: a });
+          txt(ctx, '已算在草「流向分解者」的 2700 kJ 里', X + 40, 655, { size: 28, color: C.sub, align: 'left', alpha: seg(t, 20.4, 21.2) });
+        }
+        if (t > 24.2) {
+          const a = seg(t, 24.6, 25.4);
+          txt(ctx, '同化量 1500 kJ 的去向：', X, 760, { size: 30, bold: true, color: C.blue, align: 'left', alpha: a });
+          const rr = fml(ctx, '1500={800}+{210}+{360}+{130}', X + 340, 760, { size: 40, show: lerp(0, 9, seg(t, 25, 27.4)) });
+          if (t > 27.6) [[2, C.red], [4, C.orange], [6, C.brown], [8, C.gray]].forEach(([i, c]) => line(ctx, rr.items[i].x, 794, rr.items[i].x + rr.items[i].w, 794, { color: c, w: 6, alpha: seg(t, 27.6, 28.2) }));
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '能量流动图', dur: 28,
+      caps: [
+        [0.6, 4.8, '把各营养级连起来，就是能量流动图'],
+        [5.0, 9.2, '方框面积和同化量成正比，越来越小'],
+        [9.4, 13.8, '每一级都有能量经呼吸作用以热能散失'],
+        [14.0, 18.2, '每一级都有能量{流向分解者}'],
+        [18.4, 22.8, '分解者的呼吸作用，也以热能形式散失'],
+        [23.0, 27.6, '只有一小部分能量，{流入下一营养级}'],
+      ],
+      ev: [[0.8, 'whoosh', .5], [9.6, 'tick'], [14.2, 'tick'], [18.6, 'tick'], [23.2, 'ding']],
+      draw(ctx, u, t) {
+        note(ctx, '（示意数字，单位 kJ）');
+        const y = 500;
+        const kBox = lerp(0, 4, seg(t, .6, 4.4, x => x));
+        const kNext = t < 23 ? lerp(0, 3, seg(t, 1, 4.6, x => x)) : 3;
+        const g = ecoFlowDiagram(ctx, FLOW_LV, { xs: FLOW_X, y, S0: 300, heatTop: 262, decY: 760, decX: [120, 1810], t,
+          k: { box: kBox, next: kNext, heat: lerp(0, 4, segL(t, 9.4, 12)), dec: lerp(0, 4, segL(t, 14, 16.6)) } });
+        CHAIN.forEach((c, i) => {
+          const a = seg(t, .6 + i * .9, 1.4 + i * .9); if (a <= 0) return;
+          organism(ctx, c.kind, FLOW_X[i] - 90, 150, 76, { alpha: a, t });
+          txt(ctx, `${LV_CN[i]}营养级`, FLOW_X[i] - 40, 135, { size: 28, bold: true, align: 'left', alpha: a });
+          txt(ctx, c.name, FLOW_X[i] - 40, 180, { size: 28, color: C.sub, align: 'left', alpha: a });
+        });
+        swgBlockText(ctx, { x: FLOW_X[0] - 150, y: y - 150, w: 300, h: 300 }, '同化量', '10000', C.green, seg(t, 1, 1.8), 36);
+        if (t > 9.4) label(ctx, '呼吸作用（热能）', 580, 300, { size: 28, color: C.red, bold: true, alpha: seg(t, 9.6, 10.4) });
+        if (t > 18.4) {
+          ecoHeatArrow(ctx, 1760, 754, 640, { k: seg(t, 18.4, 19.6), t });
+          label(ctx, '热能', 1700, 640, { size: 28, color: C.red, bold: true, align: 'right', alpha: seg(t, 19.2, 19.8) });
+          organism(ctx, 'decomposer', 340, 795, 56, { alpha: seg(t, 18.4, 19.2) });
+        }
+        if (t > 5) txt(ctx, '（方框面积 ∝ 同化量；各级「未利用」的部分图中没有画出）', 960, 880, { size: 26, color: C.sub, alpha: seg(t, 5, 5.8) });
+        if (t > 23) {
+          const a = pulse(t, 23, 27.6, 1);
+          g.arrowMid.forEach(p => hlBox(ctx, p[0] - 70, p[1] - 70, 140, 100, { color: C.orange, w: 3 + 3 * a }));
+        }
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '能量传递效率', dur: 25.6,
+      caps: [
+        [0.6, 4.6, '相邻两个营养级之间，传了多少？'],
+        [4.8, 9.4, '{能量传递效率} = 下一营养级同化量'],
+        [9.6, 13.6, '除以本营养级同化量，再乘 100%'],
+        [13.8, 20.0, '草→蝗虫 15%，蝗虫→蛙 14%，蛙→蛇约 11.9%'],
+        [20.2, 25.0, '一般来说，传递效率大约为 {10%～20%}'],
+      ],
+      ev: [[0.8, 'pop'], [5, 'tick'], [14, 'tick'], [16, 'tick'], [18, 'tick'], [20.4, 'ding']],
+      draw(ctx, u, t) {
+        note(ctx, '（示意数字，单位 kJ）');
+        const y = 260;
+        const g = ecoFlowDiagram(ctx, FLOW_LV.map(l => ({ A: l.A, color: l.color })), { xs: FLOW_X, y, S0: 200, sun: false, values: false, alpha: seg(t, .3, 1) });
+        CHAIN.forEach((c, i) => txt(ctx, `${c.name}  ${AS[i]}`, FLOW_X[i], 400, { size: 30, bold: true, alpha: seg(t, .4, 1.2) }));
+        const tE = [13.8, 15.8, 17.8];
+        g.arrowMid.forEach((p, i) => { const a = seg(t, tE[i], tE[i] + .6); if (a > 0) label(ctx, pct(EFF[i]), p[0], p[1] - 44, { size: 36, bold: true, color: C.orange, alpha: a }); });
+        const src = '{\\text{能量传递效率}}={\\frac{\\text{下一营养级同化量}}{\\text{本营养级同化量}}}{\\times100\\%}';
+        fml(ctx, src, 960, 560, { size: 48, align: 'center', show: lerp(0, 2, seg(t, 4.8, 5.8)) + seg(t, 6, 7.4) + seg(t, 9.6, 10.6) });
+        const calc = [`\\frac{${AS[1]}}{${AS[0]}}\\times100\\%=${fmt(EFF[0] * 100, 1)}\\%`, `\\frac{${AS[2]}}{${AS[1]}}\\times100\\%=${fmt(EFF[1] * 100, 1)}\\%`, `\\frac{${AS[3]}}{${AS[2]}}\\times100\\%\\approx${fmt(EFF[2] * 100, 1)}\\%`];
+        const cap = ['草 → 蝗虫', '蝗虫 → 蛙', '蛙 → 蛇'];
+        [400, 960, 1520].forEach((x, i) => { const a = seg(t, tE[i], tE[i] + .8); if (a <= 0) return; txt(ctx, cap[i], x, 680, { size: 28, color: C.sub, bold: true, alpha: a }); fml(ctx, calc[i], x, 760, { size: 40, align: 'center', alpha: a }); });
+        if (t > 20.2) tag(ctx, '一般约为 10%～20%', 960, 866, { color: C.orange, size: 36, alpha: seg(t, 20.2, 21) });
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '特点与能量金字塔', dur: 30,
+      caps: [
+        [0.6, 4.6, '能量流动的特点一：{单向流动}'],
+        [4.8, 9.8, '只能沿食物链由低向高流动，不可逆转、不循环'],
+        [10.0, 14.8, '特点二：{逐级递减}，每一级都有多个去向'],
+        [15.0, 19.6, '各级能量从下往上摞，就是{能量金字塔}'],
+        [19.8, 24.0, '它通常是上窄下宽的{正金字塔}'],
+        [24.2, 29.4, '数量金字塔却可能倒置，比如一棵树上很多虫'],
+      ],
+      ev: [[0.8, 'pop'], [10.2, 'pop'], [15.2, 'whoosh', .5], [24.4, 'tick']],
+      draw(ctx, u, t) {
+        if (t < 15.2) {
+          const a0 = 1 - seg(t, 14.6, 15.2);
+          ctx.save(); ctx.globalAlpha *= a0;
+          const a1 = seg(t, .4, 1.2);
+          card(ctx, 100, 130, 820, 620, { title: '特点一：单向流动', titleFill: C.greenL, alpha: a1 });
+          const xs = [220, 420, 620, 820];
+          swgChainIcons(ctx, xs, 300, 90, a1, { label: true, name: true, t });
+          for (let i = 0; i < 3; i++) arrow(ctx, xs[i] + 56, 300, xs[i + 1] - 56, 300, { color: C.ink, w: 5, alpha: a1 });
+          if (t > 4.8) {
+            const a = seg(t, 4.8, 5.6);
+            arrow(ctx, 800, 460, 240, 460, { color: C.gray, w: 5, dash: [14, 10], alpha: a });
+            swgCross(ctx, 520, 460, 24, a);
+            txt(ctx, '不可逆转', 520, 520, { size: 30, bold: true, color: C.red, alpha: a });
+            txt(ctx, '散失的热能不能再被生物利用', 510, 650, { size: 30, bold: true, alpha: seg(t, 7, 7.8) });
+            txt(ctx, '所以能量不能循环流动', 510, 700, { size: 30, color: C.sub, alpha: seg(t, 7.6, 8.4) });
+          }
+          const a2 = seg(t, 10, 10.8);
+          card(ctx, 1000, 130, 820, 620, { title: '特点二：逐级递减', titleFill: C.redL, alpha: a2 });
+          if (a2 > 0) {
+            ecoFlowDiagram(ctx, FLOW_LV.map(l => ({ A: l.A, color: l.color })), { xs: [1150, 1400, 1580, 1720], y: 340, S0: 180, sun: false, values: false, alpha: a2 });
+            txt(ctx, '10000 → 1500 → 210 → 25', 1410, 500, { size: 34, bold: true, font: 'math', alpha: a2 });
+            lines(ctx, ['每一级的同化量：', '呼吸作用散失、流向分解者、未利用……', '只有 10%～20% 流入下一营养级'], 1050, 580, { size: 28, align: 'left', lh: 46, alpha: seg(t, 11.4, 12.2) });
+          }
+          ctx.restore();
+          return;
+        }
+        // 能量金字塔
+        const a = seg(t, 15.2, 16);
+        txt(ctx, '能量金字塔（示意数字）', 640, 300, { size: 32, bold: true, alpha: a });
+        ecoPyramid(ctx, 640, 820, 560, 400, CHAIN.map((c, i) => ({ name: `${LV_CN[i]}营养级 ${c.name}`, value: AS[i] })), { k: lerp(0, 4, seg(t, 15.6, 18.6, x => x)), unit: ' kJ', size: 28 });
+        if (t > 19.8) tag(ctx, '上窄下宽：正金字塔', 640, 210, { color: C.green, size: 34, alpha: seg(t, 19.8, 20.6) });
+        if (t > 24.2) {
+          const b = seg(t, 24.2, 25);
+          txt(ctx, '数量金字塔（示意）', 1500, 300, { size: 32, bold: true, alpha: b });
+          ecoPyramid(ctx, 1500, 820, 400, 330, [{ name: '树（株）', value: 1 }, { name: '昆虫（只）', value: 2000 }, { name: '食虫鸟（只）', value: 30 }], { k: lerp(0, 3, seg(t, 24.4, 26.6, x => x)), unit: '', size: 28, colors: [C.green, C.gold, C.orange] });
+          if (t > 26.8) tag(ctx, '可能倒置', 1500, 210, { color: C.red, size: 34, alpha: seg(t, 26.8, 27.6) });
+          if (t > 26.8) txt(ctx, '（一棵树为 1 株，层宽按个体数）', 1500, 870, { size: 26, color: C.sub, alpha: seg(t, 26.8, 27.6) });
+        }
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '回到问题', dur: 25,
+      caps: [
+        [0.6, 5.0, '每升高一个营养级，只剩约 10%～20%'],
+        [5.2, 9.6, '狼在第三营养级，最多约得到草的 {4%}'],
+        [9.8, 14.4, '能养多少狼，取决于草固定了多少能量'],
+        [14.6, 19.4, '到第五营养级，只剩约 0.01%～0.16%'],
+        [19.6, 24.4, '能量太少，难以再维持更高的营养级'],
+      ],
+      ev: [[0.8, 'pop'], [5.4, 'ding'], [14.8, 'tick'], [19.8, 'chime']],
+      draw(ctx, u, t) {
+        const xs = [520, 960, 1400], kinds = [['grass', '草'], ['sheep', '羊'], ['wolf', '狼']];
+        kinds.forEach((k, i) => {
+          const a = seg(t, .4 + i * .5, 1.2 + i * .5);
+          organism(ctx, k[0], xs[i], 190, 110, { alpha: a, t, label: true, name: k[1] });
+          txt(ctx, `${LV_CN[i]}营养级`, xs[i], 310, { size: 28, color: C.sub, alpha: a });
+          if (i) arrow(ctx, xs[i - 1] + 90, 190, xs[i] - 90, 190, { color: C.ink, w: 5, alpha: a });
+        });
+        const vals = ['100%', `${pctR(RANGE[1][0])}～${pctR(RANGE[1][1])}`, `${pctR(RANGE[2][0])}～${pctR(RANGE[2][1])}`];
+        vals.forEach((v, i) => { const a = seg(t, 1 + i * 1.2, 1.8 + i * 1.2); label(ctx, v, xs[i], 370, { size: 34, bold: true, color: [C.green, C.gold, C.orange][i], alpha: a }); });
+        if (t > 5.2) {
+          const a = seg(t, 5.2, 6);
+          hlBox(ctx, xs[2] - 130, 340, 260, 64, { color: C.red, alpha: a });
+          fml(ctx, '20\\%\\times20\\%=4\\%', xs[2], 440, { size: 40, align: 'center', alpha: a });
+        }
+        if (t > 9.8) txt(ctx, '草固定的能量越多，能养活的狼越多', 960, 470, { size: 32, bold: true, color: C.blue, alpha: seg(t, 9.8, 10.6) });
+        if (t > 14.6) {
+          const a = seg(t, 14.6, 15.4);
+          const rows = [['营养级', ...LV_CN.slice(0, 5)], ['按 20% 算', ...RANGE.map(r => pctR(r[1]))], ['按 10% 算', ...RANGE.map(r => pctR(r[0]))]];
+          table(ctx, 360, 540, rows, { colW: [200, 240, 240, 240, 240, 240], rowH: 70, size: 30, head: true, hlCol: 5, alpha: a, k: lerp(0, 1, seg(t, 14.6, 16)) });
+          txt(ctx, '（占生产者固定能量的百分比）', 960, 790, { size: 26, color: C.sub, alpha: a });
+        }
+        if (t > 19.6) tag(ctx, '所以食物链一般不超过 5 个营养级', 960, 860, { color: C.red, size: 34, alpha: seg(t, 19.6, 20.4) });
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '研究意义', dur: 26.2,
+      caps: [
+        [0.6, 4.4, '研究能量流动，有什么意义？'],
+        [4.6, 9.4, '一是科学规划、设计{人工生态系统}'],
+        [9.6, 14.6, '秸秆喂牲畜，粪便进沼气池，沼渣肥田'],
+        [14.8, 19.8, '能量{多级利用}，提高利用率，但不提高传递效率'],
+        [20.0, 25.6, '二是调整能量流动关系，使能量流向对人类最有益的部分'],
+      ],
+      ev: [[0.8, 'pop'], [9.8, 'whoosh', .5], [15, 'ding'], [20.2, 'pop']],
+      draw(ctx, u, t) {
+        const xs = [190, 490, 790, 1090, 1390, 1690], ys = 250;
+        const names = ['农作物', '秸秆', '牲畜', '粪便', '沼气池', '沼气作燃料'];
+        const cols = [C.green, C.gold, C.brown, C.brown, C.teal, C.orange];
+        if (t > 4.6) txt(ctx, '一、科学规划、设计人工生态系统', 100, 150, { size: 32, bold: true, align: 'left', color: C.blue, alpha: seg(t, 4.6, 5.4) });
+        names.forEach((s, i) => {
+          const a = seg(t, 9.6 + i * .6, 10.2 + i * .6); if (a <= 0) return;
+          tag(ctx, s, xs[i], ys, { color: cols[i], size: 30, alpha: a });
+          if (i) arrow(ctx, xs[i - 1] + 95, ys, xs[i] - 95 - (i === 5 ? 30 : 0), ys, { color: C.ink, w: 4, alpha: a });
+        });
+        if (t > 11) label(ctx, '作饲料', 640, ys - 52, { size: 26, color: C.sub, alpha: seg(t, 11, 11.6) });
+        if (t > 13.2) {
+          const a = seg(t, 13.2, 14);
+          arrow(ctx, 1390, ys + 34, 1390, 390, { color: C.ink, w: 4, alpha: a });
+          tag(ctx, '沼渣作肥料', 1390, 430, { color: C.brown, size: 28, alpha: a });
+        }
+        if (t > 14.8) {
+          const a = seg(t, 14.8, 15.6);
+          tag(ctx, '能量多级利用：能量利用率提高', 560, 420, { color: C.green, size: 32, alpha: a });
+          txt(ctx, '传递效率（相邻营养级同化量之比）并没有提高', 560, 500, { size: 28, color: C.red, bold: true, alpha: seg(t, 16.4, 17.2) });
+        }
+        if (t > 20) {
+          const a = seg(t, 20, 20.8);
+          txt(ctx, '二、调整能量流动关系，使能量持续高效地流向对人类最有益的部分', 100, 600, { size: 30, bold: true, align: 'left', color: C.blue, alpha: a });
+          card(ctx, 160, 650, 740, 200, { title: '农田：除草、灭虫', titleFill: C.greenL, alpha: seg(t, 21, 21.8) });
+          txt(ctx, '让更多能量流向农作物', 530, 775, { size: 32, bold: true, alpha: seg(t, 21.4, 22.2) });
+          card(ctx, 1020, 650, 740, 200, { title: '草场：合理确定载畜量', titleFill: C.goldL, alpha: seg(t, 22.4, 23.2) });
+          txt(ctx, '能量持续流向牲畜，草场不退化', 1390, 775, { size: 32, bold: true, alpha: seg(t, 22.8, 23.6) });
+        }
+      },
+    },
+    /* 10 ----------------------------------------------------------- */
+    {
+      name: '常见错误', dur: 30.8,
+      caps: [
+        [0.6, 4.8, '错误一：传递效率是两级{摄入量}之比？'],
+        [5.0, 11.2, '应该用{同化量}：210 ÷ 1500 = 14%'],
+        [11.4, 15.4, '错误二：能量可以{循环}利用？'],
+        [15.6, 20.4, '能量最终以热能散失，单向流动，不循环'],
+        [20.6, 25.0, '错误三：粪便中的能量属于该营养级？'],
+        [25.2, 30.2, '蛙粪便中的能量，属于{蝗虫}的同化量'],
+      ],
+      ev: [[0.8, 'pop'], [5.2, 'tick'], [11.6, 'pop'], [15.8, 'tick'], [20.8, 'pop'], [25.4, 'ding']],
+      draw(ctx, u, t) {
+        if (t < 11.4) {
+          const A = vis(t, 0, 11.4, .5);
+          ctx.save(); ctx.globalAlpha *= A;
+          tag(ctx, '错误一', 160, 140, { color: C.red, size: 32 });
+          txt(ctx, '蝗虫 → 蛙 的传递效率', 960, 160, { size: 36, bold: true });
+          const L = 520, Rx = 1400;
+          txt(ctx, '用摄入量', L, 300, { size: 32, bold: true, color: C.red, alpha: seg(t, 1, 1.8) });
+          fml(ctx, `\\frac{${E3.I}}{${E2.I}}\\times100\\%\\approx${fmt(WRONG * 100, 1)}\\%`, L, 430, { size: 48, align: 'center', alpha: seg(t, 1.2, 2) });
+          txt(ctx, '（蛙摄入 ÷ 蝗虫摄入）', L, 540, { size: 28, color: C.sub, alpha: seg(t, 1.6, 2.4) });
+          if (t > 5) swgCross(ctx, L, 640, 34, seg(t, 9, 9.6));
+          if (t > 5) {
+            const a = seg(t, 5, 5.8);
+            txt(ctx, '用同化量', Rx, 300, { size: 32, bold: true, color: C.green, alpha: a });
+            fml(ctx, `\\frac{${E3.A}}{${E2.A}}\\times100\\%=${fmt(EFF[1] * 100, 1)}\\%`, Rx, 430, { size: 48, align: 'center', alpha: a });
+            txt(ctx, '（蛙同化 ÷ 蝗虫同化）', Rx, 540, { size: 28, color: C.sub, alpha: a });
+            swgCheck(ctx, Rx, 640, 34, seg(t, 6, 6.6));
+          }
+          if (t > 7.4) txt(ctx, '粪便中的能量没有被同化，不能算进去', 960, 780, { size: 32, bold: true, color: C.blue, alpha: seg(t, 7.4, 8.2) });
+          ctx.restore();
+        } else if (t < 20.6) {
+          const A = vis(t, 11.4, 20.6, .5);
+          ctx.save(); ctx.globalAlpha *= A;
+          tag(ctx, '错误二', 160, 140, { color: C.red, size: 32 });
+          const xs = [420, 820, 1220, 1620];
+          swgChainIcons(ctx, xs, 420, 100, 1, { label: true, t });
+          for (let i = 0; i < 3; i++) arrow(ctx, xs[i] + 64, 420, xs[i + 1] - 64, 420, { color: C.ink, w: 5 });
+          xs.forEach((x, i) => ecoHeatArrow(ctx, x + 70, 360, 240, { k: seg(t, 15.6 + i * .3, 16.6 + i * .3), t }));
+          if (t > 16.4) label(ctx, '热能散失', 1020, 210, { size: 30, color: C.red, bold: true, alpha: seg(t, 16.4, 17) });
+          if (t > 11.6) {
+            const a = seg(t, 11.6, 12.4);
+            curveArrow(ctx, [1620, 560], [1020, 740], [420, 560], { color: C.gray, w: 5, dash: [14, 10], alpha: a });
+            txt(ctx, '热能再回到生产者？', 1020, 720, { size: 30, color: C.gray, bold: true, alpha: a });
+            swgCross(ctx, 1020, 650, 28, seg(t, 15.6, 16.2));
+          }
+          if (t > 17.6) tag(ctx, '能量：单向流动，不循环', 960, 830, { color: C.green, size: 34, alpha: seg(t, 17.6, 18.4) });
+          ctx.restore();
+        } else {
+          const a0 = seg(t, 20.6, 21.2);
+          tag(ctx, '错误三', 160, 140, { color: C.red, size: 32, alpha: a0 });
+          organism(ctx, 'insect', 300, 300, 110, { alpha: a0, label: true, name: '蝗虫（第二营养级）' });
+          arrow(ctx, 420, 300, 600, 300, { color: C.ink, w: 5, alpha: a0 });
+          organism(ctx, 'frog', 720, 300, 120, { alpha: a0, label: true, name: '蛙（第三营养级）' });
+          const X = 1000;
+          fml(ctx, `\\text{蛙的摄入量}\\;${E3.I}=\\text{同化量}\\;${E3.A}+\\text{粪便量}\\;${E3.F}`, X, 300, { size: 40, alpha: seg(t, 21, 21.8) });
+          if (t > 25.2) {
+            const a = seg(t, 25.2, 26);
+            card(ctx, 160, 560, 1600, 230, { color: C.gold, w: 4, alpha: a });
+            txt(ctx, `蛙粪便中的 ${E3.F} kJ：没有被蛙同化`, 960, 625, { size: 34, bold: true, alpha: a });
+            txt(ctx, '属于上一营养级——蝗虫的同化量，由蝗虫「流向分解者」', 960, 690, { size: 32, bold: true, color: C.gold, alpha: seg(t, 26, 26.8) });
+            txt(ctx, `蝗虫流向分解者 ${E2.D} = 遗体残骸等 ${E2.body} + 蛙粪便 ${E2.feces3}`, 960, 745, { size: 28, color: C.sub, alpha: seg(t, 26.8, 27.6) });
+          }
+        }
+      },
+    },
+    /* 11 ----------------------------------------------------------- */
+    {
+      name: '小结', dur: 18,
+      caps: [
+        [0.6, 4.4, '输入：生产者固定的太阳能总量'],
+        [4.6, 8.6, '摄入量 = 同化量 + 粪便量'],
+        [8.8, 13.4, '传递效率是相邻两级同化量之比，约 10%～20%'],
+        [13.6, 17.6, '特点：{单向流动、逐级递减}'],
+      ],
+      ev: [[0.8, 'chime']],
+      draw(ctx, u, t) {
+        title(ctx, '生态系统的能量流动', 960, 170, { size: 64, alpha: seg(t, .3, 1) });
+        const items = [['输入：生产者固定的太阳能总量', C.green], ['摄入量 = 同化量 + 粪便量', C.purple], ['传递效率 = 相邻两级同化量之比，约 10%～20%', C.orange], ['特点：单向流动、逐级递减', C.red]];
+        items.forEach((it, i) => {
+          const a = seg(t, [0.6, 4.6, 8.8, 13.6][i], [1.4, 5.4, 9.6, 14.4][i]);
+          if (a <= 0) return;
+          const y = 330 + i * 130;
+          circle(ctx, 380, y, 28, { fill: it[1], color: null, alpha: a });
+          txt(ctx, String(i + 1), 380, y + 1, { size: 32, bold: true, color: '#FFFFFF', alpha: a });
+          txt(ctx, it[0], 440, y, { size: 44, align: 'left', bold: true, alpha: a });
+        });
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: '能量流动沙盒', hint: '调生产者固定的能量、各级传递效率和营养级数，看各营养级同化量、流动图和能量金字塔（真实生态系统一般为 10%～20%）',
+    controls: [
+      { key: 'E0', label: '生产者固定的能量', min: 1000, max: 100000, step: 1000, value: 10000, unit: 'kJ', fmt: v => String(Math.round(v)) },
+      { key: 'e1', label: '传递效率 1→2', min: 5, max: 25, step: 0.5, value: 15, unit: '%' },
+      { key: 'e2', label: '传递效率 2→3', min: 5, max: 25, step: 0.5, value: 14, unit: '%' },
+      { key: 'e3', label: '传递效率 3→4', min: 5, max: 25, step: 0.5, value: 12, unit: '%' },
+      { key: 'e4', label: '传递效率 4→5', min: 5, max: 25, step: 0.5, value: 12, unit: '%' },
+      { key: 'e5', label: '传递效率 5→6', min: 5, max: 25, step: 0.5, value: 12, unit: '%' },
+      { key: 'n', label: '营养级数', min: 2, max: 6, step: 1, value: 4, fmt: v => String(Math.round(v)) },
+    ],
+    buttons: [
+      { label: '各级都设为 10%', action(P, S) { ['e1', 'e2', 'e3', 'e4', 'e5'].forEach(k => P[k] = 10); return S; } },
+      { label: '各级都设为 20%', action(P, S) { ['e1', 'e2', 'e3', 'e4', 'e5'].forEach(k => P[k] = 20); return S; } },
+    ],
+    draw(ctx, P) {
+      const n = Math.round(P.n), effs = [P.e1, P.e2, P.e3, P.e4, P.e5].map(v => v / 100);
+      const A = ecoChain(P.E0, effs, n);
+      // 上：能量流动图（方框面积 ∝ 同化量，以第一营养级为基准）
+      const xs = A.map((_, i) => n === 1 ? 960 : lerp(260, 1680, i / (n - 1)));
+      ecoFlowDiagram(ctx, A.map((v, i) => ({ A: v })), { xs, y: 330, S0: 220, sun: true, values: false, rest: true, restY: 520, minSide: 6 });
+      A.forEach((v, i) => {
+        txt(ctx, `${LV_CN[i]}营养级`, xs[i], 150, { size: 28, bold: true });
+        txt(ctx, ecoFmt(v) + ' kJ', xs[i], 192, { size: 28, bold: true, color: C.blue });
+        if (i < n - 1) {
+          const mx = (xs[i] + Math.max(6, 220 * Math.sqrt(v / A[0])) / 2 + xs[i + 1] - Math.max(6, 220 * Math.sqrt(A[i + 1] / A[0])) / 2) / 2;
+          label(ctx, fmt(effs[i] * 100, 1) + '%', mx, 290, { size: 28, bold: true, color: C.orange });
+          txt(ctx, '其余 ' + ecoFmt(v - A[i + 1]), xs[i], 548, { size: 26, color: C.gray });
+        }
+      });
+      txt(ctx, '（方框面积 ∝ 同化量；灰色虚线 = 呼吸散失、流向分解者、未利用等）', 960, 566, { size: 26, color: C.sub });
+      // 左下：能量金字塔
+      txt(ctx, '能量金字塔', 600, 618, { size: 30, bold: true });
+      ecoPyramid(ctx, 600, 900, 480, 240, A.map((v, i) => ({ name: `${LV_CN[i]}营养级`, value: v })), { unit: ' kJ', size: 26, nameW: 20 });
+      // 右下：最高营养级
+      const X = 1180, top = A[n - 1], frac = top / A[0];
+      card(ctx, X, 630, 690, 270, { title: `最高营养级（${LV_CN[n - 1]}营养级）`, titleFill: C.orangeL });
+      txt(ctx, `获得能量：${ecoFmt(top)} kJ`, X + 30, 730, { size: 34, bold: true, color: C.orange, align: 'left' });
+      txt(ctx, `占生产者固定能量的 ${pctR(frac)}`, X + 30, 790, { size: 30, bold: true, align: 'left' });
+      const out = effs.slice(0, n - 1).some(e => e < 0.1 || e > 0.2);
+      txt(ctx, out ? '有的效率超出 10%～20%（只作探究）' : '各级效率都在 10%～20% 之内', X + 30, 850, { size: 26, color: out ? C.red : C.green, bold: true, align: 'left' });
+      note(ctx, '（示意模型）');
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

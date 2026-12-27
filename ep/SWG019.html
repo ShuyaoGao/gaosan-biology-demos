@@ -1,0 +1,733 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>伴性遗传 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG019 伴性遗传（高中生物学 · 必修 2《遗传与进化》）
+ * 结构：问题引入 → 性染色体上的基因 → 遗传图解与交叉遗传 → 男性患者为什么多 → 抗维生素 D 佝偻病（伴 X 显性）
+ *       → 系谱图的判断方法 → 例题 → 常见错误 → 小结
+ * 数字：男性约 7%、女性约 0.5% 为红绿色盲在我国的常用统计（待核）；女性 0.07 × 0.07 = 0.0049 为真算的估计。
+ *       所有系谱图都是原创，遗传方式的「可能 / 排除」由 90-SWG019.js 的 pdgFeasible 穷举基因型得出。 */
+
+/* ---------- 基因型写法：X、Y 正体，等位基因斜体上标；致病基因橙色 ---------- */
+function sw19G(s, dis) {
+  // 'XBXb' → \rm{X}^{B}\rm{X}^{\c{orange}{b}}（dis 为致病基因字母）
+  let out = '';
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (ch === 'Y') { out += '\\rm{Y}'; continue; }
+    if (ch === 'X') { const a = s[i + 1]; i++; out += `\\rm{X}^{${a === dis ? `\\c{orange}{${a}}` : a}}`; }
+  }
+  return out;
+}
+const SW19_CB = s => sw19G(s, 'b');   // 红绿色盲：b 致病（隐性）
+const SW19_VD = s => sw19G(s, 'D');   // 抗维生素 D 佝偻病：D 致病（显性）
+
+/* ---------- 系谱（原创） ---------- */
+const sw19P = (id, sex, gen, x, aff) => ({ id, sex, gen, x, aff: !!aff });
+function sw19Ped(list, fams, dx = 0) { return { people: list.map(p => sw19P(p[0], p[1], p[2], p[3] + dx, p[4])), fams: fams.map(f => ({ p: f[0].slice(), kids: f[1].slice() })) }; }
+// E：开头的色盲家族（伴 X 隐性）
+const SW19_E_L = [['I1', 'M', 0, 380, 1], ['I2', 'F', 0, 580, 0], ['II1', 'F', 1, 480, 0], ['II2', 'M', 1, 680, 0], ['III1', 'M', 2, 460, 1], ['III2', 'F', 2, 580, 0], ['III3', 'M', 2, 700, 0]];
+const SW19_E_F = [[['I1', 'I2'], ['II1']], [['II2', 'II1'], ['III1', 'III2', 'III3']]];
+// A：常染色体隐性（无中生有，女患者的父亲正常）
+const SW19_A_L = [['I1', 'M', 0, 340, 0], ['I2', 'F', 0, 540, 0], ['II1', 'M', 1, 245, 0], ['II2', 'F', 1, 375, 1], ['II3', 'M', 1, 505, 0], ['II4', 'F', 1, 635, 0]];
+const SW19_A_F = [[['I1', 'I2'], ['II1', 'II2', 'II3', 'II4']]];
+// B：显性（有中生无），男患者的母亲、女儿都患病 → 最可能伴 X 显性
+const SW19_B_L = [['I1', 'M', 0, 1260, 1], ['I2', 'F', 0, 1460, 1], ['II1', 'F', 1, 1120, 1], ['II2', 'M', 1, 1250, 0], ['II3', 'M', 1, 1380, 1], ['II4', 'F', 1, 1510, 1], ['II5', 'M', 1, 1670, 0],
+  ['III1', 'M', 2, 1460, 1], ['III2', 'F', 2, 1590, 1], ['III3', 'M', 2, 1720, 0]];
+const SW19_B_F = [[['I1', 'I2'], ['II1', 'II2', 'II3', 'II4']], [['II5', 'II4'], ['III1', 'III2', 'III3']]];
+// R：沙盒随机出题用的三代家族
+const SW19_R_L = [['I1', 'M', 0, 500, 0], ['I2', 'F', 0, 700, 0], ['II1', 'M', 1, 280, 0], ['II2', 'F', 1, 410, 0], ['II3', 'M', 1, 600, 0], ['II4', 'F', 1, 790, 0], ['II5', 'M', 1, 920, 0],
+  ['III1', 'M', 2, 280, 0], ['III2', 'F', 2, 410, 0], ['III3', 'F', 2, 740, 0], ['III4', 'M', 2, 855, 0], ['III5', 'M', 2, 970, 0]];
+const SW19_R_F = [[['I1', 'I2'], ['II2', 'II3', 'II4']], [['II1', 'II2'], ['III1', 'III2']], [['II5', 'II4'], ['III3', 'III4', 'III5']]];
+
+const SW19_PE = sw19Ped(SW19_E_L, SW19_E_F);
+const SW19_PE7 = sw19Ped(SW19_E_L, SW19_E_F, -80);       // 例题用（只画两代）
+const SW19_PE8 = sw19Ped(SW19_E_L, SW19_E_F, -120);      // 常见错误三
+const SW19_PA = sw19Ped(SW19_A_L, SW19_A_F);
+const SW19_PB = sw19Ped(SW19_B_L, SW19_B_F);
+// 每个系谱五种方式的判断（真算）
+const sw19Judge = ped => { const o = {}; PDG_MODES.forEach(m => { o[m] = { ok: pdgFeasible(ped, m).ok, why: pdgWhy(ped, m) }; }); return o; };
+const SW19_JA = sw19Judge(SW19_PA), SW19_JB = sw19Judge(SW19_PB), SW19_JE = sw19Judge(SW19_PE8);
+// 自检：片中的结论必须与穷举一致
+(() => {
+  const okList = J => PDG_MODES.filter(m => J[m].ok).join(',');
+  if (okList(SW19_JA) !== 'AR') throw new Error('SWG019 系谱 A 判断与片中结论不符：' + okList(SW19_JA));
+  if (okList(SW19_JB) !== 'AD,XD') throw new Error('SWG019 系谱 B 判断与片中结论不符：' + okList(SW19_JB));
+  if (okList(SW19_JE) !== 'AR,XR') throw new Error('SWG019 系谱 E 判断与片中结论不符：' + okList(SW19_JE));
+})();
+
+/* ---------- 例题：Ⅱ-1（XᴮXᵇ）× Ⅱ-2（XᴮY）的子代，逐格枚举 ---------- */
+const SW19_EX = (() => {
+  const eggs = ['B', 'b'], sperms = ['B', 'Y'];
+  let n = 0, boy = 0, boyCB = 0;
+  const cells = eggs.map(e => sperms.map(s => {
+    n++;
+    const male = s === 'Y', cb = male ? e === 'b' : false;
+    if (male) { boy++; if (cb) boyCB++; }
+    return { g: male ? 'X' + e + 'Y' : 'X' + (e === 'B' ? 'BX' + s : 'BXb'), male, cb };
+  }));
+  const gcd = (a, b) => b ? gcd(b, a % b) : a;
+  const fr = (a, b) => { const g = gcd(a, b); return [a / g, b / g]; };
+  return { cells, pBoyCB: fr(boyCB, n), pCBgivenBoy: fr(boyCB, boy) };
+})();
+
+/* ---------- 男女发病：1000 人方格（示意排布，数字真算） ---------- */
+const SW19_Q = 0.07;
+const SW19_FEMALE = SW19_Q * SW19_Q;                       // 0.0049
+const SW19_NM = Math.round(1000 * SW19_Q), SW19_NF = Math.round(1000 * SW19_FEMALE);   // 70、5
+const SW19_GRID = (() => {
+  const pick = (seed, k) => { const r = rng(seed), set = new Set(); while (set.size < k) set.add(Math.floor(r() * 1000)); return set; };
+  return { m: pick(19, SW19_NM), f: pick(91, SW19_NF) };
+})();
+function sw19Grid(ctx, x, y, set, k, o = {}) {
+  const c = 17.5, n = Math.floor(clamp(k) * set.size);
+  const lit = [...set].slice(0, n);
+  const L = new Set(lit);
+  for (let i = 0; i < 1000; i++) {
+    const cx = x + (i % 40) * c + c / 2, cy = y + Math.floor(i / 40) * c + c / 2, on = L.has(i);
+    if (o.female) circle(ctx, cx, cy, on ? 7.5 : 6, { fill: on ? C.orange : C.grayL, color: on ? C.ink : null, w: 1.5, alpha: o.alpha });
+    else rect(ctx, cx - (on ? 7.5 : 6), cy - (on ? 7.5 : 6), on ? 15 : 12, on ? 15 : 12, { fill: on ? C.orange : C.grayL, color: on ? C.ink : null, w: 1.5, alpha: o.alpha });
+  }
+}
+
+/* ---------- 小部件 ---------- */
+// 遗传方式判断清单（右侧面板）：J 为 sw19Judge 的结果
+function sw19ModeList(ctx, J, x, y, o = {}) {
+  const lh = o.lh || 108, only = o.only || PDG_MODES;
+  only.forEach((m, i) => {
+    const yy = y + i * lh, ok = J[m].ok, al = o.k == null ? 1 : clamp(o.k - i);
+    if (al <= 0) return;
+    txt(ctx, PDG_MODE_NAME[m], x, yy, { size: 32, bold: true, align: 'left', alpha: al });
+    tag(ctx, ok ? '✓ 可能' : '✗ 排除', x + 330, yy, { color: ok ? C.green : C.red, size: 28, align: 'left', fill: ok ? C.greenL : '#FFFFFF', alpha: al });
+    if (!ok && o.why !== false) txt(ctx, J[m].why, x, yy + 44, { size: 24, color: C.sub, align: 'left', alpha: al, maxW: o.maxW || 660 });
+  });
+}
+// 竖直的遗传链：外公 → 女儿 → 外孙
+function sw19Chain(ctx, x, y, k, o = {}) {
+  const ys = [y, y + 200, y + 400];
+  const who = [['外公', 'M', true, false, 'XbY'], ['女儿', 'F', false, true, 'XBXb'], ['外孙', 'M', true, false, 'XbY']];
+  who.forEach(([s, sex, aff, car, g], i) => {
+    const a = clamp(k - i); if (a <= 0) return;
+    pdgSymbol(ctx, x, ys[i], { sex, aff, carrier: car, s: 60, alpha: a });
+    txt(ctx, s, x - 70, ys[i], { size: 30, bold: true, align: 'right', alpha: a });
+    fml(ctx, SW19_CB(g), x + 64, ys[i], { size: 40, alpha: a });
+    if (i < 2) {
+      const b = clamp(k - i - 0.5);
+      if (b > 0) {
+        arrow(ctx, x, ys[i] + 44, x, ys[i + 1] - 44, { color: C.orange, w: 5, alpha: b });
+        fml(ctx, '\\rm{X}^{b}', x - 50, (ys[i] + ys[i + 1]) / 2, { size: 36, align: 'center', color: C.orange, alpha: b });
+      }
+    }
+  });
+}
+
+const EPISODE = {
+  id: 'SWG019', title: '伴性遗传', subtitle: '红绿色盲、抗维生素 D 佝偻病与系谱图',
+  subject: '生物学', stage: '高中', grade: '高一·必修2', outline: 'SWG-8.5',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）·必修 2 遗传与进化 3.2.4：概述性染色体上的基因传递和性别相关联（条目号待核）',
+  music: { seed: 19 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 23,
+      caps: [
+        [0.5, 4.3, '一个家族里，外公是红绿色盲'],
+        [4.5, 8.6, '他的女儿色觉正常，外孙却也是色盲'],
+        [8.8, 12.8, '为什么色盲在{男性}中特别多？'],
+        [13.0, 17.4, '我国男性约 7%，女性只有约 0.5%'],
+        [17.6, 20.4, '这和{性染色体}有关'],
+        [20.6, 22.6, '今天学习：{伴性遗传}'],
+      ],
+      ev: [[0.8, 'pop'], [4.8, 'tick'], [9, 'pop'], [13.2, 'tick'], [20.8, 'chime']],
+      draw(ctx, u, t) {
+        const k = t < 4.5 ? seg(t, .4, 1.4) : t < 8.8 ? 1 + seg(t, 4.5, 6.5) * 2 : 3;
+        pdgDraw(ctx, SW19_PE, { y0: 230, dy: 200, s: 60, k, genX: 200 });
+        const rel = [['外公', 380, 230, 0], ['女儿', 480, 430, 1], ['外孙', 460, 630, 2]];
+        rel.forEach(([s, x, y, g]) => { const a = clamp(k - g); if (a > 0) txt(ctx, s, x - 66, y, { size: 30, bold: true, color: C.sub, align: 'right', alpha: a }); });
+        if (t > 4.5 && t < 8.8) {
+          const a = vis(t, 6, 8.8);
+          rect(ctx, 405, 575, 110, 110, { color: C.orange, w: 5, r: 10, alpha: a });
+        }
+        // 图例
+        const la = seg(t, 1, 2);
+        pdgSymbol(ctx, 300, 800, { sex: 'M', s: 40, alpha: la }); pdgSymbol(ctx, 360, 800, { sex: 'F', s: 40, alpha: la });
+        txt(ctx, '正常', 400, 800, { size: 28, align: 'left', alpha: la });
+        pdgSymbol(ctx, 520, 800, { sex: 'M', s: 40, aff: true, alpha: la }); pdgSymbol(ctx, 580, 800, { sex: 'F', s: 40, aff: true, alpha: la });
+        txt(ctx, '色盲', 620, 800, { size: 28, align: 'left', alpha: la });
+        // 右：发病率
+        if (t > 8.8) {
+          const a = seg(t, 8.8, 9.6);
+          txt(ctx, '红绿色盲的发病率（我国，约）', 1060, 230, { size: 32, bold: true, align: 'left', alpha: a });
+          const X0 = 1160, S = 70, bars = [['男性', 7, 330, 13.0], ['女性', 0.5, 470, 14.2]];
+          line(ctx, X0, 290, X0, 540, { color: C.ink, w: 3, alpha: a });
+          bars.forEach(([s, v, y, t0]) => {
+            const b = seg(t, t0, t0 + 1.2);
+            txt(ctx, s, X0 - 20, y + 30, { size: 32, bold: true, align: 'right', alpha: a });
+            if (b > 0) rect(ctx, X0, y, S * v * b, 60, { fill: C.orangeL, color: C.orange, w: 3 });
+            if (b >= 1) txt(ctx, `约 ${v}%`, X0 + S * v + 20, y + 30, { size: 34, bold: true, font: 'math', align: 'left', color: C.orange });
+          });
+          if (t > 8.8 && t < 13) txt(ctx, '？', 1400, 420, { size: 90, bold: true, color: C.orange, alpha: vis(t, 9, 13) });
+        }
+        if (t > 17.6 && t < 20.6) {
+          const a = vis(t, 17.6, 20.6);
+          pdgSexChrom(ctx, 1260, 760, { type: 'X', h: 150, w: 36, alpha: a });
+          pdgSexChrom(ctx, 1400, 760, { type: 'Y', h: 90, w: 36, alpha: a });
+          txt(ctx, '性染色体', 1560, 760, { size: 32, bold: true, color: C.purple, align: 'left', alpha: a });
+        }
+        if (t > 20.6) {
+          const k2 = seg(t, 20.6, 21.3);
+          dim(ctx, .85 * k2);
+          title(ctx, '伴性遗传', 960, 470, { size: 72, color: C.purple, alpha: k2 });
+        }
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '性染色体上的基因', dur: 32,
+      caps: [
+        [0.6, 4.4, '人的性别由{性染色体}决定'],
+        [4.6, 8.4, '女性是 XX，男性是 XY'],
+        [8.6, 12.8, '红绿色盲基因 b 位于 {X 染色体}上'],
+        [13.0, 17.0, 'Y 染色体上{没有}它的等位基因'],
+        [17.2, 21.4, '基因在性染色体上，遗传就和{性别}相关联'],
+        [21.6, 25.0, '这种现象叫做{伴性遗传}'],
+        [25.2, 28.6, '人的色觉有 {5 种}基因型'],
+        [28.8, 31.4, '女性 3 种，男性 2 种'],
+      ],
+      ev: [[0.8, 'pop'], [8.8, 'tick'], [13.2, 'tick'], [21.8, 'ding'], [25.4, 'pop']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const a = seg(t, .4, 1.2), al = seg(t, 8.6, 9.6), ay = seg(t, 13, 13.8);
+        txt(ctx, '女性', 270, 150, { size: 34, bold: true, alpha: a });
+        txt(ctx, '男性', 590, 150, { size: 34, bold: true, alpha: a });
+        const sA = t > 4.6 ? 1 : seg(t, .6, 1.6);
+        pdgSexChrom(ctx, 220, 360, { type: 'X', alpha: sA, allele: al > 0 ? 'B' : null, aColor: C.blue, side: -1 });
+        pdgSexChrom(ctx, 320, 360, { type: 'X', alpha: sA, allele: al > 0 ? 'b' : null, aColor: C.orange });
+        pdgSexChrom(ctx, 540, 360, { type: 'X', alpha: sA, allele: al > 0 ? 'b' : null, aColor: C.orange, side: -1 });
+        pdgSexChrom(ctx, 640, 310, { type: 'Y', alpha: sA });
+        if (ay > 0) {
+          rect(ctx, 619, 258, 42, 18, { color: C.teal, w: 3, dash: [6, 4], alpha: ay });
+          lines(ctx, ['Y 上没有', '对应的基因'], 690, 260, { size: 28, color: C.teal, bold: true, align: 'left', lh: 40, alpha: ay });
+        }
+        if (t > 4.6 && t < 8.6) {
+          const b = vis(t, 4.6, 8.6);
+          txt(ctx, '同型 XX', 270, 560, { size: 30, bold: true, color: C.purple, alpha: b });
+          txt(ctx, '异型 XY', 590, 560, { size: 30, bold: true, color: C.teal, alpha: b });
+        }
+        if (t > 8.6 && t < 17.2) {
+          const b = vis(t, 8.6, 17.2);
+          txt(ctx, 'B：正常色觉（显性）　b：色盲（隐性）', 460, 570, { size: 28, bold: true, alpha: b });
+        }
+        if (t > 17.2) {
+          const b = seg(t, 17.2, 18);
+          card(ctx, 80, 620, 860, 230, { title: '伴性遗传', titleFill: C.purpleL, alpha: b });
+          lines(ctx, ['位于性染色体上的基因所控制的性状，', '在遗传上总是和{性别}相关联'], 110, 720, { size: 32, align: 'left', lh: 56, alpha: b });
+          if (t > 21.6) hlBox(ctx, 80, 620, 860, 230, { color: C.purple, w: 4 + 2 * pulse(t, 21.6, 25, 1) });
+        }
+        // 右：5 种基因型
+        if (t > 25.2) {
+          const b = seg(t, 25.2, 26);
+          card(ctx, 1000, 140, 860, 520, { title: '红绿色盲的基因型与表型', titleFill: C.orangeL, alpha: b });
+          txt(ctx, '女性', 1200, 240, { size: 30, bold: true, color: C.sub, alpha: b });
+          txt(ctx, '男性', 1640, 240, { size: 30, bold: true, color: C.sub, alpha: b });
+          line(ctx, 1450, 210, 1450, 630, { color: C.grid, w: 2, alpha: b });
+          const F = [['XBXB', '正常', false, false], ['XBXb', '正常（携带者）', false, true], ['XbXb', '色盲', true, false]];
+          const M = [['XBY', '正常', false], ['XbY', '色盲', true]];
+          F.forEach(([g, ph, aff, car], i) => {
+            const c = seg(t, 25.4 + i * .4, 26 + i * .4); if (c <= 0) return;
+            const y = 330 + i * 110;
+            pdgSymbol(ctx, 1050, y, { sex: 'F', aff, carrier: car, s: 40, alpha: c });
+            fml(ctx, SW19_CB(g), 1150, y, { size: 42, align: 'center', alpha: c });
+            txt(ctx, ph, 1235, y, { size: 30, bold: true, align: 'left', color: aff ? C.orange : C.ink, alpha: c });
+          });
+          M.forEach(([g, ph, aff], i) => {
+            const c = seg(t, 28.8 + i * .4, 29.4 + i * .4); if (c <= 0) return;
+            const y = 330 + i * 110;
+            pdgSymbol(ctx, 1500, y, { sex: 'M', aff, s: 40, alpha: c });
+            fml(ctx, SW19_CB(g), 1600, y, { size: 42, align: 'center', alpha: c });
+            txt(ctx, ph, 1680, y, { size: 30, bold: true, align: 'left', color: aff ? C.orange : C.ink, alpha: c });
+          });
+          if (t > 28.8) txt(ctx, '圆点 = 携带者（表型正常）', 1430, 610, { size: 26, color: C.sub, alpha: seg(t, 29.6, 30.4) });
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '遗传图解与交叉遗传', dur: 42,
+      caps: [
+        [0.6, 4.6, '女性携带者和色觉正常的男性结婚'],
+        [4.8, 8.8, '母亲产生两种卵细胞，各占一半'],
+        [9.0, 13.0, '父亲产生含 X 和含 Y 的两种精子'],
+        [13.2, 17.4, '女儿{都正常}，其中一半是携带者'],
+        [17.6, 21.8, '儿子{一半色盲}，色盲基因来自{母亲}'],
+        [22.0, 26.0, '再看：色盲男性和正常女性结婚'],
+        [26.2, 30.4, '女儿{全是携带者}，儿子全部正常'],
+        [30.6, 34.6, '父亲的色盲基因只能传给女儿'],
+        [34.8, 38.8, '再由女儿传给外孙：叫{交叉遗传}'],
+        [39.0, 41.6, '男性的 X 来自母亲，只传给女儿'],
+      ],
+      ev: [[0.8, 'pop'], [5, 'tick'], [9.2, 'tick'], [13.4, 'ding'], [17.8, 'ding'], [22.2, 'whoosh', .5], [26.4, 'ding'], [35, 'chime']],
+      draw(ctx, u, t) {
+        const CX = 760;
+        if (t < 22.0) {
+          const A = vis(t, 0, 22.0);
+          const k = t < 4.8 ? seg(t, .6, 1.6) : t < 13.2 ? 1 + seg(t, 4.8, 6) : 2 + seg(t, 13.2, 14.2) + seg(t, 14.4, 15.2);
+          const hl0 = t > 13.2 && t < 17.6 ? C.green : null, hl1 = t > 17.6 ? C.orange : null;
+          pdgCross(ctx, CX, 220, {
+            p1: { g: SW19_CB('XBXb'), ph: '女性携带者', col: C.sub }, p2: { g: SW19_CB('XBY'), ph: '男性正常', col: C.sub },
+            gam1: [SW19_CB('XB'), SW19_CB('Xb')], gam2: [SW19_CB('XB'), '\\rm{Y}'],
+            kids: [{ g: SW19_CB('XBXB'), ph: '女 正常', from: [0, 0], hl: hl0 }, { g: SW19_CB('XBXb'), ph: '女 携带者', from: [1, 0], hl: hl0 },
+              { g: SW19_CB('XBY'), ph: '男 正常', from: [0, 1] }, { g: SW19_CB('XbY'), ph: '男 色盲', col: C.orange, from: [1, 1], hl: hl1 }],
+            ratio: '各占 1/4', kw: 230, labelX: 120, k, alpha: A,
+          });
+          if (t > 4.8 && t < 13.2) txt(ctx, '各 1/2', CX - 260, 448, { size: 26, color: C.sub, alpha: vis(t, 5.2, 13.2) });
+          if (t > 9.0 && t < 13.2) txt(ctx, '各 1/2', CX + 260, 448, { size: 26, color: C.sub, alpha: vis(t, 9.4, 13.2) });
+          if (t > 13.2) {
+            const b = seg(t, 13.2, 14);
+            tag(ctx, '女儿：全部正常', 1560, 300, { color: C.green, size: 32, alpha: b * A });
+            txt(ctx, '其中一半是携带者', 1560, 360, { size: 28, color: C.sub, alpha: b * A });
+          }
+          if (t > 17.6) {
+            const b = seg(t, 17.6, 18.4);
+            tag(ctx, '儿子：一半色盲', 1560, 480, { color: C.orange, size: 32, alpha: b * A });
+            rich(ctx, '色盲基因来自{母亲}', 1560, 540, { size: 28, hl: C.orange, alpha: b * A });
+            // 追踪 Xᵇ：母亲 → 配子 → 儿子
+            const pm = [CX - 260, 220], g = [CX - 260 + 85, 390], kd = [CX + 345, 560];
+            poly(ctx, [[pm[0] + 30, pm[1] + 30], [g[0], g[1] - 40]], { color: C.orange, w: 6, alpha: b * A });
+            poly(ctx, [[g[0], g[1] + 42], [kd[0] - 10, kd[1] - 36]], { color: C.orange, w: 6, alpha: b * A });
+          }
+          return;
+        }
+        // 第二组：色盲男性 × 正常女性
+        const k2 = t < 26.2 ? 3 * seg(t, 22.2, 24.6) : 3 + seg(t, 26.2, 27);
+        const A2 = t > 30.6 ? 1 - .45 * seg(t, 30.6, 31.4) : 1;
+        pdgCross(ctx, CX, 220, {
+          p1: { g: SW19_CB('XBXB'), ph: '女性正常', col: C.sub }, p2: { g: SW19_CB('XbY'), ph: '男性色盲', col: C.orange },
+          gam1: [SW19_CB('XB')], gam2: [SW19_CB('Xb'), '\\rm{Y}'],
+          kids: [{ g: SW19_CB('XBXb'), ph: '女 携带者', from: [0, 0], hl: t > 26.2 ? C.green : null }, { g: SW19_CB('XBY'), ph: '男 正常', from: [0, 1] }],
+          ratio: '女儿全是携带者，儿子全正常', kw: 300, labelX: 120, k: k2, alpha: A2,
+        });
+        if (t > 30.6) {
+          const b = seg(t, 30.6, 31.4);
+          const g = [CX + 260 - 85, 390], kd = [CX - 150, 560];
+          poly(ctx, [[CX + 230, 250], [g[0], g[1] - 40]], { color: C.orange, w: 6, alpha: b });
+          poly(ctx, [[g[0], g[1] + 42], [kd[0] + 10, kd[1] - 36]], { color: C.orange, w: 6, alpha: b });
+          card(ctx, 1330, 120, 540, 700, { title: '交叉遗传', titleFill: C.orangeL, alpha: b });
+          sw19Chain(ctx, 1560, 260, (t < 34.8 ? 1.6 * seg(t, 31, 32.4) : 1.6 + 1.4 * seg(t, 34.8, 36.2)));
+        }
+        if (t > 34.8) {
+          const b = seg(t, 36, 36.8);
+          txt(ctx, '隔代出现', 1700, 560, { size: 28, bold: true, color: C.orange, alpha: b });
+        }
+        if (t > 39) tag(ctx, '男性的 X 来自母亲，只传给女儿', 1600, 776, { color: C.purple, size: 28, alpha: seg(t, 39, 39.8) });
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '男性患者为什么多', dur: 28,
+      caps: [
+        [0.6, 4.6, '为什么男性色盲多？'],
+        [4.8, 9.2, '男性只有一条 X，带 b 就是色盲'],
+        [9.4, 13.8, '女性两条 X {都带 b}，才是色盲'],
+        [14.0, 18.6, '若约 7% 的 X 染色体带 b'],
+        [18.8, 23.2, '女性两条都带 b：约 7% × 7% ≈ 0.49%'],
+        [23.4, 27.4, '伴 X 隐性遗传：{男性患者多于女性}'],
+      ],
+      ev: [[0.8, 'pop'], [5, 'tick'], [9.6, 'tick'], [14.2, 'whoosh', .5], [19, 'whoosh', .5], [23.6, 'ding']],
+      draw(ctx, u, t) {
+        const a = seg(t, .4, 1.2);
+        txt(ctx, '男性 1000 人', 470, 150, { size: 34, bold: true, alpha: a });
+        txt(ctx, '女性 1000 人', 1430, 150, { size: 34, bold: true, alpha: a });
+        if (t > 4.8) {
+          const b = seg(t, 4.8, 5.6);
+          fml(ctx, SW19_CB('XbY'), 360, 228, { size: 44, align: 'center', alpha: b });
+          txt(ctx, '一个 b 就患病', 560, 228, { size: 30, bold: true, color: C.orange, alpha: b });
+        }
+        if (t > 9.4) {
+          const b = seg(t, 9.4, 10.2);
+          fml(ctx, SW19_CB('XbXb'), 1310, 228, { size: 44, align: 'center', alpha: b });
+          txt(ctx, '两个 b 才患病', 1530, 228, { size: 30, bold: true, color: C.orange, alpha: b });
+        }
+        const ga = seg(t, 13.8, 14.6);
+        if (ga > 0) {
+          sw19Grid(ctx, 120, 290, SW19_GRID.m, seg(t, 14.4, 17.4), { alpha: ga });
+          sw19Grid(ctx, 1080, 290, SW19_GRID.f, seg(t, 19.6, 21), { female: true, alpha: ga });
+          note(ctx, '（估算，示意排布）');
+        }
+        if (t > 17.4) readout(ctx, '色盲约', `${SW19_NM} 人`, 330, 790, { minW: 280, vcolor: C.orange, alpha: seg(t, 17.4, 18) });
+        if (t > 18.8) {
+          fml(ctx, `{0.07}{\\times}{0.07}{=}{${fmt(SW19_FEMALE, 4)}}`, 1430, 790, { size: 44, align: 'center', show: lerp(0, 5, seg(t, 18.8, 20.4)) });
+          if (t > 21) readout(ctx, '色盲约', `${SW19_NF} 人`, 1290, 860, { minW: 280, vcolor: C.orange, size: 28, alpha: seg(t, 21, 21.6) });
+        }
+        if (t > 23.4) tag(ctx, '伴 X 隐性：男性患者多于女性', 960, 790, { color: C.purple, size: 32, alpha: seg(t, 23.4, 24.2) });
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '抗维生素 D 佝偻病', dur: 34,
+      caps: [
+        [0.6, 4.6, '抗维生素 D 佝偻病：伴 X {显性}遗传'],
+        [4.8, 8.8, '致病基因 D 在 X 染色体上，是显性'],
+        [9.0, 13.2, '女性只要有一个 D 就患病'],
+        [13.4, 17.4, '所以{女性患者多于男性}'],
+        [17.6, 21.6, '男患者和正常女性结婚'],
+        [21.8, 25.8, '女儿{全部患病}，儿子全部正常'],
+        [26.0, 30.0, '男患者的母亲和女儿{一定患病}'],
+        [30.2, 33.4, '往往{代代都有}患者'],
+      ],
+      ev: [[0.8, 'pop'], [5, 'tick'], [9.2, 'tick'], [13.6, 'ding'], [17.8, 'whoosh', .5], [22, 'ding'], [30.4, 'chime']],
+      draw(ctx, u, t) {
+        const a = seg(t, 4.8, 5.6);
+        if (t < 4.8) {
+          const b = vis(t, .4, 4.8);
+          title(ctx, '抗维生素 D 佝偻病', 960, 380, { size: 64, color: C.purple, alpha: b });
+          tag(ctx, '伴 X 显性遗传', 960, 500, { color: C.red, size: 40, alpha: b });
+          return;
+        }
+        card(ctx, 80, 140, 800, 440, { title: '基因型与表型（D 致病，显性）', titleFill: C.orangeL, alpha: a });
+        txt(ctx, '女性', 260, 240, { size: 30, bold: true, color: C.sub, alpha: a });
+        txt(ctx, '男性', 690, 240, { size: 30, bold: true, color: C.sub, alpha: a });
+        line(ctx, 520, 210, 520, 560, { color: C.grid, w: 2, alpha: a });
+        const F = [['XDXD', '患者', true], ['XDXd', '患者', true], ['XdXd', '正常', false]];
+        const M = [['XDY', '患者', true], ['XdY', '正常', false]];
+        F.forEach(([g, ph, aff], i) => {
+          const c = seg(t, 5 + i * .4, 5.6 + i * .4), y = 320 + i * 100;
+          pdgSymbol(ctx, 130, y, { sex: 'F', aff, s: 40, alpha: c });
+          fml(ctx, SW19_VD(g), 240, y, { size: 42, align: 'center', alpha: c });
+          txt(ctx, ph, 330, y, { size: 30, bold: true, align: 'left', color: aff ? C.orange : C.ink, alpha: c });
+        });
+        M.forEach(([g, ph, aff], i) => {
+          const c = seg(t, 6.2 + i * .4, 6.8 + i * .4), y = 320 + i * 100;
+          pdgSymbol(ctx, 570, y, { sex: 'M', aff, s: 40, alpha: c });
+          fml(ctx, SW19_VD(g), 670, y, { size: 42, align: 'center', alpha: c });
+          txt(ctx, ph, 750, y, { size: 30, bold: true, align: 'left', color: aff ? C.orange : C.ink, alpha: c });
+        });
+        if (t > 9 && t < 13.4) { const b = vis(t, 9, 13.4); hlBox(ctx, 100, 270, 400, 200, { color: C.red, alpha: b }); }
+        if (t > 13.4) tag(ctx, '女性患者多于男性', 480, 650, { color: C.red, size: 32, alpha: seg(t, 13.4, 14.2) });
+        if (t > 30.2) tag(ctx, '往往代代都有患者（连续遗传）', 480, 760, { color: C.purple, size: 30, alpha: seg(t, 30.2, 31) });
+        if (t > 17.6) {
+          const k = 3 * seg(t, 17.6, 20.4) + seg(t, 21.8, 22.6);
+          pdgCross(ctx, 1380, 220, {
+            p1: { g: SW19_VD('XdXd'), ph: '女性正常', col: C.sub }, p2: { g: SW19_VD('XDY'), ph: '男患者', col: C.orange },
+            gam1: [SW19_VD('Xd')], gam2: [SW19_VD('XD'), '\\rm{Y}'],
+            kids: [{ g: SW19_VD('XDXd'), ph: '女 患者', col: C.orange, from: [0, 0], hl: t > 21.8 ? C.red : null }, { g: SW19_VD('XdY'), ph: '男 正常', from: [0, 1] }],
+            ratio: '女儿全部患病，儿子全部正常', pw: 240, gw: 150, kw: 280, labelX: 960, k,
+          });
+        }
+        if (t > 26) tag(ctx, '男患者的母亲和女儿一定患病', 1380, 790, { color: C.red, size: 30, alpha: seg(t, 26, 26.8) });
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '系谱图的判断', dur: 56,
+      caps: [
+        [0.6, 4.8, '系谱图：□ 男性，○ 女性，涂黑是患者'],
+        [5.0, 9.0, '判断遗传方式分两步。第一步：{显隐性}'],
+        [9.2, 13.6, '双亲正常、生出患者：{无中生有为隐性}'],
+        [13.8, 18.4, '双亲患病、生出正常孩子：{有中生无为显性}'],
+        [18.6, 22.8, '第二步：基因在{常染色体}还是 {X} 上？'],
+        [23.0, 27.6, '隐性看女患者：她的父亲或儿子有正常的'],
+        [27.8, 32.0, '就{不是伴 X 隐性}，而是常染色体隐性'],
+        [32.2, 36.4, '左边家族：Ⅱ-2 患病，父亲 Ⅰ-1 正常'],
+        [36.6, 41.0, '显性看男患者：他的母亲或女儿有正常的'],
+        [41.2, 45.2, '就{不是伴 X 显性}，而是常染色体显性'],
+        [45.4, 50.2, '右边家族：男患者的母亲、女儿都患病'],
+        [50.4, 55.2, '排除不了伴 X，{最可能是伴 X 显性}'],
+      ],
+      ev: [[0.8, 'pop'], [5.2, 'tick'], [9.4, 'ding'], [14, 'ding'], [18.8, 'tick'], [32.4, 'ding'], [45.6, 'tick'], [50.6, 'chime']],
+      draw(ctx, u, t) {
+        const a = seg(t, .4, 1.4);
+        // 图例（前 18 秒）
+        if (t < 18.6) {
+          const b = vis(t, .4, 18.6) * a;
+          [['M', false, '正常男性', 160], ['F', false, '正常女性', 470], ['M', true, '男患者', 780], ['F', true, '女患者', 1060]].forEach(([sex, aff, s, x]) => {
+            pdgSymbol(ctx, x, 140, { sex, aff, s: 40, alpha: b });
+            txt(ctx, s, x + 40, 140, { size: 28, align: 'left', alpha: b });
+          });
+          txt(ctx, 'Ⅱ-2：第Ⅱ代从左数第 2 个人', 1360, 140, { size: 28, color: C.sub, align: 'left', alpha: b });
+        }
+        const hlA = {}, hlB = {};
+        if (t > 9.2 && t < 13.8) { hlA.I1 = hlA.I2 = C.blue; hlA.II2 = C.orange; }
+        if (t > 13.8 && t < 18.6) { hlB.I1 = hlB.I2 = C.orange; hlB.II2 = C.blue; }
+        if (t > 32.2 && t < 36.6) { hlA.II2 = C.orange; hlA.I1 = C.blue; }
+        if (t > 45.4 && t < 50.4) {
+          const ph = Math.floor((t - 45.4) / 1.6);
+          if (ph === 0) { hlB.I1 = C.orange; hlB.II1 = hlB.II4 = C.blue; }
+          else if (ph === 1) { hlB.II3 = C.orange; hlB.I2 = C.blue; }
+          else { hlB.III1 = C.orange; hlB.II4 = C.blue; }
+        }
+        pdgDraw(ctx, SW19_PA, { y0: 310, dy: 190, s: 56, hl: hlA, alpha: a });
+        pdgDraw(ctx, SW19_PB, { y0: 250, dy: 165, s: 56, hl: hlB, alpha: a });
+        if (t > 9.2 && t < 13.8) tag(ctx, '无中生有 → 隐性', 440, 610, { color: C.blue, size: 30, alpha: vis(t, 9.4, 13.8) });
+        if (t > 13.8 && t < 18.6) tag(ctx, '有中生无 → 显性', 1360, 700, { color: C.orange, size: 30, alpha: vis(t, 14, 18.6) });
+        // 下方两张步骤卡
+        if (t > 5) {
+          const b = seg(t, 5, 5.8);
+          card(ctx, 60, 690, 860, 210, { title: '第一步：判断显隐性', titleFill: C.blueL, alpha: b });
+          rich(ctx, '无中生有为{隐性}', 100, 790, { size: 32, align: 'left', hl: C.blue, alpha: seg(t, 9.2, 10) });
+          rich(ctx, '有中生无为{显性}', 100, 850, { size: 32, align: 'left', hl: C.orange, alpha: seg(t, 13.8, 14.6) });
+          if (t > 9.2 && t < 18.6) hlBox(ctx, 60, 690, 860, 210, { color: C.blue, w: 4 });
+        }
+        if (t > 18.6) {
+          const b = seg(t, 18.6, 19.4);
+          card(ctx, 960, 690, 900, 210, { title: '第二步：判断基因的位置', titleFill: C.purpleL, alpha: b });
+          rich(ctx, '隐性看女患者：父或子正常 → {非伴 X}', 990, 790, { size: 30, align: 'left', hl: C.blue, alpha: seg(t, 23, 23.8) });
+          rich(ctx, '显性看男患者：母或女正常 → {非伴 X}', 990, 850, { size: 30, align: 'left', hl: C.orange, alpha: seg(t, 36.6, 37.4) });
+          if (t > 23 && t < 32.2) hlBox(ctx, 975, 760, 870, 60, { color: C.blue, w: 4, r: 8 });
+          if (t > 36.6 && t < 45.4) hlBox(ctx, 975, 820, 870, 60, { color: C.orange, w: 4, r: 8 });
+        }
+        if (t > 27.8) tag(ctx, '结论：常染色体隐性', 440, 160, { color: C.blue, size: 32, alpha: seg(t, 32.4, 33.2), fill: C.blueL });
+        if (t > 50.4) {
+          const b = seg(t, 50.4, 51.2);
+          tag(ctx, '最可能：伴 X 显性', 1430, 160, { color: C.orange, size: 32, alpha: b, fill: C.orangeL });
+          txt(ctx, '（常染色体显性也不能排除）', 1430, 214, { size: 26, color: C.sub, alpha: seg(t, 51.4, 52.2) });
+        }
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '例题', dur: 32,
+      caps: [
+        [0.6, 4.6, '例：回到开头那个色盲家族'],
+        [4.8, 9.2, 'Ⅱ-1 的父亲色盲，她一定是{携带者}'],
+        [9.4, 13.4, 'Ⅱ-1 和 Ⅱ-2 再生一个孩子'],
+        [13.6, 17.6, '生一个{色盲男孩}的概率是多少？'],
+        [17.8, 22.0, '是男孩占 1/2，男孩里得到 Xᵇ 又占 1/2'],
+        [22.2, 26.2, '所以是 1/2 × 1/2 = {1/4}'],
+        [26.4, 31.2, '若已知是男孩，色盲的概率是 {1/2}'],
+      ],
+      ev: [[0.8, 'pop'], [5, 'tick'], [9.6, 'tick'], [13.8, 'pop'], [22.4, 'ding'], [26.6, 'ding']],
+      draw(ctx, u, t) {
+        const a = seg(t, .4, 1.2);
+        const lab = { I1: SW19_CB('XbY') };
+        if (t > 4.8) { lab.II1 = SW19_CB('XBXb'); lab.II2 = SW19_CB('XBY'); }
+        const labColor = { II1: C.orange };
+        const geo = pdgDraw(ctx, SW19_PE7, { y0: 250, dy: 230, s: 60, k: 2, lab, labColor, carrier: t > 4.8 ? { II1: true } : {}, hl: t > 4.8 && t < 9.4 ? { II1: C.orange } : {}, genX: 170, alpha: a });
+        if (t > 4.8 && t < 9.4) {
+          const b = vis(t, 4.8, 9.4);
+          arrow(ctx, 330, 300, 380, 430, { color: C.orange, w: 5, alpha: b });
+          fml(ctx, '\\rm{X}^{b}', 300, 380, { size: 36, align: 'center', color: C.orange, alpha: b });
+        }
+        if (t > 9.4) {
+          const b = seg(t, 9.4, 10.2), mx = 500, y1 = 480;
+          line(ctx, mx, y1, mx, 660, { color: C.ink, w: 4, alpha: b });
+          rect(ctx, mx - 34, 660, 68, 68, { color: C.ink, w: 4, dash: [10, 7], r: 6, alpha: b });
+          txt(ctx, '?', mx, 696, { size: 44, bold: true, alpha: b });
+          txt(ctx, '再生一个孩子', mx, 770, { size: 28, color: C.sub, alpha: b });
+        }
+        // 右：配子棋盘
+        if (t > 13.6) {
+          const b = seg(t, 13.6, 14.6);
+          const X0 = 1100, Y0 = 280, CW = 220, CH = 120;
+          txt(ctx, '精子（Ⅱ-2）', X0 + CW, Y0 - 100, { size: 28, bold: true, color: C.sub, alpha: b });
+          txt(ctx, '卵细胞（Ⅱ-1）', X0 - 120, Y0 - 100, { size: 28, bold: true, color: C.sub, alpha: b });
+          [SW19_CB('XB'), '\\rm{Y}'].forEach((g, j) => fml(ctx, g, X0 + CW * (j + .5), Y0 - 40, { size: 40, align: 'center', alpha: b }));
+          [SW19_CB('XB'), SW19_CB('Xb')].forEach((g, i) => fml(ctx, g, X0 - 70, Y0 + CH * (i + .5), { size: 40, align: 'center', alpha: b }));
+          SW19_EX.cells.forEach((row, i) => row.forEach((c, j) => {
+            const x = X0 + CW * j, y = Y0 + CH * i;
+            const lit = (t > 22.2 && t < 26.4 && c.cb) || (t > 26.4 && c.male);
+            rect(ctx, x, y, CW, CH, { fill: c.cb ? C.orangeL : '#FFFFFF', color: C.ink, w: 3, alpha: b });
+            fml(ctx, SW19_CB(c.g), x + CW / 2, y + CH / 2, { size: 40, align: 'center', alpha: b });
+            if (lit) hlBox(ctx, x + 6, y + 6, CW - 12, CH - 12, { color: t > 26.4 ? C.blue : C.orange, w: 5 });
+          }));
+          if (t > 17.8 && t < 22.2) {
+            const c = vis(t, 17.8, 22.2);
+            hlBox(ctx, X0 + CW + 4, Y0 + 4, CW - 8, CH * 2 - 8, { color: C.blue, w: 5, alpha: c });
+            txt(ctx, '男孩', X0 + CW * 1.5, Y0 + CH * 2 + 36, { size: 28, bold: true, color: C.blue, alpha: c });
+          }
+          if (t > 26.4) txt(ctx, '已知是男孩：只看这一列', X0 + CW * 1.5, Y0 + CH * 2 + 36, { size: 28, bold: true, color: C.blue, alpha: seg(t, 26.4, 27) });
+        }
+        if (t > 22.2) {
+          const [n1, d1] = SW19_EX.pBoyCB;
+          const src = `{P}{=}{\\frac{1}{2}}{\\times}{\\frac{1}{2}}{=}{\\frac{${n1}}{${d1}}}`;
+          fml(ctx, src, 1320, 650, { size: 52, align: 'center', show: lerp(0, fmlCount(src), seg(t, 22.2, 24.4)) });
+          txt(ctx, '生色盲男孩', 1110, 650, { size: 28, bold: true, color: C.orange, align: 'right', alpha: seg(t, 22.2, 22.8) });
+        }
+        if (t > 26.4) {
+          const [n2, d2] = SW19_EX.pCBgivenBoy;
+          fml(ctx, `P=\\frac{${n2}}{${d2}}`, 1320, 800, { size: 52, align: 'center', alpha: seg(t, 27, 27.8) });
+          txt(ctx, '男孩中色盲', 1110, 800, { size: 28, bold: true, color: C.blue, align: 'right', alpha: seg(t, 27, 27.8) });
+        }
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 30,
+      caps: [
+        [0.6, 4.6, '错误一：色盲儿子的色盲基因来自父亲？'],
+        [4.8, 8.8, '不对。父亲传给儿子的是 {Y 染色体}'],
+        [9.0, 12.6, '儿子的 X 只能来自{母亲}'],
+        [12.8, 16.8, '错误二：伴 X 隐性病，女性不会患？'],
+        [17.0, 21.4, '父亲色盲、母亲携带，女儿就{可能色盲}'],
+        [21.6, 25.6, '错误三：男患者多，就一定是伴 X 隐性？'],
+        [25.8, 29.6, '不一定，要用{排除法}逐条检验'],
+      ],
+      ev: [[0.8, 'pop'], [5, 'tick'], [13, 'pop'], [17.2, 'tick'], [21.8, 'pop'], [26, 'ding']],
+      draw(ctx, u, t) {
+        if (t < 21.6) {
+          const A = vis(t, 0, 21.6), e2 = t > 12.8;
+          tag(ctx, e2 ? '错误二' : '错误一', 160, 140, { color: C.red, size: 32, alpha: A });
+          txt(ctx, e2 ? '伴 X 隐性病，女性不会患？' : '色盲儿子的色盲基因来自父亲？', 960, 140, { size: 40, bold: true, alpha: A });
+          const g = pdgCross(ctx, 820, 260, {
+            p1: { g: SW19_CB('XBXb'), ph: '女性携带者', col: C.sub }, p2: { g: SW19_CB('XbY'), ph: '男性色盲', col: C.orange },
+            gam1: [SW19_CB('XB'), SW19_CB('Xb')], gam2: [SW19_CB('Xb'), '\\rm{Y}'],
+            kids: [{ g: SW19_CB('XBXb'), ph: '女 携带者', from: [0, 0] }, { g: SW19_CB('XbXb'), ph: '女 色盲', col: C.orange, from: [1, 0], hl: e2 && t > 17 ? C.red : null },
+              { g: SW19_CB('XBY'), ph: '男 正常', from: [0, 1] }, { g: SW19_CB('XbY'), ph: '男 色盲', col: C.orange, from: [1, 1], hl: !e2 && t > 4.8 ? C.red : null }],
+            row: 160, kw: 230, labelX: 220, alpha: A, k: e2 ? 4 : 4 * seg(t, .8, 2.4),
+          });
+          if (!e2 && t > 4.8) {
+            const b = seg(t, 4.8, 5.6) * A, kd = g.K[3];
+            poly(ctx, [[g.G2[1][0], g.G2[1][1] + 42], [kd[0] + 10, kd[1] - 36]], { color: C.blue, w: 7, alpha: b });
+            label(ctx, '来自父亲：Y', 1500, 460, { size: 30, bold: true, color: C.blue, border: C.blue, alpha: b });
+            if (t > 9) {
+              const c = seg(t, 9, 9.8) * A;
+              poly(ctx, [[g.G1[1][0], g.G1[1][1] + 42], [kd[0] - 10, kd[1] - 36]], { color: C.orange, w: 7, alpha: c });
+              label(ctx, '来自母亲：Xᵇ', 1500, 560, { size: 30, bold: true, color: C.orange, border: C.orange, alpha: c });
+            }
+          }
+          if (e2 && t > 17) {
+            const b = seg(t, 17, 17.8) * A;
+            label(ctx, '女儿中一半色盲', 1500, 500, { size: 30, bold: true, color: C.red, border: C.red, alpha: b });
+            txt(ctx, '只是这种情况较少见', 1500, 570, { size: 28, color: C.sub, alpha: seg(t, 18.4, 19.2) * A });
+          }
+          return;
+        }
+        const A = seg(t, 21.6, 22.4);
+        tag(ctx, '错误三', 160, 140, { color: C.red, size: 32, alpha: A });
+        txt(ctx, '男患者多，就一定是伴 X 隐性？', 960, 140, { size: 40, bold: true, alpha: A });
+        pdgDraw(ctx, SW19_PE8, { y0: 290, dy: 200, s: 60, genX: 140, alpha: A });
+        txt(ctx, '患者都是男性', 460, 830, { size: 30, bold: true, color: C.sub, alpha: A });
+        if (t > 25.8) {
+          sw19ModeList(ctx, SW19_JE, 1000, 290, { k: 5 * seg(t, 25.8, 28), lh: 112 });
+          tag(ctx, '两种都可能：只能说「最可能」', 1340, 860, { color: C.purple, size: 28, alpha: seg(t, 28, 28.8) });
+        }
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 18,
+      caps: [
+        [0.6, 4.4, '基因在性染色体上，遗传与{性别}相关联'],
+        [4.6, 8.6, '伴 X 隐性：男多于女，{交叉遗传}'],
+        [8.8, 12.8, '伴 X 显性：女多于男，{代代相传}'],
+        [13.0, 17.4, '系谱图：先定{显隐性}，再定{位置}'],
+      ],
+      ev: [[0.8, 'chime'], [13.2, 'success']],
+      draw(ctx, u, t) {
+        title(ctx, '伴性遗传', 960, 170, { size: 64, color: C.purple, alpha: seg(t, .3, 1) });
+        const rows = [
+          ['基因在性染色体上，遗传与{性别相关联}', 0.6, C.purple],
+          ['伴 X 隐性（红绿色盲）：{男多于女}，{交叉遗传}', 4.6, C.orange],
+          ['伴 X 显性（抗维生素 D 佝偻病）：{女多于男}，{代代相传}', 8.8, C.red],
+          ['系谱图：先定{显隐性}，再定{基因位置}', 13.0, C.blue],
+        ];
+        rows.forEach(([s, t0, col], i) => {
+          const b = seg(t, t0, t0 + .8); if (b <= 0) return;
+          const y = 310 + i * 130;
+          circle(ctx, 260, y, 30, { fill: col, color: col, w: 3, alpha: b });
+          txt(ctx, String(i + 1), 260, y + 1, { size: 32, bold: true, color: '#FFFFFF', alpha: b });
+          rich(ctx, s, 320, y, { size: 40, align: 'left', hl: col, alpha: b });
+        });
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒：系谱图判断器 ---------------- */
+  sandbox: {
+    title: '系谱图判断器', hint: '点击符号切换「患病 / 正常」；右边实时给出五种遗传方式「可能 / 排除」及理由（穷举基因型）',
+    controls: [
+      { key: 'ped', label: '系谱', type: 'select', value: 'E', reset: true, options: [['E', '色盲家族（片头）'], ['A', '左边家族（第 6 段）'], ['B', '右边家族（第 6 段）'], ['R', '随机出题']] },
+      { key: 'mode', label: '出题方式', type: 'select', value: 'XR', reset: true, options: PDG_MODES.map(m => [m, PDG_MODE_NAME[m]]), hidden: P => P.ped !== 'R' },
+      { key: 'seed', label: '题号', min: 1, max: 50, step: 1, value: 1, reset: true, fmt: v => String(v), hidden: P => P.ped !== 'R' },
+      { key: 'ans', label: '显示出题方式', type: 'toggle', value: false, hidden: P => P.ped !== 'R' },
+    ],
+    buttons: [
+      { label: '全部设为正常', action(P, S) { S.ped.people.forEach(p => { S.aff[p.id] = false; }); S.edited = true; } },
+      { label: '换一题', action(P, S) { P.seed = P.seed % 50 + 1; return SW19_SB.init(P); }, hidden: P => P.ped !== 'R' },
+    ],
+    init(P) { return SW19_SB.init(P); },
+    onPointer(type, x, y, P, S) {
+      if (type !== 'down') return;
+      const id = pdgHit(S.ped, SW19_SB.geo(S), x, y);
+      if (id) { S.aff[id] = !S.aff[id]; S.edited = true; }
+    },
+    draw(ctx, P, S) {
+      const geo = SW19_SB.geo(S);
+      pdgDraw(ctx, S.ped, { ...geo, aff: S.aff });
+      // 图例
+      pdgSymbol(ctx, 140, 830, { sex: 'M', s: 36 }); pdgSymbol(ctx, 190, 830, { sex: 'F', s: 36 }); txt(ctx, '正常', 226, 830, { size: 26, align: 'left' });
+      pdgSymbol(ctx, 330, 830, { sex: 'M', s: 36, aff: true }); pdgSymbol(ctx, 380, 830, { sex: 'F', s: 36, aff: true }); txt(ctx, '患者', 416, 830, { size: 26, align: 'left' });
+      txt(ctx, '点击符号：患病 ↔ 正常', 540, 830, { size: 26, color: C.sub, align: 'left' });
+      // 右：判断
+      const J = {}; PDG_MODES.forEach(m => { const f = pdgFeasible(S.ped, m, S.aff); J[m] = { ok: f.ok, why: f.ok ? null : pdgWhy(S.ped, m, S.aff) }; });
+      card(ctx, 1170, 110, 720, 700, { title: '五种遗传方式', titleFill: C.purpleL });
+      sw19ModeList(ctx, J, 1200, 220, { lh: 116, maxW: 670 });
+      const nOk = PDG_MODES.filter(m => J[m].ok).length;
+      const anyAff = S.ped.people.some(q => S.aff[q.id]);
+      const msg = !anyAff ? '家族中没有患者：无法判断' : nOk === 0 ? '没有一种单基因遗传方式符合' : nOk === 1 ? '只有一种可能：结论确定' : `有 ${nOk} 种可能：只能说「可能」`;
+      txt(ctx, msg, 1530, 780, { size: 28, bold: true, color: nOk === 1 ? C.green : C.purple });
+      if (P.ped === 'R' && P.ans) tag(ctx, `出题方式：${PDG_MODE_NAME[P.mode]}${S.edited ? '（已手动修改）' : ''}`, 1530, 860, { color: C.orange, size: 28 });
+      if (P.ped === 'R' && !P.ans) txt(ctx, '先让学生判断，再打开「显示出题方式」', 1530, 860, { size: 26, color: C.sub });
+    },
+  },
+};
+
+/* 沙盒辅助 */
+const SW19_SB = {
+  geo(S) { return { y0: 200, dy: S.ped.nGen === 2 ? 260 : 230, s: 60 }; },
+  init(P) {
+    let ped;
+    if (P.ped === 'A') ped = sw19Ped(SW19_A_L, SW19_A_F, 160);
+    else if (P.ped === 'B') ped = sw19Ped(SW19_B_L, SW19_B_F, -760);
+    else if (P.ped === 'R') ped = sw19Ped(SW19_R_L, SW19_R_F);
+    else ped = sw19Ped(SW19_E_L, SW19_E_F, 120);
+    pdgPrep(ped);
+    const aff = {};
+    ped.people.forEach(p => { aff[p.id] = p.aff; });
+    if (P.ped === 'R') {
+      // 按所选方式随机生成；要求家族里有 2～7 个患者（依次试子种子，确定性）
+      for (let tr = 0; tr < 200; tr++) {
+        const sim = pdgSimulate(ped, P.mode, rng(1000 + Number(P.seed) * 211 + tr));
+        const n = Object.values(sim.aff).filter(Boolean).length;
+        if (n >= 2 && n <= 7) { Object.assign(aff, sim.aff); break; }
+      }
+    }
+    return { ped, aff, edited: false };
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

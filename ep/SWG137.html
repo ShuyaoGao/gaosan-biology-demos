@@ -1,0 +1,593 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>调查人群中的遗传病 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG137 调查人群中的遗传病（高中生物学 · 必修 2 第 5 章第 3 节「探究·实践」）
+ * 结构：问题引入 → 制定调查方案 → 汇总数据算发病率 → 样本要足够大 → 家系调查画系谱图
+ *       → 判断遗传方式 → 常见错误 → 小结
+ * 与 SWG081（人类遗传病）衔接：那一集已对比「随机抽样 / 只在患者家系中调查」两种做法；
+ * 本集按一次完整的调查活动来走：方案、记录表、全班汇总真算、家系访谈→画图→判断。
+ * 数据全部为模拟（示意），不涉及真实个人：
+ *   8 个小组的数据用 rng(137) 真模拟（种子取集号，未挑选）：每人男女各半；
+ *   男性色盲概率 7%；女性需两条 X 都带致病基因，概率 0.07² ≈ 0.49%（模拟设定值）。
+ * 系谱原创，遗传方式由 90-SWG019.js 的 pdgFeasible 穷举判断并自检。 */
+
+/* ---------- 模拟调查数据 ---------- */
+const S137_Q = 0.07;
+const S137_NS = [96, 104, 88, 112, 100, 92, 108, 100];      // 各组调查人数
+function s137Survey(r, n, q) {                              // 返回 [男, 男患者, 女, 女患者]
+  let m = 0, ma = 0, f = 0, fa = 0;
+  for (let i = 0; i < n; i++) {
+    if (r() < 0.5) { m++; if (r() < q) ma++; }
+    else { f++; const a = r() < q, b = r() < q; if (a && b) fa++; }
+  }
+  return [m, ma, f, fa];
+}
+const S137_G = (() => { const r = rng(137); return S137_NS.map(n => s137Survey(r, n, S137_Q)); })();
+const S137_T = S137_G.reduce((s, g) => s.map((v, i) => v + g[i]), [0, 0, 0, 0]);
+const S137_N = S137_T[0] + S137_T[2];
+const S137_PM = S137_T[1] / S137_T[0] * 100, S137_PF = S137_T[3] / S137_T[2] * 100;
+const S137_PA = (S137_T[1] + S137_T[3]) / S137_N * 100;
+const S137_RATIO = Math.round(S137_PM / S137_PF);
+const S137_GRATE = S137_G.map(g => g[1] / g[0] * 100);       // 各组单独算的男性发病率
+const S137_CUM = (() => { let m = 0, a = 0; return S137_G.map(g => { m += g[0]; a += g[1]; return a / m * 100; }); })();
+const S137_GMIN = Math.min(...S137_GRATE), S137_GMAX = Math.max(...S137_GRATE);
+const s137P = (x, d = 2) => fmtFixed(x, d) + '%';
+
+/* ---------- 家系（原创）：按访谈记录逐条加入 ---------- */
+const S137_PEOPLE = [
+  { id: 'I1', sex: 'M', gen: 0, x: 560, aff: true, step: 3, who: '外祖父' }, { id: 'I2', sex: 'F', gen: 0, x: 740, aff: false, step: 3, who: '外祖母' },
+  { id: 'II1', sex: 'M', gen: 1, x: 380, aff: false, step: 1, who: '父亲' }, { id: 'II2', sex: 'F', gen: 1, x: 560, aff: false, step: 1, who: '母亲' },
+  { id: 'II3', sex: 'M', gen: 1, x: 800, aff: true, step: 4, who: '舅舅' },
+  { id: 'III1', sex: 'F', gen: 2, x: 360, aff: false, step: 2, who: '姐姐' }, { id: 'III2', sex: 'M', gen: 2, x: 480, aff: true, step: 0, who: '' },
+  { id: 'III3', sex: 'M', gen: 2, x: 600, aff: false, step: 2, who: '弟弟' },
+];
+const S137_FAMS = [{ p: ['I1', 'I2'], kids: ['II2', 'II3'], step: 3 }, { p: ['II1', 'II2'], kids: ['III1', 'III2', 'III3'], step: 1 }];
+function s137PedAt(step) {
+  const people = S137_PEOPLE.filter(p => p.step <= step).map(p => ({ ...p }));
+  const ids = new Set(people.map(p => p.id));
+  const fams = S137_FAMS.filter(f => f.step <= step).map(f => ({ p: f.p.slice(), kids: f.kids.filter(k => ids.has(k)) }));
+  return { people, fams };
+}
+const S137_PEDS = [0, 1, 2, 3, 4].map(s137PedAt);
+const S137_PED = S137_PEDS[4];
+const S137_PO = { y0: 230, dy: 260, s: 60 };
+const S137_OK = (() => { const o = {}; PDG_MODES.forEach(m => { o[m] = pdgFeasible(S137_PED, m).ok; }); return o; })();
+(() => {
+  const chk = (c, m) => { if (!c) throw new Error('SWG137 自检失败：' + m); };
+  chk(S137_T.join(',') === '393,23,407,4', '汇总 ' + S137_T);
+  chk(S137_N === 800, '总人数');
+  chk(PDG_MODES.filter(m => S137_OK[m]).join(',') === 'AR,XR', '系谱判断 ' + JSON.stringify(S137_OK));
+  chk(S137_RATIO === 6, '男女比 ' + S137_RATIO);
+  chk(S137_GMIN === 0 && Math.abs(S137_GMAX - 500 / 46) < 1e-9, '组内极值');
+})();
+const S137_RECS = ['我（男）：色盲', '父亲、母亲：色觉正常', '姐姐、弟弟：色觉正常', '外祖父：色盲　外祖母：正常', '舅舅：色盲'];
+
+/* ---------- 小部件 ---------- */
+function s137Legend(ctx, x, y, a) {
+  pdgSymbol(ctx, x, y, { sex: 'M', s: 40, alpha: a }); pdgSymbol(ctx, x + 50, y, { sex: 'F', s: 40, alpha: a });
+  txt(ctx, '正常', x + 90, y, { size: 28, align: 'left', alpha: a });
+  pdgSymbol(ctx, x + 210, y, { sex: 'M', s: 40, aff: true, alpha: a }); pdgSymbol(ctx, x + 260, y, { sex: 'F', s: 40, aff: true, alpha: a });
+  txt(ctx, '患者', x + 300, y, { size: 28, align: 'left', alpha: a });
+}
+function s137Proband(ctx, a) {                               // 指向「本人」的箭头
+  const x = 480, y = S137_PO.y0 + 2 * S137_PO.dy;
+  arrow(ctx, x - 92, y + 66, x - 40, y + 30, { color: C.red, w: 5, head: 18, alpha: a });
+  txt(ctx, '本人', x - 110, y + 92, { size: 28, bold: true, color: C.red, alpha: a });
+}
+function s137Crowd(ctx, x, y, a) {                           // 一小群几何小人
+  for (let i = 0; i < 10; i++) {
+    const px = x + (i % 5) * 70 + (i >= 5 ? 35 : 0), py = y + (i >= 5 ? 130 : 0);
+    person(ctx, px, py, { h: 110, color: i === 3 ? C.orange : (i % 2 ? C.purple : C.blue), alpha: a });
+  }
+}
+
+const EPISODE = {
+  id: 'SWG137', title: '调查人群中的遗传病', subtitle: '发病率的调查与家系调查',
+  subject: '生物学', stage: '高中', grade: '高一·必修2', outline: 'SWG-E18',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）·必修 2 概念 3.3：举例说明人类遗传病是可以检测和预防的；教学提示中的活动「调查常见的人类遗传病」（条目号与措辞待核）',
+  music: { seed: 137 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 18,
+      caps: [
+        [0.5, 4.3, '红绿色盲，在人群中有多常见？'],
+        [4.5, 8.5, '它又是怎样在家族里传下去的？'],
+        [8.7, 12.9, '两个问题，要用{两种不同的调查}'],
+        [13.1, 17.5, '下面用模拟数据，走一遍调查全过程'],
+      ],
+      ev: [[0.8, 'pop'], [4.7, 'pop'], [8.9, 'ding']],
+      draw(ctx, u, t) {
+        const a1 = seg(t, .5, 1.3), a2 = seg(t, 4.5, 5.3);
+        card(ctx, 160, 170, 720, 600, { color: C.blue, w: 4, alpha: a1 });
+        txt(ctx, '有多常见？', 520, 240, { size: 44, bold: true, color: C.blue, alpha: a1 });
+        s137Crowd(ctx, 330, 470, a1);
+        txt(ctx, '人群中：每 100 人有几个患者', 520, 690, { size: 30, color: C.sub, alpha: a1 });
+        card(ctx, 1040, 170, 720, 600, { color: C.purple, w: 4, alpha: a2 });
+        txt(ctx, '怎样遗传？', 1400, 240, { size: 44, bold: true, color: C.purple, alpha: a2 });
+        if (a2 > 0) {
+          ctx.save(); ctx.globalAlpha *= a2;
+          const P = { people: [{ id: 'a', sex: 'M', gen: 0, x: 1320, aff: true }, { id: 'b', sex: 'F', gen: 0, x: 1480, aff: false },
+            { id: 'c', sex: 'F', gen: 1, x: 1340, aff: false }, { id: 'd', sex: 'M', gen: 1, x: 1460, aff: false }],
+            fams: [{ p: ['a', 'b'], kids: ['c', 'd'] }] };
+          pdgDraw(ctx, P, { y0: 360, dy: 190, s: 56, nums: false, genX: false, mark: { d: '?' } });
+          ctx.restore();
+          txt(ctx, '家族里：从谁传给谁', 1400, 690, { size: 30, color: C.sub, alpha: a2 });
+        }
+        if (t > 8.7) {
+          const b = seg(t, 8.8, 9.6);
+          tag(ctx, '调查发病率', 520, 840, { color: C.blue, size: 34, fill: C.blueL, alpha: b });
+          tag(ctx, '调查遗传方式', 1400, 840, { color: C.purple, size: 34, fill: C.purpleL, alpha: b });
+        }
+        note(ctx, '（示意）');
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '制定调查方案', dur: 38,
+      caps: [
+        [0.5, 4.9, '选题：选群体中发病率较高的{单基因遗传病}'],
+        [5.1, 9.5, '本次选{红绿色盲}：较常见，也容易检查'],
+        [9.7, 14.3, '多基因遗传病受环境影响大，不宜选'],
+        [14.5, 19.1, '设计{调查记录表}：每人一行'],
+        [19.3, 23.9, '只记编号、性别和结果，{不记姓名}'],
+        [24.1, 28.5, '调查前说明目的，征得对方{同意}'],
+        [28.7, 33.3, '全班分成 8 个小组，各调查约 100 人'],
+        [33.5, 37.7, '调查对象从全校学生中{随机}抽取'],
+      ],
+      ev: [[0.7, 'pop'], [5.3, 'tick'], [9.9, 'tick'], [14.7, 'pop'], [19.5, 'tick'], [28.9, 'whoosh', .5]],
+      draw(ctx, u, t) {
+        // 左：选题
+        const a0 = seg(t, .5, 1.3);
+        tag(ctx, '① 选题', 120, 140, { color: C.blue, size: 34, fill: C.blueL, align: 'left', alpha: a0 });
+        if (t > .5) { checkMark(ctx, 150, 240, 40, { k: seg(t, .8, 1.6), alpha: a0 }); rich(ctx, '{单基因}遗传病，群体中发病率较高', 200, 240, { size: 32, align: 'left', hl: C.green, alpha: a0 }); }
+        if (t > 5.1) {
+          const b = seg(t, 5.2, 6);
+          card(ctx, 200, 290, 620, 130, { color: C.green, w: 3, fill: C.greenL, alpha: b });
+          txt(ctx, '本次：红绿色盲', 230, 330, { size: 34, bold: true, align: 'left', color: C.green, alpha: b });
+          txt(ctx, '可选：白化病、高度近视等', 230, 384, { size: 28, align: 'left', color: C.sub, alpha: b });
+        }
+        if (t > 9.7) { const b = seg(t, 9.8, 10.6); crossMark(ctx, 150, 480, 40, { alpha: b }); rich(ctx, '{多基因}遗传病（受环境影响大）', 200, 480, { size: 32, align: 'left', hl: C.red, alpha: b }); }
+        // 右：记录表
+        const X = 1000;
+        if (t > 14.5) {
+          const b = seg(t, 14.6, 15.4);
+          tag(ctx, '② 调查记录表', X, 140, { color: C.purple, size: 34, fill: C.purpleL, align: 'left', alpha: b });
+          const rows = [['编号', '性别', '色觉检查结果'], ['3-001', '男', '正常'], ['3-002', '女', '正常'], ['3-003', '男', '色盲'], ['3-004', '女', '正常']];
+          table(ctx, X, 200, rows, { colW: [180, 140, 260], rowH: 60, size: 30, k: seg(t, 14.8, 17.6), hlRow: t > 17.6 ? 3 : null });
+          if (t > 19.3) {
+            const c = seg(t, 19.4, 20.2);
+            rect(ctx, X + 600, 200, 150, 60, { fill: C.grayL, color: C.gray, w: 3, alpha: c });
+            txt(ctx, '姓名', X + 675, 230, { size: 30, bold: true, color: C.sub, alpha: c });
+            crossMark(ctx, X + 675, 230, 44, { alpha: c });
+            txt(ctx, '不记录', X + 675, 300, { size: 28, color: C.red, bold: true, alpha: c });
+          }
+        }
+        if (t > 24.1 && t < 28.7) {
+          const c = vis(t, 24.1, 28.7);
+          card(ctx, X, 560, 760, 110, { color: C.teal, w: 4, alpha: c });
+          rich(ctx, '说明目的 → 对方{自愿}同意 → 再检查', X + 380, 615, { size: 32, hl: C.teal, alpha: c });
+        }
+        // 下：8 个小组
+        if (t > 28.7) {
+          const c = seg(t, 28.8, 29.6);
+          tag(ctx, '③ 分组调查', 120, 600, { color: C.orange, size: 34, fill: C.orangeL, align: 'left', alpha: c });
+          S137_NS.forEach((n, i) => {
+            const k = seg(t, 29.2 + i * .3, 29.8 + i * .3); if (k <= 0) return;
+            const x = 120 + i * 220, y = 680;
+            if (x + 190 > 1860) return;
+            card(ctx, x, y, 190, 130, { color: C.orange, w: 3, alpha: k });
+            txt(ctx, `第 ${i + 1} 组`, x + 95, y + 40, { size: 30, bold: true, alpha: k });
+            txt(ctx, `${n} 人`, x + 95, y + 92, { size: 32, color: C.orange, bold: true, alpha: k });
+          });
+          if (t > 33.5) txt(ctx, '全校随机抽取，共 800 人', 1440, 600, { size: 30, color: C.sub, alpha: seg(t, 33.6, 34.4) });
+        }
+        note(ctx, '（示意）');
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '汇总数据，算发病率', dur: 48,
+      caps: [
+        [0.5, 4.5, '8 个小组的数据，汇总到一张表上'],
+        [4.7, 9.1, `男生共 ${S137_T[0]} 人，其中色盲 {${S137_T[1]}} 人`],
+        [9.3, 13.7, `女生共 ${S137_T[2]} 人，其中色盲 {${S137_T[3]}} 人`],
+        [13.9, 18.5, '发病率 = 患病人数 ÷ 被调查人数 × 100%'],
+        [18.7, 23.3, `男性：${S137_T[1]} ÷ ${S137_T[0]} × 100% ≈ {${s137P(S137_PM)}}`],
+        [23.5, 27.9, `女性：${S137_T[3]} ÷ ${S137_T[2]} × 100% ≈ {${s137P(S137_PF)}}`],
+        [28.1, 32.7, `合计：${S137_T[1] + S137_T[3]} ÷ ${S137_N} × 100% ≈ ${s137P(S137_PA, 1)}`],
+        [32.9, 37.5, `男性发病率约是女性的 {${S137_RATIO} 倍}`],
+        [37.7, 42.3, '红绿色盲：男性患者明显{多于}女性'],
+        [42.5, 47.3, '记住这条线索，判断遗传方式时要用'],
+      ],
+      ev: [[0.7, 'whoosh', .5], [4.9, 'tick'], [9.5, 'tick'], [14.1, 'pop'], [18.9, 'ding'], [23.7, 'ding'], [33.1, 'chime']],
+      draw(ctx, u, t) {
+        const rows = [['组别', '男生', '男色盲', '女生', '女色盲']];
+        S137_G.forEach((g, i) => rows.push([String(i + 1), String(g[0]), String(g[1]), String(g[2]), String(g[3])]));
+        const tot = t > 4.7 ? [String(S137_T[0]), String(S137_T[1])] : ['', ''];
+        const tot2 = t > 9.3 ? [String(S137_T[2]), String(S137_T[3])] : ['', ''];
+        rows.push(['合计', ...tot, ...tot2]);
+        table(ctx, 100, 140, rows, { colW: [130, 150, 150, 150, 150], rowH: 60, size: 30, k: seg(t, .6, 4.2) * 9 / 10 + (t > 4.7 ? 0.1 : 0), hlRow: t > 4.7 ? 9 : null });
+        if (t > 4.7 && t < 13.9) hlBox(ctx, 100 + 130, 140 + 9 * 60, 300, 60, { color: C.blue, w: 5, alpha: seg(t, 4.8, 5.4) });
+        if (t > 9.3 && t < 13.9) hlBox(ctx, 100 + 430, 140 + 9 * 60, 300, 60, { color: C.purple, w: 5, alpha: seg(t, 9.4, 10) });
+        txt(ctx, '（单位：人）', 100, 820, { size: 26, color: C.sub, align: 'left', alpha: seg(t, .6, 1.4) });
+        const X = 1000;
+        if (t > 13.9) {
+          const src = '{发病率}{=}{\\frac{\\text{患病人数}}{\\text{被调查人数}}}{\\times 100\\%}';
+          fml(ctx, src, X, 230, { size: 42, show: lerp(0, fmlCount(src), seg(t, 14, 16.4)) });
+        }
+        const row = (y, name, col, src, t0) => {
+          if (t <= t0) return;
+          const b = seg(t, t0, t0 + .8);
+          txt(ctx, name, X, y, { size: 34, bold: true, color: col, align: 'left', alpha: b });
+          fml(ctx, src, X + 120, y, { size: 42, alpha: b });
+        };
+        row(400, '男性', C.blue, `\\frac{${S137_T[1]}}{${S137_T[0]}}\\times 100\\%\\approx \\c{blue}{${fmtFixed(S137_PM, 2)}\\%}`, 18.7);
+        row(530, '女性', C.purple, `\\frac{${S137_T[3]}}{${S137_T[2]}}\\times 100\\%\\approx \\c{purple}{${fmtFixed(S137_PF, 2)}\\%}`, 23.5);
+        row(660, '合计', C.ink, `\\frac{${S137_T[1] + S137_T[3]}}{${S137_N}}\\times 100\\%\\approx ${fmtFixed(S137_PA, 1)}\\%`, 28.1);
+        if (t > 32.9) {
+          const b = seg(t, 33, 33.8);
+          rich(ctx, `男性 ÷ 女性 ≈ ${fmtFixed(S137_PM, 2)} ÷ ${fmtFixed(S137_PF, 2)} ≈ {${S137_RATIO}}`, X, 780, { size: 32, align: 'left', hl: C.orange, alpha: b });
+        }
+        if (t > 37.7) {
+          const b = seg(t, 37.8, 38.6);
+          tag(ctx, '男性患者明显多于女性', X + 330, 860, { color: C.orange, size: 32, fill: C.orangeL, alpha: b });
+        }
+        note(ctx, '（模拟数据）');
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '样本要足够大', dur: 30,
+      caps: [
+        [0.5, 4.7, '各组单独算，男性发病率差别很大'],
+        [4.9, 9.3, `最低 ${s137P(S137_GMIN, 0)}，最高约 ${s137P(S137_GMAX, 1)}`],
+        [9.5, 14.1, '把各组数据逐组累加，再算一次'],
+        [14.3, 18.9, '人数越多，结果越{稳定}'],
+        [19.1, 23.7, '所以调查的群体要{足够大}'],
+        [23.9, 29.3, '模拟设定值是 7%：抽样总会有一些误差'],
+      ],
+      ev: [[0.7, 'pop'], [5.1, 'tick'], [9.7, 'whoosh', .5], [19.3, 'ding'], [24.1, 'tick']],
+      draw(ctx, u, t) {
+        const ax = axes({ x: 220, y: 170, w: 1100, h: 620, xr: [0, 8.6], yr: [0, 12], xstep: 1, ystep: 2, grid: true, xlabel: '组', ylabel: '男性发病率 / %', numSize: 28, origin: false, xfmt: v => v > 8 ? '' : String(v) });
+        ax.draw(ctx, { k: seg(t, .3, 1.2) });
+        txt(ctx, '0', ax.X(0) - 20, ax.Y(0) + 22, { size: 28, color: C.sub, font: 'math', alpha: seg(t, .8, 1.2) });
+        // 各组单独
+        S137_GRATE.forEach((r, i) => {
+          const k = seg(t, .8 + i * .35, 1.2 + i * .35); if (k <= 0) return;
+          circle(ctx, ax.X(i + 1), ax.Y(r), 12, { fill: '#FFFFFF', color: C.gray, w: 4, alpha: k });
+        });
+        if (t > 4.9 && t < 9.5) {
+          const b = vis(t, 4.9, 9.5);
+          const i0 = S137_GRATE.indexOf(S137_GMIN), i1 = S137_GRATE.indexOf(S137_GMAX);
+          label(ctx, `第 ${i0 + 1} 组 ${s137P(S137_GMIN, 0)}`, ax.X(i0 + 1), ax.Y(S137_GMIN) - 44, { size: 28, color: C.ink, alpha: b });
+          label(ctx, `第 ${i1 + 1} 组 ≈ ${s137P(S137_GMAX, 1)}`, ax.X(i1 + 1), ax.Y(S137_GMAX) - 44, { size: 28, color: C.ink, alpha: b });
+        }
+        // 累加
+        if (t > 9.5) {
+          const k = segL(t, 9.8, 13.8);
+          const pts = S137_CUM.map((r, i) => [ax.X(i + 1), ax.Y(r)]);
+          polyPart(ctx, pts, k, { color: C.blue, w: 5 });
+          pts.forEach((p, i) => { if (i / 7 <= k + 1e-9) dot(ctx, p[0], p[1], 10, { fill: C.blue }); });
+          if (k >= 1) label(ctx, `全部 ${S137_T[0]} 名男生：${s137P(S137_PM)}`, ax.X(6.6), ax.Y(S137_PM) + 96, { size: 28, color: C.blue, bold: true });
+        }
+        if (t > 23.9) {
+          const b = seg(t, 24, 24.8);
+          line(ctx, ax.X(0), ax.Y(7), ax.X(8.6), ax.Y(7), { color: C.green, w: 4, dash: [16, 10], alpha: b });
+          label(ctx, '设定值 7%', ax.X(4.5), ax.Y(7) - 30, { size: 28, color: C.green, bold: true, alpha: b });
+        }
+        // 图例
+        const LX = 1420, la = seg(t, .6, 1.4);
+        circle(ctx, LX, 260, 12, { fill: '#FFFFFF', color: C.gray, w: 4, alpha: la });
+        txt(ctx, '该组单独算', LX + 30, 260, { size: 28, align: 'left', alpha: la });
+        if (t > 9.5) {
+          const lb = seg(t, 9.6, 10.4);
+          line(ctx, LX - 22, 330, LX + 22, 330, { color: C.blue, w: 5, alpha: lb }); dot(ctx, LX, 330, 10, { fill: C.blue, alpha: lb });
+          txt(ctx, '累加到该组', LX + 30, 330, { size: 28, align: 'left', alpha: lb });
+        }
+        if (t > 19.1) tag(ctx, '调查的群体要足够大', 1620, 470, { color: C.green, size: 32, fill: C.greenL, alpha: seg(t, 19.2, 20) });
+        note(ctx, '（模拟数据）');
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '家系调查，画系谱图', dur: 42,
+      caps: [
+        [0.5, 4.7, '第二个问题：要到{患者家系}中调查'],
+        [4.9, 9.1, '一位色盲男生自愿接受家系调查'],
+        [9.3, 13.3, '他本人色盲：画一个{实心方块}'],
+        [13.5, 17.5, '父母色觉正常：空心符号，横线相连'],
+        [17.7, 21.9, '姐姐和弟弟，色觉都正常'],
+        [22.1, 26.5, '外祖父色盲，外祖母正常'],
+        [26.7, 30.7, '舅舅也是色盲'],
+        [30.9, 35.5, '标上世代 Ⅰ、Ⅱ、Ⅲ，每代从左往右编号'],
+        [35.7, 41.3, '方块是男性，圆圈是女性，实心是患者'],
+      ],
+      ev: [[0.7, 'pop'], [9.5, 'pop'], [13.7, 'pop'], [17.9, 'pop'], [22.3, 'pop'], [26.9, 'pop'], [31.1, 'ding']],
+      draw(ctx, u, t) {
+        const T0 = [9.3, 13.5, 17.7, 22.1, 26.7];
+        let step = -1; T0.forEach((x, i) => { if (t >= x) step = i; });
+        if (t < 9.3) {
+          const a = vis(t, .3, 9.3);
+          card(ctx, 360, 260, 1200, 360, { color: C.purple, w: 4, alpha: a });
+          rich(ctx, '调查{遗传方式}：在{患者家系}中调查', 960, 340, { size: 44, bold: true, hl: C.purple, alpha: a });
+          if (t > 4.9) {
+            const b = seg(t, 5, 5.8) * a;
+            txt(ctx, '询问家族成员的患病情况 → 画成系谱图', 960, 450, { size: 34, alpha: b });
+            txt(ctx, '（征得同意；只用于课堂分析）', 960, 530, { size: 30, color: C.sub, alpha: b });
+          }
+          return;
+        }
+        // 右：访谈记录
+        const X = 1060;
+        card(ctx, X, 150, 760, 420, { title: '家系访谈记录（示意）', titleFill: C.purpleL });
+        S137_RECS.forEach((s, i) => {
+          if (i > step) return;
+          const b = seg(t, T0[i], T0[i] + .6);
+          txt(ctx, s, X + 30, 250 + i * 66, { size: 32, align: 'left', alpha: b, color: i === step ? C.ink : C.sub, bold: i === step });
+        });
+        // 左：系谱图
+        const fin = t >= 30.9;
+        const ped = S137_PEDS[step];
+        const kNew = seg(t, T0[step], T0[step] + .8);
+        const hl = {}; if (!fin) S137_PEOPLE.filter(p => p.step === step).forEach(p => { hl[p.id] = C.orange; });
+        if (!fin && step > 0) {
+          // 先画已有的，再淡入新加的
+          const old = S137_PEDS[step - 1];
+          pdgDraw(ctx, old, { ...S137_PO, nums: false, genX: false });
+          ctx.save(); ctx.globalAlpha *= kNew; pdgDraw(ctx, ped, { ...S137_PO, nums: false, genX: false, hl }); ctx.restore();
+        } else pdgDraw(ctx, ped, { ...S137_PO, nums: fin, genX: fin ? 250 : false, hl, alpha: step === 0 ? kNew : 1 });
+        if (!fin) S137_PEOPLE.filter(p => p.step <= step).forEach(p => {
+          const y = S137_PO.y0 + p.gen * S137_PO.dy;
+          if (p.who) txt(ctx, p.who, p.x, y + 56, { size: 26, color: C.sub, alpha: p.step === step ? kNew : 1 });
+        });
+        s137Proband(ctx, seg(t, 9.5, 10.3));
+        if (fin) {
+          const b = seg(t, 31, 31.8);
+          if (t > 35.7) s137Legend(ctx, X + 40, 680, seg(t, 35.8, 36.6));
+          txt(ctx, 'Ⅲ-2 就是调查对象本人', X + 30, 790, { size: 30, color: C.red, align: 'left', alpha: b });
+        }
+        note(ctx, '（示意）');
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '判断遗传方式', dur: 44,
+      caps: [
+        [0.5, 4.7, 'Ⅱ-1、Ⅱ-2 都正常，却生出患病的Ⅲ-2'],
+        [4.9, 8.9, '{无中生有}：是隐性遗传，排除两种显性'],
+        [9.1, 13.5, '男患者Ⅲ-2 的父亲正常：不是伴 Y'],
+        [13.7, 18.1, '剩下：常染色体隐性、伴 X 隐性'],
+        [18.3, 22.9, '若是常染色体隐性，父亲也得是{携带者}'],
+        [23.1, 27.7, '若是伴 X 隐性：外祖父 → 母亲 → 本人'],
+        [27.9, 32.3, '三名患者都是男性，与人群调查相符'],
+        [32.5, 36.9, '推断：{最可能是伴 X 隐性遗传}'],
+        [37.1, 43.3, '一个家系不够，还要{多调查几个家系}'],
+      ],
+      ev: [[0.7, 'pop'], [5.1, 'zap', .4], [9.3, 'zap', .4], [13.9, 'tick'], [23.3, 'whoosh', .5], [32.7, 'success'], [37.3, 'tick']],
+      draw(ctx, u, t) {
+        const hl = {}, lab = {}, labColor = {};
+        if (t < 9.1) { hl.II1 = C.blue; hl.II2 = C.blue; hl.III2 = C.orange; }
+        else if (t < 13.7) { hl.II1 = C.red; hl.III2 = C.red; }
+        else if (t >= 18.3 && t < 23.1) { lab.II1 = 'Aa'; lab.II2 = 'Aa'; lab.III2 = 'aa'; hl.II1 = C.teal; labColor.II1 = C.teal; }
+        else if (t >= 23.1) {
+          lab.I1 = 'X^{b}Y'; lab.II2 = 'X^{B}X^{b}'; lab.III2 = 'X^{b}Y';
+          ['I1', 'II2', 'III2'].forEach(id => { hl[id] = C.orange; labColor[id] = C.orange; });
+          if (t >= 27.9 && t < 32.5) { hl.I1 = hl.III2 = C.red; hl.II3 = C.red; }
+        }
+        pdgDraw(ctx, S137_PED, { ...S137_PO, genX: 250, hl, lab, labColor });
+        s137Proband(ctx, 1);
+        // 右：五种遗传方式
+        const X = 1060;
+        const list = [['AD', 4.9], ['XD', 4.9], ['YL', 9.1], ['AR', null], ['XR', null]];
+        card(ctx, X, 140, 760, 470, { title: '可能的遗传方式', titleFill: C.grayL });
+        list.forEach(([m, t0], i) => {
+          const y = 250 + i * 76;
+          const out = t0 != null && t > t0 + .2;
+          const keep = !S137_OK[m] ? false : true;
+          const col = out ? C.gray : (t > 32.5 && m === 'XR') ? C.orange : C.ink;
+          txt(ctx, PDG_MODE_NAME[m], X + 40, y, { size: 32, align: 'left', color: col, bold: m === 'XR' && t > 32.5 });
+          if (out) { line(ctx, X + 34, y, X + 46 + txtW(ctx, PDG_MODE_NAME[m], 32), y, { color: C.red, w: 4, alpha: seg(t, t0 + .2, t0 + .8) }); crossMark(ctx, X + 400, y, 34, { alpha: seg(t, t0 + .2, t0 + .8) }); }
+          if (keep && t > 13.7) txt(ctx, t > 32.5 && m === 'XR' ? '最可能' : '可能', X + 400, y, { size: 30, bold: true, color: m === 'XR' && t > 32.5 ? C.orange : C.teal, alpha: seg(t, 13.8, 14.6) });
+          if (m === 'XR' && t > 32.5) checkMark(ctx, X + 560, y, 36, { k: seg(t, 32.6, 33.4) });
+        });
+        // 说明行
+        const say = (s, y, col, t0, t1) => { if (t > t0 && t < t1) rich(ctx, s, X, y, { size: 30, align: 'left', hl: col, alpha: vis(t, t0, t1) }); };
+        say('Ⅱ-1、Ⅱ-2 正常 → Ⅲ-2 患病：{无中生有}', 680, C.orange, .5, 9.1);
+        say('伴 Y：男患者的父亲必定患病', 680, C.red, 9.1, 13.7);
+        say('{常染色体隐性}：外来的Ⅱ-1 恰好也是 Aa', 680, C.teal, 18.3, 23.1);
+        say('致病基因 {Xᵇ}：Ⅰ-1 → Ⅱ-2 → Ⅲ-2', 680, C.orange, 23.1, 27.9);
+        say('患者Ⅰ-1、Ⅱ-3、Ⅲ-2 {全是男性}', 680, C.red, 27.9, 32.5);
+        if (t > 32.5) {
+          const b = seg(t, 32.6, 33.4);
+          rich(ctx, '推断：最可能是{伴 X 隐性遗传}', X, 680, { size: 34, bold: true, align: 'left', hl: C.orange, alpha: b });
+          if (t > 37.1) txt(ctx, '需多调查几个家系，并结合人群数据', X, 760, { size: 30, color: C.sub, align: 'left', alpha: seg(t, 37.2, 38) });
+        }
+        if (t > 18.3) txt(ctx, t < 23.1 ? '（常染色体：A/a）' : '（X 染色体：B/b）', X, 850, { size: 28, color: C.sub, align: 'left' });
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 34,
+      caps: [
+        [0.5, 4.9, '错误一：在患者家系里统计发病率'],
+        [5.1, 9.5, '家系里患者扎堆，结果会{严重偏高}'],
+        [9.7, 14.1, `这个家系 8 人中 3 名患者：37.5%`],
+        [14.3, 18.7, '错误二：系谱符号画错、世代不标'],
+        [18.9, 23.5, '男方女圆，患者涂实心，夫妻横线相连'],
+        [23.7, 28.3, '错误三：记录或公布被调查者的姓名'],
+        [28.5, 33.3, '调查只用编号，{保护隐私}'],
+      ],
+      ev: [[0.7, 'pop'], [9.9, 'zap', .4], [14.5, 'pop'], [23.9, 'pop'], [28.7, 'ding']],
+      draw(ctx, u, t) {
+        if (t < 14.3) {
+          const a = vis(t, 0, 14.3);
+          tag(ctx, '错误一', 160, 140, { color: C.red, size: 32, alpha: a });
+          ctx.save(); ctx.globalAlpha *= a;
+          pdgDraw(ctx, S137_PED, { ...S137_PO, y0: 260, dy: 230, s: 56, nums: false, genX: false });
+          ctx.restore();
+          const X = 1060;
+          if (t > 5.1) {
+            const b = seg(t, 5.2, 6) * a;
+            fml(ctx, `\\frac{3}{8}\\times 100\\%=\\c{red}{37.5\\%}`, X, 330, { size: 46, alpha: seg(t, 9.8, 10.6) * a });
+            txt(ctx, '家系中：8 人，3 名患者', X, 230, { size: 32, align: 'left', alpha: b });
+            if (t > 9.7) {
+              rich(ctx, `人群调查（800 人）：约 ${s137P(S137_PA, 1)}`, X, 450, { size: 32, align: 'left', hl: C.blue, alpha: seg(t, 10.4, 11.2) * a });
+              crossMark(ctx, X + 520, 330, 40, { alpha: seg(t, 10.6, 11.4) * a });
+              tag(ctx, '发病率要在人群中随机调查', X + 330, 570, { color: C.blue, size: 32, fill: C.blueL, alpha: seg(t, 11.2, 12) * a });
+            }
+          }
+          return;
+        }
+        if (t < 23.7) {
+          const a = vis(t, 14.3, 23.7);
+          tag(ctx, '错误二', 160, 140, { color: C.red, size: 32, alpha: a });
+          // 错：圆方颠倒、无世代号
+          crossMark(ctx, 420, 230, 34, { alpha: a }); txt(ctx, '画错', 460, 230, { size: 36, bold: true, color: C.red, align: 'left', alpha: a });
+          ctx.save(); ctx.globalAlpha *= a;
+          circle(ctx, 400, 380, 30, { fill: '#FFFFFF', color: C.ink, w: 4 }); txt(ctx, '父', 400, 440, { size: 28, color: C.sub });
+          rect(ctx, 530, 350, 60, 60, { fill: '#FFFFFF', color: C.ink, w: 4 }); txt(ctx, '母', 560, 440, { size: 28, color: C.sub });
+          line(ctx, 430, 380, 530, 380, { color: C.ink, w: 4 });
+          line(ctx, 480, 380, 480, 560, { color: C.ink, w: 4 });
+          rect(ctx, 450, 590, 60, 60, { fill: '#FFFFFF', color: C.ink, w: 4 }); txt(ctx, '儿子（患者）', 480, 690, { size: 28, color: C.sub });
+          ctx.restore();
+          // 对
+          const b = seg(t, 18.9, 19.7) * a;
+          if (b > 0) checkMark(ctx, 1240, 230, 34, { alpha: b }); txt(ctx, '规范', 1280, 230, { size: 36, bold: true, color: C.green, align: 'left', alpha: b });
+          if (b > 0) {
+            const P = { people: [{ id: 'f', sex: 'M', gen: 0, x: 1220, aff: false }, { id: 'm', sex: 'F', gen: 0, x: 1380, aff: false }, { id: 's', sex: 'M', gen: 1, x: 1300, aff: true }], fams: [{ p: ['f', 'm'], kids: ['s'] }] };
+            pdgDraw(ctx, P, { y0: 380, dy: 240, s: 60, genX: 1080, alpha: b });
+          }
+          return;
+        }
+        const a = seg(t, 23.7, 24.5);
+        tag(ctx, '错误三', 160, 140, { color: C.red, size: 32, alpha: a });
+        table(ctx, 260, 300, [['姓名', '性别', '结果'], ['张××', '男', '色盲']], { colW: [200, 140, 180], rowH: 64, size: 30, k: a });
+        crossMark(ctx, 840, 396, 50, { alpha: a });
+        if (t > 28.5) {
+          const b = seg(t, 28.6, 29.4);
+          ctx.save(); ctx.globalAlpha *= b;
+          table(ctx, 1080, 300, [['编号', '性别', '结果'], ['3-003', '男', '色盲']], { colW: [200, 140, 180], rowH: 64, size: 30 });
+          ctx.restore();
+          checkMark(ctx, 1660, 396, 44, { k: seg(t, 28.8, 29.6) });
+          tag(ctx, '保护隐私，尊重意愿', 960, 640, { color: C.teal, size: 36, fill: C.tealL, alpha: b });
+        }
+        note(ctx, '（示意）');
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 19,
+      caps: [
+        [0.5, 4.7, '调查发病率：人群中随机抽样，群体足够大'],
+        [4.9, 9.1, '发病率 = 患病人数 ÷ 被调查人数 × 100%'],
+        [9.3, 13.5, '调查遗传方式：在患者家系中调查，画系谱图'],
+        [13.7, 18.5, '调查中尊重对方意愿，保护隐私'],
+      ],
+      ev: [[0.7, 'chime']],
+      draw(ctx, u, t) {
+        title(ctx, '调查人群中的遗传病', 960, 150, { size: 60, alpha: seg(t, .3, 1) });
+        const a1 = seg(t, .5, 1.3), a3 = seg(t, 9.3, 10.1);
+        card(ctx, 140, 240, 780, 520, { color: C.blue, w: 4, alpha: a1 });
+        txt(ctx, '调查发病率', 530, 300, { size: 40, bold: true, color: C.blue, alpha: a1 });
+        lines(ctx, ['· 在人群中随机抽样', '· 调查的群体足够大', '· 可分男女分别统计'], 190, 390, { size: 34, align: 'left', lh: 64, alpha: a1 });
+        if (t > 4.9) fml(ctx, '\\frac{\\text{患病人数}}{\\text{被调查人数}}\\times 100\\%', 530, 660, { size: 40, align: 'center', alpha: seg(t, 5, 5.8) });
+        card(ctx, 1000, 240, 780, 520, { color: C.purple, w: 4, alpha: a3 });
+        txt(ctx, '调查遗传方式', 1390, 300, { size: 40, bold: true, color: C.purple, alpha: a3 });
+        lines(ctx, ['· 在患者家系中调查', '· 画系谱图、逐一排除', '· 多调查几个家系'], 1050, 390, { size: 34, align: 'left', lh: 64, alpha: a3 });
+        if (t > 13.7) tag(ctx, '尊重意愿　保护隐私', 960, 840, { color: C.teal, size: 36, fill: C.tealL, alpha: seg(t, 13.8, 14.6) });
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒：调查人数与抽样误差 ---------------- */
+  sandbox: {
+    title: '调查人数与发病率的误差', hint: '改变调查人数，看 30 次独立调查算出的发病率散得多开',
+    controls: [
+      { key: 'n', label: '每次调查人数', min: 50, max: 3000, step: 50, value: 800 },
+      { key: 'q', label: '设定：男性发病率', min: 2, max: 12, step: 1, value: 7, unit: '%' },
+      { key: 'truth', label: '显示设定值', type: 'toggle', value: true },
+    ],
+    buttons: [{ label: '重新抽样', action(P, S) { S.seed += 1; S.key = ''; return S; } }],
+    init(P) { return { seed: 1, key: '', res: [] }; },
+    update(P, S) {
+      const key = [P.n, P.q, S.seed].join('|');
+      if (S.key === key) return;
+      S.key = key; S.res = [];
+      for (let i = 0; i < 30; i++) S.res.push(s137Survey(rng(S.seed * 1000 + i + 7), P.n, P.q / 100));
+    },
+    draw(ctx, P, S) {
+      if (!S.res.length) return;
+      const qm = P.q, qf = P.q * P.q / 100;
+      const x0 = 160, w = 1040, xmax = 20;
+      const X = v => x0 + Math.min(v, xmax) / xmax * w;
+      const rowsY = [300, 600];
+      const names = [['男性发病率', C.blue, 0], ['女性发病率', C.purple, 2]];
+      names.forEach(([nm, col, j], ri) => {
+        const y = rowsY[ri];
+        txt(ctx, nm, x0, y - 190, { size: 32, bold: true, color: col, align: 'left' });
+        line(ctx, x0, y, x0 + w, y, { color: C.axis, w: 3 });
+        for (let v = 0; v <= xmax; v += 2) { line(ctx, X(v), y - 8, X(v), y + 8, { color: C.axis, w: 3 }); txt(ctx, v + '%', X(v), y + 34, { size: 24, color: C.sub }); }
+        // 点：同一数值堆叠
+        const bins = {};
+        S.res.forEach(g => { const v = g[j] ? g[j + 1] / g[j] * 100 : 0; const bx = Math.round(X(v) / 14) * 14; bins[bx] = (bins[bx] || 0) + 1; });
+        Object.keys(bins).forEach(bx => {
+          const n = bins[bx], st = Math.min(13, 120 / n);
+          for (let k = 0; k < n; k++) circle(ctx, +bx, y - 14 - k * st, 8, { fill: col, color: null });
+        });
+        if (P.truth) {
+          const tv = ri === 0 ? qm : qf;
+          line(ctx, X(tv), y - 140, X(tv), y + 50, { color: C.green, w: 4, dash: [10, 8] });
+          txt(ctx, '设定 ' + fmtFixed(tv, ri ? 2 : 0) + '%', X(tv) + 10, y + 74, { size: 26, color: C.green, bold: true, align: 'left' });
+        }
+      });
+      // 右：第 1 次调查与范围
+      const g = S.res[0], CX = 1300;
+      card(ctx, CX, 150, 560, 560, { title: '第 1 次调查' });
+      const pm = g[0] ? g[1] / g[0] * 100 : 0, pf = g[2] ? g[3] / g[2] * 100 : 0;
+      lines(ctx, [`男 ${g[0]} 人，色盲 ${g[1]} 人`, `→ ${fmtFixed(pm, 2)}%`, `女 ${g[2]} 人，色盲 ${g[3]} 人`, `→ ${fmtFixed(pf, 2)}%`], CX + 30, 250, { size: 30, align: 'left', lh: 56 });
+      const ms = S.res.map(r => r[0] ? r[1] / r[0] * 100 : 0);
+      txt(ctx, '30 次中，男性发病率', CX + 30, 510, { size: 28, align: 'left', color: C.sub });
+      txt(ctx, `${fmtFixed(Math.min(...ms), 1)}% ～ ${fmtFixed(Math.max(...ms), 1)}%`, CX + 30, 570, { size: 34, bold: true, align: 'left', color: C.blue });
+      txt(ctx, '（模拟数据；女性设定值 = 男性设定值²，拓展）', 160, 760, { size: 26, color: C.sub, align: 'left' });
+      txt(ctx, '每个点 = 一次独立调查；超过 20% 的画在最右端', 160, 820, { size: 26, color: C.sub, align: 'left' });
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

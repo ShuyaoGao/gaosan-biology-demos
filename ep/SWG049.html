@@ -1,0 +1,843 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>体细胞核移植技术与克隆动物 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG049 体细胞核移植技术与克隆动物（高中生物学 · 选择性必修 3《生物技术与工程》）
+ * 结构：问题引入（好羊能不能“复制”）→ 核移植是什么（定义、两类、原理）→ 流程 ① 准备细胞 → ② 去核、注入、电融合
+ *       → ③ 激活、早期胚胎、胚胎移植 → 流程总览 → 遗传物质从哪来 → 例子检验 → 多莉与中中、华华、应用与问题 → 伦理 → 常见错误 → 小结
+ * 只讲教材原理层面，不给任何实验操作参数。细胞、吸管、羊、猴都是几何示意（90-SWG049.js）。
+ * 配色约定：甲（供核方）蓝、乙（提供卵母细胞）橙、丙（代孕）绿；重构胚里蓝色的核 = 来自甲，橙色的细胞质 = 来自乙。
+ * 羊的体细胞染色体数 2n = 54（家羊）。例题中的三只羊为原创设定；「脸色由核基因控制」是题设（示意）。 */
+
+/* ---------- 字幕自动排时 ---------- */
+function s49Caps(list, t0 = 0.6) {
+  let t = t0; const out = [];
+  list.forEach(it => {
+    const s = Array.isArray(it) ? it[0] : it, extra = Array.isArray(it) ? it[1] : 0;
+    const d = Math.max(1.9, capPlain(s).length / 5.0 + 0.5) + extra;
+    out.push([+t.toFixed(1), +(t + d).toFixed(1), s]); t += d + 0.2;
+  });
+  return out;
+}
+const s49End = caps => caps[caps.length - 1][1];
+const S49A = (c, i) => c[i][0];
+const S49B = (c, i) => c[i][1];
+
+const S49_SHEEP_N = 54; // 家羊体细胞染色体数
+
+/* ---------- 小部件 ---------- */
+function s49Box(ctx, s, x, y, col, o = {}) {
+  const size = o.size || 30, w = txtW(ctx, s, size, true) + 44, h = size * 1.9;
+  rect(ctx, x - w / 2, y - h / 2, w, h, { fill: bioLight(col), color: col, w: 3, r: 12, alpha: o.alpha });
+  txt(ctx, s, x, y, { size, bold: true, color: C.ink, alpha: o.alpha });
+  return { l: x - w / 2, r: x + w / 2, t: y - h / 2, b: y + h / 2 };
+}
+// 流程总览（流程段与小结共用）。k：已出现的部分（0~7，可小数）
+function s49Flow(ctx, k, o = {}) {
+  const dy = o.dy || 0, al = o.alpha == null ? 1 : o.alpha;
+  const A = i => clamp(k - i) * al;
+  const Y = v => v + dy;
+  if (A(0) > 0) {
+    scnSheep(ctx, 150, Y(250), 150, { face: 'black', alpha: A(0) });
+    tag(ctx, '甲（供核）', 150, Y(150), { color: C.blue, size: 28, alpha: A(0) });
+    arrow(ctx, 245, Y(250), 318, Y(250), { color: C.blue, w: 4, alpha: A(0) });
+    s49Box(ctx, '体细胞（培养）', 450, Y(250), C.blue, { alpha: A(0) });
+  }
+  if (A(1) > 0) {
+    scnSheep(ctx, 150, Y(560), 150, { face: 'white', alpha: A(1) });
+    tag(ctx, '乙', 150, Y(460), { color: C.orange, size: 28, alpha: A(1) });
+    arrow(ctx, 245, Y(560), 290, Y(560), { color: C.orange, w: 4, alpha: A(1) });
+    s49Box(ctx, '卵母细胞（MⅡ期）', 450, Y(560), C.orange, { alpha: A(1) });
+    arrow(ctx, 609, Y(560), 674, Y(560), { color: C.orange, w: 4, alpha: A(1) });
+    s49Box(ctx, '去核', 730, Y(560), C.orange, { alpha: A(1) });
+  }
+  if (A(2) > 0) {
+    arrow(ctx, 580, Y(262), 936, Y(392), { color: C.blue, w: 4, alpha: A(2) });
+    arrow(ctx, 786, Y(548), 936, Y(424), { color: C.orange, w: 4, alpha: A(2) });
+    label(ctx, '注入、电融合', 760, Y(405), { size: 28, color: C.purple, bold: true, alpha: A(2) });
+    s49Box(ctx, '重构胚', 1010, Y(405), C.purple, { alpha: A(2) });
+  }
+  if (A(3) > 0) {
+    arrow(ctx, 1080, Y(405), 1244, Y(405), { color: C.purple, w: 4, alpha: A(3) });
+    txt(ctx, '激活', 1162, Y(370), { size: 28, bold: true, color: C.purple, alpha: A(3) });
+    s49Box(ctx, '早期胚胎', 1330, Y(405), C.purple, { alpha: A(3) });
+  }
+  if (A(4) > 0) {
+    arrow(ctx, 1330, Y(442), 1330, Y(630), { color: C.green, w: 4, alpha: A(4) });
+    txt(ctx, '胚胎移植', 1350, Y(536), { size: 28, bold: true, color: C.green, align: 'left', alpha: A(4) });
+    scnSheep(ctx, 1330, Y(720), 150, { face: 'brown', alpha: A(4) });
+    tag(ctx, '丙（代孕）', 1150, Y(720), { color: C.green, size: 28, alpha: A(4) });
+  }
+  if (A(5) > 0) {
+    arrow(ctx, 1430, Y(730), 1590, Y(730), { color: C.green, w: 4, alpha: A(5) });
+    scnSheep(ctx, 1690, Y(740), 130, { face: 'black', lamb: true, alpha: A(5) });
+    tag(ctx, '克隆羊', 1690, Y(630), { color: C.blue, size: 28, alpha: A(5) });
+  }
+}
+function s49ErrRow(ctx, y, t, a, b, wrong, right) {
+  const k1 = seg(t, a, a + .5), k2 = seg(t, b, b + .5);
+  if (k1 <= 0) return;
+  card(ctx, 110, y, 1700, 170, { alpha: k1 });
+  circle(ctx, 180, y + 58, 30, { fill: C.redL, color: C.red, w: 4, alpha: k1 });
+  txt(ctx, '错', 180, y + 58, { size: 32, bold: true, color: C.red, alpha: k1 });
+  txt(ctx, wrong, 240, y + 58, { size: 36, bold: true, color: C.red, align: 'left', alpha: k1 });
+  if (k2 > 0) {
+    circle(ctx, 180, y + 122, 26, { fill: C.greenL, color: C.green, w: 4, alpha: k2 });
+    txt(ctx, '正', 180, y + 122, { size: 28, bold: true, color: C.green, alpha: k2 });
+    txt(ctx, right, 240, y + 122, { size: 32, color: C.green, bold: true, align: 'left', alpha: k2 });
+  }
+}
+
+/* ---------- 第 4 段：显微操作的几何 ---------- */
+const S49_MO = { x: 620, y: 500, r: 150, pa: -0.3, pin: 0.5, R: 390 };
+const S49_U = a => [Math.cos(a), Math.sin(a)];
+const S49_AT = (a, d) => [S49_MO.x + Math.cos(a) * d, S49_MO.y + Math.sin(a) * d];
+
+/* ---------- 字幕 ---------- */
+const CAP1 = s49Caps([
+  '一只母羊，毛长得又长又好',
+  '让它和公羊交配，生下小羊',
+  '小羊的遗传物质一半来自父方，一半来自母方',
+  '性状重新组合，不一定和它一样',
+  '能不能得到和它遗传物质{基本相同}的后代？',
+  '办法之一：{体细胞核移植}',
+  '这样得到的动物，叫作{克隆动物}',
+]);
+const CAP2 = s49Caps([
+  '动物细胞核移植，是把动物一个细胞的{细胞核}',
+  '移入一个{去核的卵母细胞}中',
+  '使它发育成新胚胎，继而发育成{动物个体}',
+  '供核的是胚胎细胞，叫{胚胎细胞核移植}',
+  '供核的是体细胞，叫{体细胞核移植}',
+  '体细胞分化程度高，表现全能性十分困难',
+  '所以体细胞核移植的难度{明显更高}',
+  '核移植的原理：动物细胞核具有{全能性}',
+]);
+const CAP3 = s49Caps([
+  '第一步，准备两种细胞',
+  '从供体{甲}身上取体细胞，进行培养',
+  '从{乙}身上采集卵母细胞',
+  '在体外培养到{减数分裂Ⅱ中期}（MⅡ期）',
+  '为什么要用卵母细胞？',
+  '它体积大、便于操作，营养物质也丰富',
+  '细胞质中含有促使细胞核{表现全能性}的物质',
+]);
+const CAP4 = s49Caps([
+  '第二步，用{显微操作}的方法去核',
+  'MⅡ期的“核”，其实是{纺锤体—染色体复合物}',
+  '把它吸出来，卵母细胞就去核了',
+  '去核，保证核遗传物质{全部来自供体}',
+  '第三步，把供体细胞{注入}去核卵母细胞',
+  '再用{电融合法}，使两个细胞融合',
+  '供体核进入卵母细胞，形成{重构胚}',
+]);
+const CAP5 = s49Caps([
+  '第四步，用物理或化学方法{激活}重构胚',
+  '使它完成细胞分裂和发育进程',
+  '发育成{早期胚胎}',
+  '第五步，{胚胎移植}：送入代孕母羊{丙}体内',
+  '丙怀孕、分娩，生下小羊',
+  '这只小羊，就是甲的{克隆羊}',
+]);
+const CAP6 = s49Caps([
+  '甲出体细胞，乙出卵母细胞并去核',
+  '注入、融合成重构胚，激活后发育成早期胚胎',
+  '再移植到丙体内，生出克隆羊',
+]);
+const CAP7 = s49Caps([
+  '克隆羊的遗传物质，分别来自谁？',
+  '细胞核里的遗传物质，来自供核的{甲}',
+  '细胞质里的遗传物质（如线粒体 DNA），主要来自{乙}',
+  '代孕的{丙}只提供发育场所和营养，{不提供}遗传物质',
+  '绝大多数性状由核基因控制',
+  '所以克隆动物的性状{主要由供核方决定}',
+  '但不会完全相同：细胞质基因、环境都有影响',
+]);
+const CAP8 = s49Caps([
+  '例题：甲是棕脸{公羊}，提供体细胞',
+  '乙：黑脸母羊，提供卵母细胞',
+  '丙：白脸母羊，负责代孕',
+  '设脸色由核基因控制，克隆羊长什么样？',
+  '答：{棕脸}，而且是{公羊}',
+  '性染色体也在细胞核里，来自甲',
+  `羊的体细胞有 {${S49_SHEEP_N}} 条染色体，全部来自甲`,
+  '线粒体 DNA 主要来自乙；丙不提供遗传物质',
+]);
+const CAP9 = s49Caps([
+  '1996 年，英国科学家用羊的{乳腺细胞}核',
+  '培育出了克隆羊{多莉}',
+  '2017 年底，我国获得克隆猴{“中中”和“华华”}',
+  '这是世界首例体细胞克隆的{非人灵长类}动物',
+  '核移植可以加速家畜{遗传改良}',
+  '还能帮助保护{濒危物种}',
+  '不过成功率还很低，不少克隆动物有健康问题',
+]);
+const CAP10 = s49Caps([
+  '克隆技术如果用于人，会引发严重的伦理问题',
+  '我国政府{不赞成、不允许、不支持、不接受}',
+  '任何{生殖性克隆人}实验',
+]);
+const CAP11 = s49Caps([
+  '错：克隆羊和供核羊完全一样',
+  '细胞质基因和环境也会影响性状',
+  '错：代孕母羊也提供了遗传物质',
+  '它只提供胚胎发育的场所和营养',
+  '错：克隆属于有性生殖',
+  '没有两性生殖细胞结合，属于{无性繁殖}',
+  '错：卵母细胞采来就能直接用',
+  '要先在体外培养到 {MⅡ期}',
+]);
+const CAP12 = s49Caps([
+  '体细胞核 + 去核卵母细胞 → 重构胚',
+  '激活 → 早期胚胎 → 胚胎移植 → 克隆动物',
+  '克隆动物的性状主要由{供核方}决定',
+  '原理：动物细胞核具有{全能性}',
+]);
+
+const EPISODE = {
+  id: 'SWG049', title: '体细胞核移植技术与克隆动物', subtitle: '供体细胞核 + 去核卵母细胞 → 重构胚 → 克隆动物',
+  subject: '生物学', stage: '高中', grade: '高二·选择性必修3', outline: 'SWG-23.5',
+  std: '《普通高中生物学课程标准（2017 年版 2025 年修订）》选择性必修 3「生物技术与工程」概念 4 细胞工程：4.2 动物细胞工程——阐明动物细胞核移植一般是将体细胞核移入一个去核的卵母细胞中，并使其发育成新胚胎，继而发育成动物个体的过程（按通行表述摘要，修订版原文措辞待核）',
+  music: { seed: 49 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '一只好羊能“复制”吗', dur: s49End(CAP1) + .6, caps: CAP1,
+      ev: [[S49A(CAP1, 0) + .2, 'pop'], [S49A(CAP1, 1) + .3, 'pop'], [S49A(CAP1, 4) + .2, 'tick'], [S49A(CAP1, 5) + .2, 'chime']],
+      draw(ctx, u, t) {
+        const c = CAP1;
+        const fade = 1 - seg(t, S49A(c, 5), S49A(c, 5) + .6) * .85;
+        const a0 = seg(t, .4, 1.2) * fade;
+        scnSheep(ctx, 520, 400, 320, { face: 'black', alpha: a0 });
+        tag(ctx, '甲 · 母羊 · 毛长得好', 520, 200, { color: C.blue, size: 30, alpha: a0 });
+        const a2 = seg(t, S49A(c, 1), S49A(c, 1) + .6) * fade;
+        if (a2 > 0) {
+          txt(ctx, '×', 790, 400, { size: 72, bold: true, alpha: a2 });
+          scnSheep(ctx, 1060, 400, 320, { face: 'white', dir: -1, alpha: a2 });
+          tag(ctx, '公羊', 1060, 200, { color: C.gray, size: 30, alpha: a2 });
+          const a3 = seg(t, S49A(c, 1) + 1.2, S49A(c, 1) + 1.8) * fade;
+          arrow(ctx, 790, 470, 790, 600, { color: C.ink, w: 4, alpha: a3 });
+          scnSheep(ctx, 790, 700, 170, { face: 'brown', lamb: true, alpha: a3 });
+          txt(ctx, '小羊', 640, 700, { size: 30, bold: true, alpha: a3 });
+        }
+        const a4 = seg(t, S49A(c, 2), S49A(c, 2) + .6) * fade;
+        if (a4 > 0) {
+          txt(ctx, '小羊的遗传物质', 1110, 640, { size: 30, bold: true, align: 'left', alpha: a4 });
+          rect(ctx, 1110, 680, 170, 56, { fill: C.blueL, color: C.blue, w: 3, alpha: a4 });
+          rect(ctx, 1280, 680, 170, 56, { fill: C.grayL, color: C.gray, w: 3, alpha: a4 });
+          txt(ctx, '一半来自甲', 1195, 708, { size: 26, bold: true, color: C.blue, alpha: a4 });
+          txt(ctx, '一半来自公羊', 1365, 708, { size: 26, bold: true, color: C.gray, alpha: a4 });
+        }
+        const a5 = seg(t, S49A(c, 3), S49A(c, 3) + .6) * fade;
+        if (a5 > 0) txt(ctx, '性状重新组合', 1280, 790, { size: 32, bold: true, color: C.orange, alpha: a5 });
+        const a6 = seg(t, S49A(c, 4), S49A(c, 4) + .6) * fade;
+        if (a6 > 0) {
+          card(ctx, 1340, 250, 500, 240, { alpha: a6, color: C.blue });
+          txt(ctx, '能不能得到', 1590, 310, { size: 34, bold: true, alpha: a6 });
+          rich(ctx, '和甲遗传物质{基本相同}', 1590, 370, { size: 34, bold: true, hl: C.blue, alpha: a6 });
+          txt(ctx, '的后代？', 1590, 430, { size: 34, bold: true, alpha: a6 });
+        }
+        const a7 = seg(t, S49A(c, 5), S49A(c, 5) + .6);
+        if (a7 > 0) {
+          rect(ctx, 560, 300, 800, 300, { fill: '#FFFFFF', color: C.blue, w: 5, r: 20, alpha: a7 });
+          title(ctx, '体细胞核移植', 960, 400, { size: 72, color: C.blue, alpha: a7 });
+          const a8 = seg(t, S49A(c, 6), S49A(c, 6) + .6);
+          title(ctx, '→ 克隆动物', 960, 510, { size: 56, color: C.ink, alpha: a8 });
+        }
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '核移植是什么', dur: s49End(CAP2) + .6, caps: CAP2,
+      ev: [[S49A(CAP2, 1) + .4, 'whoosh', .6], [S49A(CAP2, 2) + 2.2, 'pop'], [S49A(CAP2, 6) + .2, 'tick'], [S49A(CAP2, 7) + .2, 'ding']],
+      draw(ctx, u, t) {
+        const c = CAP2;
+        note(ctx, '（示意）');
+        const a0 = seg(t, .3, 1);
+        card(ctx, 110, 100, 1120, 400, { title: '动物细胞核移植', titleFill: C.blueL, alpha: a0 });
+        const L = [['把动物一个细胞的{细胞核}', 0], ['移入一个{去核的卵母细胞}中', 1], ['使这个重新组合的细胞发育成{新胚胎}', 2], ['继而发育成{动物个体}', 3]];
+        L.forEach(([s, i]) => { const t0 = i < 3 ? S49A(c, i) : S49A(c, 2) + 2.2; rich(ctx, s, 150, 210 + i * 76, { size: 38, align: 'left', hl: C.blue, alpha: seg(t, t0, t0 + .5) }); });
+        // 右侧小示意
+        const gx = 1640, gy = 290;
+        const k0 = seg(t, S49A(c, 0), S49A(c, 0) + .5);
+        const kMove = seg(t, S49A(c, 1) + .3, S49B(c, 1));
+        const kEmb = seg(t, S49A(c, 2), S49A(c, 2) + .8), kInd = seg(t, S49A(c, 2) + 2.2, S49A(c, 2) + 3);
+        if (k0 > 0) {
+          const ka = 1 - kEmb;
+          if (ka > 0) {
+            scnOocyte(ctx, gx, gy, 80, { spindle: false, alpha: Math.min(seg(t, S49A(c, 1), S49A(c, 1) + .4), ka), nuc: kMove >= 1 ? { color: C.blue, r: 0.32 } : null });
+            scnDonorCell(ctx, 1330, gy, 52, { alpha: k0 * (1 - seg(kMove, .6, 1)) });
+            if (kMove < 1) {
+              const p = lerp2([1330, gy], [gx, gy], easeIO(kMove));
+              circle(ctx, p[0], p[1], 26, { fill: C.blueL, color: C.blue, w: 4, alpha: k0 });
+            }
+          }
+          if (kEmb > 0) scnEmbryo(ctx, gx, gy, 80, 4, { alpha: kEmb * (1 - kInd) });
+          if (kInd > 0) scnSheep(ctx, gx, gy, 230, { face: 'black', lamb: true, alpha: kInd });
+          const lab = kInd > .5 ? '动物个体' : kEmb > .5 ? '新胚胎' : kMove > 0 ? '重新组合的细胞' : '细胞核';
+          txt(ctx, lab, kMove > 0 ? gx : 1330, 455, { size: 28, bold: true, color: C.blue, alpha: k0 });
+        }
+        // 两类核移植
+        const c1 = seg(t, S49A(c, 3), S49A(c, 3) + .6), c2 = seg(t, S49A(c, 4), S49A(c, 4) + .6);
+        if (c1 > 0) {
+          card(ctx, 110, 540, 820, 250, { title: '胚胎细胞核移植', titleFill: C.greenL, alpha: c1 });
+          txt(ctx, '供核：胚胎细胞', 150, 640, { size: 32, align: 'left', alpha: c1 });
+          txt(ctx, '分化程度低，表现全能性相对容易', 150, 700, { size: 30, align: 'left', color: C.sub, alpha: seg(t, S49A(c, 5), S49A(c, 5) + .5) });
+        }
+        if (c2 > 0) {
+          card(ctx, 990, 540, 820, 250, { title: '体细胞核移植', titleFill: C.orangeL, alpha: c2 });
+          txt(ctx, '供核：体细胞', 1030, 640, { size: 32, align: 'left', alpha: c2 });
+          txt(ctx, '分化程度高，表现全能性十分困难', 1030, 700, { size: 30, align: 'left', color: C.sub, alpha: seg(t, S49A(c, 5), S49A(c, 5) + .5) });
+          const c3 = seg(t, S49A(c, 6), S49A(c, 6) + .5);
+          if (c3 > 0) tag(ctx, '难度明显更高', 1680, 640, { color: C.red, size: 28, alpha: c3 });
+        }
+        const c4 = seg(t, S49A(c, 7), S49A(c, 7) + .6);
+        if (c4 > 0) {
+          rect(ctx, 560, 815, 800, 76, { fill: C.purpleL, color: C.purple, w: 4, r: 14, alpha: c4 });
+          rich(ctx, '原理：动物细胞核具有{全能性}', 960, 853, { size: 38, bold: true, hl: C.purple, alpha: c4 });
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '流程 · 准备两种细胞', dur: s49End(CAP3) + .6, caps: CAP3,
+      ev: [[S49A(CAP3, 1) + .3, 'pop'], [S49A(CAP3, 2) + .3, 'pop'], [S49A(CAP3, 3) + .3, 'tick'], [S49A(CAP3, 5) + .2, 'tick'], [S49A(CAP3, 6) + .2, 'tick']],
+      draw(ctx, u, t) {
+        const c = CAP3;
+        note(ctx, '（示意）');
+        // 甲
+        const a1 = seg(t, S49A(c, 1), S49A(c, 1) + .6);
+        if (a1 > 0) {
+          tag(ctx, '甲 · 供核', 330, 130, { color: C.blue, size: 30, alpha: a1 });
+          scnSheep(ctx, 330, 260, 240, { face: 'black', alpha: a1 });
+          const a1b = seg(t, S49A(c, 1) + 1, S49A(c, 1) + 1.6);
+          arrow(ctx, 330, 400, 330, 470, { color: C.blue, w: 4, alpha: a1b });
+          txt(ctx, '取体细胞', 350, 435, { size: 28, color: C.blue, bold: true, align: 'left', alpha: a1b });
+          // 培养皿（侧视示意）
+          ctx.save(); ctx.globalAlpha *= a1b;
+          ctx.beginPath(); ctx.ellipse(330, 560, 160, 48, 0, 0, Math.PI * 2); ctx.fillStyle = C.tealL; ctx.fill(); ctx.strokeStyle = C.teal; ctx.lineWidth = 4; ctx.stroke();
+          ctx.restore();
+          const cells = [[-100, -8], [-55, 14], [-10, -12], [40, 10], [85, -6], [118, 14], [-130, 12]];
+          cells.forEach(([dx, dy], i) => { const k = seg(t, S49A(c, 1) + 1.6 + i * .15, S49A(c, 1) + 2 + i * .15); if (k > 0) scnDonorCell(ctx, 330 + dx, 560 + dy, 15, { alpha: k * a1b }); });
+          txt(ctx, '动物细胞培养', 330, 640, { size: 28, bold: true, color: C.teal, alpha: a1b });
+          const a1c = seg(t, S49B(c, 1) - .6, S49B(c, 1));
+          scnDonorCell(ctx, 330, 760, 56, { alpha: a1c });
+          txt(ctx, '供体细胞', 330, 856, { size: 30, bold: true, color: C.blue, alpha: a1c });
+        }
+        // 乙
+        const a2 = seg(t, S49A(c, 2), S49A(c, 2) + .6);
+        if (a2 > 0) {
+          tag(ctx, '乙 · 提供卵母细胞', 900, 130, { color: C.orange, size: 30, alpha: a2 });
+          scnSheep(ctx, 900, 260, 240, { face: 'white', alpha: a2 });
+          const a2b = seg(t, S49A(c, 2) + .8, S49A(c, 2) + 1.4);
+          arrow(ctx, 900, 400, 900, 438, { color: C.orange, w: 4, alpha: a2b });
+          const o = scnOocyte(ctx, 900, 600, 105, { alpha: a2b });
+          txt(ctx, '卵母细胞', 900, 805, { size: 30, bold: true, color: C.orange, alpha: a2b });
+          const a3 = seg(t, S49A(c, 3), S49A(c, 3) + .6);
+          if (a3 > 0) {
+            tag(ctx, 'MⅡ期', 900, 856, { color: C.purple, size: 28, alpha: a3 });
+            leaderLabel(ctx, '第一极体', o.pb[0], o.pb[1], 1120, 420, { alpha: a3 });
+            leaderLabel(ctx, '透明带', 900 - 0.85 * o.zOut, 600 + 0.53 * o.zOut, 690, 760, { alpha: a3 });
+          }
+        }
+        // 为什么用卵母细胞
+        const a4 = seg(t, S49A(c, 4), S49A(c, 4) + .6);
+        if (a4 > 0) {
+          card(ctx, 1280, 160, 580, 560, { title: '为什么用卵母细胞？', titleFill: C.orangeL, alpha: a4 });
+          const R = [[5, 0, ['① 体积大，便于操作']], [5, 2, ['② 营养物质丰富']], [6, 0, ['③ 细胞质中含有促使', '    细胞核表现全能性的物质']]];
+          let y = 280;
+          R.forEach(([ci, dt, ls]) => {
+            const k = seg(t, S49A(c, ci) + dt, S49A(c, ci) + dt + .5);
+            ls.forEach(s => { txt(ctx, s, 1310, y, { size: 32, align: 'left', alpha: k }); y += 52; });
+            y += 40;
+          });
+        }
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '流程 · 去核、注入、融合', dur: s49End(CAP4) + .6, caps: CAP4,
+      ev: [[S49A(CAP4, 0) + .5, 'swish', .6], [S49A(CAP4, 2) + .3, 'pop'], [S49A(CAP4, 4) + .5, 'swish', .6], [S49A(CAP4, 5) + .5, 'zap', .5], [S49A(CAP4, 6) + .3, 'ding']],
+      draw(ctx, u, t) {
+        const c = CAP4, M = S49_MO;
+        note(ctx, '（示意）');
+        const a0 = seg(t, .3, 1);
+        // 时间节点
+        const kIn = seg(t, S49A(c, 0) + .4, S49B(c, 0) + .3);             // 去核吸管伸入
+        const kOut = seg(t, S49A(c, 2), S49B(c, 2));                       // 带着复合物退出
+        const kInj = seg(t, S49A(c, 4) + .3, S49B(c, 4) - .3);             // 注入吸管伸入
+        const kBack = seg(t, S49B(c, 4) - .3, S49B(c, 4) + .4);            // 注入吸管退出
+        const kZap = segL(t, S49A(c, 5) + .3, S49A(c, 5) + 1.6);           // 电脉冲
+        const kFuse = seg(t, S49A(c, 5) + 1.2, S49B(c, 5) + .6);           // 融合
+        const removed = kOut > 0;
+        const injOn = kInj > 0;
+        microscopeView(ctx, M.x, M.y, M.R, ctx2 => {
+          // 固定吸管
+          scnPipette(ctx2, [M.x - M.r * 1.46 - 30, M.y], Math.PI, { blunt: true, len: 320 });
+          // 卵母细胞（重构胚）
+          const dPos = S49_AT(M.pin, M.r * 1.15);
+          const nucP = [lerp(dPos[0], M.x, kFuse), lerp(dPos[1], M.y, kFuse)];
+          scnOocyte(ctx2, M.x, M.y, M.r, { pa: M.pa, spindle: !removed, nuc: kFuse > 0 ? { color: C.blue, r: lerp(0.1, 0.3, kFuse), dx: (nucP[0] - M.x) / M.r, dy: (nucP[1] - M.y) / M.r } : null });
+          // 去核吸管
+          if (kIn > 0 && kOut < 1) {
+            const sp0 = 0.68 * M.r, far = 2.4 * M.r;
+            const d = kOut > 0 ? lerp(sp0, far, kOut) : lerp(far, sp0, kIn);
+            const tip = S49_AT(M.pa, d);
+            scnPipette(ctx2, tip, M.pa, { d0: 30, d1: 46, len: 380 });
+            if (removed) { const sp = S49_AT(M.pa, d + 26); scnSpindleCx(ctx2, sp[0], sp[1], 36, M.pa); }
+          }
+          // 供体细胞与注入吸管
+          if (injOn && kFuse < 1) {
+            const far = 2.4 * M.r, inD = 1.2 * M.r;
+            const dTip = kBack > 0 ? lerp(inD, far, kBack) : lerp(far, inD, kInj);
+            if (kBack < 1) scnPipette(ctx2, S49_AT(M.pin, dTip), M.pin, { d0: 48, d1: 62, len: 380 });
+            const dCell = kBack > 0 ? 1.15 * M.r : Math.max(1.15 * M.r, dTip + 22);
+            const cp = S49_AT(M.pin, dCell);
+            ctx2.save(); ctx2.globalAlpha *= 1 - kFuse;
+            circle(ctx2, cp[0], cp[1], 20, { fill: '#FFFFFF', color: C.blue, w: 3 });
+            if (kFuse <= 0) circle(ctx2, cp[0], cp[1], 10, { fill: C.blueL, color: C.blue, w: 2.5 });
+            ctx2.restore();
+          }
+          // 电极与电脉冲
+          if (kZap > 0 && kFuse < 1) {
+            const ea = vis(t, S49A(c, 5) + .2, S49B(c, 5) + .4);
+            for (const sg of [-1, 1]) {
+              const ex = M.x + sg * 300;
+              line(ctx2, ex, M.y - 200, ex, M.y + 200, { color: C.gray, w: 10, alpha: ea });
+              txt(ctx2, sg < 0 ? '+' : '−', ex - sg * 40, M.y - 170, { size: 44, bold: true, color: sg < 0 ? C.red : C.blue, alpha: ea });
+            }
+            const on = Math.floor(kZap * 6) % 2 === 0 && kZap < 1;
+            if (on) for (let i = -2; i <= 2; i++) { const yy = M.y + i * 70; poly(ctx2, [[M.x - 285, yy], [M.x - 265, yy - 12], [M.x - 245, yy + 12], [M.x - 225, yy]], { color: C.gold, w: 4 }); poly(ctx2, [[M.x + 225, yy], [M.x + 245, yy - 12], [M.x + 265, yy + 12], [M.x + 285, yy]], { color: C.gold, w: 4 }); }
+          }
+        }, { alpha: a0 });
+        // 引线标注
+        const lb = vis(t, S49A(c, 1), S49A(c, 3));
+        if (lb > 0 && !removed) {
+          const sp = S49_AT(M.pa, 0.68 * M.r);
+          leaderLabel(ctx, '纺锤体—染色体复合物', sp[0], sp[1] - 18, 960, 108, { alpha: lb, color: C.purple, lineColor: C.purple, bold: true });
+        }
+        if (seg(t, S49A(c, 4), S49A(c, 4) + .4) > 0 && kFuse < .3) {
+          const cp = S49_AT(M.pin, 1.15 * M.r);
+          leaderLabel(ctx, '供体细胞', cp[0] + 10, cp[1] + 18, 820, 850, { alpha: seg(t, S49B(c, 4) - .3, S49B(c, 4) + .2) * (1 - seg(kFuse, 0, .3)), color: C.blue, lineColor: C.blue, bold: true });
+        }
+        txt(ctx, '固定吸管', 300, 420, { size: 26, color: C.sub, alpha: a0 * seg(t, .6, 1.4) });
+        // 右侧步骤
+        const ak = seg(t, S49A(c, 0), S49A(c, 0) + .5);
+        card(ctx, 1110, 140, 750, 650, { title: '显微操作（示意）', titleFill: C.purpleL, alpha: ak });
+        const cur = t < S49A(c, 4) ? 0 : t < S49A(c, 5) ? 1 : t < S49A(c, 6) ? 2 : 3;
+        const steps = [['① 去核', 0, 250], ['② 注入供体细胞', 4, 480], ['③ 电融合', 5, 570], ['④ 形成重构胚', 6, 660]];
+        steps.forEach(([s, ci, y], i) => {
+          const k = seg(t, S49A(c, ci), S49A(c, ci) + .5);
+          if (k <= 0) return;
+          if (i === cur) rect(ctx, 1130, y - 36, 710, 72, { fill: C.goldL, color: null, r: 10, alpha: k });
+          txt(ctx, s, 1160, y, { size: 36, bold: true, align: 'left', alpha: k, color: i === 3 ? C.purple : C.ink });
+        });
+        const s1 = seg(t, S49A(c, 1), S49A(c, 1) + .5), s2 = seg(t, S49A(c, 3), S49A(c, 3) + .5);
+        txt(ctx, '吸出纺锤体—染色体复合物', 1200, 320, { size: 30, align: 'left', color: C.purple, alpha: s1 });
+        txt(ctx, '保证核遗传物质全部来自供体', 1200, 380, { size: 30, align: 'left', color: C.blue, alpha: s2 });
+        const s3 = seg(t, S49A(c, 6) + .3, S49A(c, 6) + .8);
+        if (s3 > 0) {
+          tag(ctx, '核来自甲', 1330, 735, { color: C.blue, size: 28, alpha: s3 });
+          tag(ctx, '细胞质主要来自乙', 1600, 735, { color: C.orange, size: 28, alpha: s3 });
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '流程 · 激活与胚胎移植', dur: s49End(CAP5) + .6, caps: CAP5,
+      ev: [[S49A(CAP5, 0) + .3, 'zap', .4], [S49A(CAP5, 2) + .3, 'pop'], [S49A(CAP5, 3) + .5, 'whoosh', .6], [S49A(CAP5, 5) + .2, 'chime']],
+      draw(ctx, u, t) {
+        const c = CAP5;
+        note(ctx, '（示意）');
+        const xs = [170, 450, 700, 950, 1230], ns = [0, 2, 4, 8, 'blast'], names = ['重构胚', '2 细胞', '4 细胞', '8 细胞', '囊胚'];
+        const a0 = seg(t, .3, 1);
+        scnOocyte(ctx, xs[0], 280, 62, { spindle: false, nuc: { color: C.blue, r: 0.32 }, alpha: a0 });
+        txt(ctx, names[0], xs[0], 405, { size: 28, bold: true, color: C.purple, alpha: a0 });
+        const ka = seg(t, S49A(c, 0) + .3, S49A(c, 0) + .9);
+        if (ka > 0) { arrow(ctx, 270, 280, 350, 280, { color: C.purple, w: 4, alpha: ka }); txt(ctx, '激活', 310, 240, { size: 28, bold: true, color: C.purple, alpha: ka }); }
+        for (let i = 1; i < 5; i++) {
+          const k = seg(t, S49A(c, 1) + (i - 1) * .7, S49A(c, 1) + (i - 1) * .7 + .5);
+          if (k <= 0) continue;
+          scnEmbryo(ctx, xs[i], 280, 70, ns[i], { alpha: k });
+          txt(ctx, names[i], xs[i], 405, { size: 28, bold: true, alpha: k });
+          if (i < 4) arrow(ctx, xs[i] + 95, 280, xs[i + 1] - 95, 280, { color: C.purple, w: 4, alpha: seg(t, S49A(c, 1) + i * .7 - .2, S49A(c, 1) + i * .7 + .2) });
+        }
+        const kb = seg(t, S49A(c, 2), S49A(c, 2) + .6);
+        if (kb > 0) {
+          line(ctx, 375, 450, 1320, 450, { color: C.purple, w: 4, alpha: kb });
+          line(ctx, 375, 432, 375, 450, { color: C.purple, w: 4, alpha: kb }); line(ctx, 1320, 432, 1320, 450, { color: C.purple, w: 4, alpha: kb });
+          label(ctx, '早期胚胎', 848, 450, { size: 30, bold: true, color: C.purple, alpha: kb });
+        }
+        // 胚胎移植
+        const kt = seg(t, S49A(c, 3), S49A(c, 3) + .6);
+        if (kt > 0) {
+          scnSheep(ctx, 760, 700, 300, { face: 'brown', alpha: kt });
+          tag(ctx, '丙 · 代孕母羊', 420, 700, { color: C.green, size: 30, alpha: kt });
+          const km = seg(t, S49A(c, 3) + .5, S49B(c, 3));
+          const p0 = [1230, 370], p1 = [770, 712];
+          if (km > 0) {
+            curveArrow(ctx, [1325, 300], [1350, 620], [800, 700], { color: C.green, w: 4, alpha: kt * Math.min(1, km * 2) });
+            label(ctx, '胚胎移植', 1120, 540, { size: 30, bold: true, color: C.green, align: 'right', alpha: kt });
+            if (km >= 1) {
+              ctx.save(); ctx.globalAlpha *= kt;
+              ctx.beginPath(); ctx.ellipse(770, 712, 46, 30, 0, 0, Math.PI * 2); ctx.setLineDash([8, 6]); ctx.strokeStyle = C.green; ctx.lineWidth = 3; ctx.stroke(); ctx.setLineDash([]);
+              ctx.restore();
+              scnEmbryo(ctx, p1[0], p1[1], 16, 'blast', { zona: false, alpha: kt });
+            }
+          }
+        }
+        const kl = seg(t, S49A(c, 4) + .4, S49A(c, 4) + 1);
+        if (kl > 0) {
+          arrow(ctx, 960, 760, 1110, 760, { color: C.green, w: 4, alpha: kl });
+          txt(ctx, '分娩', 1035, 725, { size: 28, bold: true, color: C.green, alpha: kl });
+          scnSheep(ctx, 1240, 770, 180, { face: 'black', lamb: true, alpha: kl });
+        }
+        const kc = seg(t, S49A(c, 5), S49A(c, 5) + .6);
+        if (kc > 0) {
+          tag(ctx, '甲的克隆羊', 1240, 640, { color: C.blue, size: 30, alpha: kc });
+          scnSheep(ctx, 1640, 740, 230, { face: 'black', alpha: kc });
+          tag(ctx, '甲（供核）', 1640, 600, { color: C.blue, size: 28, alpha: kc });
+          txt(ctx, '黑脸', 1640, 893, { size: 28, color: C.sub, alpha: kc });
+          txt(ctx, '黑脸', 1240, 893, { size: 28, color: C.sub, alpha: kc });
+        }
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '流程总览', dur: s49End(CAP6) + .6, caps: CAP6,
+      ev: [[S49A(CAP6, 0) + .2, 'pop'], [S49A(CAP6, 1) + .2, 'pop'], [S49A(CAP6, 2) + .2, 'pop']],
+      draw(ctx, u, t) {
+        const c = CAP6;
+        note(ctx, '（示意）');
+        let k = 0;
+        k += seg(t, S49A(c, 0), S49A(c, 0) + .6) + seg(t, S49A(c, 0) + 1.2, S49A(c, 0) + 1.8);
+        k += seg(t, S49A(c, 1), S49A(c, 1) + .6) + seg(t, S49A(c, 1) + 1.8, S49A(c, 1) + 2.4);
+        k += seg(t, S49A(c, 2), S49A(c, 2) + .6) + seg(t, S49A(c, 2) + 1.2, S49A(c, 2) + 1.8);
+        s49Flow(ctx, k);
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '克隆羊像谁', dur: s49End(CAP7) + .6, caps: CAP7,
+      ev: [[S49A(CAP7, 1) + .2, 'pop'], [S49A(CAP7, 2) + .2, 'pop'], [S49A(CAP7, 3) + .2, 'pop'], [S49A(CAP7, 5) + .2, 'ding']],
+      draw(ctx, u, t) {
+        const c = CAP7;
+        note(ctx, '（示意）');
+        const a0 = seg(t, .3, 1);
+        const cx = 480, cy = 430;
+        circle(ctx, cx, cy, 250, { fill: C.orangeL, color: C.orange, w: 5, alpha: a0 });
+        circle(ctx, cx, cy, 96, { fill: C.blueL, color: C.blue, w: 5, alpha: a0 });
+        dot(ctx, cx + 22, cy - 18, 20, { color: C.blue, alpha: a0 });
+        const mitos = [[cx - 150, cy - 120, .5], [cx + 160, cy + 110, -.4], [cx - 140, cy + 140, 2.6], [cx + 150, cy - 140, -1]];
+        mitos.forEach(([x, y, r]) => mitochondrion(ctx, x, y, 90, 42, { rot: r, alpha: a0 }));
+        txt(ctx, '克隆羊的一个体细胞（示意）', cx, 730, { size: 28, color: C.sub, alpha: a0 });
+        const rows = [
+          ['black', '甲：提供细胞核', '→ 核遗传物质', C.blue, 1, 200],
+          ['white', '乙：提供去核卵母细胞', '→ 细胞质遗传物质（如线粒体 DNA）', C.orange, 2, 410],
+          ['brown', '丙：代孕', '→ 发育场所和营养，不提供遗传物质', C.green, 3, 620],
+        ];
+        rows.forEach(([face, s1, s2, col, ci, y]) => {
+          const k = seg(t, S49A(c, ci), S49A(c, ci) + .6);
+          if (k <= 0) return;
+          rect(ctx, 880, y - 85, 960, 170, { fill: '#FFFFFF', color: col, w: 4, r: 16, alpha: k });
+          scnSheep(ctx, 990, y - 8, 140, { face, alpha: k });
+          txt(ctx, s1, 1100, y - 30, { size: 32, bold: true, color: col, align: 'left', alpha: k });
+          const k2 = seg(t, S49A(c, ci) + .8, S49A(c, ci) + 1.3);
+          txt(ctx, s2, 1100, y + 30, { size: 28, color: C.ink, align: 'left', alpha: k2 });
+        });
+        // 连线
+        const l1 = seg(t, S49A(c, 1) + .5, S49A(c, 1) + 1.1), l2 = seg(t, S49A(c, 2) + .5, S49A(c, 2) + 1.1);
+        if (l1 > 0) line(ctx, cx + 96, cy - 20, lerp(cx + 96, 880, l1), lerp(cy - 20, 200, l1), { color: C.blue, w: 4, dash: [12, 8] });
+        if (l2 > 0) line(ctx, cx + 195, cy - 140, lerp(cx + 195, 880, l2), lerp(cy - 140, 410, l2), { color: C.orange, w: 4, dash: [12, 8] });
+        const l3 = seg(t, S49A(c, 3) + 2, S49A(c, 3) + 2.5);
+        if (l3 > 0) tag(ctx, '✗ 遗传物质', 1730, 620, { color: C.red, size: 26, alpha: l3 });
+        // 结论
+        const k7 = seg(t, S49A(c, 5), S49A(c, 5) + .6), k8 = seg(t, S49A(c, 6), S49A(c, 6) + .6);
+        if (k7 > 0) {
+          rect(ctx, 120, 790, 1720, 100, { fill: C.blueL, color: C.blue, w: 4, r: 16, alpha: k7 });
+          rich(ctx, '性状{主要由供核方（甲）决定}', k8 > 0 ? 520 : 960, 840, { size: 36, bold: true, hl: C.blue, alpha: k7 });
+          if (k8 > 0) txt(ctx, '但不完全相同：细胞质基因、环境也有影响', 1340, 840, { size: 30, color: C.ink, alpha: k8 });
+        }
+        const k6 = vis(t, S49A(c, 4), S49A(c, 5));
+        if (k6 > 0) txt(ctx, '绝大多数性状由核基因控制', 960, 840, { size: 34, bold: true, color: C.blue, alpha: k6 });
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '例子：克隆羊长什么样', dur: s49End(CAP8) + .8, caps: CAP8,
+      ev: [[S49A(CAP8, 0) + .2, 'pop'], [S49A(CAP8, 1) + .2, 'pop'], [S49A(CAP8, 2) + .2, 'pop'], [S49A(CAP8, 4) + .2, 'ding'], [S49A(CAP8, 7) + .2, 'tick']],
+      draw(ctx, u, t) {
+        const c = CAP8;
+        note(ctx, '（示意）');
+        const sh = [['brown', '甲 · 棕脸公羊', '提供体细胞', C.blue, 0, 260], ['black', '乙 · 黑脸母羊', '提供卵母细胞', C.orange, 1, 700], ['white', '丙 · 白脸母羊', '代孕', C.green, 2, 1140]];
+        sh.forEach(([face, nm, role, col, ci, x]) => {
+          const k = seg(t, S49A(c, ci), S49A(c, ci) + .6);
+          if (k <= 0) return;
+          tag(ctx, nm, x, 140, { color: col, size: 30, alpha: k });
+          scnSheep(ctx, x, 280, 220, { face, alpha: k });
+          txt(ctx, role, x, 420, { size: 30, bold: true, color: col, alpha: k });
+        });
+        // 问题卡
+        const kq = seg(t, S49A(c, 3), S49A(c, 3) + .6);
+        if (kq > 0) {
+          card(ctx, 1400, 110, 450, 450, { title: '克隆羊？', titleFill: C.blueL, alpha: kq });
+          const ka = seg(t, S49A(c, 4), S49A(c, 4) + .6);
+          if (ka <= 0) txt(ctx, '？', 1625, 330, { size: 120, bold: true, color: C.blue, alpha: kq });
+          else {
+            scnSheep(ctx, 1625, 320, 220, { face: 'brown', lamb: true, alpha: ka });
+            tag(ctx, '棕脸 · 公羊', 1625, 480, { color: C.blue, size: 30, alpha: ka });
+          }
+          txt(ctx, '（设脸色由核基因控制）', 1625, 530, { size: 24, color: C.sub, alpha: kq });
+        }
+        // 来源表
+        const kt = seg(t, S49A(c, 5), S49A(c, 5) + .6);
+        if (kt > 0) {
+          const rows = [
+            ['甲', `细胞核：${S49_SHEEP_N} 条染色体（含性染色体 X、Y）`, C.blue, 5],
+            ['乙', '细胞质：线粒体 DNA 等', C.orange, 7],
+            ['丙', '不提供遗传物质（只提供发育场所）', C.green, 7],
+          ];
+          txt(ctx, '克隆羊的遗传物质来自', 160, 500, { size: 32, bold: true, align: 'left', alpha: kt });
+          rows.forEach(([who, s, col, ci], i) => {
+            const k = seg(t, S49A(c, ci) + (ci === 7 ? i - 1 : 0) * .8, S49A(c, ci) + (ci === 7 ? i - 1 : 0) * .8 + .5);
+            if (k <= 0) return;
+            const y = 580 + i * 100;
+            rect(ctx, 150, y - 40, 1100, 80, { fill: '#FFFFFF', color: col, w: 3, r: 12, alpha: k });
+            circle(ctx, 200, y, 28, { fill: bioLight(col), color: col, w: 3, alpha: k });
+            txt(ctx, who, 200, y, { size: 30, bold: true, color: col, alpha: k });
+            txt(ctx, s, 250, y, { size: 32, align: 'left', alpha: k });
+          });
+          const k8 = seg(t, S49A(c, 6), S49A(c, 6) + .6);
+          if (k8 > 0) {
+            rect(ctx, 1320, 600, 520, 200, { fill: C.blueL, color: C.blue, w: 4, r: 16, alpha: k8 });
+            fml(ctx, `2n=${S49_SHEEP_N}`, 1580, 660, { size: 48, align: 'center', alpha: k8 });
+            const k9 = seg(t, S49A(c, 6) + 1.5, S49A(c, 6) + 2);
+            txt(ctx, `${S49_SHEEP_N} 条全部来自甲的核`, 1580, 740, { size: 32, bold: true, color: C.blue, alpha: k9 });
+          }
+        }
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '多莉、中中和华华', dur: s49End(CAP9) + .6, caps: CAP9,
+      ev: [[S49A(CAP9, 1) + .2, 'pop'], [S49A(CAP9, 2) + 1, 'pop'], [S49A(CAP9, 4) + .2, 'tick'], [S49A(CAP9, 6) + .2, 'thud', .5]],
+      draw(ctx, u, t) {
+        const c = CAP9;
+        const k1 = seg(t, S49A(c, 0), S49A(c, 0) + .6);
+        if (k1 > 0) {
+          card(ctx, 100, 100, 840, 430, { title: '克隆羊“多莉”（1996 年）', titleFill: C.blueL, alpha: k1 });
+          scnSheep(ctx, 300, 340, 250, { face: 'white', alpha: seg(t, S49A(c, 1), S49A(c, 1) + .6) });
+          lines(ctx, ['英国科学家', '供核：成年母羊的乳腺细胞', '首例用成年动物体细胞', '克隆成功的哺乳动物'], 500, 230, { size: 30, align: 'left', alpha: k1, lh: 58 });
+        }
+        const k2 = seg(t, S49A(c, 2), S49A(c, 2) + .6);
+        if (k2 > 0) {
+          card(ctx, 980, 100, 840, 430, { title: '克隆猴“中中”“华华”（2017 年底）', titleFill: C.redL, alpha: k2 });
+          const km = seg(t, S49A(c, 2) + 1, S49A(c, 2) + 1.6);
+          scnMonkey(ctx, 1110, 350, 230, { alpha: km }); scnMonkey(ctx, 1290, 350, 230, { alpha: km });
+          txt(ctx, '中中', 1110, 490, { size: 28, bold: true, alpha: km }); txt(ctx, '华华', 1290, 490, { size: 28, bold: true, alpha: km });
+          lines(ctx, ['我国科学家', '供核：猴胎儿的', '成纤维细胞'], 1420, 230, { size: 30, align: 'left', alpha: k2, lh: 58 });
+          const k3 = seg(t, S49A(c, 3), S49A(c, 3) + .6);
+          lines(ctx, ['首例体细胞克隆的', '非人灵长类动物'], 1420, 420, { size: 30, align: 'left', alpha: k3, lh: 50, color: C.red });
+        }
+        const ka = seg(t, S49A(c, 4), S49A(c, 4) + .6);
+        if (ka > 0) {
+          txt(ctx, '应用', 160, 640, { size: 34, bold: true, color: C.green, alpha: ka });
+          tag(ctx, '加速家畜遗传改良', 400, 640, { color: C.green, size: 30, alpha: ka });
+          tag(ctx, '保护濒危物种', 720, 640, { color: C.green, size: 30, alpha: seg(t, S49A(c, 5), S49A(c, 5) + .6) });
+          tag(ctx, '转基因克隆动物生产医用蛋白', 1110, 640, { color: C.green, size: 30, alpha: seg(t, S49A(c, 5) + 1, S49A(c, 5) + 1.6) });
+          tag(ctx, '研究疾病', 1470, 640, { color: C.green, size: 30, alpha: seg(t, S49A(c, 5) + 1.4, S49A(c, 5) + 2) });
+        }
+        const kp = seg(t, S49A(c, 6), S49A(c, 6) + .6);
+        if (kp > 0) {
+          txt(ctx, '问题', 160, 770, { size: 34, bold: true, color: C.red, alpha: kp });
+          tag(ctx, '成功率还很低', 380, 770, { color: C.red, size: 30, alpha: kp });
+          tag(ctx, '不少克隆动物存在健康问题', 760, 770, { color: C.red, size: 30, alpha: seg(t, S49A(c, 6) + 2, S49A(c, 6) + 2.6) });
+        }
+      },
+    },
+    /* 10 ------------------------------------------------------------ */
+    {
+      name: '伦理底线', dur: s49End(CAP10) + .8, caps: CAP10,
+      ev: [[S49A(CAP10, 1) + .2, 'thud', .6]],
+      draw(ctx, u, t) {
+        const c = CAP10;
+        const a0 = seg(t, .3, 1);
+        title(ctx, '克隆技术与伦理', 960, 230, { size: 64, alpha: a0 });
+        txt(ctx, '用于人：会引发严重的伦理问题', 960, 360, { size: 38, color: C.sub, alpha: seg(t, S49A(c, 0) + .5, S49A(c, 0) + 1.1) });
+        const k1 = seg(t, S49A(c, 1), S49A(c, 1) + .6);
+        if (k1 > 0) {
+          rect(ctx, 360, 440, 1200, 260, { fill: C.redL, color: C.red, w: 5, r: 20, alpha: k1 });
+          txt(ctx, '我国政府', 960, 500, { size: 38, bold: true, alpha: k1 });
+          ['不赞成', '不允许', '不支持', '不接受'].forEach((s, i) => tag(ctx, s, 600 + i * 240, 580, { color: C.red, size: 36, alpha: seg(t, S49A(c, 1) + .3 + i * .3, S49A(c, 1) + .7 + i * .3) }));
+          const k2 = seg(t, S49A(c, 2), S49A(c, 2) + .6);
+          txt(ctx, '任何生殖性克隆人实验', 960, 660, { size: 38, bold: true, color: C.red, alpha: k2 });
+        }
+      },
+    },
+    /* 11 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: s49End(CAP11) + .6, caps: CAP11,
+      ev: [[S49A(CAP11, 0) + .2, 'thud'], [S49A(CAP11, 2) + .2, 'thud'], [S49A(CAP11, 4) + .2, 'thud'], [S49A(CAP11, 6) + .2, 'thud']],
+      draw(ctx, u, t) {
+        const c = CAP11;
+        s49ErrRow(ctx, 100, t, S49A(c, 0), S49A(c, 1), '克隆羊和供核羊完全一样', '性状主要由核决定；细胞质基因和环境也有影响');
+        s49ErrRow(ctx, 300, t, S49A(c, 2), S49A(c, 3), '代孕母羊也提供了遗传物质', '代孕母羊只提供胚胎发育的场所和营养');
+        s49ErrRow(ctx, 500, t, S49A(c, 4), S49A(c, 5), '克隆属于有性生殖', '没有两性生殖细胞的结合，属于无性繁殖');
+        s49ErrRow(ctx, 700, t, S49A(c, 6), S49A(c, 7), '卵母细胞采来就能直接用', '要先在体外培养到 MⅡ期，再去核');
+      },
+    },
+    /* 12 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: s49End(CAP12) + 1, caps: CAP12,
+      ev: [[S49A(CAP12, 0) + .2, 'pop'], [S49A(CAP12, 1) + .2, 'pop'], [S49A(CAP12, 2) + .2, 'pop'], [S49A(CAP12, 3) + .2, 'chime']],
+      draw(ctx, u, t) {
+        const c = CAP12;
+        note(ctx, '（示意）');
+        const k = seg(t, S49A(c, 0), S49A(c, 0) + .5) * 3 + seg(t, S49A(c, 1), S49A(c, 1) + 1.5) * 3;
+        s49Flow(ctx, k, { dy: -20 });
+        const k3 = seg(t, S49A(c, 2), S49A(c, 2) + .6), k4 = seg(t, S49A(c, 3), S49A(c, 3) + .6);
+        if (k3 > 0) { rect(ctx, 160, 818, 760, 76, { fill: C.blueL, color: C.blue, w: 4, r: 14, alpha: k3 }); rich(ctx, '性状主要由{供核方}决定', 540, 856, { size: 36, bold: true, hl: C.blue, alpha: k3 }); }
+        if (k4 > 0) { rect(ctx, 1000, 818, 760, 76, { fill: C.purpleL, color: C.purple, w: 4, r: 14, alpha: k4 }); rich(ctx, '原理：动物细胞核具有{全能性}', 1380, 856, { size: 36, bold: true, hl: C.purple, alpha: k4 }); }
+      },
+    },
+  ],
+
+  /* ---------- 沙盒 ---------- */
+  sandbox: {
+    title: '克隆配对台', hint: '给甲、乙、丙选脸色，选甲的性别，拨「流程进度」或点「下一步」，看克隆羊的性状随谁（脸色设为由核基因控制，示意）',
+    controls: [
+      { key: 'donor', label: '甲（供核）脸色', type: 'select', options: [['black', '黑脸'], ['white', '白脸'], ['brown', '棕脸']], value: 'brown' },
+      { key: 'dsex', label: '甲的性别', type: 'select', options: [['公', '公羊'], ['母', '母羊']], value: '公' },
+      { key: 'egg', label: '乙（卵母细胞）脸色', type: 'select', options: [['black', '黑脸'], ['white', '白脸'], ['brown', '棕脸']], value: 'black' },
+      { key: 'sur', label: '丙（代孕）脸色', type: 'select', options: [['black', '黑脸'], ['white', '白脸'], ['brown', '棕脸']], value: 'white' },
+      { key: 'enuc', label: '去核', type: 'toggle', value: true },
+      { key: 'step', label: '流程进度', min: 0, max: 6, step: 1, value: 0, fmt: v => String(v) },
+    ],
+    buttons: [
+      { label: '下一步', action(P, S) { P.step = Math.min(6, Math.round(P.step) + 1); return S; } },
+      { label: '从头再来', action(P, S) { P.step = 0; S.k = 0; return S; } },
+    ],
+    init(P) { return { k: P.step || 0 }; },
+    update(P, S, dt) {
+      const d = P.step - S.k, v = Math.min(dt, .05) * 1.5;
+      if (Math.abs(d) <= v) S.k = P.step; else S.k += Math.sign(d) * (d < 0 ? Math.abs(d) : v);
+      return S;
+    },
+    draw(ctx, P, S) {
+      note(ctx, '（示意）');
+      const k = clamp(S.k, 0, 6), enuc = !!P.enuc;
+      const fn = f => SCN_FACE_NAME[f];
+      // 三只羊
+      const top = [[P.donor, `甲 · ${fn(P.donor)}${P.dsex}羊`, '供核', C.blue, 270], [P.egg, `乙 · ${fn(P.egg)}母羊`, '提供卵母细胞', C.orange, 710], [P.sur, `丙 · ${fn(P.sur)}母羊`, '代孕', C.green, 1150]];
+      top.forEach(([face, nm, role, col, x]) => {
+        tag(ctx, nm, x, 120, { color: col, size: 28 });
+        scnSheep(ctx, x, 245, 190, { face });
+        txt(ctx, role, x, 370, { size: 28, bold: true, color: col });
+      });
+      // 过程面板
+      rect(ctx, 90, 410, 1250, 480, { fill: '#FFFFFF', color: '#AEB5BF', w: 3, r: 16 });
+      const titles = ['准备：供体细胞 + MⅡ期卵母细胞', '① 显微操作去核', '② 注入供体细胞', '③ 电融合 → 重构胚', '④ 激活 → 早期胚胎', '⑤ 胚胎移植到丙体内', '⑥ 丙生下克隆羊'];
+      const si = Math.min(6, Math.ceil(k - 1e-6)), p = si === 0 ? 0 : clamp(k - (si - 1));
+      txt(ctx, titles[si], 120, 455, { size: 32, bold: true, align: 'left', color: C.purple });
+      const O = [600, 680], r = 95, pa = -0.3, pin = 0.5;
+      const AT = (a, d) => [O[0] + Math.cos(a) * d, O[1] + Math.sin(a) * d];
+      const fail = !enuc && k > 3;
+      if (si <= 3) {
+        const removed = enuc && k >= 1;
+        const fuse = si === 3 ? p : si > 3 ? 1 : 0;
+        const dPos = AT(pin, r * 1.15);
+        scnOocyte(ctx, O[0], O[1], r, { pa, spindle: !removed, nuc: fuse > 0 ? { color: C.blue, r: lerp(0.1, 0.3, fuse), dx: (lerp(dPos[0], O[0], fuse) - O[0]) / r, dy: (lerp(dPos[1], O[1], fuse) - O[1]) / r } : null });
+        scnPipette(ctx, [O[0] - r * 1.46 - 26, O[1]], Math.PI, { blunt: true, len: 200, d0: 50, d1: 50 });
+        if (si === 1 && enuc && p < 1) {
+          const sp0 = 0.68 * r, far = 2.6 * r;
+          const d = p < .5 ? lerp(far, sp0, p * 2) : lerp(sp0, far, (p - .5) * 2);
+          scnPipette(ctx, AT(pa, d), pa, { d0: 26, d1: 40, len: 300 });
+          if (p >= .5) { const s = AT(pa, d + 22); scnSpindleCx(ctx, s[0], s[1], 30, pa); }
+        }
+        if (si === 1 && !enuc) txt(ctx, '（这次跳过了去核）', 1050, 560, { size: 30, bold: true, color: C.red });
+        // 供体细胞
+        if (si === 0 || (si === 1)) { scnDonorCell(ctx, 1100, 640, 40); txt(ctx, '甲的体细胞', 1100, 720, { size: 26, bold: true, color: C.blue }); }
+        if (si === 2) {
+          const cp0 = [1100, 640], cp1 = AT(pin, 1.15 * r);
+          const cp = lerp2(cp0, cp1, easeIO(p));
+          circle(ctx, cp[0], cp[1], 19, { fill: '#FFFFFF', color: C.blue, w: 3 });
+          circle(ctx, cp[0], cp[1], 9.5, { fill: C.blueL, color: C.blue, w: 2.5 });
+        }
+        if (si === 3 && fuse < 1) {
+          const cp = AT(pin, 1.15 * r);
+          circle(ctx, cp[0], cp[1], 19, { color: C.blue, w: 3, alpha: 1 - fuse });
+        }
+        if (si === 3) txt(ctx, enuc ? '重构胚：核来自甲，细胞质主要来自乙' : '重构胚里有两套核遗传物质（甲 + 乙）', 960, 840, { size: 28, bold: true, color: enuc ? C.blue : C.red });
+        leaderLabel(ctx, removed ? '已去核' : '纺锤体—染色体复合物', ...AT(pa, 0.68 * r), 900, 520, { size: 26, color: removed ? C.sub : C.purple, lineColor: C.purple });
+      } else if (fail) {
+        scnOocyte(ctx, O[0], O[1], r, { pa, spindle: true, nuc: { color: C.blue, r: 0.3 } });
+        lines(ctx, ['没有去核：重构胚里同时有', '甲的核和乙的染色体，', '染色体数目异常', '一般不能正常发育（示意）'], 820, 600, { size: 30, align: 'left', color: C.red, lh: 52 });
+      } else if (si === 4) {
+        const n = p < .25 ? 2 : p < .5 ? 4 : p < .75 ? 8 : 'blast';
+        scnEmbryo(ctx, O[0], O[1], 95, n);
+        txt(ctx, n === 'blast' ? '囊胚' : `${n} 细胞`, O[0], O[1] + 160, { size: 28, bold: true });
+        txt(ctx, '每个细胞的核都来自甲', 1000, 680, { size: 30, bold: true, color: C.blue });
+      } else {
+        scnSheep(ctx, 560, 690, 300, { face: P.sur });
+        ctx.save(); ctx.beginPath(); ctx.ellipse(570, 702, 46, 30, 0, 0, Math.PI * 2); ctx.setLineDash([8, 6]); ctx.strokeStyle = C.green; ctx.lineWidth = 3; ctx.stroke(); ctx.restore();
+        if (si === 5) {
+          const e = lerp2([1050, 560], [570, 702], easeIO(p));
+          scnEmbryo(ctx, e[0], e[1], lerp(40, 16, p), 'blast', { zona: p < .5 });
+          txt(ctx, '丙只提供发育场所和营养', 1010, 820, { size: 28, bold: true, color: C.green });
+        } else {
+          scnEmbryo(ctx, 570, 702, 16, 'blast', { zona: false, alpha: 1 - p });
+          arrow(ctx, 780, 740, 920, 740, { color: C.green, w: 4, alpha: p });
+          scnSheep(ctx, 1080, 750, 170, { face: P.donor, lamb: true, alpha: p });
+        }
+      }
+      // 结果卡
+      card(ctx, 1380, 100, 470, 790, { title: '克隆羊', titleFill: C.blueL });
+      const born = k >= 6 && enuc;
+      if (!born) {
+        txt(ctx, fail ? '✗' : '？', 1615, 330, { size: 120, bold: true, color: fail ? C.red : C.blue });
+        txt(ctx, fail ? '没有得到克隆羊' : '流程进行到 ⑥ 时揭晓', 1615, 470, { size: 28, color: C.sub });
+        return;
+      }
+      scnSheep(ctx, 1615, 300, 200, { face: P.donor, lamb: true });
+      const L = [[`脸色：${fn(P.donor)}（随甲）`, C.blue], [`性别：${P.dsex}（随甲）`, C.blue], ['核遗传物质：全部来自甲', C.blue], ['细胞质遗传物质：', C.orange], ['    主要来自乙', C.orange], ['丙：不提供遗传物质', C.green]];
+      L.forEach(([s, col], i) => txt(ctx, s, 1410, 470 + i * 58, { size: 28, bold: true, align: 'left', color: col }));
+      if (P.donor !== P.egg || P.donor !== P.sur) txt(ctx, '脸色与乙、丙无关', 1615, 840, { size: 26, color: C.sub });
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

@@ -1,0 +1,701 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PCR 技术 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG052 PCR 技术的原理与过程（高中生物学 · 选择性必修 3《生物技术与工程》）
+ * 结构：问题引入 → 原理：DNA 半保留复制与 PCR 反应体系 → 引物的作用 → 一轮：变性—复性—延伸
+ *       → 多轮循环与 2ⁿ（逐条链真推） → 例子：算 DNA 数与引物数 → 耐高温的 DNA 聚合酶 → 常见错误 → 小结
+ * 只讲教材原理层面：温度只写教材的大致范围（90 ℃以上 / 50 ℃左右 / 72 ℃左右），不给任何操作参数。
+ * 与 SWG002（DNA 的复制）衔接：复用其 dnaRepl、碱基配色与「母链实线灰、子链虚线紫」的约定。
+ * 数字：各轮 DNA 由 pcrNextGen（90-SWG052.js）逐条链真推；例题数字在顶部真算。 */
+
+/* ---------- 字幕自动排时 ---------- */
+function p52Caps(list, t0 = 0.6) {
+  let t = t0; const out = [];
+  list.forEach(it => {
+    const s = Array.isArray(it) ? it[0] : it, extra = Array.isArray(it) ? it[1] : 0;
+    const d = Math.max(1.9, capPlain(s).length / 5.2 + 0.5) + extra;
+    out.push([+t.toFixed(1), +(t + d).toFixed(1), s]); t += d + 0.2;
+  });
+  return out;
+}
+const p52End = caps => +(caps[caps.length - 1][1] + 0.7).toFixed(1);
+const P52A = (c, i) => c[i][0];
+const P52B = (c, i) => c[i][1];
+
+/* ---------- 预计算 ---------- */
+const P52_SEQ6 = dnaRandSeq(52, 6);                     // 第 2 段细胞内复制示意的母链
+const P52_TPL = dnaRandSeq(520, 12);                    // 第 3 段：模板链（自左向右 3′→5′）
+const P52_NEW = dnaComp(P52_TPL);                       // 与模板互补的子链（自左向右 5′→3′），前 4 个是引物
+const P52_PRIMER_N = 4;
+// 各轮 DNA（逐条链推）
+const P52_GEN = [pcrStart()];
+for (let i = 0; i < 4; i++) P52_GEN.push(pcrNextGen(P52_GEN[i]));
+const P52_HAS_O = d => !!(d[0] && d[0].o) || !!(d[1] && d[1].o);
+const P52_STAT = P52_GEN.map(L => ({ n: L.length, withO: L.filter(P52_HAS_O).length, ss: L.filter(d => pcrDuplexKind(d) === 'SS').length }));
+// 自检：理想情况下每轮加倍；含最初母链的始终 2 个；等长目标片段 = 2ⁿ − 2n
+(function p52SelfTest() {
+  let c = { OO: 1, OL: 0, LS: 0, SS: 0 };
+  for (let n = 1; n <= 4; n++) {
+    c = pcrCountStep(c);
+    const st = P52_STAT[n], tot = c.OO + c.OL + c.LS + c.SS;
+    if (st.n !== Math.pow(2, n) || tot !== st.n || st.withO !== 2 || st.ss !== Math.pow(2, n) - 2 * n || c.SS !== st.ss) throw new Error('SWG052 PCR 自检失败 n=' + n);
+  }
+})();
+// 例题：开始 3 个 DNA，循环 5 轮
+const P52_EX = (() => {
+  const a = 3, n = 5, N = a * Math.pow(2, n), strands = 2 * N, old = 2 * a;
+  return { a, n, N, strands, old, primers: strands - old, rows: [0, 1, 2, 3, 4, 5].map(k => a * Math.pow(2, k)) };
+})();
+const P52_BIG = Math.pow(2, 30);                       // 1 073 741 824
+const P52_BIG_YI = Math.round(P52_BIG / 1e7) / 10;      // 10.7（亿）
+if (P52_EX.N !== 96 || P52_EX.primers !== 186 || P52_BIG_YI !== 10.7) throw new Error('SWG052 例题自检失败');
+function p52Group(n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+
+/* ---------- 本集小部件 ---------- */
+function p52Enzyme(ctx, x, y, o = {}) {
+  const rx = o.rx || 56, ry = o.ry || 30, dead = !!o.dead;
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+  ctx.fillStyle = dead ? C.grayL : C.pinkL; ctx.fill();
+  ctx.setLineDash(dead ? [8, 6] : []); ctx.strokeStyle = dead ? C.gray : C.pink; ctx.lineWidth = 4; ctx.stroke(); ctx.setLineDash([]);
+  if (dead) { line(ctx, x - 22, y - 22, x + 22, y + 22, { color: C.red, w: 6 }); line(ctx, x + 22, y - 22, x - 22, y + 22, { color: C.red, w: 6 }); }
+  ctx.restore();
+  if (o.text) txt(ctx, o.text, x, y + 1, { size: o.size || 26, bold: true, color: dead ? C.gray : C.pink, alpha: o.alpha });
+}
+function p52Check(ctx, x, y, s = 22, o = {}) { poly(ctx, [[x - s, y], [x - s * 0.3, y + s * 0.7], [x + s, y - s * 0.8]], { color: C.green, w: 7, alpha: o.alpha }); }
+function p52Cross(ctx, x, y, s = 20, o = {}) { line(ctx, x - s, y - s, x + s, y + s, { color: C.red, w: 7, alpha: o.alpha }); line(ctx, x + s, y - s, x - s, y + s, { color: C.red, w: 7, alpha: o.alpha }); }
+// 一个碱基方块（横排用）：dashed 为新连上的脱氧核苷酸，primer 为引物（绿色粗边）
+function p52BaseBox(ctx, x, y, b, o = {}) {
+  const s = o.s || 68, a = o.alpha == null ? 1 : o.alpha; if (a <= 0) return;
+  ctx.save(); ctx.globalAlpha *= a;
+  rect(ctx, x - s / 2, y - s / 2, s, s, { fill: DNA_COL()[b], color: null, r: 8 });
+  rect(ctx, x - s / 2, y - s / 2, s, s, { color: o.primer ? C.green : C.ink, w: o.primer ? 6 : 3, r: 8, dash: o.dashed ? [7, 5] : null });
+  ctx.restore();
+  txt(ctx, b, x, y + 1, { size: 34, bold: true, color: '#FFFFFF', alpha: a });
+}
+// 图例：母链 / 引物 / 子链
+function p52Legend(ctx, x, y, o = {}) {
+  const a = o.alpha == null ? 1 : o.alpha, dy = o.dy || 46, vertical = o.vertical !== false, dx = o.dx || 260;
+  const items = [['最初的母链', { color: C.sub, w: 8 }], ['引物', { color: C.green, w: 10 }], ['子链', { color: C.purple, w: 8, dash: [18, 10] }]];
+  items.forEach(([s, st], i) => {
+    const xx = vertical ? x : x + i * dx, yy = vertical ? y + i * dy : y;
+    line(ctx, xx, yy, xx + 60, yy, Object.assign({ cap: 'butt', alpha: a }, st));
+    txt(ctx, s, xx + 74, yy, { size: 26, align: 'left', alpha: a, color: C.ink });
+  });
+}
+
+/* ---------- 字幕 ---------- */
+const CAP1 = p52Caps([
+  '想研究某个基因，样品里却只有{极少量} DNA',
+  '量太少，检测和研究都很困难',
+  '能不能在试管里把它{大量复制}出来？',
+  '{PCR} 技术就能做到',
+  '它能在体外迅速扩增{特定的 DNA 片段}',
+  ['今天学习：{PCR 技术的原理与过程}', .4],
+]);
+const CAP2 = p52Caps([
+  'PCR 是{聚合酶链式反应}的缩写',
+  '它的原理是 {DNA 半保留复制}',
+  '细胞里，DNA 解旋后，两条链都作{模板}',
+  ['按碱基互补配对，各合成一条子链', 1.0],
+  'PCR 把这个过程搬到了{体外}',
+  '需要 {DNA 模板}和{两种引物}',
+  '还需要 {4 种脱氧核苷酸}作原料',
+  '和{耐高温的 DNA 聚合酶}',
+  ['在缓冲液中，由 {PCR 仪}自动调控温度', .4],
+]);
+const CAP3 = p52Caps([
+  'DNA 聚合酶有个特点：不能{从头}合成',
+  '只能把脱氧核苷酸连到已有链的 {3′ 端}',
+  '所以需要{引物}：一小段单链核酸',
+  '引物与模板链的一段序列{互补配对}',
+  ['子链从引物的 {3′ 端}开始延伸', 1.4],
+  '子链的延伸方向是 {5′→3′}',
+  '两条模板链各需一种引物：共{两种}',
+  ['引物决定了扩增的是哪一段 DNA', .6],
+]);
+const CAP4 = p52Caps([
+  '把一轮 PCR 放慢来看，分{三步}',
+  '第一步{变性}：温度升到 90 ℃以上',
+  ['双链 DNA 解聚，成为两条单链', .8],
+  '第二步{复性}：温度降到 50 ℃左右',
+  ['两种引物分别与两条单链{互补配对}结合', .8],
+  '第三步{延伸}：温度升到 72 ℃左右',
+  '耐高温的 DNA 聚合酶从引物的 3′ 端起',
+  ['把 4 种脱氧核苷酸逐个连上，合成子链', 1.4],
+  '一轮结束：1 个 DNA 变成 {2} 个',
+  ['每个新 DNA 都有一条母链、一条新链', .4],
+]);
+const CAP5 = p52Caps([
+  '三步为一轮，温度反复变化，循环进行',
+  '第 1 轮后 2 个，第 2 轮后 {4} 个',
+  '第 3 轮后 {8} 个：每轮数量{加倍}',
+  ['理想情况下，1 个 DNA 经 n 轮变成 {2ⁿ} 个', .6],
+  '含最初母链的 DNA，始终只有 {2} 个',
+  '第 3 轮起，出现两条链{等长}的 DNA',
+  ['它正是两种引物之间的{目标片段}', .4],
+]);
+const CAP6 = p52Caps([
+  '例：反应开始时有 {3} 个 DNA 分子',
+  '循环 {5} 轮，理想情况下每轮都加倍',
+  ['3 × 2⁵ = 3 × 32 = {96} 个', .6],
+  '一共要消耗多少个引物？',
+  '每条新合成的子链都含 {1} 个引物',
+  '96 个 DNA 共 192 条链，最初母链占 6 条',
+  ['新链 186 条，消耗引物 {186} 个', .6],
+  '1 个 DNA 循环 30 轮：约 {10.7 亿}个',
+  '实际上原料、引物有限，不会无限增加',
+]);
+const CAP7 = p52Caps([
+  '为什么要用{耐高温}的 DNA 聚合酶？',
+  '每一轮变性，都要升到 90 ℃以上',
+  '一般的 DNA 聚合酶会{变性失活}',
+  ['那就得每轮都重新加酶，非常麻烦', .6],
+  '耐高温的 DNA 聚合酶能经受这样的高温',
+  ['加一次就能反复循环，由 PCR 仪{自动}完成', .8],
+]);
+const CAP8 = p52Caps([
+  '错误一：复性降温，是为了让双链重新合上',
+  '正确：降温是为了让{引物}与模板链结合',
+  '错误二：子链可以从引物的任一端延伸',
+  '正确：只能从引物的 {3′ 端}延伸',
+  '错误三：n 轮后，所有 DNA 都是全新的',
+  ['正确：含最初母链的 DNA 始终有 {2} 个', .4],
+]);
+const CAP9 = p52Caps([
+  'PCR 的原理：{DNA 半保留复制}',
+  '每轮三步：{变性、复性、延伸}',
+  '引物让子链从它的 3′ 端开始延伸',
+  '耐高温的 DNA 聚合酶，经得住反复高温',
+  ['理想情况下，n 轮后 1 个变 {2ⁿ} 个', .6],
+]);
+
+/* ---------- 沙盒初始状态 ---------- */
+function p52SbInit(P) {
+  const a0 = Math.round(P.a0);
+  return { n: 0, y: 0, ph: -1, k: 0, req: false, alive: true, ext: true, adds: 0, list: pcrStart(), cnt: { OO: a0, OL: 0, LS: 0, SS: 0 }, a0, msg: '' };
+}
+
+/* ---------- 第 3、4 段的大号双链排布 ---------- */
+const P52_POS3 = (j, m) => m === 1 ? [540, 470] : [540, j === 0 ? 400 : 560];
+const P52_POS4 = (j, m) => m === 1 ? [360, 650] : [360, j === 0 ? 530 : 790];
+
+const EPISODE = {
+  id: 'SWG052', title: 'PCR 技术', subtitle: '原理与过程',
+  subject: '生物学', stage: '高中', grade: '高二·选择性必修3', outline: 'SWG-24.3',
+  std: '《普通高中生物学课程标准（2017 年版 2025 年修订）》选择性必修 3「生物技术与工程」概念 5 基因工程：5.1 重组 DNA 技术——阐明基因工程的基本操作程序，其中目的基因可通过 PCR 等技术获取和扩增（按通行表述摘要，修订版原文措辞待核）',
+  music: { seed: 52 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: p52End(CAP1), caps: CAP1,
+      ev: [[P52A(CAP1, 2) + .2, 'whoosh', .5], [P52A(CAP1, 3) + .2, 'pop'], [P52A(CAP1, 5) + .2, 'chime']],
+      draw(ctx, u, t) {
+        const c = CAP1;
+        note(ctx, '（示意）');
+        const a0 = seg(t, .3, 1.2);
+        card(ctx, 140, 160, 500, 600, { title: '样品', titleFill: C.grayL, alpha: a0 });
+        dnaDuplexIcon(ctx, 390, 380, { h: 120, gapW: 34, w: 7, rungs: 6, alpha: a0 });
+        txt(ctx, '只有极少量 DNA', 390, 600, { size: 32, bold: true, color: C.sub, alpha: seg(t, .8, 1.6) });
+        if (t > P52A(c, 1)) {
+          const a = vis(t, P52A(c, 1), P52A(c, 3) + .2);
+          txt(ctx, '难以检测和研究', 390, 670, { size: 30, color: C.red, alpha: a });
+        }
+        // 箭头
+        if (t > P52A(c, 2)) {
+          const k = seg(t, P52A(c, 2), P52A(c, 2) + 1);
+          arrow(ctx, 680, 460, lerp(680, 960, k), 460, { color: C.ink, w: 6 });
+          if (t < P52A(c, 3)) txt(ctx, '？', 820, 400, { size: 56, bold: true, color: C.orange, alpha: k });
+          else tag(ctx, 'PCR', 820, 400, { color: C.blue, size: 36, alpha: seg(t, P52A(c, 3), P52A(c, 3) + .6) });
+        }
+        // 右：数量逐轮加倍
+        if (t > P52A(c, 3)) {
+          const a = seg(t, P52A(c, 3), P52A(c, 3) + .6);
+          card(ctx, 1000, 160, 780, 600, { title: '扩增后', titleFill: C.blueL, alpha: a });
+          const step = Math.min(6, Math.floor(segL(t, P52A(c, 3) + .6, P52B(c, 4)) * 7));
+          const n = Math.pow(2, step);
+          for (let i = 0; i < n; i++) {
+            const r = Math.floor(i / 8), q = i % 8;
+            dnaDuplexIcon(ctx, 1095 + q * 84, 255 + r * 60, { h: 44, gapW: 18, w: 4, rungs: 3, alpha: a, strands: i === 0 ? ['H', 'H'] : ['H', 'L'] });
+          }
+          readout(ctx, 'DNA 数', String(n), 1240, 720, { size: 30, alpha: a, minW: 300 });
+        }
+        if (t > P52A(c, 5)) title(ctx, 'PCR 技术的原理与过程', 960, 850, { size: 56, color: C.blue, alpha: seg(t, P52A(c, 5), P52A(c, 5) + .8) });
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '原理：DNA 半保留复制', dur: p52End(CAP2), caps: CAP2,
+      ev: [[P52A(CAP2, 1) + .2, 'ding'], [P52A(CAP2, 5) + .2, 'tick'], [P52A(CAP2, 6) + .2, 'tick'], [P52A(CAP2, 7) + .2, 'tick'], [P52A(CAP2, 8) + .2, 'tick']],
+      draw(ctx, u, t) {
+        const c = CAP2;
+        note(ctx, '（示意）');
+        if (t < P52A(c, 1) + .2) title(ctx, 'PCR：聚合酶链式反应', 960, 450, { size: 64, color: C.blue, alpha: vis(t, .4, P52A(c, 1) + .2) });
+        else {
+          const a = seg(t, P52A(c, 1), P52A(c, 1) + .8);
+          const open = seg(t, P52A(c, 2), P52A(c, 2) + 3.6);
+          const synth = 6 * segL(t, P52A(c, 3), P52B(c, 3));
+          dnaRepl(ctx, 340, 200, { seq: P52_SEQ6, gap: 80, width: 160, open, synth, ends: true, alpha: a });
+          txt(ctx, '细胞内的 DNA 复制', 340, 760, { size: 32, bold: true, alpha: a });
+          txt(ctx, '（半保留复制）', 340, 808, { size: 28, color: C.sub, alpha: a });
+          if (t > P52A(c, 4)) {
+            const k = seg(t, P52A(c, 4), P52A(c, 4) + .8);
+            arrow(ctx, 610, 480, 740, 480, { color: C.ink, w: 6, alpha: k });
+            txt(ctx, '搬到体外', 675, 430, { size: 28, bold: true, color: C.blue, alpha: k });
+          }
+        }
+        if (t > P52A(c, 4)) {
+          const a = seg(t, P52A(c, 4), P52A(c, 4) + .7);
+          card(ctx, 770, 130, 1080, 730, { title: 'PCR 反应体系（在 PCR 仪中进行）', titleFill: C.blueL, alpha: a });
+          const rows = [
+            ['DNA 模板', '提供复制的模板', 5], ['两种引物', '子链合成的起点', 5],
+            ['4 种脱氧核苷酸', '合成子链的原料', 6], ['耐高温的 DNA 聚合酶', '催化子链的合成', 7], ['缓冲液、PCR 仪', '自动调控温度', 8],
+          ];
+          rows.forEach(([name, role, ci], i) => {
+            const k = seg(t, P52A(c, ci) + (i === 1 ? .8 : 0), P52A(c, ci) + (i === 1 ? 1.4 : .6));
+            if (k <= 0) return;
+            const y = 250 + i * 128, ix = 900;
+            ctx.save(); ctx.globalAlpha *= k;
+            if (i === 0) pcrDuplexRow(ctx, pcrStart(), { s: 0.15, g: 16, w: 6, pos: () => [ix - 90, y] });
+            else if (i === 1) { line(ctx, ix - 80, y - 14, ix - 10, y - 14, { color: C.green, w: 10, cap: 'butt' }); line(ctx, ix + 10, y + 14, ix + 80, y + 14, { color: C.green, w: 10, cap: 'butt' }); }
+            else if (i === 2) 'ATGC'.split('').forEach((b, q) => p52BaseBox(ctx, ix - 75 + q * 50, y, b, { s: 42 }));
+            else if (i === 3) p52Enzyme(ctx, ix, y, { rx: 64, ry: 32 });
+            else { rect(ctx, ix - 80, y - 36, 160, 72, { fill: C.grayL, color: C.gray, w: 4, r: 10 }); txt(ctx, '控温', ix, y + 1, { size: 26, bold: true, color: C.gray }); }
+            ctx.restore();
+            txt(ctx, name, 1020, y, { size: 34, bold: true, align: 'left', alpha: k, color: i === 3 ? C.pink : i === 1 ? C.green : C.ink });
+            txt(ctx, role, 1820, y, { size: 28, align: 'right', alpha: k, color: C.sub });
+          });
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '引物的作用', dur: p52End(CAP3), caps: CAP3,
+      ev: [[P52A(CAP3, 2) + .4, 'pop'], [P52A(CAP3, 4) + .2, 'tick'], [P52A(CAP3, 6) + .2, 'whoosh', .5], [P52A(CAP3, 7) + .2, 'ding']],
+      draw(ctx, u, t) {
+        const c = CAP3;
+        note(ctx, '（示意：碱基数不按实际）');
+        const up = vis(t, .2, P52A(c, 6) + .3);
+        if (up > 0) {
+          ctx.save(); ctx.globalAlpha *= up;
+          const x0 = 420, st = 84, yT = 300, yN = 420;
+          const X = i => x0 + i * st;
+          txt(ctx, '模板链', x0 - 34, yT - 72, { size: 30, bold: true, align: 'left', color: C.sub });
+          txt(ctx, '3′', X(0) - 70, yT, { size: 32, bold: true });
+          txt(ctx, '5′', X(11) + 70, yT, { size: 32, bold: true });
+          line(ctx, X(0) - 40, yT - 40, X(11) + 40, yT - 40, { color: C.sub, w: 8 });
+          for (let i = 0; i < 12; i++) p52BaseBox(ctx, X(i), yT, P52_TPL[i], { s: 68 });
+          // 引物
+          const kp = seg(t, P52A(c, 2) + .3, P52A(c, 3) + .6);
+          const nNew = clamp((t - (P52A(c, 4) + .3)) / ((P52B(c, 5) - P52A(c, 4) - .6) / 8), 0, 8);
+          const tipI = P52_PRIMER_N + Math.floor(nNew) - 1;
+          if (kp > 0) {
+            const dy = (1 - kp) * 60;
+            for (let i = 0; i < P52_PRIMER_N; i++) {
+              line(ctx, X(i), yT + 36, X(i), yN - 36 + dy, { color: C.gray, w: 3, alpha: kp });
+              p52BaseBox(ctx, X(i), yN + dy, P52_NEW[i], { s: 68, primer: true, alpha: kp });
+            }
+            txt(ctx, '5′', X(0) - 70, yN + dy, { size: 32, bold: true, alpha: kp });
+            if (t > P52A(c, 2) + .8 && t < P52A(c, 4) + .3) {
+              const a = vis(t, P52A(c, 2) + .8, P52A(c, 4) + .3);
+              rect(ctx, X(0) - 44, yN - 44, X(P52_PRIMER_N - 1) - X(0) + 88, 88, { color: C.green, w: 4, r: 12, dash: [10, 8], alpha: a });
+              txt(ctx, '引物', (X(0) + X(P52_PRIMER_N - 1)) / 2, yN + 80, { size: 32, bold: true, color: C.green, alpha: a });
+            }
+            if (t > P52A(c, 3) && t < P52A(c, 4)) txt(ctx, '碱基互补配对', X(5) + 40, (yT + yN) / 2, { size: 30, bold: true, color: C.gray, align: 'left', alpha: vis(t, P52A(c, 3), P52A(c, 4)) });
+          }
+          // 新连上的脱氧核苷酸
+          for (let i = 0; i < 8; i++) {
+            const kk = clamp(nNew - i); if (kk <= 0) break;
+            const j = P52_PRIMER_N + i;
+            line(ctx, X(j), yT + 36, X(j), yN - 36, { color: C.gray, w: 3, alpha: kk });
+            p52BaseBox(ctx, X(j), yN + (1 - kk) * 40, P52_NEW[j], { s: 68, dashed: true, alpha: kk });
+          }
+          // 3′ 端标记与酶
+          const endX = kp > 0 ? X(Math.max(P52_PRIMER_N - 1, tipI)) : X(-1);
+          if (kp > 0.5) txt(ctx, '3′', endX, yN + 66, { size: 32, bold: true, color: C.orange });
+          const ex = kp > 0 ? Math.min(endX + 160, X(11) + 160) : X(0) + 40, ey = kp > 0 ? yN + 6 : yN + 10;
+          const showEnz = t < P52A(c, 2) + .3 || t > P52A(c, 4);
+          if (showEnz) {
+            const a = t < P52A(c, 2) + .3 ? seg(t, .5, 1.2) * (1 - seg(t, P52A(c, 2) - .2, P52A(c, 2) + .3)) : seg(t, P52A(c, 4), P52A(c, 4) + .5);
+            p52Enzyme(ctx, ex, ey, { rx: 50, ry: 30, alpha: a });
+            txt(ctx, 'DNA 聚合酶', ex, ey + 62, { size: 26, bold: true, color: C.pink, alpha: a });
+            if (t < P52A(c, 2)) {
+              txt(ctx, '？', ex + 80, ey - 40, { size: 48, bold: true, color: C.red, alpha: a });
+              txt(ctx, '不能从头开始合成', X(5), yN + 130, { size: 32, bold: true, color: C.red, alpha: seg(t, P52A(c, 0) + 1, P52A(c, 0) + 1.6) * a });
+            }
+          }
+          if (t > P52A(c, 1) && t < P52A(c, 2) + .2) txt(ctx, '只能连到已有链的 3′ 端', X(5), yN + 190, { size: 30, color: C.orange, bold: true, alpha: vis(t, P52A(c, 1), P52A(c, 2) + .2) });
+          if (t > P52A(c, 5)) {
+            const k = seg(t, P52A(c, 5), P52A(c, 5) + 1);
+            arrow(ctx, X(0), yN + 120, lerp(X(0), X(11), k), yN + 120, { color: C.purple, w: 6 });
+            txt(ctx, '子链延伸方向：5′ → 3′', X(5) + 40, yN + 172, { size: 32, bold: true, color: C.purple, alpha: k });
+          }
+          ctx.restore();
+        }
+        // 两条模板链、两种引物
+        if (t > P52A(c, 6)) {
+          const a = seg(t, P52A(c, 6) + .1, P52A(c, 6) + .9);
+          pcrDuplexRow(ctx, pcrStart(), { s: 0.7, g: 40, w: 9, pos: P52_POS3, phase: 'ann', k: 1, ends: true, size: 28, alpha: a });
+          const s = 0.7, X = u => 540 + u * s;
+          label(ctx, '引物 1', X(940), 400 + 20 + 46, { size: 28, bold: true, color: C.green, alpha: a });
+          label(ctx, '引物 2', X(260), 560 - 20 - 46, { size: 28, bold: true, color: C.green, alpha: a });
+          txt(ctx, '模板链', X(1200) + 80, 380, { size: 26, color: C.sub, align: 'left', alpha: a });
+          txt(ctx, '模板链', X(1200) + 80, 580, { size: 26, color: C.sub, align: 'left', alpha: a });
+          if (t > P52A(c, 7)) {
+            const k = seg(t, P52A(c, 7), P52A(c, 7) + .8);
+            const xa = X(PCR_SITE.L[0]), xb = X(PCR_SITE.R[1]);
+            poly(ctx, [[xa, 650], [xa, 680], [xb, 680], [xb, 650]], { color: C.orange, w: 4, alpha: k });
+            line(ctx, xa, 330, xa, 650, { color: C.orange, w: 3, dash: [8, 8], alpha: k });
+            line(ctx, xb, 330, xb, 650, { color: C.orange, w: 3, dash: [8, 8], alpha: k });
+            txt(ctx, '两种引物之间的片段被扩增', (xa + xb) / 2, 730, { size: 32, bold: true, color: C.orange, alpha: k });
+          }
+          p52Legend(ctx, 560, 830, { vertical: false, dx: 300, alpha: a });
+        }
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '一轮：变性、复性、延伸', dur: p52End(CAP4), caps: CAP4,
+      ev: [[P52A(CAP4, 1) + .3, 'whoosh', .5], [P52A(CAP4, 3) + .3, 'pop'], [P52A(CAP4, 5) + .3, 'tick'], [P52A(CAP4, 8) + .2, 'ding']],
+      draw(ctx, u, t) {
+        const c = CAP4;
+        note(ctx, '（示意）');
+        const kd = seg(t, P52A(c, 1) + .4, P52B(c, 2) - .4);
+        const ka = seg(t, P52A(c, 3) + .3, P52B(c, 4) - .4);
+        const ke = segL(t, P52A(c, 6), P52B(c, 7) - .6);
+        let ph = null, k = 1, idx = null, tu = 0;
+        if (t >= P52A(c, 1)) { ph = 'den'; k = kd; idx = 0; tu = pcrTraceU(0, segL(t, P52A(c, 1), P52B(c, 2))); }
+        if (t >= P52A(c, 3)) { ph = 'ann'; k = ka; idx = 1; tu = pcrTraceU(1, segL(t, P52A(c, 3), P52B(c, 4))); }
+        if (t >= P52A(c, 5)) { ph = 'ext'; k = ke; idx = 2; tu = pcrTraceU(2, segL(t, P52A(c, 5), P52B(c, 7))); }
+        if (t >= P52A(c, 8)) { idx = null; tu = PCR_TRACE.L; }
+        const a0 = seg(t, .3, 1.1);
+        pcrThermoTrace(ctx, 330, 110, 1260, 200, { cycles: 1, k: tu, hl: idx, alpha: a0, size: 28 });
+        const r = pcrDuplexRow(ctx, pcrStart(), { s: 1, g: 56, w: 9, pos: P52_POS4, phase: ph, k, ends: true, size: 28, alpha: a0 });
+        if (ph === 'ext' && k < 1 && t > P52A(c, 6)) {
+          r.tips.forEach((p, i) => {
+            p52Enzyme(ctx, p[0], p[1], { rx: 44, ry: 26 });
+            if (i === 0) txt(ctx, '耐高温的 DNA 聚合酶', p[0], p[1] + 56, { size: 26, bold: true, color: C.pink });
+          });
+        }
+        if (ph === 'den' && t > P52A(c, 2)) txt(ctx, '两条单链', 960, 650, { size: 32, bold: true, color: C.sub, alpha: vis(t, P52A(c, 2) + .2, P52A(c, 3)) });
+        if (t > P52A(c, 4) && t < P52A(c, 5) + .3) {
+          const a = vis(t, P52A(c, 4), P52A(c, 5) + .3), s = 1;
+          label(ctx, '引物', 360 + 940 * s, 530 + 28 + 56, { size: 28, bold: true, color: C.green, alpha: a });
+          label(ctx, '引物', 360 + 260 * s, 790 - 28 - 56, { size: 28, bold: true, color: C.green, alpha: a });
+        }
+        if (t > P52A(c, 6)) p52Legend(ctx, 1660, 380, { alpha: seg(t, P52A(c, 6), P52A(c, 6) + .6) });
+        if (t > P52A(c, 8)) {
+          const a = seg(t, P52A(c, 8), P52A(c, 8) + .7);
+          fml(ctx, '1\\to2', 1760, 660, { size: 64, align: 'center', alpha: a, color: C.blue });
+          txt(ctx, '个 DNA', 1760, 730, { size: 30, bold: true, alpha: a, color: C.blue });
+        }
+        if (t > P52A(c, 9)) {
+          const a = seg(t, P52A(c, 9), P52A(c, 9) + .6);
+          hlBox(ctx, 300, 480, 1340, 110, { color: C.orange, w: 4, alpha: a });
+          hlBox(ctx, 300, 740, 1340, 110, { color: C.orange, w: 4, alpha: a });
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '多轮循环：2ⁿ', dur: p52End(CAP5), caps: CAP5,
+      ev: [[P52A(CAP5, 1) + .2, 'tick'], [P52A(CAP5, 1) + 2.4, 'tick'], [P52A(CAP5, 2) + .2, 'tick'], [P52A(CAP5, 3) + .3, 'ding'], [P52A(CAP5, 5) + .3, 'pop']],
+      draw(ctx, u, t) {
+        const c = CAP5;
+        note(ctx, '（示意，理想情况）');
+        const rowY = [150, 280, 410, 540];
+        const t0 = [.3, P52A(c, 1), P52A(c, 1) + 2.4, P52A(c, 2)];
+        const s = 0.12, sp = 166;
+        for (let g = 0; g <= 3; g++) {
+          const a = seg(t, t0[g], t0[g] + .8);
+          if (a <= 0) continue;
+          const L = P52_GEN[g], pos = pcrGridPos(960, rowY[g], { s, sp, perRow: 8 });
+          pcrDuplexRow(ctx, L, { s, g: 16, w: 6, pos, alpha: a, hlSS: g === 3 && t > P52A(c, 5) });
+          txt(ctx, g === 0 ? '开始' : '第 ' + g + ' 轮后', 240, rowY[g], { size: 30, bold: true, align: 'right', alpha: a });
+          txt(ctx, P52_STAT[g].n + ' 个', 1680, rowY[g], { size: 34, bold: true, color: C.blue, align: 'left', alpha: a });
+          if (t > P52A(c, 4) && g >= 1) {
+            const ka = seg(t, P52A(c, 4), P52A(c, 4) + .7);
+            L.forEach((d, j) => {
+              if (!P52_HAS_O(d)) return;
+              const [x0, y] = pos(j, L.length);
+              rect(ctx, x0 - 8, y - 24, PCR_SITE.len * s + 16, 48, { color: C.orange, w: 3, r: 6, dash: [8, 6], alpha: ka });
+            });
+          }
+        }
+        if (t > P52A(c, 3)) {
+          const a = seg(t, P52A(c, 3), P52A(c, 3) + .8);
+          fmlCard(ctx, 'N=2^{n}', 420, 720, { size: 60, alpha: a });
+          txt(ctx, 'n：循环轮数　N：DNA 数', 420, 830, { size: 28, color: C.sub, alpha: a });
+        }
+        if (t > P52A(c, 4)) {
+          const a = seg(t, P52A(c, 4), P52A(c, 4) + .7);
+          rect(ctx, 800, 670, 50, 30, { color: C.orange, w: 3, r: 6, dash: [8, 6], alpha: a });
+          txt(ctx, '含最初母链的 DNA：每轮都是 ' + P52_STAT[3].withO + ' 个', 870, 685, { size: 30, align: 'left', alpha: a });
+        }
+        if (t > P52A(c, 5)) {
+          const a = seg(t, P52A(c, 5), P52A(c, 5) + .7);
+          rect(ctx, 800, 750, 50, 30, { color: C.green, w: 3, r: 6, alpha: a });
+          txt(ctx, '两条链等长的目标片段：第 3 轮后 ' + P52_STAT[3].ss + ' 个', 870, 765, { size: 30, align: 'left', alpha: a });
+        }
+        if (t > P52A(c, 6)) {
+          const a = seg(t, P52A(c, 6), P52A(c, 6) + .7);
+          txt(ctx, '（此后目标片段越来越多，成为产物的主体）', 870, 840, { size: 28, color: C.sub, align: 'left', alpha: a });
+        }
+        p52Legend(ctx, 560, 625, { vertical: false, dx: 300, alpha: seg(t, .6, 1.4) * (1 - seg(t, P52A(c, 3) - .5, P52A(c, 3))) });
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '例子：算一算', dur: p52End(CAP6), caps: CAP6,
+      ev: [[P52A(CAP6, 2) + .3, 'ding'], [P52A(CAP6, 3) + .2, 'pop'], [P52A(CAP6, 6) + .3, 'ding'], [P52A(CAP6, 7) + .3, 'chime']],
+      draw(ctx, u, t) {
+        const c = CAP6, E = P52_EX;
+        // 左：逐轮加倍表
+        const a0 = seg(t, .4, 1.2);
+        txt(ctx, '例 1　开始 3 个 DNA，循环 5 轮', 120, 140, { size: 34, bold: true, align: 'left', alpha: a0 });
+        const rows = [['轮数 n', 'DNA 数']].concat(E.rows.map((v, i) => [String(i), String(v)]));
+        const kt = segL(t, P52A(c, 1), P52B(c, 1));
+        ctx.save(); ctx.globalAlpha *= a0;
+        table(ctx, 170, 190, rows.slice(0, 1 + Math.floor(kt * 6 + 1e-6)), { colW: [180, 200], rowH: 56, size: 30, head: true, hlRow: t > P52A(c, 2) ? 6 : null });
+        ctx.restore();
+        if (t > P52A(c, 2)) {
+          const k = seg(t, P52A(c, 2), P52A(c, 2) + 1.6);
+          fml(ctx, '{3\\times2^{5}}{=}{3\\times32}{=}{96}', 380, 640, { size: 50, align: 'center', show: lerp(0, 5, k) });
+          if (k >= 1) txt(ctx, '（个）', 380 + fmlW(ctx, '3\\times2^{5}=3\\times32=96', 50) / 2 + 8, 642, { size: 32, align: 'left' });
+        }
+        // 右：引物数
+        if (t > P52A(c, 3)) {
+          const a = seg(t, P52A(c, 3), P52A(c, 3) + .7);
+          card(ctx, 820, 110, 1000, 520, { title: '例 2　消耗了多少个引物？', titleFill: C.greenL, alpha: a });
+          if (t > P52A(c, 4)) {
+            const k = seg(t, P52A(c, 4), P52A(c, 4) + .7);
+            line(ctx, 880, 225, 940, 225, { color: C.green, w: 12, cap: 'butt', alpha: k });
+            line(ctx, 940, 225, 1110, 225, { color: C.purple, w: 8, dash: [18, 10], cap: 'butt', alpha: k });
+            txt(ctx, '每条子链 = 1 个引物 + 延伸部分', 1140, 225, { size: 30, align: 'left', alpha: k });
+          }
+          const L = [
+            [5, '总链数', '96\\times2=192', 330],
+            [5, '最初母链', '3\\times2=6', 420],
+            [6, '新链数', '192-6=186', 510],
+          ];
+          L.forEach(([ci, name, f, y], i) => {
+            const k = seg(t, P52A(c, ci) + (i === 1 ? 1.4 : 0), P52A(c, ci) + (i === 1 ? 2 : .6));
+            if (k <= 0) return;
+            txt(ctx, name, 880, y, { size: 32, bold: true, align: 'left', alpha: k, color: i === 1 ? C.sub : C.ink });
+            fml(ctx, f, 1110, y, { size: 46, alpha: k });
+            txt(ctx, '（条）', 1110 + fmlW(ctx, f, 46) + 8, y + 2, { size: 30, align: 'left', alpha: k });
+          });
+          if (t > P52A(c, 6) + 1.2) {
+            const k = seg(t, P52A(c, 6) + 1.2, P52A(c, 6) + 1.9);
+            tag(ctx, '消耗引物 ' + E.primers + ' 个', 1320, 585, { color: C.green, size: 32, alpha: k });
+          }
+        }
+        if (t > P52A(c, 7)) {
+          const a = seg(t, P52A(c, 7), P52A(c, 7) + .8);
+          fmlCard(ctx, '2^{30}=' + p52Group(P52_BIG).replace(/,/g, '\\,') + '\\approx' + P52_BIG_YI + '\\text{亿}', 1320, 760, { size: 50, alpha: a, color: C.orange, fill: C.orangeL });
+        }
+        if (t > P52A(c, 8)) txt(ctx, '（理想情况下的计算）', 1320, 870, { size: 28, color: C.sub, alpha: seg(t, P52A(c, 8), P52A(c, 8) + .6) });
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '耐高温的 DNA 聚合酶', dur: p52End(CAP7), caps: CAP7,
+      ev: [[P52A(CAP7, 2) + .3, 'thud', .5], [P52A(CAP7, 4) + .3, 'pop'], [P52A(CAP7, 5) + .3, 'success', .7]],
+      draw(ctx, u, t) {
+        const c = CAP7, L = PCR_TRACE.L, lv = PCR_TRACE.lv;
+        note(ctx, '（示意）');
+        if (t < P52A(c, 1)) { title(ctx, '为什么要「耐高温」？', 960, 450, { size: 64, color: C.blue, alpha: vis(t, .3, P52A(c, 1)) }); return; }
+        const panels = [
+          { y: 150, name: '一般的 DNA 聚合酶', t0: P52A(c, 1), t1: P52B(c, 3), dead: true },
+          { y: 530, name: '耐高温的 DNA 聚合酶', t0: P52A(c, 4), t1: P52B(c, 5) - .4, dead: false },
+        ];
+        panels.forEach((p, pi) => {
+          if (t < p.t0) return;
+          const a = seg(t, p.t0, p.t0 + .6), kU = segL(t, p.t0 + .3, p.t1) * 3 * L;
+          const R = pcrThermoTrace(ctx, 330, p.y, 1080, 190, { cycles: 3, k: kU, alpha: a, nameAll: false, names: false, cycleLabels: true, size: 26 });
+          txt(ctx, p.name, 1500, p.y + 40, { size: 32, bold: true, align: 'left', color: p.dead ? C.gray : C.pink, alpha: a });
+          for (let cc = 0; cc < 3; cc++) {
+            const u0 = cc * L + 2.0;
+            if (kU < u0) break;
+            const ka = clamp((kU - u0) / 0.3);
+            const ex = R.X(cc * L + 2.25), ey = R.Y(lv.ext) - 48;
+            p52Enzyme(ctx, ex, ey, { rx: 40, ry: 24, dead: p.dead, alpha: ka });
+            if (!p.dead) p52Check(ctx, ex + 66, ey - 4, 18, { alpha: ka });
+          }
+          if (p.dead && kU > 0.85) {
+            const k2 = seg(t, P52A(c, 2), P52A(c, 2) + .7);
+            txt(ctx, '高温下变性失活', 1500, p.y + 100, { size: 30, bold: true, align: 'left', color: C.red, alpha: k2 });
+            if (t > P52A(c, 3)) txt(ctx, '每轮都要重新加酶', 1500, p.y + 150, { size: 30, align: 'left', color: C.sub, alpha: seg(t, P52A(c, 3), P52A(c, 3) + .6) });
+          }
+          if (!p.dead) {
+            txt(ctx, '经受高温仍有活性', 1500, p.y + 100, { size: 30, bold: true, align: 'left', color: C.green, alpha: a });
+            if (t > P52A(c, 5)) txt(ctx, '加一次，反复循环', 1500, p.y + 150, { size: 30, align: 'left', color: C.sub, alpha: seg(t, P52A(c, 5), P52A(c, 5) + .6) });
+          }
+        });
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: p52End(CAP8), caps: CAP8,
+      ev: [[P52A(CAP8, 0) + .2, 'pop'], [P52A(CAP8, 2) + .2, 'pop'], [P52A(CAP8, 4) + .2, 'pop'], [P52A(CAP8, 5) + .2, 'ding']],
+      draw(ctx, u, t) {
+        const c = CAP8;
+        const items = [
+          ['错误一', '复性降温，是为了让 DNA 双链重新合上', '降温是为了让引物与模板链互补结合'],
+          ['错误二', '子链可以从引物的任一端延伸', '子链只能从引物的 3′ 端延伸（5′→3′）'],
+          ['错误三', 'n 轮后，所有 DNA 都是全新的', '含最初母链的 DNA 始终有 2 个'],
+        ];
+        items.forEach(([tg, wrong, right], i) => {
+          const y = 170 + i * 245;
+          const a = seg(t, P52A(c, 2 * i), P52A(c, 2 * i) + .6), b = seg(t, P52A(c, 2 * i + 1), P52A(c, 2 * i + 1) + .6);
+          if (a <= 0) return;
+          tag(ctx, tg, 200, y, { color: C.red, size: 30, alpha: a });
+          p52Cross(ctx, 340, y, 18, { alpha: a });
+          txt(ctx, wrong, 390, y, { size: 36, align: 'left', alpha: a, color: C.sub });
+          if (b > 0) {
+            p52Check(ctx, 340, y + 85, 20, { alpha: b });
+            txt(ctx, right, 390, y + 85, { size: 38, bold: true, align: 'left', alpha: b, color: C.green });
+          }
+        });
+        // 右侧小图：引物 3′ 端
+        if (t > P52A(c, 3)) {
+          const a = seg(t, P52A(c, 3), P52A(c, 3) + .6);
+          const y = 170 + 245 + 40, x0 = 1500;
+          line(ctx, x0, y - 40, x0 + 300, y - 40, { color: C.sub, w: 8, alpha: a });
+          txt(ctx, '3′', x0 - 30, y - 40, { size: 26, bold: true, alpha: a });
+          txt(ctx, '5′', x0 + 330, y - 40, { size: 26, bold: true, alpha: a });
+          line(ctx, x0, y, x0 + 80, y, { color: C.green, w: 10, cap: 'butt', alpha: a });
+          arrow(ctx, x0 + 90, y, x0 + 280, y, { color: C.purple, w: 6, alpha: a });
+          txt(ctx, '5′', x0 - 30, y, { size: 26, bold: true, alpha: a });
+          txt(ctx, '3′', x0 + 85, y + 34, { size: 26, bold: true, color: C.orange, alpha: a });
+        }
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: p52End(CAP9), caps: CAP9,
+      ev: [[.8, 'chime']],
+      draw(ctx, u, t) {
+        const c = CAP9;
+        title(ctx, 'PCR 技术', 960, 150, { size: 64, color: C.blue, alpha: seg(t, .3, 1) });
+        const items = [['原理：DNA 半保留复制', C.blue], ['每轮：变性 → 复性 → 延伸', C.red], ['引物：子链从其 3′ 端延伸', C.green], ['酶：耐高温的 DNA 聚合酶', C.pink]];
+        items.forEach((it, i) => {
+          const a = seg(t, P52A(c, i), P52A(c, i) + .7);
+          if (a <= 0) return;
+          const y = 290 + i * 105;
+          circle(ctx, 560, y, 26, { fill: it[1], color: null, alpha: a });
+          txt(ctx, String(i + 1), 560, y + 1, { size: 30, bold: true, color: '#FFFFFF', alpha: a });
+          txt(ctx, it[0], 610, y, { size: 42, align: 'left', alpha: a, bold: true });
+        });
+        if (t > P52A(c, 4)) fmlCard(ctx, 'N=2^{n}', 960, 790, { size: 64, alpha: seg(t, P52A(c, 4), P52A(c, 4) + .8) });
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: 'PCR 循环沙盒', hint: '点「运行一轮」或打开自动循环；换成一般的 DNA 聚合酶，看看每轮要不要补加酶',
+    controls: [
+      { key: 'a0', label: '开始的 DNA 数', min: 1, max: 3, step: 1, value: 1, reset: true },
+      { key: 'enz', label: 'DNA 聚合酶', type: 'select', options: [['hot', '耐高温的'], ['norm', '一般的']], value: 'hot', reset: true },
+      { key: 'speed', label: '速度', min: 0.5, max: 3, step: 0.5, value: 1 },
+      { key: 'auto', label: '自动循环', type: 'toggle', value: false },
+    ],
+    buttons: [
+      { label: '运行一轮', action(P, S) { if (S.ph < 0 && S.n < 30) S.req = true; return S; } },
+      { label: '补加一般的 DNA 聚合酶', hidden: P => P.enz !== 'norm', action(P, S) { S.alive = true; S.adds++; return S; } },
+      { label: '重置', action(P) { return p52SbInit(P); } },
+    ],
+    init(P) { return p52SbInit(P); },
+    update(P, S, dt) {
+      if (S.ph < 0) {
+        if ((P.auto || S.req) && S.n < 30) { S.ph = 0; S.k = 0; S.req = false; S.msg = ''; }
+        else { if (S.n >= 30 && P.auto) P.auto = false; return; }
+      }
+      S.k += dt * P.speed / 1.2;
+      if (S.k >= 1) {
+        if (S.ph === 0) { if (P.enz === 'norm') S.alive = false; S.ph = 1; S.k = 0; }
+        else if (S.ph === 1) { S.ext = S.alive; S.ph = 2; S.k = 0; }
+        else {
+          S.n++;
+          if (S.ext) {
+            S.y++; S.cnt = pcrCountStep(S.cnt);
+            S.list = S.list && S.list.length <= 16 ? pcrNextGen(S.list) : null;
+          } else S.msg = '本轮没有延伸，DNA 数不变';
+          S.ph = -1; S.k = 0;
+        }
+      }
+    },
+    draw(ctx, P, S) {
+      const L = PCR_TRACE.L, cur = S.ph >= 0 ? S.n : S.n - 1;
+      const first = Math.max(0, cur - 3);
+      const kU = S.ph >= 0 ? (S.n - first) * L + pcrTraceU(S.ph, S.k) : Math.max(0, S.n - first) * L;
+      pcrThermoTrace(ctx, 330, 120, 1040, 180, { cycles: 4, k: kU, hl: S.ph >= 0 ? S.ph : null, fromRoom: first === 0, names: first === 0, cycleLabels: true, first: first + 1, size: 26 });
+      // 阶段与酶
+      const phName = ['变性：90 ℃以上', '复性：50 ℃左右', '延伸：72 ℃左右'];
+      if (S.ph >= 0) tag(ctx, phName[S.ph], 1600, 150, { color: [C.red, C.green, C.blue][S.ph], size: 30 });
+      else tag(ctx, S.n === 0 ? '等待开始' : '本轮结束', 1600, 150, { color: C.gray, size: 30 });
+      p52Enzyme(ctx, 1500, 240, { rx: 46, ry: 26, dead: !S.alive });
+      txt(ctx, S.alive ? (P.enz === 'hot' ? '耐高温的酶：有活性' : '一般的酶：有活性') : '酶已失活', 1570, 240, { size: 28, bold: true, align: 'left', color: S.alive ? C.pink : C.red });
+      // 分子图
+      card(ctx, 60, 360, 1360, 520, { title: S.a0 > 1 ? '分子示意（只画第 1 个 DNA 及其后代）' : '分子示意' });
+      if (S.list) {
+        const pos = pcrGridPos(740, 470, { s: 0.12, sp: 160, perRow: 8, rowH: 62 });
+        const phase = S.ph >= 0 ? ['den', 'ann', 'ext'][S.ph] : null;
+        const r = pcrDuplexRow(ctx, S.list, { s: 0.12, g: 16, w: 6, pos, phase, k: S.k, ext: S.ph === 2 ? S.ext : true, hlSS: S.ph < 0 });
+        if (S.ph === 2 && S.ext && S.list.length <= 2) r.tips.forEach(p => p52Enzyme(ctx, p[0], p[1], { rx: 20, ry: 13 }));
+        if (S.ph === 2 && !S.ext) txt(ctx, '酶已失活：引物结合了，但不能延伸', 740, 770, { size: 30, bold: true, color: C.red });
+      } else txt(ctx, 'DNA 太多，不再逐个画出（看右边的计数）', 740, 620, { size: 32, color: C.sub });
+      if (S.msg && S.ph < 0) txt(ctx, S.msg, 740, 770, { size: 30, bold: true, color: C.red });
+      p52Legend(ctx, 140, 860 - 22, { vertical: false, dx: 270 });
+      // 计数
+      const N = S.cnt.OO + S.cnt.OL + S.cnt.LS + S.cnt.SS;
+      card(ctx, 1450, 360, 420, 520, { title: '计数（理想情况）', titleFill: C.blueL });
+      const rows = [['已运行', S.n + ' 轮'], ['有效扩增', S.y + ' 轮'], ['DNA 数', p52Group(N)], ['含最初母链', String(S.cnt.OO + S.cnt.OL)], ['等长目标片段', p52Group(S.cnt.SS)]];
+      if (P.enz === 'norm') rows.push(['补加酶', S.adds + ' 次']);
+      rows.forEach(([a, b], i) => {
+        const y = 450 + i * 62;
+        txt(ctx, a, 1480, y, { size: 28, align: 'left', color: C.sub });
+        txt(ctx, b, 1845, y, { size: 30, bold: true, align: 'right', color: i === 2 ? C.blue : C.ink });
+      });
+      fml(ctx, `N=${S.a0}\\times2^{${S.y}}`, 1660, 840, { size: 40, align: 'center', color: C.blue });
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

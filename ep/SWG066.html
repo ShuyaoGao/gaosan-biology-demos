@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>土壤中分解尿素的细菌的分离与计数 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG066 土壤中分解尿素的细菌的分离与计数（高中生物学 · 选择性必修 3 · 探究实践）
+ * 与 SWG045（选择培养基原理、梯度稀释、30～300、(C÷V)×M、结果偏小）衔接：本集不重讲这些原理，
+ * 重点是整个探究实践的流程、酚红指示剂鉴定、记录表计数、异常结果的分析与验证。
+ * 只讲教材原理层面，不给配方与操作参数。
+ * 计数全部用 rng 真模拟（图库 90-SWG045.js 的 slcPlateSim，泊松）：
+ *   模型设定每克土壤有 1.8×10⁷ 个分解尿素的细菌（都是单个细胞），每个平板涂 0.1 mL，
+ *   平板上菌落数 ~ 泊松(1.8×10⁷ × 0.1 ÷ 稀释倍数)。
+ *   乙组：模型设定其培养基被污染，每个平板另有 ~泊松(110) 个杂菌菌落。
+ *   种子按顺序取（6630 起，每组连续），未挑选；10⁵ 倍那组恰好有一个平板为 30，照实呈现。 */
+
+/* ---------- 字幕自动排时 ---------- */
+function sw66Caps(list, t0 = 0.6) {
+  let t = t0; const out = [];
+  list.forEach(it => {
+    const s = Array.isArray(it) ? it[0] : it, extra = Array.isArray(it) ? it[1] : 0;
+    const d = Math.max(1.9, capPlain(s).length / 4.6 + 0.6) + extra;
+    out.push([+t.toFixed(1), +(t + d).toFixed(1), s]); t += d + 0.25;
+  });
+  return out;
+}
+const sw66End = caps => +(caps[caps.length - 1][1] + 0.7).toFixed(1);
+const sw66A = (K, i) => K[i][0];
+
+/* ---------- 数字 ---------- */
+const SW66_SUP = { '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴', '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹', '-': '⁻' };
+const sw66Pow = n => '10' + String(n).split('').map(c => SW66_SUP[c]).join('');
+function sw66Sci(x, d = 2) {
+  const e = Math.floor(Math.log10(x)), m = x / Math.pow(10, e);
+  return m.toFixed(d) + '×' + sw66Pow(e);
+}
+function sw66SciF(x, d = 2) {
+  const e = Math.floor(Math.log10(x)), m = x / Math.pow(10, e);
+  return m.toFixed(d) + '\\times 10^{' + e + '}';
+}
+
+/* ---------- 模拟 ---------- */
+const SW66_N = 1.8e7, SW66_V = 0.1, SW66_DIL = [3, 4, 5];
+const SW66_PL = SW66_DIL.map((k, r) => [0, 1, 2].map(j => slcPlateSim(6630 + r * 10 + j, SW66_N * SW66_V / Math.pow(10, k), { maxCols: 2500 })));
+const SW66_CNT = SW66_PL.map(row => row.map(p => p.count));
+const sw66Avg = a => (a[0] + a[1] + a[2]) / 3;
+const sw66Est = (a, k) => +sw66Avg(a).toFixed(1) / SW66_V * Math.pow(10, k);
+const SW66_C4 = SW66_CNT[1], SW66_AVG = sw66Avg(SW66_C4).toFixed(1), SW66_EST = sw66Est(SW66_C4, 4);
+// 三个小组（都用 10⁴ 倍）：甲 = 上面的 10⁴；丙 正常；乙 培养基被污染（另加 110）
+const SW66_G = {
+  甲: SW66_C4,
+  丙: [0, 1, 2].map(j => slcPlateSim(6660 + j, 180).count),
+  乙: [0, 1, 2].map(j => slcPlateSim(6670 + j, 180 + 110).count),
+};
+const SW66_CHK = [0, 1, 2].map(j => slcPlateSim(6680 + j, 180).count);   // 验证①：别组用乙组土样
+const SW66_BLANK = slcPlateSim(6690, 110, { kinds: [['b', 2], ['d', 1], ['e', 1]] });   // 验证②：乙组培养基不接种
+(function sw66Check() {
+  if (SW66_CNT[0].some(c => c <= 300)) throw new Error('10³ 应多于 300');
+  if (SW66_C4.some(c => c < 30 || c > 300)) throw new Error('10⁴ 应在 30～300');
+  if (SW66_CNT[2].filter(c => c < 30).length < 2) throw new Error('10⁵ 应大多少于 30');
+  if (sw66Avg(SW66_G.乙) < 1.3 * sw66Avg(SW66_G.丙)) throw new Error('乙组应明显偏多');
+})();
+
+/* ---------- 本集小部件 ---------- */
+const SW66_RED = chemMix(C.redL, C.red, 0.3);
+// 酚红变红的区域：菌落周围（并集一次填充，颜色均匀；示意）
+function sw66Halos(ctx, x, y, R, cols, k, o = {}) {
+  if (k <= 0) return;
+  const inner = R * 0.92, g = o.grow == null ? 1 : o.grow;
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  ctx.beginPath(); ctx.arc(x, y, inner - 1, 0, Math.PI * 2); ctx.clip();
+  ctx.beginPath();
+  cols.forEach(c => {
+    if (c.dirty) return;
+    const kk = clamp((g - c.d * 0.6) / 0.4); if (kk <= 0) return;
+    const rr = Math.max(2, c.r * inner) * (1 + 2.4 * k * kk);
+    const cx = x + c.x * inner, cy = y + c.y * inner;
+    ctx.moveTo(cx + rr, cy); ctx.arc(cx, cy, rr, 0, Math.PI * 2);
+  });
+  ctx.fillStyle = SW66_RED; ctx.globalAlpha *= Math.min(1, k * 1.5); ctx.fill('nonzero');
+  ctx.restore();
+}
+// 带酚红的平板：先画皿与培养基，再画变红区域，再画菌落
+function sw66Plate(ctx, x, y, R, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  slcPlate(ctx, x, y, R, { hl: o.hl, medium: o.medium });
+  if (o.cols && o.halo) sw66Halos(ctx, x, y, R, o.cols, o.halo, { grow: o.grow });
+  if (o.cols) {
+    const inner = R * 0.92, g = o.grow == null ? 1 : o.grow;
+    ctx.save(); ctx.beginPath(); ctx.arc(x, y, inner - 1, 0, Math.PI * 2); ctx.clip();
+    o.cols.forEach((c, i) => { const k = clamp((g - c.d * 0.6) / 0.4); if (k > 0) slcColony(ctx, x + c.x * inner, y + c.y * inner, Math.max(2, c.r * inner * k), c.kind, i); });
+    ctx.restore();
+  }
+  if (o.label) txt(ctx, o.label, x, y + R + 36, { size: o.labelSize || 30, bold: true, color: o.labelColor || C.ink });
+  ctx.restore();
+}
+function sw66Cross(ctx, x, y, s, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  line(ctx, x - s, y - s, x + s, y + s, { color: C.red, w: 7 }); line(ctx, x - s, y + s, x + s, y - s, { color: C.red, w: 7 });
+  ctx.restore();
+}
+function sw66Tick(ctx, x, y, s, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  poly(ctx, [[x - s, y], [x - s * 0.3, y + s * 0.7], [x + s, y - s * 0.8]], { color: C.green, w: 7 });
+  ctx.restore();
+}
+function sw66Soil(ctx, x, y, w, o = {}) {
+  const r = rng(o.seed || 66), pts = [[x - w / 2, y]];
+  for (let i = 0; i <= 12; i++) { const u = i / 12, a = Math.PI * (1 - u); pts.push([x + Math.cos(a) * w / 2, y - Math.sin(a) * w * 0.32 * (0.9 + 0.2 * r())]); }
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  poly(ctx, pts, { fill: C.brownL, color: C.brown, w: 4, close: true });
+  for (let i = 0; i < 12; i++) { const u = r() * 2 - 1, v = r(); dot(ctx, x + u * w * 0.36, y - v * w * 0.2 * (1 - Math.abs(u)) - 5, 3 + r() * 3, { fill: C.brown, alpha: 0.6 }); }
+  ctx.restore();
+}
+
+/* ---------- 各段字幕 ---------- */
+const SW66_K1 = sw66Caps([
+  '选择培养基上，长出了一些菌落',
+  '它们都是能{分解尿素}的细菌吗？',
+  '数出来的细菌数目，可信吗？',
+  '这一集完整地做一次{探究实践}',
+  '土壤中分解尿素的细菌的{分离与计数}',
+]);
+const SW66_K2 = sw66Caps([
+  '先看整个实验的流程',
+  '① {取土样}',
+  '② 配制以{尿素}为唯一氮源的选择培养基',
+  '③ 梯度稀释，④ 涂布平板',
+  '⑤ 培养，观察菌落，⑥ {计数}',
+  '⑦ 用{酚红指示剂}进一步鉴定',
+  '同时设置{对照}，全程无菌操作',
+  '稀释和计数的原理，这里只简要回顾',
+]);
+const SW66_K3 = sw66Caps([
+  '选择培养基只是{初步筛选}',
+  '这些细菌真的能分解尿素吗？',
+  '在选择培养基中加入{酚红}指示剂',
+  '细菌合成的{脲酶}，把尿素分解成氨',
+  '氨使培养基的 {pH 升高}',
+  'pH 升高，酚红指示剂{变红}',
+  '菌落周围变红：说明能{分解尿素}',
+  '未接种的平板不变红，作为对照',
+]);
+const SW66_K4 = sw66Caps([
+  '本例每个稀释度涂 3 个平板，各涂 0.1 mL',
+  '培养后，把菌落数填进{记录表}',
+  '10³ 倍：菌落多于 300，连成片',
+  `10⁵ 倍：${SW66_CNT[2].join('、')}，菌落太少`,
+  `10⁴ 倍：${SW66_C4.join('、')}，都在 30～300`,
+  `求平均：(${SW66_C4.join('＋')})÷3≈${SW66_AVG}`,
+  `代入：${SW66_AVG}÷0.1×10⁴≈${sw66Sci(SW66_EST)}`,
+  '要用{同一稀释度}的平板求平均',
+]);
+const SW66_K5 = sw66Caps([
+  '三个小组在同一块地里各自取样',
+  `乙组明显偏多：约 ${sw66Sci(sw66Est(SW66_G.乙, 4))} 个/g`,
+  '可能是{土样不同}，也可能是{培养基被污染}',
+  '怎样判断？设计{对照实验}',
+  '① 其他组用乙组的土样再做一次',
+  '② 乙组的培养基{不接种}，单独培养',
+  `模拟结果①：约 ${sw66Sci(sw66Est(SW66_CHK, 4))} 个/g，与甲、丙接近`,
+  `模拟结果②：未接种的平板长出 ${SW66_BLANK.count} 个菌落`,
+  '说明乙组的{培养基被污染}了',
+  '乙组数据不能用，要重新实验',
+]);
+const SW66_K6 = sw66Caps([
+  '这几种说法，对不对？',
+  '选择培养基上的菌落都能分解尿素？{不对}',
+  '只是初步筛选，还要用酚红指示剂鉴定',
+  '酚红变红，是因为尿素本身呈碱性？{不对}',
+  '未接种的平板不变红；是脲酶分解尿素产生氨',
+  '不同稀释度的平板一起求平均？{不对}',
+  '要选同一稀释度、30～300 的平板求平均',
+]);
+const SW66_K7 = sw66Caps([
+  '分离：以{尿素}为唯一氮源的选择培养基',
+  '计数：稀释涂布平板法，选 {30～300} 的平板',
+  '鉴定：加入酚红指示剂，菌落周围{变红}',
+  '设置对照；结果异常，先找原因再验证',
+]);
+
+const SW66_ROWY = [250, 470, 690], SW66_PX = [250, 400, 550];
+
+const EPISODE = {
+  id: 'SWG066', title: '土壤中分解尿素的细菌的分离与计数', subtitle: '探究实践：分离、计数与酚红鉴定',
+  subject: '生物学', stage: '高中', grade: '高二·选择性必修3', outline: 'SWG-E29',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）选择性必修 3 概念 3.1 及教学提示所列学生实验：举例说明通过调整培养基的配方可有目的地培养某种微生物；进行土壤中分解尿素的细菌的分离与计数等实验（逐字原文待核）',
+  music: { seed: 66 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题', dur: sw66End(SW66_K1), caps: SW66_K1,
+      ev: [[0.8, 'whoosh', .5], [sw66A(SW66_K1, 1), 'pop'], [sw66A(SW66_K1, 3), 'chime']],
+      draw(ctx, u, t) {
+        const K = SW66_K1;
+        sw66Plate(ctx, 560, 470, 320, { cols: SW66_PL[1][0].cols, grow: seg(t, .5, 3), alpha: seg(t, .3, 1), label: '选择培养基（俯视）' });
+        const q = (i, y, s, col) => {
+          const a = seg(t, sw66A(K, i), sw66A(K, i) + .6); if (a <= 0) return;
+          card(ctx, 1080, y, 760, 150, { color: col, w: 4, alpha: a });
+          txt(ctx, s, 1460, y + 75, { size: 38, bold: true, color: C.ink, alpha: a });
+        };
+        q(1, 200, '① 都能分解尿素吗？', C.red);
+        q(2, 400, '② 数出来的数目可信吗？', C.blue);
+        if (t > sw66A(K, 3)) {
+          const a = seg(t, sw66A(K, 3), sw66A(K, 3) + .6);
+          tag(ctx, '探究实践：分离 · 计数 · 鉴定', 1460, 680, { color: C.green, size: 36, alpha: a });
+        }
+        note(ctx, '（示意）');
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '实验流程', dur: sw66End(SW66_K2), caps: SW66_K2,
+      ev: [[sw66A(SW66_K2, 1), 'pop'], [sw66A(SW66_K2, 2), 'pop'], [sw66A(SW66_K2, 3), 'pop'], [sw66A(SW66_K2, 4), 'pop'], [sw66A(SW66_K2, 5), 'ding'], [sw66A(SW66_K2, 6), 'chime']],
+      draw(ctx, u, t) {
+        const K = SW66_K2;
+        // 7 个步骤：上排 4 个，下排 3 个（蛇形）
+        const BW = 380, BH = 250;
+        const B = [
+          [90, 110, '① 取土样', 1], [540, 110, '② 配制选择培养基', 2], [990, 110, '③ 梯度稀释', 3], [1440, 110, '④ 涂布平板', 3],
+          [1440, 470, '⑤ 培养，观察', 4], [990, 470, '⑥ 计数', 4], [540, 470, '⑦ 酚红鉴定', 5],
+        ];
+        B.forEach(([x, y, s, ci], i) => {
+          const tc = sw66A(K, ci) + ((i === 3 || i === 5) ? 1.2 : 0), a = seg(t, tc, tc + .6); if (a <= 0) return;
+          const col = i === 6 ? C.red : i === 1 ? C.orange : C.teal;
+          ctx.save(); ctx.globalAlpha *= a;
+          card(ctx, x, y, BW, BH, { color: col, w: 4 });
+          txt(ctx, s, x + BW / 2, y + 44, { size: 34, bold: true, color: col });
+          const cx = x + BW / 2, cy = y + 160;
+          if (i === 0) sw66Soil(ctx, cx, cy + 50, 200);
+          if (i === 1) { slcPlate(ctx, cx - 70, cy, 62); lines(ctx, ['氮源：', '只有尿素'], cx + 10, cy - 22, { size: 28, align: 'left', color: C.orange, lh: 44 }); }
+          if (i === 2) [0, 1, 2, 3].forEach(j => testTube(ctx, cx - 120 + j * 80, cy - 70, { len: 140, w: 44, level: .5, liquid: chemMix(C.water, C.brownL, 1 - j / 3) }));
+          if (i === 3) { slcPlate(ctx, cx, cy + 6, 70); slcSpreader(ctx, cx, cy + 6, { foot: 70, L: 90, rot: 30 }); }
+          if (i === 4) slcPlate(ctx, cx, cy + 6, 70, { cols: SW66_PL[1][1].cols });
+          if (i === 5) txt(ctx, `${SW66_C4[0]}、${SW66_C4[1]}、${SW66_C4[2]}`, cx, cy + 6, { size: 40, bold: true, font: 'math', color: C.blue });
+          if (i === 6) sw66Plate(ctx, cx, cy + 6, 70, { cols: SW66_PL[1][2].cols, halo: 1 });
+          ctx.restore();
+          // 箭头
+          if (i > 0) {
+            const [px, py] = B[i - 1];
+            if (y === py) { const dir = x > px ? 1 : -1; arrow(ctx, dir > 0 ? px + BW + 8 : px - 8, y + BH / 2, dir > 0 ? x - 8 : x + BW + 8, y + BH / 2, { color: C.gray, w: 4, alpha: a }); }
+            else arrow(ctx, x + BW / 2, py + BH + 8, x + BW / 2, y - 8, { color: C.gray, w: 4, alpha: a });
+          }
+        });
+        if (t > sw66A(K, 6)) {
+          const a = seg(t, sw66A(K, 6), sw66A(K, 6) + .6);
+          card(ctx, 90, 760, 1730, 130, { color: C.purple, w: 4, alpha: a });
+          txt(ctx, '对照', 170, 825, { size: 36, bold: true, color: C.purple, alpha: a });
+          lines(ctx, ['牛肉膏蛋白胨培养基（接种）：看选择培养基有没有{选择作用}', '选择培养基（不接种）：看培养基有没有被{污染}'], 250, 798, { size: 30, align: 'left', alpha: a, hl: C.purple, lh: 52 });
+        }
+        if (t > sw66A(K, 7)) {
+          const a = seg(t, sw66A(K, 7), sw66A(K, 7) + .6);
+          card(ctx, 90, 470, 380, 250, { color: '#AEB5BF', alpha: a });
+          lines(ctx, ['稀释：每步 10 倍', '计数：30～300', '每克菌数＝(C÷V)×M'], 110, 530, { size: 28, align: 'left', color: C.ink, alpha: a, lh: 60 });
+        }
+        note(ctx, '（示意）');
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '酚红鉴定', dur: sw66End(SW66_K3), caps: SW66_K3,
+      ev: [[sw66A(SW66_K3, 2), 'pop'], [sw66A(SW66_K3, 3), 'tick'], [sw66A(SW66_K3, 5), 'ding'], [sw66A(SW66_K3, 6), 'success']],
+      draw(ctx, u, t) {
+        const K = SW66_K3, tB = sw66A(K, 2) - .3;
+        if (t < tB) {
+          const a = Math.min(seg(t, .3, 1), 1 - seg(t, tB - .5, tB));
+          sw66Plate(ctx, 620, 480, 300, { cols: SW66_PL[1][0].cols, alpha: a, label: '选择培养基上的菌落' });
+          ctx.save(); ctx.globalAlpha *= a;
+          card(ctx, 1080, 260, 760, 300, { color: C.orange, w: 4 });
+          txt(ctx, '选择培养基：初步筛选', 1460, 340, { size: 38, bold: true, color: C.orange });
+          if (t > sw66A(K, 1)) txt(ctx, '真的都能分解尿素吗？', 1460, 450, { size: 38, bold: true, color: C.ink, alpha: seg(t, sw66A(K, 1), sw66A(K, 1) + .6) });
+          ctx.restore();
+          note(ctx, '（示意）');
+          return;
+        }
+        const a = seg(t, tB, tB + .6);
+        // 上：方程式与因果链
+        const t3 = sw66A(K, 3), t4 = sw66A(K, 4), t5 = sw66A(K, 5);
+        if (t > t3) fml(ctx, '\\ces{CO(NH2)2 + H2O =[脲酶] CO2 + 2NH3}', 960, 150, { size: 46, align: 'center', show: seg(t, t3, t3 + 2, x => x) * 7 });
+        const chain = [['尿素', C.orange, t3], ['氨', C.blue, t3 + 1], ['pH 升高', C.purple, t4], ['酚红变红', C.red, t5]];
+        const CX = [420, 820, 1220, 1620];
+        chain.forEach(([s, col, tc], i) => {
+          const b = seg(t, tc, tc + .6); if (b <= 0) return;
+          tag(ctx, s, CX[i], 270, { color: col, size: 34, alpha: b });
+          if (i > 0) arrow(ctx, CX[i - 1] + 105, 270, CX[i] - 105, 270, { color: C.ink, w: 4, alpha: b });
+        });
+        if (t > t3 + 1) txt(ctx, '脲酶', 620, 228, { size: 28, bold: true, color: C.gold, alpha: seg(t, t3 + 1, t3 + 1.6) });
+        // 下：两个加了酚红的平板
+        const halo = seg(t, t5, t5 + 2.5, x => x);
+        sw66Plate(ctx, 640, 590, 220, { cols: SW66_PL[1][0].cols, halo, alpha: a, label: '接种：菌落周围变红', labelColor: halo > .5 ? C.red : C.ink });
+        sw66Plate(ctx, 1280, 590, 220, { alpha: a, label: '未接种：不变红', labelColor: C.gray });
+        txt(ctx, '选择培养基 ＋ 酚红', 960, 380, { size: 30, color: C.sub, alpha: a });
+        if (t > sw66A(K, 6)) {
+          const b = seg(t, sw66A(K, 6), sw66A(K, 6) + .6);
+          leaderLabel(ctx, '红色区域', 640 + SW66_PL[1][0].cols[2].x * 202, 590 + SW66_PL[1][0].cols[2].y * 202, 230, 470, { size: 30, color: C.red, bold: true, alpha: b });
+        }
+        if (t > sw66A(K, 7)) { const b = seg(t, sw66A(K, 7), sw66A(K, 7) + .6); hlBox(ctx, 1040, 350 + 20, 480, 500, { color: C.gray, alpha: b }); }
+        note(ctx, '（示意，颜色深浅不按比例）');
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '计数与记录', dur: sw66End(SW66_K4), caps: SW66_K4,
+      ev: [[sw66A(SW66_K4, 1), 'pop'], [sw66A(SW66_K4, 2), 'thud', .4], [sw66A(SW66_K4, 4), 'ding'], [sw66A(SW66_K4, 6), 'success']],
+      draw(ctx, u, t) {
+        const K = SW66_K4, a = seg(t, .3, 1), g = seg(t, .5, 3);
+        const tr = [sw66A(K, 2), sw66A(K, 4), sw66A(K, 3)];   // 各行出结论的时刻
+        txt(ctx, '每个平板涂 0.1 mL', 400, 110, { size: 30, color: C.sub, alpha: a });
+        SW66_DIL.forEach((k, r) => {
+          const y = SW66_ROWY[r];
+          txt(ctx, sw66Pow(k) + ' 倍', 110, y, { size: 34, bold: true, color: C.teal, alpha: a });
+          SW66_PX.forEach((x, j) => sw66Plate(ctx, x, y, 70, { cols: SW66_PL[r][j].cols, grow: g, halo: g, alpha: a, hl: r === 1 && t > tr[1] ? C.green : null }));
+        });
+        // 记录表
+        const k1 = seg(t, sw66A(K, 1), sw66A(K, 1) + 1.2, x => x);
+        const rows = [['稀释倍数', '平板 1', '平板 2', '平板 3', '判断']];
+        SW66_DIL.forEach((k, r) => {
+          const on = t > tr[r];
+          rows.push([sw66Pow(k), ...(r === 0 ? ['>300', '>300', '>300'] : SW66_CNT[r].map(String)).map(s => on ? s : ''), on ? ['数不准', '用它计数', '太少'][r] : '']);
+        });
+        table(ctx, 700, 150, rows, { colW: [200, 160, 160, 160, 330], rowH: 84, size: 32, k: k1 * 4 / 4, hlRow: t > tr[1] ? 2 : -1 });
+        SW66_DIL.forEach((k, r) => { if (t > tr[r]) { const b = seg(t, tr[r], tr[r] + .5); const yy = 150 + (r + 1) * 84 + 42; if (r === 1) sw66Tick(ctx, 1730, yy, 16, { alpha: b }); else sw66Cross(ctx, 1730, yy, 14, { alpha: b }); } });
+        if (t > sw66A(K, 5)) {
+          const b = seg(t, sw66A(K, 5), sw66A(K, 5) + .6);
+          fml(ctx, `C=(${SW66_C4.join('+')})\\div 3\\approx ${SW66_AVG}`, 1240, 560, { size: 44, align: 'center', alpha: b });
+        }
+        if (t > sw66A(K, 6)) {
+          const src = `${SW66_AVG}\\div 0.1\\times 10^{4}\\approx ${sw66SciF(SW66_EST)}`;
+          fml(ctx, src, 1240, 660, { size: 46, align: 'center', show: seg(t, sw66A(K, 6), sw66A(K, 6) + 2, x => x) * fmlCount(src) });
+          if (t > sw66A(K, 6) + 1.8) tag(ctx, `每克土壤约 ${sw66Sci(SW66_EST)} 个`, 1240, 760, { color: C.green, size: 34, alpha: seg(t, sw66A(K, 6) + 1.8, sw66A(K, 6) + 2.4) });
+        }
+        if (t > sw66A(K, 7)) { const b = seg(t, sw66A(K, 7), sw66A(K, 7) + .6); txt(ctx, '不同稀释度的平板不能混在一起平均', 1240, 855, { size: 30, bold: true, color: C.orange, alpha: b }); }
+        note(ctx, '（菌落数为模拟）');
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '结果分析', dur: sw66End(SW66_K5), caps: SW66_K5,
+      ev: [[sw66A(SW66_K5, 1), 'thud', .5], [sw66A(SW66_K5, 3), 'pop'], [sw66A(SW66_K5, 6), 'tick'], [sw66A(SW66_K5, 7), 'ding'], [sw66A(SW66_K5, 8), 'chime']],
+      draw(ctx, u, t) {
+        const K = SW66_K5, tM = sw66A(K, 4) - .3;
+        if (t < tM) {
+          const a = Math.min(seg(t, .3, 1), 1 - seg(t, tM - .5, tM));
+          ctx.save(); ctx.globalAlpha *= a;
+          txt(ctx, '三个小组的结果（10⁴ 倍稀释液，各涂 0.1 mL）', 960, 120, { size: 32, color: C.sub });
+          const rows = [['小组', '三个平板的菌落数', '平均', '每克土壤（个）']];
+          ['甲', '乙', '丙'].forEach(n => { const c = SW66_G[n]; rows.push([n + '组', c.join('、'), sw66Avg(c).toFixed(1), sw66Sci(sw66Est(c, 4))]); });
+          table(ctx, 260, 170, rows, { colW: [200, 520, 240, 440], rowH: 84, size: 32, hlRow: t > sw66A(K, 1) ? 2 : -1 });
+          if (t > sw66A(K, 1)) hlBox(ctx, 250, 170 + 84 * 2 - 6, 1420, 96, { color: C.red, alpha: seg(t, sw66A(K, 1), sw66A(K, 1) + .6) });
+          ctx.restore();
+          const cd = (i, x, head, body, col) => {
+            const b = Math.min(a, seg(t, sw66A(K, 2) + i * 1.2, sw66A(K, 2) + i * 1.2 + .6)); if (b <= 0) return;
+            card(ctx, x, 560, 760, 200, { color: col, w: 4, alpha: b });
+            txt(ctx, head, x + 380, 620, { size: 36, bold: true, color: col, alpha: b });
+            txt(ctx, body, x + 380, 695, { size: 30, color: C.ink, alpha: b });
+          };
+          cd(0, 160, '可能 ①：土样不同', '乙组取样的地方，细菌本来就多', C.brown);
+          cd(1, 1000, '可能 ②：培养基被污染', '配制或操作中混入了杂菌', C.purple);
+          if (t > sw66A(K, 3)) tag(ctx, '设计对照实验来判断', 960, 840, { color: C.teal, size: 34, alpha: Math.min(a, seg(t, sw66A(K, 3), sw66A(K, 3) + .6)) });
+          return;
+        }
+        const a = seg(t, tM, tM + .6);
+        // 两个验证
+        const pan = (x, head, col, i) => {
+          const b = Math.min(a, seg(t, sw66A(K, 4 + i), sw66A(K, 4 + i) + .6)); if (b <= 0) return;
+          card(ctx, x, 110, 820, 640, { color: col, w: 4, alpha: b });
+          txt(ctx, head, x + 410, 165, { size: 34, bold: true, color: col, alpha: b });
+        };
+        pan(90, '① 其他组用乙组的土样再做', C.brown, 0);
+        pan(1010, '② 乙组的培养基不接种，单独培养', C.purple, 1);
+        if (t > sw66A(K, 4)) {
+          const b = Math.min(a, seg(t, sw66A(K, 4), sw66A(K, 4) + .6));
+          sw66Soil(ctx, 300, 330, 180, { alpha: b });
+          txt(ctx, '乙组土样', 300, 370, { size: 28, bold: true, color: C.brown, alpha: b });
+          arrow(ctx, 410, 300, 520, 300, { color: C.gray, w: 4, alpha: b });
+          txt(ctx, '其他组的', 650, 270, { size: 28, color: C.ink, alpha: b });
+          txt(ctx, '培养基', 650, 320, { size: 28, color: C.ink, alpha: b });
+        }
+        if (t > sw66A(K, 5)) {
+          const b = Math.min(a, seg(t, sw66A(K, 5), sw66A(K, 5) + .6));
+          slcPlate(ctx, 1420, 410, 170, { cols: SW66_BLANK.cols, grow: seg(t, sw66A(K, 7) - .5, sw66A(K, 7) + 1.2), alpha: b, label: '不接种', labelColor: C.purple });
+        }
+        if (t > sw66A(K, 6)) {
+          const b = seg(t, sw66A(K, 6), sw66A(K, 6) + .6);
+          txt(ctx, SW66_CHK.join('、'), 500, 480, { size: 40, bold: true, font: 'math', color: C.ink, alpha: b });
+          tag(ctx, `约 ${sw66Sci(sw66Est(SW66_CHK, 4))} 个/g`, 500, 570, { color: C.brown, size: 32, alpha: b });
+          txt(ctx, '与甲、丙接近 → 不是土样的问题', 500, 670, { size: 30, bold: true, color: C.ink, alpha: b });
+        }
+        if (t > sw66A(K, 7)) {
+          const b = seg(t, sw66A(K, 7), sw66A(K, 7) + .6);
+          tag(ctx, `长出 ${SW66_BLANK.count} 个菌落`, 1420, 680, { color: C.purple, size: 32, alpha: b });
+        }
+        if (t > sw66A(K, 8)) {
+          const b = seg(t, sw66A(K, 8), sw66A(K, 8) + .6);
+          card(ctx, 360, 780, 1200, 110, { color: C.red, w: 4, alpha: b });
+          rich(ctx, '结论：乙组{培养基被污染} → 数据舍弃，重新实验', 960, 835, { size: 36, bold: true, color: C.ink, hl: C.red, alpha: b });
+        }
+        note(ctx, '（模拟数据：设定乙组培养基被污染）');
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: sw66End(SW66_K6), caps: SW66_K6,
+      ev: [[sw66A(SW66_K6, 1), 'thud', .4], [sw66A(SW66_K6, 2), 'ding', .6], [sw66A(SW66_K6, 3), 'thud', .4], [sw66A(SW66_K6, 4), 'ding', .6], [sw66A(SW66_K6, 5), 'thud', .4], [sw66A(SW66_K6, 6), 'ding', .6]],
+      draw(ctx, u, t) {
+        const K = SW66_K6;
+        const R = [
+          ['选择培养基上的菌落，都能分解尿素', '只是初步筛选；还要加酚红指示剂，看菌落周围是否变红', 1, 2],
+          ['酚红变红，是因为尿素本身呈碱性', '未接种的平板不变红；是脲酶分解尿素产生氨，pH 升高', 3, 4],
+          ['不同稀释度的平板，一起求平均', '选同一稀释度、菌落数都在 30～300 的平板求平均', 5, 6],
+        ];
+        R.forEach((r, i) => {
+          const y = 120 + i * 265, a = seg(t, sw66A(K, r[2]) - 0.2, sw66A(K, r[2]) + .5); if (a <= 0) return;
+          ctx.save(); ctx.globalAlpha *= a;
+          card(ctx, 90, y, 1740, 235, { color: '#AEB5BF' });
+          txt(ctx, '“' + r[0] + '”', 190, y + 64, { size: 36, bold: true, align: 'left', color: C.ink });
+          sw66Cross(ctx, 140, y + 64, 18);
+          ctx.restore();
+          if (t > sw66A(K, r[3])) { const b = seg(t, sw66A(K, r[3]), sw66A(K, r[3]) + .6); sw66Tick(ctx, 140, y + 160, 18, { alpha: b }); txt(ctx, r[1], 190, y + 160, { size: 32, align: 'left', color: C.green, alpha: b, maxW: 1300 }); }
+          if (i === 0) sw66Plate(ctx, 1700, y + 118, 95, { cols: SW66_PL[1][1].cols, halo: t > sw66A(K, r[3]) ? seg(t, sw66A(K, r[3]), sw66A(K, r[3]) + 1.5) : 0, alpha: a });
+        });
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: sw66End(SW66_K7), caps: SW66_K7,
+      ev: [[0.8, 'chime'], [sw66A(SW66_K7, 2), 'tick'], [sw66A(SW66_K7, 3), 'success']],
+      draw(ctx, u, t) {
+        const K = SW66_K7;
+        title(ctx, '土壤中分解尿素的细菌的分离与计数', 960, 130, { size: 56, color: C.green, alpha: seg(t, .3, 1) });
+        const row = (i, y, head, col, body) => {
+          const a = seg(t, sw66A(K, i), sw66A(K, i) + .6); if (a <= 0) return;
+          tag(ctx, head, 260, y, { color: col, size: 36, alpha: a });
+          rich(ctx, body, 400, y, { size: 36, align: 'left', color: C.ink, hl: col, alpha: a });
+        };
+        row(0, 290, '分离', C.orange, '以{尿素}为唯一氮源的选择培养基');
+        row(1, 430, '计数', C.blue, '稀释涂布平板法；选 {30～300} 的平板，(C÷V)×M');
+        row(2, 570, '鉴定', C.red, '加入酚红指示剂：脲酶分解尿素 → 氨 → pH 升高 → {变红}');
+        row(3, 710, '对照', C.purple, '设置对照；结果异常时，先找原因，再设计实验验证');
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: '分离、计数与酚红鉴定：模拟平板', hint: '选稀释倍数、改每克土壤的菌数，打开「加入酚红」看菌落周围变红；打开「培养基被污染」看未接种的对照平板会怎样',
+    controls: [
+      { key: 'dil', label: '稀释倍数', type: 'select', options: [['3', '10³ 倍'], ['4', '10⁴ 倍'], ['5', '10⁵ 倍'], ['6', '10⁶ 倍']], value: '4', reset: true },
+      { key: 'lg', label: '每克土壤菌数 lg（个/g）', min: 6.5, max: 8.5, step: 0.1, value: 7.3, reset: true },
+      { key: 'red', label: '加入酚红', type: 'toggle', value: true },
+      { key: 'dirty', label: '培养基被污染', type: 'toggle', value: false, reset: true },
+    ],
+    buttons: [
+      { label: '重新涂 3 个平板', action(P, S) { return sw66SbInit(P, S.seed + 1); } },
+    ],
+    init(P) { return sw66SbInit(P, 1); },
+    update(P, S, dt) { S.g = Math.min(1, S.g + dt / 2); return S; },
+    draw(ctx, P, S) {
+      const halo = P.red ? clamp((S.g - 0.4) / 0.6) : 0;
+      txt(ctx, `${sw66Pow(+P.dil)} 倍稀释液，每个平板涂 0.1 mL`, 640, 110, { size: 34, bold: true, color: C.teal });
+      S.pl.forEach((p, j) => {
+        const x = 220 + j * 420;
+        sw66Plate(ctx, x, 350, 170, { cols: p.cols, grow: S.g, halo });
+        const many = p.count > 300, few = p.count < 30;
+        txt(ctx, many ? '>300 连成片' : String(p.count), x, 575, { size: 40, bold: true, font: many ? 'sans' : 'math', color: many || few ? C.red : C.green });
+        txt(ctx, `（模拟 ${p.count}）`, x, 622, { size: 26, color: C.sub });
+      });
+      const cnt = S.pl.map(p => p.count), ok = cnt.every(c => c >= 30 && c <= 300);
+      const avg = sw66Avg(cnt), est = avg / 0.1 * Math.pow(10, +P.dil);
+      card(ctx, 100, 680, 1080, 220, { color: ok ? C.green : C.red, w: 4 });
+      if (ok) {
+        fml(ctx, `${avg.toFixed(1)}\\div 0.1\\times 10^{${P.dil}}\\approx ${sw66SciF(est)}`, 640, 750, { size: 44, align: 'center' });
+        txt(ctx, P.dirty ? '对照平板长了菌落：这个结果不可信' : `模型设定值：${sw66Sci(Math.pow(10, P.lg))} 个/g`, 640, 840, { size: 32, bold: true, color: P.dirty ? C.red : C.blue });
+      } else {
+        txt(ctx, avg > 300 ? '菌落太多，连成片：换更高的稀释倍数' : '有平板不在 30～300：换稀释倍数', 640, 760, { size: 32, bold: true, color: C.red });
+        txt(ctx, '一般选菌落数为 30～300 的平板计数', 640, 840, { size: 30, color: C.sub });
+      }
+      // 右：未接种的对照平板
+      card(ctx, 1290, 100, 580, 800, { color: '#AEB5BF' });
+      txt(ctx, '对照：未接种', 1580, 150, { size: 34, bold: true, color: C.ink });
+      sw66Plate(ctx, 1580, 400, 190, { cols: S.blank.cols, grow: S.g });
+      txt(ctx, S.blank.count ? `长出 ${S.blank.count} 个菌落` : '没有菌落', 1580, 650, { size: 34, bold: true, color: S.blank.count ? C.red : C.green });
+      txt(ctx, S.blank.count ? '培养基被污染' : '培养基没有被污染', 1580, 710, { size: 30, color: C.sub });
+      txt(ctx, P.red ? '加了酚红：未接种不变红' : '未加酚红', 1580, 800, { size: 28, color: C.sub });
+      note(ctx, '（示意模型）');
+    },
+  },
+};
+
+function sw66SbInit(P, seed) {
+  const lam = Math.pow(10, +P.lg) * 0.1 / Math.pow(10, +P.dil), dirty = P.dirty ? 80 : 0;
+  const pl = [0, 1, 2].map(j => {
+    const a = slcPlateSim(seed * 1000 + j * 7 + 66, lam, { maxCols: 2500 });
+    if (!dirty) return a;
+    const b = slcPlateSim(seed * 1000 + j * 7 + 500, dirty, { kinds: [['b', 2], ['d', 1], ['e', 1]] });
+    return { count: a.count + b.count, cols: a.cols.concat(b.cols.map(c => Object.assign({}, c, { dirty: 1 }))) };
+  });
+  const blank = dirty ? slcPlateSim(seed * 1000 + 999, dirty, { kinds: [['b', 2], ['d', 1], ['e', 1]] }) : { count: 0, cols: [] };
+  return { seed, lam, pl, blank, g: 0 };
+}
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

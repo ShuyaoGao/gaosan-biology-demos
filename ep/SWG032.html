@@ -1,0 +1,781 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>细胞膜的结构 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG032 细胞膜的结构：流动镶嵌模型及其探索历程（高中生物学 · 必修 1《分子与细胞》）
+ * 结构：问题引入 → 线索一（脂溶性物质易通过；化学分析） → 线索二（单分子层面积为表面积 2 倍）
+ *       → 磷脂分子（亲水头、疏水尾，在水中排成双层） → 线索三（表面张力；暗—亮—暗三层静态模型）
+ *       → 人鼠细胞融合实验（流动性） → 流动镶嵌模型（规范表述） → 例子检验（原创数字） → 常见错误 → 小结
+ * 衔接：SWG007（物质跨膜运输，只用一段带过膜结构）、SWG016（植物细胞的吸水和失水）；膜的功能留给 SWG-3.2。
+ * 数字：例子里 4.0×10⁹ × 1.4×10⁻¹⁰ m² = 0.56 m²，单分子层 1.12 m²，比值 2（原创示意数字，顶部预计算）。
+ * 融合实验：swgFusionWalk（90-SWG032.js）真模拟膜蛋白在膜上的随机游走（种子 SW32_SEED，扩散系数为示意），
+ *           「左半边的红色标记数」是模拟里真实数出来的。 */
+
+/* ---------- 预计算 ---------- */
+const SW32_N_RBC = 4.0e9, SW32_A1 = 1.4e-10;                 // 红细胞个数、每个的表面积（m²，示意）
+const SW32_S = SW32_N_RBC * SW32_A1;                          // 总表面积 0.56 m²
+const SW32_MONO = 2 * SW32_S;                                 // 单分子层面积（按两层结构）1.12 m²
+const SW32_RATIO = SW32_MONO / SW32_S;                        // 2
+const SW32_SEED = 7;
+const SW32_WALK = swgFusionWalk(SW32_SEED, { n: 40, D: .08, T: 40 });
+const SW32_YEARS = [['1895', '脂溶性'], ['1925', '2 倍'], ['1935', '表面张力'], ['1959', '暗—亮—暗'], ['1970', '细胞融合'], ['1972', '流动镶嵌']];
+
+/* 探索历程时间轴（顶部）：hl 为当前节点下标，k 为出现进度 */
+function sw32Timeline(ctx, hl, k = 1, o = {}) {
+  if (k <= 0) return;
+  const x0 = o.x0 || 760, x1 = o.x1 || 1700, y = o.y || 130, n = SW32_YEARS.length;
+  ctx.save(); ctx.globalAlpha *= k;
+  line(ctx, x0 - 30, y, x1 + 30, y, { color: C.grid, w: 4 });
+  SW32_YEARS.forEach((d, i) => {
+    const x = lerp(x0, x1, i / (n - 1)), on = i === hl, past = hl == null || i <= hl;
+    circle(ctx, x, y, on ? 13 : 9, { fill: on ? C.orange : past ? C.blue : '#FFFFFF', color: on ? C.orange : past ? C.blue : C.gray, w: 3 });
+    txt(ctx, d[0], x, y - 32, { size: 26, bold: on, color: on ? C.orange : past ? C.ink : C.sub });
+    if (o.names) txt(ctx, d[1], x, y + 36, { size: 26, color: on ? C.orange : C.sub });
+  });
+  ctx.restore();
+}
+/* 红细胞（俯视示意）：中央较薄、颜色浅 */
+function sw32Rbc(ctx, x, y, r, a = 1) {
+  circle(ctx, x, y, r, { fill: C.redL, color: C.red, w: 4, alpha: a });
+  circle(ctx, x, y, r * .42, { fill: '#FFFFFF', color: null, alpha: .55 * a });
+}
+/* 一排磷脂（单分子层或一层）：等距 */
+function sw32LipidRow(ctx, x0, y, n, gap, o = {}) {
+  for (let i = 0; i < n; i++) swgPhospholipid(ctx, x0 + i * gap, y, { hr: o.hr || 12, len: o.len || 42, ang: o.ang || 0, alpha: o.alpha });
+}
+
+/* 第 4 段：散在水中的磷脂 → 双分子层（目标位置精确排列；起点用固定种子） */
+const SW32_BL = (() => {
+  const r = rng(32), cols = 22, gap = 42, x0 = 1260 - (cols - 1) * gap / 2, my = 520, hr = 13, len = 44;
+  const arr = [];
+  for (let leaf = 0; leaf < 2; leaf++) for (let j = 0; j < cols; j++) {
+    arr.push({
+      sx: 800 + r() * 920, sy: 250 + r() * 540, sa: r() * Math.PI * 2,
+      tx: x0 + j * gap, ty: leaf === 0 ? my - len - hr - 4 : my + len + hr + 4, ta: leaf === 0 ? 0 : Math.PI, d: r() * .25,
+    });
+  }
+  // 起点角度取离目标较近的那一圈，避免转大圈
+  arr.forEach(p => { while (p.sa - p.ta > Math.PI) p.sa -= 2 * Math.PI; while (p.ta - p.sa > Math.PI) p.sa += 2 * Math.PI; });
+  return { arr, hr, len, my, x0, x1: x0 + (cols - 1) * gap };
+})();
+
+/* 第 7 段：流动镶嵌模型的蛋白质（基准位置） */
+const SW32_PROTS = [
+  { x: 330, kind: 'surf', w: 120 },
+  { x: 600, kind: 'half', w: 100, glyco: true },
+  { x: 860, kind: 'span', w: 110, glyco: true },
+  { x: 1120, kind: 'halfIn', w: 110 },
+  { x: 1380, kind: 'span', w: 120, glyco: true },
+  { x: 1620, kind: 'surfIn', w: 120 },
+];
+const SW32_PH = (() => { const r = rng(9); const a = []; for (let i = 0; i < 120; i++) a.push([r() * 6.28, 1.2 + r() * 1.6, r() * 6.28, .9 + r() * 1.4]); return a; })();
+function sw32Dx(t, fl) { return (i, leaf) => { const p = SW32_PH[(i * 2 + leaf) % 120]; return fl * 9 * Math.sin(p[1] * t + p[0]) + fl * 4 * Math.sin(p[3] * t + p[2]); }; }
+function sw32ProtsAt(t, fl) {
+  return SW32_PROTS.map((p, j) => ({ ...p, x: p.x + fl * [10, 16, 34, 14, -30, 12][j] * Math.sin(.7 * t + j * 1.7) }));
+}
+
+/* 第 9 段：小号膜（对错对比） */
+function sw32MiniMem(ctx, x, my, wrong, a) {
+  const pr = [
+    { x: x + 110, kind: 'span', w: 80, glyco: true, glycoIn: wrong },
+    { x: x + 300, kind: wrong ? 'half' : 'halfIn', w: 76, glyco: false },
+    { x: x + 470, kind: 'span', w: 84, glyco: true, glycoIn: wrong },
+    { x: x + 620, kind: wrong ? 'surf' : 'surfIn', w: 80 },
+  ];
+  if (wrong) pr[1] = { x: x + 300, kind: 'halfIn', w: 76, glycoIn: true };
+  swgMosaic(ctx, x, my, 700, { mw: 110, gap: 28, hr: 10, prots: pr, alpha: a });
+}
+
+const EPISODE = {
+  id: 'SWG032', title: '细胞膜的结构', subtitle: '流动镶嵌模型及其探索历程',
+  subject: '生物学', stage: '高中', grade: '高一·必修1', outline: 'SWG-3.1',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）必修 1「分子与细胞」1.2：概述细胞都由质膜包裹，质膜将细胞与其生活环境分开，能控制物质进出，并参与细胞间的信息交流（摘要，原文措辞待核）；教材「细胞膜的结构和功能」一节：流动镶嵌模型及其探索历程',
+  music: { seed: 32 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 18,
+      caps: [
+        [0.6, 4.4, '每个细胞的外面都包着一层{细胞膜}'],
+        [4.6, 8.8, '它非常薄，光学显微镜下看不清结构'],
+        [9.0, 13.2, '它由什么组成？分子怎样排列？'],
+        [13.4, 17.4, '科学家靠一条条{实验证据}推理出来'],
+      ],
+      ev: [[1, 'pop'], [5, 'swish', .5], [9.2, 'tick'], [13.6, 'chime']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const a0 = seg(t, .3, 1.3);
+        animalCell(ctx, 520, 520, 600, 460, { show: ['membrane', 'cytoplasm', 'nucleus'], alpha: a0 });
+        if (t > .8) leaderLabel(ctx, '细胞膜', 795, 420, 860, 280, { size: 32, bold: true, color: C.orange, alpha: seg(t, .8, 1.6) });
+        // 放大框
+        if (t > 4.6) {
+          const a = seg(t, 4.6, 5.8);
+          circle(ctx, 812, 560, 46, { color: C.blue, w: 4, alpha: a });
+          ctx.save(); ctx.globalAlpha *= a;
+          line(ctx, 855, 540, 1120, 330, { color: C.blue, w: 3, dash: [10, 8] });
+          line(ctx, 855, 590, 1120, 790, { color: C.blue, w: 3, dash: [10, 8] });
+          rect(ctx, 1120, 330, 620, 460, { fill: '#FFFFFF', color: C.blue, w: 4, r: 16 });
+          rect(ctx, 1120, 520, 620, 70, { fill: C.grayL, color: null });
+          line(ctx, 1120, 520, 1740, 520, { color: C.gray, w: 4 }); line(ctx, 1120, 590, 1740, 590, { color: C.gray, w: 4 });
+          txt(ctx, '细胞外', 1150, 400, { size: 30, bold: true, color: C.blue, align: 'left' });
+          txt(ctx, '细胞内', 1150, 720, { size: 30, bold: true, color: C.orange, align: 'left' });
+          ctx.restore();
+        }
+        if (t > 9) {
+          const a = seg(t, 9, 10);
+          txt(ctx, '？', 1430, 445, { size: 80, bold: true, color: C.orange, alpha: a });
+          txt(ctx, '组成？排列？', 1430, 680, { size: 34, bold: true, color: C.ink, alpha: a });
+        }
+        sw32Timeline(ctx, null, seg(t, 13.4, 14.6), { names: true, x0: 760, x1: 1700, y: 140 });
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '线索一：脂溶性物质', dur: 22,
+      caps: [
+        [0.6, 4.8, '1895 年，欧文顿用 500 多种物质做实验'],
+        [5.0, 9.0, '{溶于脂质}的物质，容易穿过细胞膜'],
+        [9.2, 13.0, '不溶于脂质的物质，不容易穿过'],
+        [13.2, 17.2, '他推测：细胞膜是由{脂质}组成的'],
+        [17.4, 21.6, '后来把膜分离出来，主要成分是{脂质和蛋白质}'],
+      ],
+      ev: [[5.2, 'whoosh', .4], [9.4, 'thud', .5], [13.4, 'ding'], [17.6, 'chime']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        sw32Timeline(ctx, 0, 1);
+        const my = 560, X0 = 180, X1 = 1120;
+        const a0 = seg(t, .3, 1.2);
+        rect(ctx, X0, my - 22, X1 - X0, 44, { fill: C.grayL, color: C.gray, w: 3, alpha: a0 });
+        txt(ctx, '细胞膜', X1 + 20, my, { size: 30, bold: true, color: C.gray, align: 'left', alpha: a0 });
+        txt(ctx, '细胞外', X0, 250, { size: 30, bold: true, color: C.blue, align: 'left', alpha: a0 });
+        txt(ctx, '细胞内', X0, 860, { size: 30, bold: true, color: C.orange, align: 'left', alpha: a0 });
+        // 溶于脂质（橙色圆）：穿过；不溶于脂质（蓝色方块）：被挡回
+        const per = 3.2;
+        if (t > 5) {
+          const a = seg(t, 5, 5.8);
+          for (let i = 0; i < 5; i++) {
+            const ph = ((t - 5) / per + i * .2) % 1, x = 300 + i * 80;
+            const y = lerp(300, 820, ph);
+            dot(ctx, x, y, 15, { fill: C.orange, alpha: a * Math.min(1, ph * 6, (1 - ph) * 6) });
+          }
+          sw32LegendItem(ctx, 'o', '溶于脂质的物质', 300, 210, a);
+        }
+        if (t > 9.2) {
+          const a = seg(t, 9.2, 10);
+          for (let i = 0; i < 5; i++) {
+            const ph = ((t - 9.2) / per + i * .2) % 1, x = 740 + i * 80;
+            const y = 300 + (my - 40 - 300) * (1 - Math.abs(2 * ph - 1));
+            rect(ctx, x - 14, y - 14, 28, 28, { fill: C.blue, color: null, alpha: a * Math.min(1, ph * 6, (1 - ph) * 6, 1) });
+          }
+          sw32LegendItem(ctx, 's', '不溶于脂质的物质', 740, 210, a);
+        }
+        if (t > 13.2) {
+          const a = seg(t, 13.2, 14.2);
+          card(ctx, 1260, 290, 500, 170, { title: '推测', titleFill: C.goldL, alpha: a });
+          txt(ctx, '细胞膜由脂质组成', 1510, 400, { size: 34, bold: true, color: C.gold, alpha: a });
+        }
+        if (t > 17.4) {
+          const a = seg(t, 17.4, 18.4);
+          card(ctx, 1260, 520, 500, 230, { title: '化学分析（20 世纪初）', titleFill: C.blueL, alpha: a });
+          tag(ctx, '脂质', 1410, 650, { size: 34, color: C.gold, alpha: a });
+          txt(ctx, '+', 1510, 650, { size: 40, bold: true, alpha: a });
+          tag(ctx, '蛋白质', 1620, 650, { size: 34, color: C.purple, alpha: a });
+          txt(ctx, '（主要成分）', 1510, 718, { size: 26, color: C.sub, alpha: a });
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '线索二：单分子层的面积', dur: 34,
+      caps: [
+        [0.6, 4.6, '1925 年，科学家用人的红细胞做实验'],
+        [4.8, 8.6, '用丙酮从红细胞中提取{脂质}'],
+        [8.8, 13.2, '在空气—水界面上铺成{单分子层}'],
+        [13.4, 17.8, '面积恰为红细胞表面积的 {2 倍}'],
+        [18.0, 22.4, '推断：膜中磷脂分子排成{连续的两层}'],
+        [22.6, 26.8, '为什么用哺乳动物成熟的红细胞？'],
+        [27.0, 30.6, '它没有细胞核和众多的细胞器'],
+        [30.8, 33.6, '提取的脂质只来自{细胞膜}'],
+      ],
+      ev: [[1, 'pop'], [5, 'swish', .5], [9, 'bubble', .5], [13.6, 'ding'], [18.2, 'whoosh', .5], [22.8, 'tick'], [31, 'chime']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        sw32Timeline(ctx, 1, 1);
+        const A = 1 - seg(t, 17.6, 18.2);              // 第一部分（提取—铺展—比面积）
+        if (A > 0) {
+          ctx.save(); ctx.globalAlpha *= A;
+          const ar = seg(t, .4, 1.4);
+          [[250, 330], [380, 300], [320, 440], [190, 450]].forEach((p, i) => sw32Rbc(ctx, p[0], p[1], 52, ar * seg(t, .4 + i * .2, 1.2 + i * .2)));
+          txt(ctx, '人的红细胞', 300, 560, { size: 30, bold: true, alpha: ar });
+          if (t > 4.8) {
+            const a = seg(t, 4.8, 5.8);
+            arrow(ctx, 440, 400, 640, 400, { color: C.ink, w: 5, head: 22, alpha: a });
+            txt(ctx, '提取脂质', 540, 360, { size: 28, bold: true, alpha: a });
+          }
+          // 水槽：空气—水界面
+          const tx0 = 680, tx1 = 1300, wy = 470;
+          if (t > 4.8) {
+            const a = seg(t, 4.8, 5.8);
+            rect(ctx, tx0, wy, tx1 - tx0, 170, { fill: C.water, color: null, alpha: a });
+            poly(ctx, [[tx0, wy - 140], [tx0, wy + 170], [tx1, wy + 170], [tx1, wy - 140]], { color: C.gray, w: 5, alpha: a });
+            line(ctx, tx0, wy, tx1, wy, { color: C.waterEdge, w: 3, alpha: a });
+            txt(ctx, '空气', tx1 - 20, wy - 110, { size: 28, color: C.sub, align: 'right', alpha: a });
+            txt(ctx, '水', tx1 - 20, wy + 120, { size: 28, color: C.blue, align: 'right', alpha: a });
+          }
+          if (t > 8.8) {
+            const k = seg(t, 8.8, 12.4), n = Math.round(lerp(2, 18, k));
+            for (let i = 0; i < n; i++) {
+              const j = i % 2 ? (i + 1) / 2 : -i / 2;    // 从中间向两侧铺开
+              swgPhospholipid(ctx, 990 + j * 32, wy + 4, { hr: 12, len: 40, ang: Math.PI });
+            }
+            const half = (n / 2) * 32 + 4;
+            if (k > .95) {
+              const a = seg(t, 12.2, 12.8);
+              line(ctx, 990 - half, wy - 90, 990 + half, wy - 90, { color: C.gold, w: 3, alpha: a });
+              txt(ctx, '单分子层', 990, wy - 118, { size: 28, bold: true, color: C.gold, alpha: a });
+            }
+          }
+          // 面积对比
+          if (t > 13.4) {
+            const a = seg(t, 13.4, 14.4), s = 130, bx = 1400;
+            rect(ctx, bx, 250, s, s, { fill: C.redL, color: C.red, w: 4, alpha: a });
+            fml(ctx, 'S', bx + s / 2, 250 + s / 2, { size: 48, alpha: a });
+            txt(ctx, '红细胞表面积', bx + s + 20, 250 + s / 2, { size: 28, align: 'left', alpha: a });
+            const b = seg(t, 14.4, 15.6);
+            rect(ctx, bx, 440, s * 2, s, { fill: C.goldL, color: C.gold, w: 4, alpha: b });
+            line(ctx, bx + s, 440, bx + s, 440 + s, { color: C.gold, w: 3, dash: [10, 8], alpha: b });
+            fml(ctx, '2S', bx + s, 440 + s / 2, { size: 48, alpha: b });
+            txt(ctx, '单分子层面积', bx + s, 440 + s + 36, { size: 28, alpha: b });
+          }
+          ctx.restore();
+        }
+        // 单分子层 → 双分子层
+        if (t > 17.8 && t < 22.6) {
+          const a = vis(t, 17.8, 22.6, .5), k = seg(t, 18.6, 21.2);
+          ctx.save(); ctx.globalAlpha *= a;
+          const hr = 14, len = 50, g = 46, ox = 960 - 7.5 * g, yb = 520, dy = 2 * (hr + len) + 10;
+          for (let i = 0; i < 16; i++) {
+            const x0 = ox + i * g, y0 = yb;
+            const j = i < 8 ? i : 15 - i, x1 = 960 - 3.5 * g + j * g;
+            const y1 = i < 8 ? yb + dy / 2 : yb - dy / 2, a1 = i < 8 ? Math.PI : 0;
+            const kk = easeIO(clamp(k * 1.3 - (i % 8) * .04));
+            swgPhospholipid(ctx, lerp(x0, x1, kk), lerp(y0, y1, kk), { hr, len, ang: lerp(Math.PI, a1, kk) });
+          }
+          txt(ctx, k < .5 ? '单分子层' : '双分子层', 960, 290, { size: 36, bold: true, color: C.gold });
+          if (k > .9) tag(ctx, '面积 S 的膜 ↔ 2S 的单分子层', 960, 790, { size: 30, color: C.gold, alpha: seg(t, 21, 21.6) });
+          ctx.restore();
+        }
+        // 为什么用成熟红细胞
+        if (t > 22.4) {
+          const a = seg(t, 22.4, 23.4);
+          ctx.save(); ctx.globalAlpha *= a;
+          sw32Rbc(ctx, 520, 470, 130, 1);
+          txt(ctx, '哺乳动物成熟的红细胞', 520, 680, { size: 32, bold: true });
+          animalCell(ctx, 1360, 470, 400, 300, { show: ['membrane', 'cytoplasm', 'nucleus', 'mitochondrion'] });
+          txt(ctx, '一般的动物细胞', 1360, 680, { size: 32, bold: true });
+          ctx.restore();
+          if (t > 27) {
+            const b = seg(t, 27, 28);
+            txt(ctx, '无细胞核、无众多细胞器', 520, 740, { size: 30, color: C.red, alpha: b });
+            txt(ctx, '还有核膜、细胞器膜', 1360, 740, { size: 30, color: C.sub, alpha: b });
+          }
+          if (t > 30.8) {
+            const b = seg(t, 30.8, 31.6);
+            hlBox(ctx, 360, 300, 320, 340, { color: C.orange, alpha: b });
+            tag(ctx, '脂质只来自细胞膜', 520, 830, { size: 32, color: C.orange, alpha: b });
+          }
+        }
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '磷脂分子', dur: 28,
+      caps: [
+        [0.6, 4.6, '磷脂分子有一个{亲水的头部}'],
+        [4.8, 8.8, '还有两条{疏水的尾部}'],
+        [9.0, 13.4, '把磷脂放进水中，尾部会避开水'],
+        [13.6, 17.8, '细胞膜的内外两侧都是水环境'],
+        [18.0, 22.6, '于是头部朝向两侧的水，尾部朝内相对'],
+        [22.8, 27.4, '{磷脂双分子层}是膜的基本支架'],
+      ],
+      ev: [[1, 'pop'], [5, 'pop'], [9.2, 'bubble', .5], [18.2, 'swish', .5], [23, 'chime']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const a0 = seg(t, .3, 1.2);
+        swgPhospholipid(ctx, 330, 340, { hr: 46, len: 210, alpha: a0, w: 5 });
+        if (t > .6) leaderLabel(ctx, '亲水的头部', 362, 310, 470, 230, { size: 32, bold: true, color: C.blue, alpha: seg(t, .6, 1.4) });
+        if (t > 4.8) leaderLabel(ctx, '疏水的尾部', 352, 500, 470, 560, { size: 32, bold: true, color: C.orange, alpha: seg(t, 4.8, 5.6) });
+        if (t > 4.8) txt(ctx, '（示意）', 330, 680, { size: 26, color: C.sub, alpha: seg(t, 4.8, 5.6) });
+        // 水中的磷脂
+        if (t > 9) {
+          const a = seg(t, 9, 10), k = seg(t, 13.8, 22), BL = SW32_BL;
+          const bx0 = 780, bx1 = 1740, by0 = 220, by1 = 820;
+          const top = BL.my - BL.len - BL.hr - 4 - BL.hr - 6, bot = BL.my + BL.len + BL.hr + 4 + BL.hr + 6;
+          ctx.save(); ctx.globalAlpha *= a;
+          rect(ctx, bx0, by0, bx1 - bx0, by1 - by0, { fill: C.water, color: null });
+          rect(ctx, bx0, top, bx1 - bx0, bot - top, { fill: '#FFFFFF', color: null, alpha: k });
+          rect(ctx, bx0, by0, bx1 - bx0, by1 - by0, { color: C.waterEdge, w: 3 });
+          BL.arr.forEach(p => {
+            const kk = easeIO(clamp((k - p.d) / (1 - p.d) * 1.05));
+            swgPhospholipid(ctx, lerp(p.sx, p.tx, kk), lerp(p.sy, p.ty, kk), { hr: BL.hr, len: BL.len, ang: lerp(p.sa, p.ta, kk) });
+          });
+          ctx.restore();
+          if (t > 13.6) {
+            const b = seg(t, 13.6, 14.4);
+            label(ctx, '水（细胞外）', bx0 + 20, by0 + 40, { size: 28, color: C.blue, bold: true, align: 'left', alpha: b });
+            label(ctx, '水（细胞内）', bx0 + 20, by1 - 40, { size: 28, color: C.blue, bold: true, align: 'left', alpha: b });
+          }
+          if (t > 22.8) {
+            const b = seg(t, 22.8, 23.8);
+            hlBox(ctx, BL.x0 - 30, top - 6, BL.x1 - BL.x0 + 60, bot - top + 12, { color: C.gold, alpha: b });
+            tag(ctx, '磷脂双分子层', 1260, by1 + 50, { size: 30, color: C.gold, alpha: b });
+          }
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '线索三：蛋白质在哪里', dur: 32,
+      caps: [
+        [0.6, 4.8, '1935 年，科学家测得细胞的表面张力'],
+        [5.0, 9.2, '明显低于油—水界面的表面张力'],
+        [9.4, 13.8, '而油滴表面吸附蛋白质后，张力会降低'],
+        [14.0, 18.4, '推测：细胞膜上除脂质外还附有{蛋白质}'],
+        [18.6, 22.8, '1959 年，罗伯特森用{电子显微镜}观察'],
+        [23.0, 27.2, '看到细胞膜清晰的{暗—亮—暗}三层结构'],
+        [27.4, 31.6, '提出：蛋白质—脂质—蛋白质，{静态}结构'],
+      ],
+      ev: [[1, 'pop'], [5.2, 'tick'], [9.6, 'tick'], [14.2, 'ding'], [18.8, 'swish', .5], [27.6, 'chime']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        sw32Timeline(ctx, t < 18.6 ? 2 : 3, 1);
+        // 表面张力（定性柱形图）
+        const bx = 220, by = 720, bw = 130, sp = 210;
+        const bars = [['油—水界面', 320, C.gray, 5], ['细胞表面', 120, C.blue, .6], ['油滴吸附\n蛋白质后', 130, C.purple, 9.4]];
+        const a0 = seg(t, .4, 1.2);
+        line(ctx, bx - 30, by, bx + 3 * sp - 40, by, { color: C.axis, w: 4, alpha: a0 });
+        txt(ctx, '表面张力（定性示意，无数值）', bx - 30, 240, { size: 28, color: C.sub, align: 'left', alpha: a0 });
+        const show = [seg(t, 5, 5.8), seg(t, .8, 1.8), seg(t, 9.4, 10.2)];
+        bars.forEach((b, i) => {
+          const k = show[i]; if (k <= 0) return;
+          const x = bx + i * sp, h = b[1] * k;
+          rect(ctx, x, by - h, bw, h, { fill: C.grayL, color: b[2], w: 4 });
+          lines(ctx, b[0].split('\n'), x + bw / 2, by + 36, { size: 28, color: b[2], bold: true, lh: 34, alpha: k });
+        });
+        if (t > 14) tag(ctx, '推测：膜上还附有蛋白质', bx + 280, 320, { size: 30, color: C.purple, alpha: seg(t, 14, 14.8) });
+        // 电镜：暗—亮—暗
+        if (t > 18.6) {
+          const a = seg(t, 18.6, 19.6), ex = 1000, ey = 290, ew = 300, eh = 380;
+          ctx.save(); ctx.globalAlpha *= a;
+          rect(ctx, ex, ey, ew, eh, { fill: C.grayL, color: C.gray, w: 4, r: 10 });
+          const k = seg(t, 23, 24.2);
+          rect(ctx, ex, ey + 140, ew, 26, { fill: C.ink, color: null, alpha: k });
+          rect(ctx, ex, ey + 166, ew, 44, { fill: '#FFFFFF', color: null, alpha: k });
+          rect(ctx, ex, ey + 210, ew, 26, { fill: C.ink, color: null, alpha: k });
+          txt(ctx, '电子显微镜下（示意）', ex + ew / 2, ey + eh + 34, { size: 28, color: C.sub });
+          ctx.restore();
+          if (k > 0) {
+            txt(ctx, '暗', ex - 30, ey + 153, { size: 28, bold: true, alpha: k });
+            txt(ctx, '亮', ex - 30, ey + 188, { size: 28, bold: true, alpha: k });
+            txt(ctx, '暗', ex - 30, ey + 223, { size: 28, bold: true, alpha: k });
+          }
+        }
+        // 三层结构模型
+        if (t > 27.4) {
+          const a = seg(t, 27.4, 28.4), mx = 1440, mw = 320, my0 = 430;
+          ctx.save(); ctx.globalAlpha *= a;
+          rect(ctx, mx, my0, mw, 36, { fill: C.purpleL, color: C.purple, w: 4, r: 6 });
+          for (let i = 0; i < 9; i++) {
+            swgPhospholipid(ctx, mx + 18 + i * 35, my0 + 50, { hr: 10, len: 22, ang: 0 });
+            swgPhospholipid(ctx, mx + 18 + i * 35, my0 + 122, { hr: 10, len: 22, ang: Math.PI });
+          }
+          rect(ctx, mx, my0 + 136, mw, 36, { fill: C.purpleL, color: C.purple, w: 4, r: 6 });
+          txt(ctx, '蛋白质', mx + mw / 2, my0 - 30, { size: 28, bold: true, color: C.purple });
+          txt(ctx, '蛋白质', mx + mw / 2, my0 + 206, { size: 28, bold: true, color: C.purple });
+          txt(ctx, '脂质', mx + mw + 14, my0 + 86, { size: 28, bold: true, color: C.gold, align: 'left' });
+          line(ctx, 1306, 443, mx - 8, my0 + 18, { color: C.gray, w: 3, dash: [8, 8] });
+          line(ctx, 1306, 478, mx - 8, my0 + 86, { color: C.gray, w: 3, dash: [8, 8] });
+          line(ctx, 1306, 513, mx - 8, my0 + 154, { color: C.gray, w: 3, dash: [8, 8] });
+          ctx.restore();
+          tag(ctx, '静态的统一结构', mx + mw / 2, 740, { size: 30, color: C.red, alpha: seg(t, 28.4, 29.2) });
+        }
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '人鼠细胞融合实验', dur: 42,
+      caps: [
+        [0.6, 4.8, '静态模型解释不了细胞的生长、变形虫的运动'],
+        [5.0, 9.2, '1970 年，科学家做了一个巧妙的实验'],
+        [9.4, 13.8, '用{绿色}荧光标记小鼠细胞膜上的蛋白质'],
+        [14.0, 18.4, '用{红色}荧光标记人细胞膜上的蛋白质'],
+        [18.6, 22.6, '让这两种细胞{融合}成一个细胞'],
+        [22.8, 26.8, '刚融合时：一半发绿光，一半发红光'],
+        [27.0, 31.2, '在 37 ℃ 下经过 40 分钟……'],
+        [31.4, 35.8, '两种颜色的荧光{均匀分布}了'],
+        [36.0, 41.4, '说明：膜上的蛋白质能运动，膜具有{流动性}'],
+      ],
+      ev: [[1, 'tick'], [5.2, 'pop'], [9.6, 'pop'], [14.2, 'pop'], [20.6, 'whoosh', .6], [27.2, 'tick'], [31.6, 'ding'], [36.2, 'success']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        sw32Timeline(ctx, 4, 1);
+        // 变形虫的疑问
+        if (t < 5) {
+          const a = vis(t, .3, 5, .5);
+          ctx.save(); ctx.globalAlpha *= a;
+          const pts = []; for (let i = 0; i < 48; i++) { const th = i / 48 * Math.PI * 2; const r = 150 * (1 + .22 * Math.sin(3 * th + t * 1.2) + .12 * Math.cos(5 * th - t)); pts.push([960 + r * Math.cos(th), 500 + .75 * r * Math.sin(th)]); }
+          poly(ctx, pts, { close: true, fill: C.grayL, color: C.gray, w: 5 });
+          txt(ctx, '？', 960, 500, { size: 80, bold: true, color: C.orange });
+          txt(ctx, '变形虫的运动（示意）', 960, 760, { size: 30, color: C.sub });
+          ctx.restore();
+        }
+        const Rc = 170, cy = 520;
+        const mv = seg(t, 18.6, 21), fu = seg(t, 21, 22.6);
+        const xm = lerp(620, 830, mv), xh = lerp(1300, 1090, mv);
+        // 融合前：两个细胞
+        if (t > 5 && fu < 1) {
+          const a = seg(t, 5, 6) * (1 - fu);
+          ctx.save(); ctx.globalAlpha *= a;
+          circle(ctx, xm, cy, Rc, { fill: C.grayL, color: C.gray, w: 5 });
+          circle(ctx, xh, cy, Rc, { fill: C.grayL, color: C.gray, w: 5 });
+          circle(ctx, xm, cy, 46, { fill: '#FFFFFF', color: C.gray, w: 3 });
+          circle(ctx, xh, cy, 46, { fill: '#FFFFFF', color: C.gray, w: 3 });
+          if (mv < .3) {
+            txt(ctx, '小鼠细胞', xm, cy + Rc + 46, { size: 30, bold: true, alpha: 1 - mv / .3 });
+            txt(ctx, '人细胞', xh, cy + Rc + 46, { size: 30, bold: true, alpha: 1 - mv / .3 });
+          }
+          const kg = seg(t, 9.4, 10.6), kr = seg(t, 14, 15.2);
+          for (let i = 0; i < 40; i++) {
+            const th = (i + .5) / 40 * Math.PI * 2, s = 11;
+            if (i / 40 < kg) { const p = [xm + Rc * Math.cos(th), cy - Rc * Math.sin(th)]; poly(ctx, [[p[0], p[1] - s * 1.15], [p[0] + s, p[1] + s * .7], [p[0] - s, p[1] + s * .7]], { close: true, fill: C.green, color: null }); }
+            if (i / 40 < kr) { const p = [xh + Rc * Math.cos(th), cy - Rc * Math.sin(th)]; dot(ctx, p[0], p[1], s * .85, { fill: C.red }); }
+          }
+          ctx.restore();
+        }
+        if (t > 9.4) sw32FusionLegend(ctx, 200, 230, seg(t, 9.4, 10.2), t > 14 ? seg(t, 14, 14.8) : 0);
+        // 融合后
+        if (fu > 0) {
+          const tm = 40 * segL(t, 27, 35.6), f = SW32_WALK.at(tm);
+          swgFusionCell(ctx, 960, cy, 340, 230, { g: f.g, r: f.r, mid: t > 22.8 && t < 36, alpha: fu });
+          if (t > 22.8) {
+            const a = seg(t, 22.8, 23.6), mix = SW32_WALK.mixAt(tm);
+            readout(ctx, '时间', Math.round(tm) + ' min', 380, 830, { size: 30, alpha: a, minW: 260 });
+            readout(ctx, '温度', '37 ℃', 760, 830, { size: 30, alpha: a, minW: 220 });
+            readout(ctx, '左半边的红色标记', mix + ' / 40', 1100, 830, { size: 30, alpha: a, minW: 420 });
+          }
+          if (t > 22.8 && t < 27) {
+            const a = vis(t, 22.8, 27);
+            txt(ctx, '绿', 760, cy, { size: 40, bold: true, color: C.green, alpha: a });
+            txt(ctx, '红', 1160, cy, { size: 40, bold: true, color: C.red, alpha: a });
+          }
+          if (t > 36) {
+            const a = seg(t, 36, 37);
+            tag(ctx, '膜具有流动性', 960, cy, { size: 40, color: C.orange, alpha: a });
+          }
+        }
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '流动镶嵌模型', dur: 46,
+      caps: [
+        [0.6, 4.6, '1972 年，辛格和尼科尔森提出'],
+        [4.8, 8.6, '细胞膜的{流动镶嵌模型}'],
+        [8.8, 13.0, '{磷脂双分子层}是膜的基本支架'],
+        [13.2, 17.6, '蛋白质有的{镶}在磷脂双分子层表面'],
+        [17.8, 22.2, '有的部分或全部{嵌入}磷脂双分子层中'],
+        [22.4, 26.6, '有的{贯穿}整个磷脂双分子层'],
+        [26.8, 31.2, '外表面的糖类与蛋白质结合成{糖蛋白}'],
+        [31.4, 35.8, '也可与脂质结合成糖脂，这些糖类叫{糖被}'],
+        [36.0, 40.4, '磷脂分子可以{侧向自由移动}'],
+        [40.6, 45.4, '蛋白质大多也能运动：膜具有{流动性}'],
+      ],
+      ev: [[1, 'pop'], [5, 'chime'], [9, 'swish', .4], [13.4, 'pop'], [18, 'pop'], [22.6, 'pop'], [27, 'ding'], [36.2, 'whoosh', .4], [40.8, 'success']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        sw32Timeline(ctx, 5, 1);
+        const X = 160, Wd = 1600, MY = 540, MW = 150;
+        const fl = seg(t, 36, 37.5), tt = t - 36;
+        const prots = sw32ProtsAt(tt, fl);
+        const kP = [seg(t, 13.2, 14), seg(t, 17.8, 18.6), seg(t, 22.4, 23.2), seg(t, 17.8, 18.6), seg(t, 22.4, 23.2), seg(t, 13.2, 14)];
+        prots.forEach((p, j) => { p.alpha = kP[j]; });
+        if (t > 0.6) tag(ctx, t < 4.8 ? '1972 年 · 辛格和尼科尔森' : '流动镶嵌模型', 960, 210, { size: 34, color: t < 4.8 ? C.ink : C.blue, alpha: seg(t, .6, 1.4) });
+        const geo = swgMosaic(ctx, X, MY, Wd, {
+          mw: MW, prots, kL: seg(t, 1, 2.2), kS: seg(t, 26.8, 27.8), glycoLipids: t > 31.4 ? [1000, 1240] : [],
+          dx: sw32Dx(tt, fl), hlLipid: fl > 0 ? { i: 13, leaf: 0, color: C.orange } : null,
+        });
+        const side = seg(t, 1, 2.2);
+        txt(ctx, '细胞外', 1760, 300, { size: 30, bold: true, color: C.blue, align: 'right', alpha: side });
+        txt(ctx, '细胞内', 1760, 870, { size: 30, bold: true, color: C.orange, align: 'right', alpha: side });
+        // 结构标注（流动性一段时淡出）
+        const L = 1 - seg(t, 35.8, 36.6);
+        if (L > 0) {
+          const P = j => geo.prot(j);
+          sw32Lab(ctx, '磷脂双分子层（基本支架）', 470, geo.bot - 8, 470, 790, { bold: true, color: C.gold, alpha: seg(t, 8.8, 9.6) * L });
+          const a1 = seg(t, 13.6, 14.4) * L;
+          sw32Lab(ctx, '镶在表面', 330, P(0).top + 4, 330, 290, { alpha: a1 });
+          sw32Lab(ctx, '镶在表面', 1620, P(5).bot - 4, 1620, 790, { alpha: a1 });
+          const a2 = seg(t, 18.2, 19) * L;
+          leaderLabel(ctx, '部分嵌入', 640, P(1).top + 12, 700, 290, { size: 30, align: 'left', alpha: a2 });
+          sw32Lab(ctx, '部分嵌入', 1120, P(3).bot - 4, 1120, 790, { alpha: a2 });
+          const a3 = seg(t, 22.8, 23.6) * L;
+          sw32Lab(ctx, '贯穿', 860, P(2).bot - 4, 860, 790, { alpha: a3 });
+          sw32Lab(ctx, '贯穿', 1380, P(4).bot - 4, 1380, 790, { alpha: a3 });
+          const a4 = seg(t, 27.4, 28.2) * L;
+          leaderLabel(ctx, '糖蛋白', 1392, 392, 1480, 290, { size: 30, bold: true, color: C.green, align: 'left', alpha: a4 });
+          const a5 = seg(t, 31.6, 32.4) * L;
+          if (geo.glycoTips.length > 3) leaderLabel(ctx, '糖脂', geo.glycoLipidX[1], 420, 1170, 290, { size: 30, bold: true, color: C.green, align: 'right', alpha: a5 });
+          if (t > 32.6) {
+            const a = seg(t, 32.6, 33.4) * L;
+            rect(ctx, 560, 352, 900, 92, { color: C.green, w: 3, dash: [12, 8], r: 20, alpha: a });
+            label(ctx, '糖被', 540, 398, { size: 30, bold: true, color: C.green, align: 'right', alpha: a });
+          }
+        }
+        // 流动性
+        if (fl > 0) {
+          const xa = geo.lipidX(13, 0);
+          arrow(ctx, xa - 70, 420, xa + 70, 420, { color: C.orange, w: 5, head: 18, both: true, alpha: fl });
+          label(ctx, '磷脂分子侧向自由移动', xa, 370, { size: 30, bold: true, color: C.orange, alpha: fl });
+          const pa = seg(t, 40.6, 41.4);
+          const p2 = geo.prot(2);
+          arrow(ctx, p2.x - 80, 700, p2.x + 80, 700, { color: C.purple, w: 5, head: 18, both: true, alpha: pa });
+          label(ctx, '蛋白质大多也能运动', p2.x, 750, { size: 30, bold: true, color: C.purple, alpha: pa });
+          if (t > 41.4) tag(ctx, '结构特点：具有流动性', 1400, 800, { size: 32, color: C.blue, alpha: seg(t, 41.4, 42.2) });
+        }
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '用数字检验', dur: 28,
+      caps: [
+        [0.6, 4.8, '例：取 4.0×10⁹ 个人的成熟红细胞'],
+        [5.0, 9.2, '每个红细胞表面积约 1.4×10⁻¹⁰ m²'],
+        [9.4, 13.6, '总表面积 = 个数 × 每个的面积 = {0.56 m²}'],
+        [13.8, 18.0, '提取的脂质铺成单分子层，面积 1.12 m²'],
+        [18.2, 22.4, '1.12 ÷ 0.56 = 2，支持「两层」的推断'],
+        [22.6, 27.6, '换成鸡的红细胞，比值会{大于 2}：它有核膜和细胞器膜'],
+      ],
+      ev: [[1, 'pop'], [9.6, 'tick'], [14, 'tick'], [18.4, 'ding'], [22.8, 'chime']],
+      draw(ctx, u, t) {
+        note(ctx, '（数字为原创示意）');
+        const a0 = seg(t, .3, 1.2);
+        [[250, 300], [350, 270], [310, 380], [200, 400], [410, 370]].forEach(p => sw32Rbc(ctx, p[0], p[1], 46, a0));
+        txt(ctx, '4.0×10⁹ 个', 300, 500, { size: 32, bold: true, alpha: seg(t, .6, 1.4) });
+        const S = fmtFixed(SW32_S, 2), M = fmtFixed(SW32_MONO, 2), R = fmtFixed(SW32_RATIO, 0);
+        const fx = 620;
+        if (t > 5) fml(ctx, 'S_{1}\\approx1.4\\times10^{-10}\\,\\rm{m}^{2}', fx, 270, { size: 46, align: 'left', alpha: seg(t, 5, 5.8) });
+        if (t > 9.4) fml(ctx, `{S_{总}}{=}{4.0\\times10^{9}\\times1.4\\times10^{-10}\\,\\rm{m}^{2}}{=}{${S}\\,\\rm{m}^{2}}`, fx, 380, { size: 46, align: 'left', show: 1 + 4 * segL(t, 9.6, 12.4) });
+        if (t > 13.8) fml(ctx, `S_{单}=${M}\\,\\rm{m}^{2}`, fx, 490, { size: 46, align: 'left', alpha: seg(t, 13.8, 14.6) });
+        if (t > 18.2) fmlCard(ctx, `S_{单}\\div S_{总}=${M}\\div${S}=${R}`, fx + 360, 610, { size: 48, alpha: seg(t, 18.2, 19) });
+        // 面积条（按比例）
+        const bx = 620, by = 720, sc = 520;            // 1 m² ↔ 520 px
+        if (t > 9.4) {
+          const k = seg(t, 12, 13);
+          rect(ctx, bx, by, SW32_S * sc * k, 46, { fill: C.redL, color: C.red, w: 4, alpha: k > 0 ? 1 : 0 });
+          txt(ctx, '红细胞总表面积', bx - 20, by + 23, { size: 28, align: 'right', alpha: k });
+        }
+        if (t > 13.8) {
+          const k = seg(t, 14, 15.4);
+          rect(ctx, bx, by + 70, SW32_MONO * sc * k, 46, { fill: C.goldL, color: C.gold, w: 4, alpha: k > 0 ? 1 : 0 });
+          txt(ctx, '单分子层面积', bx - 20, by + 93, { size: 28, align: 'right', alpha: k });
+        }
+        if (t > 22.6) {
+          const a = seg(t, 22.6, 23.6);
+          ctx.save(); ctx.globalAlpha *= a;
+          ctx.beginPath(); ctx.ellipse(1560, 630, 110, 70, 0, 0, Math.PI * 2); ctx.fillStyle = C.redL; ctx.fill(); ctx.lineWidth = 4; ctx.strokeStyle = C.red; ctx.stroke();
+          ctx.beginPath(); ctx.ellipse(1560, 630, 38, 26, 0, 0, Math.PI * 2); ctx.fillStyle = C.purpleL; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = C.purple; ctx.stroke();
+          txt(ctx, '鸡的红细胞（有细胞核）', 1560, 740, { size: 28, bold: true });
+          ctx.restore();
+          tag(ctx, '比值 > 2', 1560, by + 93, { size: 32, color: C.red, alpha: seg(t, 24, 24.8) });
+        }
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 28,
+      caps: [
+        [0.6, 4.8, '误区一：膜上的蛋白质在两侧对称分布'],
+        [5.0, 9.4, '其实分布{不对称}，糖蛋白只在外表面'],
+        [9.6, 13.8, '可以根据糖蛋白判断细胞膜的内外侧'],
+        [14.0, 18.2, '误区二：膜中的分子都是静止不动的'],
+        [18.4, 22.8, '磷脂能侧向移动，蛋白质{大多}也能运动'],
+        [23.0, 27.6, '流动性是{结构特点}，选择透过性是功能特性'],
+      ],
+      ev: [[1, 'thud', .5], [5.2, 'ding'], [14.2, 'thud', .5], [18.6, 'ding'], [23.2, 'chime']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const a0 = seg(t, .4, 1.2), a1 = seg(t, 5, 5.8);
+        txt(ctx, '糖蛋白画在两侧', 500, 190, { size: 30, bold: true, color: C.red, alpha: a0 });
+        sw32MiniMem(ctx, 150, 360, true, a0);
+        if (a0 > 0) crossMark(ctx, 90, 360, 44, { alpha: a0 });
+        txt(ctx, '糖蛋白只在外表面', 1420, 190, { size: 30, bold: true, color: C.green, alpha: a1 });
+        sw32MiniMem(ctx, 1070, 360, false, a1);
+        if (a1 > 0) checkMark(ctx, 1010, 360, 44, { alpha: a1 });
+        if (t > 9.6) {
+          const a = seg(t, 9.6, 10.4);
+          txt(ctx, '有糖蛋白的一侧 = 细胞外', 1420, 520, { size: 30, bold: true, color: C.green, alpha: a });
+        }
+        if (t > 14) {
+          const a = seg(t, 14, 14.8);
+          card(ctx, 150, 590, 700, 130, { alpha: a, fill: C.redL, color: C.red });
+          crossMark(ctx, 210, 655, 40, { alpha: a });
+          txt(ctx, '膜中分子静止不动', 520, 655, { size: 32, bold: true, alpha: a });
+        }
+        if (t > 18.4) {
+          const a = seg(t, 18.4, 19.2);
+          card(ctx, 1070, 590, 700, 130, { alpha: a, fill: C.greenL, color: C.green });
+          checkMark(ctx, 1130, 655, 40, { alpha: a });
+          txt(ctx, '磷脂侧向移动；蛋白质大多能运动', 1450, 655, { size: 30, bold: true, alpha: a });
+        }
+        if (t > 23) {
+          const a = seg(t, 23, 23.8);
+          tag(ctx, '结构特点：流动性', 640, 830, { size: 32, color: C.blue, alpha: a });
+          tag(ctx, '功能特性：选择透过性', 1280, 830, { size: 32, color: C.purple, alpha: a });
+        }
+      },
+    },
+    /* 10 ----------------------------------------------------------- */
+    {
+      name: '小结', dur: 18,
+      caps: [
+        [0.6, 4.6, '探索历程：提出假说，再用实验检验'],
+        [4.8, 8.8, '{磷脂双分子层}构成膜的基本支架'],
+        [9.0, 13.0, '蛋白质镶、嵌、贯穿；外表面有{糖被}'],
+        [13.2, 17.4, '细胞膜具有{流动性}；下一步看它的功能'],
+      ],
+      ev: [[1, 'chime'], [13.4, 'success']],
+      draw(ctx, u, t) {
+        title(ctx, '细胞膜的流动镶嵌模型', 960, 190, { size: 60, color: C.blue, alpha: seg(t, .3, 1.2) });
+        sw32Timeline(ctx, null, seg(t, .6, 1.6), { names: true, x0: 360, x1: 1560, y: 340 });
+        const rows = [['基本支架', '磷脂双分子层（亲水头部朝外，疏水尾部朝内）', C.gold, 4.8], ['蛋白质', '镶在表面、部分或全部嵌入、贯穿整个双分子层', C.purple, 9], ['糖被', '糖蛋白、糖脂，只在细胞膜的外表面', C.green, 9.6], ['结构特点', '具有流动性（人鼠细胞融合实验）', C.blue, 13.2]];
+        rows.forEach((r, i) => {
+          const y = 500 + i * 92, a = seg(t, r[3], r[3] + .8); if (a <= 0) return;
+          txt(ctx, r[0], 330, y, { size: 36, bold: true, color: r[2], align: 'left', alpha: a });
+          txt(ctx, r[1], 560, y, { size: 32, align: 'left', alpha: a });
+        });
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: '人鼠细胞融合：膜蛋白的运动', hint: '调温度和时间流速，点「重新融合」从头看；也可以假设膜是静止的。标记的运动是随机游走模拟（示意），温度的影响只作定性示意',
+    controls: [
+      { key: 'temp', label: '温度（℃）', min: 0, max: 40, step: 1, value: 37 },
+      { key: 'speed', label: '时间流速（分钟/秒）', min: 1, max: 10, step: 1, value: 4 },
+      { key: 'still', label: '假设膜是静止的（静态模型）', type: 'toggle', value: false, reset: true },
+    ],
+    buttons: [
+      { label: '重新融合', action(P, S) { return sw32SbInit(P); } },
+    ],
+    init(P) { return sw32SbInit(P); },
+    update(P, S, dt) {
+      if (S.tm >= 120) return S;
+      const D = P.still ? 0 : .08 * sw32TempF(P.temp);
+      let left = dt * P.speed;
+      while (left > 1e-9) {
+        const h = Math.min(.05, left); left -= h;
+        const sd = Math.sqrt(2 * D * h);
+        for (let i = 0; i < S.g.length; i++) { S.g[i] += sd * S.gauss(); S.r[i] += sd * S.gauss(); }
+        S.tm += h;
+        if (S.tm >= S.nextRec) { S.hist.push([S.tm, S.r.filter(th => Math.cos(th) < 0).length]); S.nextRec += .5; }
+      }
+      return S;
+    },
+    draw(ctx, P, S) {
+      txt(ctx, '融合细胞（示意）', 640, 170, { size: 30, bold: true, color: C.sub });
+      swgFusionCell(ctx, 640, 470, 380, 250, { g: S.g, r: S.r, mid: true });
+      sw32FusionLegend(ctx, 120, 820, 1, 1);
+      const mix = S.r.filter(th => Math.cos(th) < 0).length;
+      readout(ctx, '时间', Math.min(120, Math.round(S.tm)) + ' min', 1140, 200, { size: 30, minW: 300 });
+      readout(ctx, '左半边的红色标记', mix + ' / 40', 1460, 200, { size: 30, minW: 380 });
+      // 混合程度—时间
+      const gx = 1140, gy = 300, gw = 640, gh = 330, Tm = 120;
+      line(ctx, gx, gy + gh, gx + gw, gy + gh, { color: C.axis, w: 3 });
+      line(ctx, gx, gy, gx, gy + gh, { color: C.axis, w: 3 });
+      line(ctx, gx, gy + gh / 2, gx + gw, gy + gh / 2, { color: C.grid, w: 2, dash: [10, 8] });
+      txt(ctx, '20（均匀）', gx + gw, gy + gh / 2 - 22, { size: 24, color: C.sub, align: 'right' });
+      txt(ctx, '0', gx - 14, gy + gh, { size: 24, color: C.sub, align: 'right' });
+      txt(ctx, '40', gx - 14, gy, { size: 24, color: C.sub, align: 'right' });
+      txt(ctx, '时间 / min（到 120 停止）', gx + gw, gy + gh + 34, { size: 24, color: C.sub, align: 'right' });
+      txt(ctx, '左半边的红色标记数', gx, gy - 30, { size: 26, color: C.sub, align: 'left' });
+      const pts = S.hist.map(h => [gx + gw * h[0] / Tm, gy + gh * (1 - h[1] / 40)]);
+      if (pts.length > 1) poly(ctx, pts, { color: C.red, w: 4 });
+      const info = P.still ? '静态模型：蛋白质不动，两种颜色永远不混合' : P.temp < 15 ? '温度很低：几乎不混合（拓展，定性示意）' : P.temp < 30 ? '温度较低：混合变慢（拓展，定性示意）' : '接近体温：几十分钟后均匀分布';
+      card(ctx, 1140, 720, 640, 110, { fill: P.still ? C.redL : C.grayL, color: P.still ? C.red : C.gray });
+      txt(ctx, info, 1460, 775, { size: 26, bold: true, maxW: 600 });
+    },
+  },
+};
+
+/* 居中标注：引线停在文字上方/下方，不穿过文字 */
+function sw32Lab(ctx, s, ax, ay, lx, ly, o = {}) {
+  const a = o.alpha == null ? 1 : o.alpha; if (a <= 0) return;
+  const ey = ly + (ly < ay ? 24 : -24);
+  line(ctx, ax, ay, lx, ey, { color: C.gray, w: 3, alpha: a });
+  dot(ctx, ax, ay, 5, { fill: C.gray, alpha: a });
+  txt(ctx, s, lx, ly, { size: 30, bold: o.bold, color: o.color || C.ink, alpha: a });
+}
+/* 图例：绿三角 = 小鼠细胞膜蛋白，红圆点 = 人细胞膜蛋白 */
+function sw32FusionLegend(ctx, x, y, ag, ar) {
+  const s = 12;
+  if (ag > 0) {
+    poly(ctx, [[x, y - s * 1.15], [x + s, y + s * .7], [x - s, y + s * .7]], { close: true, fill: C.green, color: null, alpha: ag });
+    txt(ctx, '绿色荧光：小鼠细胞膜上的蛋白质', x + 26, y, { size: 28, align: 'left', alpha: ag });
+  }
+  if (ar > 0) {
+    dot(ctx, x, y + 50, s * .85, { fill: C.red, alpha: ar });
+    txt(ctx, '红色荧光：人细胞膜上的蛋白质', x + 26, y + 50, { size: 28, align: 'left', alpha: ar });
+  }
+}
+/* 第 2 段图例 */
+function sw32LegendItem(ctx, kind, s, x, y, a) {
+  if (kind === 'o') dot(ctx, x, y, 14, { fill: C.orange, alpha: a });
+  else rect(ctx, x - 13, y - 13, 26, 26, { fill: C.blue, color: null, alpha: a });
+  txt(ctx, s, x + 26, y, { size: 28, align: 'left', alpha: a });
+}
+/* 温度对扩散的影响（定性示意）：15 ℃ 以下几乎不动，37 ℃ 时为 1 */
+function sw32TempF(T) { return T <= 15 ? .03 * T / 15 : .03 + .97 * Math.pow((T - 15) / 22, 1.2); }
+function sw32SbInit(P) {
+  const rr = rng(SW32_SEED + 100);
+  const gauss = () => { let u = 0; while (u < 1e-9) u = rr(); const v = rr(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
+  const g = [], r = [];
+  for (let i = 0; i < 40; i++) { g.push(Math.PI / 2 + Math.PI * (i + .2 + .6 * rr()) / 40); r.push(-Math.PI / 2 + Math.PI * (i + .2 + .6 * rr()) / 40); }
+  return { g, r, tm: 0, gauss, hist: [[0, 0]], nextRec: .5 };
+}
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

@@ -1,0 +1,687 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>兴奋在神经纤维上的传导 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG006 兴奋在神经纤维上的传导（高中生物学 · 选择性必修 1《稳态与调节》）
+ * 结构：问题引入 → 观察（电表测膜内外电位差） → 静息电位 → 动作电位 → 局部电流与传导 → 双向传导
+ *       → 规范表述 → 例子检验 → 常见错误 → 小结
+ * 数字：全片不出现具体 mV 值，膜电位曲线只画定性形状（静息为负、兴奋时变为正、再恢复），标「示意」。
+ *       画面里的传导速度、动作电位持续时间都放慢了很多倍（示意），只保证先后顺序和方向正确。
+ * 传导：fiberWave（90-SWG006.js）—— x 处开始兴奋的时刻 = 刺激时刻 + |x − 刺激点| / v。 */
+
+/* ---------- 共用几何 ---------- */
+const X0 = 200, X1 = 1760;
+// 动作电位形状参数（示意）：AP4 用于第 4 段（单点慢放），AP 用于其余各段
+const AP4 = { rise: 1, fall: 3 };
+const AP = { rise: .6, fall: 1.8 };
+// 上升段 V 由负变正的时刻（数值求解，用来定兴奋部位的前沿）
+function zeroCross(o) { let a = 0, b = o.rise; for (let i = 0; i < 60; i++) { const m = (a + b) / 2; if (apShape(m, o) > 0) b = m; else a = m; } return (a + b) / 2; }
+function zeroCrossFall(o) { let a = o.rise, b = o.rise + o.fall; for (let i = 0; i < 60; i++) { const m = (a + b) / 2; if (apShape(m, o) > 0) a = m; else b = m; } return (a + b) / 2; }
+const TC = zeroCross(AP), TCF = zeroCrossFall(AP);         // ≈ 0.34、≈ 1.37
+const TC4 = zeroCross(AP4), TCF4 = zeroCrossFall(AP4);     // ≈ 0.57、≈ 2.29
+
+// 分段线性映射：pts=[[t, w]…]，t 之外取端点
+function pw(t, pts) {
+  if (t <= pts[0][0]) return pts[0][1];
+  for (let i = 1; i < pts.length; i++) if (t <= pts[i][0]) return lerp(pts[i - 1][1], pts[i][1], (t - pts[i - 1][0]) / (pts[i][0] - pts[i - 1][0]));
+  return pts[pts.length - 1][1];
+}
+
+// 刺激电极（示意）：竖直细针 + 折线闪电 + 「刺激」
+function stimMark(ctx, x, yTip, o = {}) {
+  const al = o.alpha == null ? 1 : o.alpha; if (al <= 0) return;
+  ctx.save(); ctx.globalAlpha *= al;
+  line(ctx, x, yTip - 120, x, yTip, { color: C.ink, w: 4 });
+  circle(ctx, x, yTip, 5, { fill: C.ink, color: null });
+  if (o.flash) poly(ctx, [[x + 18, yTip - 104], [x + 44, yTip - 74], [x + 26, yTip - 70], [x + 52, yTip - 36]], { color: C.orange, w: 5 });
+  txt(ctx, o.text || '刺激', x - 16, yTip - 92, { size: 28, bold: true, color: C.orange, align: 'right' });
+  ctx.restore();
+}
+// 记录点：小三角 + 字母
+function probeMark(ctx, x, y, s, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  poly(ctx, [[x - 14, y - 26], [x + 14, y - 26], [x, y]], { close: true, fill: o.color || C.purple, color: null });
+  fml(ctx, s, x, y - 52, { size: 40, align: 'center', color: o.color || C.purple });
+  ctx.restore();
+}
+// 膜电位-时间坐标（示意）：只标 0 线和「膜电位」「时间」
+function vAxes(x, y, w, h, tr, o = {}) {
+  const ax = axes({ x, y, w, h, xr: tr, yr: [-1.3, 1], xstep: 100, ystep: 100, grid: false, ticks: false, nums: false, xlabel: '', ylabel: '', origin: false });
+  ax.draw2 = (ctx, d = {}) => {
+    const al = d.alpha == null ? 1 : d.alpha; if (al <= 0) return;
+    ctx.save(); ctx.globalAlpha *= al;
+    // 纵轴在左边界，横轴画在底部
+    arrow(ctx, x, y + h + 6, x, y - 20, { color: C.axis, w: 3.5, head: 18 });
+    arrow(ctx, x - 6, y + h, x + w + 24, y + h, { color: C.axis, w: 3.5, head: 18 });
+    line(ctx, x, ax.Y(0), x + w, ax.Y(0), { color: C.gray, w: 3, dash: DASHES[1] });
+    txt(ctx, '0', x - 14, ax.Y(0), { size: 26, color: C.sub, align: 'right', font: 'math' });
+    txt(ctx, o.yname || '膜电位', x + 14, y - 22, { size: 26, color: C.sub, align: 'left' });
+    txt(ctx, '时间', x + w + 18, y + h + 34, { size: 26, color: C.sub, align: 'right' });
+    if (o.title) txt(ctx, o.title, x + w / 2, y - 64, { size: 28, bold: true, color: o.titleColor || C.ink });
+    ctx.restore();
+  };
+  return ax;
+}
+// 简笔手（几何）：x,y 为指尖，朝右
+function ep_handIcon(ctx, x, y, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  const f = { fill: C.brownL, color: C.brown, w: 4 };
+  rect(ctx, x - 470, y - 40, 300, 92, Object.assign({ r: 20 }, f));        // 前臂
+  rect(ctx, x - 200, y - 58, 110, 124, Object.assign({ r: 30 }, f));       // 手掌
+  rect(ctx, x - 110, y - 50, 110, 28, Object.assign({ r: 14 }, f));        // 食指（伸出）
+  for (let i = 0; i < 3; i++) rect(ctx, x - 110, y - 16 + i * 26, 46, 24, Object.assign({ r: 12 }, f));  // 弯曲的三指
+  rect(ctx, x - 170, y - 86, 34, 54, Object.assign({ r: 16 }, f));         // 拇指
+  ctx.restore();
+}
+function hotCup(ctx, x, y, t, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  rect(ctx, x, y - 200, 150, 200, { fill: C.grayL, color: C.ink, w: 5, r: 10 });
+  ctx.beginPath(); ctx.arc(x + 150, y - 100, 44, -Math.PI / 2, Math.PI / 2); ctx.strokeStyle = C.ink; ctx.lineWidth = 8; ctx.stroke();
+  heatWaves(ctx, x + 75, y - 214, { t, h: 80, gap: 36 });
+  ctx.restore();
+}
+// 简笔神经元：胞体 + 树突 + 长轴突，返回轴突端点
+function neuronSketch(ctx, x, y, L, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  const r = 64;
+  for (let i = 0; i < 6; i++) {
+    const a = deg(110 + i * 28), p = [x + Math.cos(a) * r, y - Math.sin(a) * r], q = [x + Math.cos(a) * (r + 80), y - Math.sin(a) * (r + 80)];
+    line(ctx, p[0], p[1], q[0], q[1], { color: C.purple, w: 6 });
+    const a2 = a + .5, a3 = a - .5;
+    line(ctx, q[0], q[1], q[0] + Math.cos(a2) * 40, q[1] - Math.sin(a2) * 40, { color: C.purple, w: 4 });
+    line(ctx, q[0], q[1], q[0] + Math.cos(a3) * 40, q[1] - Math.sin(a3) * 40, { color: C.purple, w: 4 });
+  }
+  rect(ctx, x + r - 10, y - 14, L, 28, { fill: C.purpleL, color: C.purple, w: 4, r: 14 });
+  const ex = x + r - 10 + L;
+  for (const a of [-30, 0, 30]) line(ctx, ex, y, ex + Math.cos(deg(a)) * 60, y - Math.sin(deg(a)) * 60, { color: C.purple, w: 5 });
+  circle(ctx, x, y, r, { fill: C.purpleL, color: C.purple, w: 5 });
+  circle(ctx, x, y, 22, { fill: C.purple, color: null });
+  ctx.restore();
+  return ex;
+}
+// 画一条膜电位曲线（到 tau1 为止）
+function plotAP(ctx, ax, tau0, tau1, ap, o = {}) {
+  if (tau1 <= tau0) return;
+  ax.plot(ctx, x => apShape(x, ap), { from: tau0, to: tau1, color: o.color || C.purple, w: o.w || 5, samples: 300 });
+}
+
+/* ---------- 第 5 段：左端附近刺激，中途「暂停」讲局部电流 ---------- */
+const XS5 = 420, V5 = 180;
+const W5 = t => pw(t, [[2.4, 0], [5.4, 3.2], [27.0, 3.2], [36.0, 11.5]]);   // 段内时间 → 传导时间（中间暂停）
+const front5 = w => XS5 + V5 * (w - TC);                                     // 向右的兴奋前沿（V 由负变正处）
+/* ---------- 第 6 段：中间刺激，记录 a、b ---------- */
+const XC6 = 880, V6 = 130, XA6 = 480, XB6 = 1520;
+const W6 = t => Math.max(0, t - 4.6);
+const ARR_A = Math.abs(XA6 - XC6) / V6, ARR_B = Math.abs(XB6 - XC6) / V6;   // a、b 开始兴奋的时刻（≈3.08 s、≈4.92 s，示意）
+/* ---------- 第 8 段：快照 ---------- */
+const W8 = 1.25, V8 = 180, XC8 = 960;
+const HALF8 = V8 * (W8 - TC);                                                 // 兴奋部位半宽
+
+/* 沙盒用的常量与小函数 */
+const SB_X0 = 200, SB_X1 = 1760, SB_Y = 330, SB_H = 115, SB_WIN = 8;
+function sbProbeX(P) { return SB_X0 + (SB_X1 - SB_X0) * P.probe / 100; }
+function sbStim(S, x) { S.sim.stim(x); S.lastStim = [x, S.sim.t + S.sim.acc]; }
+
+const EPISODE = {
+  id: 'SWG006', title: '兴奋在神经纤维上的传导', subtitle: '静息电位、动作电位与局部电流',
+  subject: '生物学', stage: '高中', grade: '高二·选择性必修1', outline: 'SWG-14.3',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）·选择性必修 1 稳态与调节：阐明神经细胞膜内外在静息状态具有电位差，受到外界刺激后形成动作电位，并沿神经纤维传导',
+  music: { seed: 6 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 20,
+      caps: [
+        [0.6, 4.4, '手指碰到很烫的杯子，会迅速缩回'],
+        [4.6, 9.0, '皮肤受到刺激，产生的信号沿神经传到中枢'],
+        [9.2, 13.6, '这种信号就是{兴奋}，它传得非常快'],
+        [13.8, 19.4, '兴奋在{神经纤维}上是怎样传导的？'],
+      ],
+      ev: [[3.0, 'thud', .5], [3.2, 'whoosh', .6], [14, 'chime']],
+      draw(ctx, u, t) {
+        // 手伸向杯子，碰到后迅速缩回
+        const reach = seg(t, .6, 2.9), back = seg(t, 3.1, 3.7, easeOut);
+        const fx = 1180 + 140 * reach - 260 * back;
+        hotCup(ctx, 1340, 640, t, { alpha: seg(t, .3, 1) });
+        ep_handIcon(ctx, fx, 470, { alpha: seg(t, .3, 1) });
+        if (t > 2.9 && t < 3.9) txt(ctx, '烫！', 1330, 330, { size: 48, bold: true, color: C.red, alpha: vis(t, 2.9, 3.9, .15) });
+        // 信号沿神经传：从指尖沿手臂往回走的虚线 + 移动的点
+        if (t > 4.6) {
+          const a = seg(t, 4.6, 5.4);
+          const tipX = fx - 30, y = 470 + 6;
+          const pts = [[tipX, y], [tipX - 520, y]];
+          poly(ctx, pts, { color: C.orange, w: 5, dash: DASHES[1], alpha: a * .9 });
+          const ph = (t - 4.8) * 0.8 % 1;
+          if (t > 4.8 && t < 13.6) dot(ctx, lerp(tipX, tipX - 520, ph), y, 12, { fill: C.orange, color: null });
+          txt(ctx, '神经', tipX - 560, y, { size: 30, bold: true, color: C.orange, align: 'right', alpha: a });
+        }
+        if (t > 13.8) {
+          const a = seg(t, 13.8, 14.8);
+          title(ctx, '兴奋在神经纤维上的传导', 960, 790, { size: 60, alpha: a, color: C.purple });
+        }
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '观察：膜内外的电位', dur: 30,
+      caps: [
+        [0.6, 4.8, '把神经元上长长的{神经纤维}放大'],
+        [5.0, 9.4, '这是它的纵切面：上下两条带是细胞膜'],
+        [9.6, 14.0, '一个电极放在膜外，一个插进膜内'],
+        [14.2, 18.6, '还没有受到刺激，电表指针就偏转了'],
+        [18.8, 23.2, '说明膜内外存在{电位差}'],
+        [23.4, 29.4, '膜内的电位比膜外{低}'],
+      ],
+      ev: [[5.2, 'whoosh', .5], [10, 'click'], [14.4, 'tick'], [23.6, 'ding']],
+      draw(ctx, u, t) {
+        // 神经元（0–5.2）
+        if (t < 5.6) {
+          const a = Math.min(seg(t, .3, 1.1), 1 - seg(t, 4.8, 5.6));
+          neuronSketch(ctx, 340, 480, 1100, { alpha: a });
+          txt(ctx, '神经元', 340, 640, { size: 32, bold: true, color: C.purple, alpha: a });
+          txt(ctx, '神经纤维', 1000, 420, { size: 32, bold: true, color: C.purple, alpha: a });
+          if (t > 2) hlBox(ctx, 840, 440, 320, 80, { color: C.orange, w: 5, alpha: a * seg(t, 2, 2.6) });
+        }
+        if (t > 5.0) {
+          const a = seg(t, 5.0, 6.2);
+          const geo = nerveFiber(ctx, { x0: X0, x1: X1, y: 500, h: 130, signs: t > 23.4, alpha: a });
+          if (t > 23.4) nerveFiber(ctx, { x0: X0, x1: X1, y: 500, h: 130, labels: false, hl: false, alpha: seg(t, 23.4, 24.4) });
+          if (t > 6.4 && t < 23.4) {
+            const b = vis(t, 6.4, 23.4);
+            txt(ctx, '细胞膜', X1 - 10, geo.top - 46, { size: 30, bold: true, color: C.gold, align: 'right', alpha: b });
+            txt(ctx, '细胞膜', X1 - 10, geo.bot + 46, { size: 30, bold: true, color: C.gold, align: 'right', alpha: b });
+          }
+          // 电表与电极
+          if (t > 9.6) {
+            const k = seg(t, 9.6, 11.4);
+            const mx = 960, my = 170;
+            const m = dialMeter(ctx, mx, my, { letter: 'G', zero: 'center', v: -0.62 * seg(t, 14.2, 15.4, easeOut), alpha: k });
+            const ex = 860, ix = 1060;
+            const yOut = geo.top - 64, yIn = lerp(geo.top - 64, geo.top + 60, seg(t, 10.4, 11.6));
+            ctx.save(); ctx.globalAlpha *= k;
+            poly(ctx, [m.L, [m.L[0], m.L[1] + 30], [ex, m.L[1] + 30], [ex, yOut]], { color: C.ink, w: 4 });
+            poly(ctx, [m.R, [m.R[0], m.R[1] + 30], [ix, m.R[1] + 30], [ix, yIn]], { color: C.ink, w: 4 });
+            circle(ctx, ex, yOut, 7, { fill: C.ink, color: null });
+            circle(ctx, ix, yIn, 7, { fill: C.ink, color: null });
+            label(ctx, '膜外电极', ex - 20, yOut - 4, { size: 26, align: 'right', color: C.ink });
+            label(ctx, '膜内电极', ix + 20, geo.top + 60, { size: 26, align: 'left', color: C.ink, alpha: seg(t, 11.6, 12.2) });
+            ctx.restore();
+            if (t > 18.8) tag(ctx, '有电位差', 1260, 170, { color: C.orange, size: 34, alpha: seg(t, 18.8, 19.6) });
+            if (t > 23.4) tag(ctx, '膜内比膜外低', 620, 170, { color: C.blue, size: 34, alpha: seg(t, 23.4, 24.2) });
+          }
+          note(ctx, '（示意）');
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '静息电位', dur: 32,
+      caps: [
+        [0.6, 4.8, '未受刺激时，膜电位表现为{内负外正}'],
+        [5.0, 8.6, '这叫{静息电位}'],
+        [8.8, 13.6, '神经细胞内 K⁺ 浓度高，膜外 Na⁺ 浓度高'],
+        [13.8, 18.4, '静息时，细胞膜主要对 {K⁺} 有通透性'],
+        [18.6, 23.4, '{K⁺ 外流}，膜外阳离子浓度高于膜内'],
+        [23.6, 28.0, '这是静息电位形成的主要原因'],
+        [28.2, 31.4, '从横切面看，也是内负外正'],
+      ],
+      ev: [[1, 'pop'], [5.2, 'ding'], [14, 'click'], [18.8, 'bubble', .5]],
+      draw(ctx, u, t) {
+        const geo = nerveFiber(ctx, { x0: X0, x1: X1, y: 330, h: 120, alpha: seg(t, .3, 1) });
+        if (t > 0.6 && t < 5) { hlBox(ctx, 560, geo.top - 50, 130, 100, { color: C.red, w: 4, alpha: vis(t, .8, 5) }); hlBox(ctx, 560, geo.top + 2, 130, 52, { color: C.blue, w: 4, alpha: vis(t, .8, 5) }); }
+        if (t > 5) tag(ctx, '静息电位：内负外正', 960, 110, { color: C.purple, size: 34, alpha: seg(t, 5, 5.8) });
+        // K⁺ 通道与外流
+        const chX = [520, 980, 1440];
+        if (t > 13.8) {
+          const a = seg(t, 13.8, 14.6);
+          for (const x of chX) { ionChannel(ctx, x - 32, geo.top, { alpha: a }); ionChannel(ctx, x - 32, geo.bot, { alpha: a }); }
+        }
+        if (t > 18.6) {
+          const a = seg(t, 18.6, 19.2);
+          chX.forEach((x, i) => {
+            const k = ((t - 18.6) * .45 + i * .3) % 1;
+            ctx.save(); ctx.globalAlpha *= a;
+            ionFlux(ctx, x - 32, geo.top, { ion: 'K⁺', dir: 'out', side: 1, len: 130, k });
+            ionFlux(ctx, x - 32, geo.bot, { ion: 'K⁺', dir: 'out', side: -1, len: 130, k });
+            ctx.restore();
+          });
+        }
+        // 下方：横切面 + 浓度卡片
+        fiberXSection(ctx, 420, 715, 105, { alpha: seg(t, .6, 1.4), label: '横切面' });
+        if (t > 28.2) hlBox(ctx, 260, 560, 320, 310, { color: C.orange, w: 5, alpha: seg(t, 28.2, 28.8) });
+        if (t > 8.8) {
+          const a1 = seg(t, 8.8, 9.6), a2 = seg(t, 10.2, 11);
+          card(ctx, 760, 590, 980, 270, { title: '离子浓度（示意）', alpha: a1 });
+          txt(ctx, '膜内：K⁺ 浓度高，Na⁺ 浓度低', 800, 700, { size: 34, align: 'left', alpha: a1 });
+          txt(ctx, '膜外：Na⁺ 浓度高，K⁺ 浓度低', 800, 780, { size: 34, align: 'left', alpha: a2 });
+          if (t > 13.8) tag(ctx, '静息时 K⁺ 通道开放', 1520, 740, { color: C.purple, size: 28, alpha: seg(t, 13.8, 14.6) });
+        }
+        note(ctx, '（示意）');
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '动作电位', dur: 33,
+      caps: [
+        [0.6, 4.2, '在某处给神经纤维一个{刺激}'],
+        [4.4, 8.4, '先只看受刺激的这一小段'],
+        [8.6, 12.8, '这里的膜对 Na⁺ 的通透性增大'],
+        [13.0, 17.2, '{Na⁺ 内流}，膜电位变为{内正外负}'],
+        [17.4, 21.6, '这叫{动作电位}，这个部位{兴奋}了'],
+        [21.8, 26.4, '随后 {K⁺ 外流}，又恢复为静息电位'],
+        [26.6, 31.4, '这一处的膜电位变化，画成了这条曲线'],
+      ],
+      ev: [[4.4, 'zap', .6], [13.2, 'bubble', .5], [17.6, 'ding'], [22, 'bubble', .4]],
+      draw(ctx, u, t) {
+        const XS = 700;
+        // 段内时间 → 该点兴奋后经过的时间（示意；峰值附近放慢，便于讲解）
+        const tau = t < 4.4 ? -1 : pw(t, [[4.4, 0], [8.6, .05], [13.0, .7], [21.6, 1.6], [26.4, 4.0]]);
+        const V = fiberWave(XS, 0, 1, Object.assign({ local: 70 }, AP4));
+        const geo = nerveFiber(ctx, { x0: X0, x1: X1, y: 300, h: 115, V: x => V(x, tau), alpha: seg(t, .3, 1) });
+        stimMark(ctx, XS, geo.top - 60, { alpha: seg(t, .6, 1.4), flash: t > 4.4 && t < 5.4 });
+        if (t > 4.4 && t < 8.6) hlBox(ctx, XS - 90, geo.top - 70, 180, geo.bot - geo.top + 140, { color: C.orange, w: 4, alpha: vis(t, 4.4, 8.6) });
+        // 离子流
+        const ph = apPhase(tau, AP4);
+        if (t > 8.6) {
+          const op = seg(t, 8.6, 9.4) * (1 - seg(t, 21.6, 22.4));
+          ionChannel(ctx, XS + 36, geo.top, { open: op }); ionChannel(ctx, XS + 36, geo.bot, { open: op });
+        }
+        if (t > 13.0 && t < 21.6) {
+          const k = ((t - 13) * .5) % 1, a = vis(t, 13, 21.6);
+          ctx.save(); ctx.globalAlpha *= a;
+          ionFlux(ctx, XS + 36, geo.top, { ion: 'Na⁺', dir: 'in', side: 1, len: 130, k });
+          ionFlux(ctx, XS + 36, geo.bot, { ion: 'Na⁺', dir: 'in', side: -1, len: 130, k });
+          ctx.restore();
+        }
+        if (t > 21.8 && t < 26.4) {
+          const k = ((t - 21.8) * .5) % 1, a = vis(t, 21.8, 26.4);
+          ctx.save(); ctx.globalAlpha *= a;
+          ionFlux(ctx, XS - 36, geo.top, { ion: 'K⁺', dir: 'out', side: 1, len: 130, k, tag: -1 });
+          ionFlux(ctx, XS - 36, geo.bot, { ion: 'K⁺', dir: 'out', side: -1, len: 130, k, tag: -1 });
+          ctx.restore();
+        }
+        if (t > 17.4 && ph !== 'rest' && apShape(tau, AP4) > 0) tag(ctx, '兴奋部位', XS, geo.bot + 100, { color: C.orange, size: 30 });
+        // 曲线
+        const ax = vAxes(1040, 560, 720, 300, [-.6, 4.4], { title: '受刺激处的膜电位（示意）' });
+        ax.draw2(ctx, { alpha: seg(t, .6, 1.4) });
+        plotAP(ctx, ax, -.6, Math.max(-.6, tau < 0 ? (t > .6 ? -.6 + (t - .6) * .1 : -.6) : tau), AP4);
+        if (t > 4.4) { const p = ax.P([tau, apShape(tau, AP4)]); dot(ctx, p[0], p[1], 10, { fill: C.orange, color: null }); }
+        if (t > 1.2) txt(ctx, '静息电位', ax.X(-.3), ax.Y(-1) + 34, { size: 28, color: C.blue, bold: true, alpha: seg(t, 1.2, 2), align: 'left' });
+        if (t > 17.4) txt(ctx, '动作电位', ax.X(1.0) + 30, ax.Y(.6) - 4, { size: 28, color: C.red, bold: true, alpha: seg(t, 17.4, 18.2), align: 'left' });
+        // 左下：说明
+        if (t > 13.0) {
+          const a = seg(t, 13, 13.8);
+          txt(ctx, '刺激 → Na⁺ 内流 → 内正外负', 180, 640, { size: 34, align: 'left', alpha: a, color: C.orange, bold: true });
+        }
+        if (t > 21.8) txt(ctx, '随后 K⁺ 外流 → 恢复内负外正', 180, 730, { size: 34, align: 'left', alpha: seg(t, 21.8, 22.6), color: C.purple, bold: true });
+        if (t > 26.6) hlBox(ctx, 1020, 520, 780, 380, { color: C.orange, w: 4, alpha: seg(t, 26.6, 27.2) });
+        note(ctx, '（示意）');
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '局部电流与传导', dur: 44,
+      caps: [
+        [0.6, 4.8, '这次在左端附近刺激，看看会怎样'],
+        [5.0, 9.4, '兴奋部位与相邻的未兴奋部位之间'],
+        [9.6, 13.4, '存在{电位差}，于是发生电荷移动'],
+        [13.6, 17.4, '这样就形成了{局部电流}'],
+        [17.6, 22.0, '膜外：由{未兴奋部位}流向{兴奋部位}'],
+        [22.2, 26.6, '膜内：由{兴奋部位}流向{未兴奋部位}'],
+        [26.8, 31.2, '局部电流刺激相邻的未兴奋部位'],
+        [31.4, 35.8, '使它也产生动作电位，兴奋就向前传导'],
+        [36.0, 39.8, '膜内电流方向与兴奋传导方向{相同}'],
+        [40.0, 43.6, '膜外电流方向与兴奋传导方向{相反}'],
+      ],
+      ev: [[2.4, 'zap', .6], [13.8, 'pop'], [27, 'whoosh', .5], [36.2, 'tick'], [40.2, 'tick']],
+      draw(ctx, u, t) {
+        const w = W5(t);
+        const V = fiberWave(XS5, 0, V5, Object.assign({ range: [X0, X1] }, AP));
+        const geo = nerveFiber(ctx, { x0: X0, x1: X1, y: 340, h: 120, V: x => t < 2.4 ? -1 : V(x, w), alpha: seg(t, .3, 1) });
+        stimMark(ctx, XS5, geo.top - 62, { alpha: vis(t, .6, 9.6), flash: t > 2.4 && t < 3.4 });
+        const xf = front5(w), xback = XS5 + V5 * (w - TCF);   // 兴奋部位右端、左端
+        const hasFront = t > 2.4 && w > TC && xf < X1 - 20;
+        if (t > 5 && t < 27 && hasFront) {
+          const a = vis(t, 5, 27);
+          const cx = (Math.max(X0, xback) + xf) / 2;
+          tag(ctx, '兴奋部位', cx, 110, { color: C.orange, size: 30, alpha: a });
+          tag(ctx, '未兴奋部位', xf + 300, 110, { color: C.blue, size: 30, alpha: a });
+        }
+        if (t > 13.6 && hasFront) localCurrent(ctx, geo, xf, 1, { alpha: seg(t, 13.6, 14.6), L: 96 });
+        if (t > 17.6 && t < 27) {
+          const al = t < 22.2 ? pulse(t, 17.6, 22, 1.2) : 0;
+          if (al > 0) hlBox(ctx, xf - 120, geo.top - 96, 240, 52, { color: C.green, w: 3 + 3 * al });
+          const bl = t > 22.2 ? pulse(t, 22.2, 26.6, 1.2) : 0;
+          if (bl > 0) hlBox(ctx, xf - 120, geo.top + 44, 240, 52, { color: C.green, w: 3 + 3 * bl });
+        }
+        // 下方说明卡
+        if (t > 17.6) {
+          const a1 = seg(t, 17.6, 18.4), a2 = seg(t, 22.2, 23);
+          card(ctx, 200, 620, 980, 250, { alpha: a1 });
+          txt(ctx, '膜外：未兴奋部位', 240, 690, { size: 34, align: 'left', alpha: a1 });
+          arrow(ctx, 560, 690, 660, 690, { color: C.green, w: 5, alpha: a1 });
+          txt(ctx, '兴奋部位', 680, 690, { size: 34, align: 'left', alpha: a1 });
+          txt(ctx, '膜内：兴奋部位', 240, 800, { size: 34, align: 'left', alpha: a2 });
+          arrow(ctx, 520, 800, 620, 800, { color: C.green, w: 5, alpha: a2 });
+          txt(ctx, '未兴奋部位', 640, 800, { size: 34, align: 'left', alpha: a2 });
+          if (t > 36) txt(ctx, '与传导方向相同', 1150, 800, { size: 30, align: 'right', color: C.purple, bold: true, alpha: seg(t, 36, 36.8) });
+          if (t > 40) txt(ctx, '与传导方向相反', 1150, 690, { size: 30, align: 'right', color: C.purple, bold: true, alpha: seg(t, 40, 40.8) });
+        }
+        if (t > 26.8) {
+          const a = seg(t, 26.8, 27.6);
+          arrow(ctx, 1260, 745, 1700, 745, { color: C.purple, w: 8, head: 34, alpha: a });
+          txt(ctx, '兴奋传导方向', 1480, 690, { size: 34, bold: true, color: C.purple, alpha: a });
+        }
+        note(ctx, '（示意，传导已放慢）');
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '双向传导', dur: 26,
+      caps: [
+        [0.6, 4.4, '在离体神经纤维中间的 c 点刺激'],
+        [4.6, 8.8, '兴奋同时向{左右两侧}传导'],
+        [9.0, 13.2, '两侧的前沿，都有局部电流'],
+        [13.4, 18.0, 'a 离 c 近，先兴奋；b 离 c 远，后兴奋'],
+        [18.2, 25.4, '在离体神经纤维上，兴奋可以{双向传导}'],
+      ],
+      ev: [[4.6, 'zap', .6], [4.6 + ARR_A, 'tick'], [4.6 + ARR_B, 'tick'], [18.4, 'ding']],
+      draw(ctx, u, t) {
+        const w = W6(t);
+        const V = fiberWave(XC6, 0, V6, Object.assign({ range: [X0, X1] }, AP));
+        const geo = nerveFiber(ctx, { x0: X0, x1: X1, y: 330, h: 115, V: x => t < 4.6 ? -1 : V(x, w), alpha: seg(t, .3, 1) });
+        stimMark(ctx, XC6, geo.top - 60, { alpha: seg(t, .6, 1.4), flash: t > 4.6 && t < 5.6, text: '刺激 c' });
+        probeMark(ctx, XA6, geo.top - 70, 'a', { alpha: seg(t, 1, 1.8) });
+        probeMark(ctx, XB6, geo.top - 70, 'b', { alpha: seg(t, 1, 1.8), color: C.teal });
+        // 两侧前沿的局部电流
+        if (t > 4.6) {
+          const half = V6 * (w - TC);
+          if (w > TC) {
+            const al = t > 9 ? 1 : seg(t, 5.6, 6.4);
+            if (XC6 + half < X1 - 40) localCurrent(ctx, geo, XC6 + half, 1, { L: 80, alpha: al });
+            if (XC6 - half > X0 + 40) localCurrent(ctx, geo, XC6 - half, -1, { L: 80, alpha: al });
+          }
+        }
+        if (t > 4.6) {
+          const a = seg(t, 4.6, 5.4);
+          arrow(ctx, XC6 - 40, geo.bot + 125, XC6 - 320, geo.bot + 125, { color: C.purple, w: 6, head: 28, alpha: a });
+          arrow(ctx, XC6 + 40, geo.bot + 125, XC6 + 320, geo.bot + 125, { color: C.purple, w: 6, head: 28, alpha: a });
+        }
+        // a、b 的膜电位曲线
+        const axA = vAxes(260, 700, 560, 170, [0, 8.6], { title: 'a 点（示意）', titleColor: C.purple });
+        const axB = vAxes(1080, 700, 560, 170, [0, 8.6], { title: 'b 点（示意）', titleColor: C.teal });
+        const al = seg(t, 1, 1.8);
+        axA.draw2(ctx, { alpha: al }); axB.draw2(ctx, { alpha: al });
+        const ww = Math.min(w, 8.6);
+        if (t > 1) {
+          axA.plot(ctx, x => apShape(x - ARR_A, AP), { from: 0, to: Math.max(.01, ww), color: C.purple, w: 5 });
+          axB.plot(ctx, x => apShape(x - ARR_B, AP), { from: 0, to: Math.max(.01, ww), color: C.teal, w: 5, dash: DASHES[1] });
+        }
+        if (t > 13.4) {
+          const a = seg(t, 13.4, 14.2);
+          txt(ctx, '先', axA.X(ARR_A + .6), axA.Y(.6) - 30, { size: 30, bold: true, color: C.purple, alpha: a });
+          txt(ctx, '后', axB.X(ARR_B + .6), axB.Y(.6) - 30, { size: 30, bold: true, color: C.teal, alpha: a });
+        }
+        if (t > 18.2) tag(ctx, '双向传导', 960, 130, { color: C.purple, size: 36, alpha: seg(t, 18.2, 19) });
+        note(ctx, '（示意，传导已放慢）');
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '规范表述', dur: 22,
+      caps: [
+        [0.6, 4.8, '静息电位：{内负外正}，主要由 K⁺ 外流形成'],
+        [5.0, 9.4, '动作电位：{内正外负}，主要由 Na⁺ 内流形成'],
+        [9.6, 14.0, '局部电流刺激相邻部位，兴奋沿纤维传导'],
+        [14.2, 18.4, '这种电信号也叫{神经冲动}'],
+        [18.6, 21.6, '在离体神经纤维上，可以双向传导'],
+      ],
+      ev: [[.8, 'pop'], [5.2, 'pop'], [9.8, 'pop'], [14.4, 'pop'], [18.8, 'ding']],
+      draw(ctx, u, t) {
+        card(ctx, 260, 120, 1400, 760, { title: '兴奋在神经纤维上的传导', titleFill: C.purpleL, alpha: seg(t, .3, 1) });
+        const rows = [
+          ['静息电位', '内负外正', '主要由 K⁺ 外流形成', C.blue],
+          ['动作电位', '内正外负', '主要由 Na⁺ 内流形成', C.red],
+          ['局部电流', '刺激相邻的未兴奋部位', '兴奋沿神经纤维传导', C.green],
+          ['神经冲动', '兴奋以电信号的形式传导', '这种电信号也叫神经冲动', C.purple],
+          ['双向传导', '离体神经纤维上', '刺激中间某处，兴奋向两侧传导', C.orange],
+        ];
+        const t0 = [.6, 5.0, 9.6, 14.2, 18.6];
+        rows.forEach((r, i) => {
+          const a = seg(t, t0[i], t0[i] + .8); if (a <= 0) return;
+          const y = 250 + i * 130;
+          tag(ctx, r[0], 330, y, { color: r[3], size: 34, alpha: a, align: 'left' });
+          txt(ctx, r[1], 560, y, { size: 38, bold: true, align: 'left', alpha: a });
+          txt(ctx, r[2], 1000, y, { size: 32, color: C.sub, align: 'left', alpha: a });
+        });
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '例子检验', dur: 24,
+      caps: [
+        [0.6, 4.8, '考考你：某一时刻，纤维上的电荷分布如图'],
+        [5.0, 9.4, '中间这段内正外负，是兴奋部位'],
+        [9.6, 13.6, '两侧的局部电流该怎样画？'],
+        [13.8, 18.4, '膜外流向中间，膜内从中间流向两侧'],
+        [18.6, 23.4, '所以兴奋同时向两侧传导'],
+      ],
+      ev: [[.8, 'pop'], [9.8, 'tick'], [14, 'ding'], [18.8, 'whoosh', .5]],
+      draw(ctx, u, t) {
+        const V = fiberWave(XC8, 0, V8, AP);
+        const geo = nerveFiber(ctx, { x0: X0, x1: X1, y: 380, h: 120, V: x => V(x, W8), alpha: seg(t, .3, 1) });
+        if (t > 5 && t < 13.8) hlBox(ctx, XC8 - HALF8 - 10, geo.top - 60, 2 * HALF8 + 20, geo.bot - geo.top + 120, { color: C.orange, w: 5, alpha: vis(t, 5, 13.8) });
+        if (t > 5) tag(ctx, '兴奋部位', XC8, 150, { color: C.orange, size: 30, alpha: seg(t, 5, 5.8) });
+        if (t > 9.6 && t < 13.8) {
+          const a = vis(t, 9.6, 13.8);
+          txt(ctx, '？', XC8 - HALF8 - 130, geo.top - 70, { size: 64, bold: true, color: C.green, alpha: a });
+          txt(ctx, '？', XC8 + HALF8 + 130, geo.top - 70, { size: 64, bold: true, color: C.green, alpha: a });
+          txt(ctx, '想一想，再往下看', 960, 760, { size: 40, bold: true, color: C.sub, alpha: a });
+        }
+        if (t > 13.8) {
+          const a = seg(t, 13.8, 14.8);
+          localCurrent(ctx, geo, XC8 + HALF8, 1, { alpha: a, L: 100 });
+          localCurrent(ctx, geo, XC8 - HALF8, -1, { alpha: a, L: 100 });
+        }
+        if (t > 18.6) {
+          const a = seg(t, 18.6, 19.4);
+          arrow(ctx, XC8 - 60, 720, XC8 - 520, 720, { color: C.purple, w: 8, head: 34, alpha: a });
+          arrow(ctx, XC8 + 60, 720, XC8 + 520, 720, { color: C.purple, w: 8, head: 34, alpha: a });
+          txt(ctx, '兴奋传导方向', XC8, 800, { size: 34, bold: true, color: C.purple, alpha: a });
+        }
+        note(ctx, '（示意）');
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 32,
+      caps: [
+        [0.6, 5.0, '错误一：静息时，膜内外没有电位差？'],
+        [5.2, 9.6, '不对！静息时{内负外正}，有电位差'],
+        [9.8, 14.2, '错误二：把局部电流的方向画反'],
+        [14.4, 19.2, '膜外应由未兴奋部位流向兴奋部位'],
+        [19.4, 24.0, '错误三：在反射弧中，兴奋也双向传导？'],
+        [24.2, 28.4, '反射弧中，兴奋经过{突触}只能{单向传递}'],
+        [28.6, 31.6, '突触的内容，下一节会学到'],
+      ],
+      ev: [[.8, 'pop'], [5.4, 'tick'], [10, 'pop'], [14.6, 'tick'], [19.6, 'pop'], [24.4, 'tick']],
+      draw(ctx, u, t) {
+        if (t < 9.8) {
+          const al = vis(t, 0, 9.8);
+          ctx.save(); ctx.globalAlpha *= al;
+          tag(ctx, '错误一', 140, 130, { color: C.red, size: 32, align: 'left' });
+          txt(ctx, '静息时，膜内外没有电位差？', 960, 210, { size: 48, bold: true });
+          if (t > 5.2) {
+            const a = seg(t, 5.2, 6);
+            nerveFiber(ctx, { x0: 360, x1: 1560, y: 560, h: 110, alpha: a });
+            okMark(ctx, 1680, 560, true, { r: 30, alpha: a });
+            tag(ctx, '有电位差：内负外正（静息电位）', 960, 820, { color: C.green, size: 34, alpha: a });
+          } else okMark(ctx, 960, 480, false, { r: 50, alpha: seg(t, 2, 2.6) });
+          ctx.restore();
+        } else if (t < 19.4) {
+          const al = vis(t, 9.8, 19.4);
+          ctx.save(); ctx.globalAlpha *= al;
+          tag(ctx, '错误二', 140, 130, { color: C.red, size: 32, align: 'left' });
+          const Vp = fiberWave(0, 0, 180, AP);
+          const panel = (x0, wrong, a) => {
+            const xc = x0 + 260;
+            const g = nerveFiber(ctx, { x0, x1: x0 + 700, y: 470, h: 100, gap: 60, size: 34, labels: false, V: x => Vp(x - xc, W8), alpha: a });
+            localCurrent(ctx, g, xc + HALF8, 1, { L: 90, off: 62, wrong, alpha: a, color: wrong ? C.red : C.green });
+            okMark(ctx, x0 + 350, 720, !wrong, { r: 34, alpha: a });
+            txt(ctx, wrong ? '错：膜外由兴奋部位流出' : '对：膜外流向兴奋部位', x0 + 350, 800, { size: 32, bold: true, color: wrong ? C.red : C.green, alpha: a });
+          };
+          panel(150, true, seg(t, 10, 10.8));
+          if (t > 14.4) panel(1070, false, seg(t, 14.4, 15.2));
+          ctx.restore();
+        } else {
+          const a0 = seg(t, 19.4, 20.2);
+          tag(ctx, '错误三', 140, 130, { color: C.red, size: 32, align: 'left', alpha: a0 });
+          // 左：离体神经纤维（双向）
+          card(ctx, 160, 220, 720, 560, { title: '离体神经纤维', titleFill: C.purpleL, alpha: a0 });
+          rect(ctx, 220, 470, 600, 40, { fill: C.purpleL, color: C.purple, w: 4, r: 20, alpha: a0 });
+          stimMark(ctx, 520, 470, { alpha: a0, text: '刺激' });
+          arrow(ctx, 490, 580, 260, 580, { color: C.purple, w: 6, head: 28, alpha: a0 });
+          arrow(ctx, 550, 580, 780, 580, { color: C.purple, w: 6, head: 28, alpha: a0 });
+          txt(ctx, '可以双向传导', 520, 680, { size: 36, bold: true, color: C.purple, alpha: a0 });
+          // 右：反射弧中经过突触（单向）
+          if (t > 24.2) {
+            const a = seg(t, 24.2, 25);
+            card(ctx, 1040, 220, 720, 560, { title: '反射弧中（经过突触）', titleFill: C.orangeL, alpha: a });
+            rect(ctx, 1090, 470, 280, 40, { fill: C.purpleL, color: C.purple, w: 4, r: 20, alpha: a });
+            rect(ctx, 1430, 470, 280, 40, { fill: C.tealL, color: C.teal, w: 4, r: 20, alpha: a });
+            txt(ctx, '突触', 1400, 420, { size: 30, bold: true, color: C.orange, alpha: a });
+            line(ctx, 1400, 440, 1400, 540, { color: C.orange, w: 3, dash: DASHES[2], alpha: a });
+            arrow(ctx, 1120, 580, 1680, 580, { color: C.orange, w: 6, head: 28, alpha: a });
+            txt(ctx, '只能单向传递', 1400, 680, { size: 36, bold: true, color: C.orange, alpha: a });
+          }
+          note(ctx, '（示意）');
+        }
+      },
+    },
+    /* 10 ----------------------------------------------------------- */
+    {
+      name: '小结', dur: 16,
+      caps: [
+        [0.6, 4.6, '静息电位内负外正，动作电位内正外负'],
+        [4.8, 8.8, '兴奋部位与未兴奋部位间形成局部电流'],
+        [9.0, 12.6, '兴奋以电信号的形式沿神经纤维传导'],
+        [12.8, 15.6, '在离体神经纤维上可以{双向传导}'],
+      ],
+      ev: [[.8, 'chime']],
+      draw(ctx, u, t) {
+        title(ctx, '兴奋在神经纤维上的传导', 960, 170, { size: 60, color: C.purple, alpha: seg(t, .3, 1) });
+        const items = [['静息电位：内负外正；动作电位：内正外负', C.blue], ['兴奋部位与未兴奋部位之间形成局部电流', C.green], ['兴奋以电信号（神经冲动）的形式传导', C.purple], ['离体神经纤维上可以双向传导', C.orange]];
+        const t0 = [.6, 4.8, 9.0, 12.8];
+        items.forEach((it, i) => {
+          const a = seg(t, t0[i], t0[i] + .8); if (a <= 0) return;
+          const y = 330 + i * 120;
+          circle(ctx, 380, y, 28, { fill: it[1], color: null, alpha: a });
+          txt(ctx, String(i + 1), 380, y + 1, { size: 30, bold: true, color: '#FFFFFF', alpha: a });
+          txt(ctx, it[0], 440, y, { size: 42, bold: true, align: 'left', alpha: a });
+        });
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: '神经纤维传导演示', hint: '点击神经纤维上任意位置施加刺激；记录点显示该处膜电位随时间的变化（示意，速度已放慢）',
+    controls: [
+      { key: 'spd', label: '传导速度（示意）', min: .5, max: 2, step: .1, value: 1, fmt: v => fmtFixed(v, 1) + '×' },
+      { key: 'probe', label: '记录点位置', min: 0, max: 100, step: 1, value: 50, fmt: v => String(Math.round(v)), unit: '%' },
+      { key: 'ions', label: '显示离子流动', type: 'toggle', value: false },
+      { key: 'cur', label: '显示局部电流', type: 'toggle', value: true },
+    ],
+    buttons: [
+      { label: '在中点刺激', action(P, S) { sbStim(S, (SB_X0 + SB_X1) / 2); P.probe = 50; return S; } },
+      { label: '在左端刺激', action(P, S) { sbStim(S, SB_X0 + 40); return S; } },
+      { label: '清空曲线', action(P, S) { S.hist = []; return S; } },
+    ],
+    init(P) { return { sim: fiberSim({ x0: SB_X0, x1: SB_X1, dx: 4, ap: AP }), hist: [], lastStim: null }; },
+    update(P, S, dt) {
+      S.sim.step(dt, 200 * P.spd);
+      const tt = S.sim.t + S.sim.acc;
+      S.hist.push([tt, S.sim.V(sbProbeX(P))]);
+      while (S.hist.length && tt - S.hist[0][0] > SB_WIN) S.hist.shift();
+      return S;
+    },
+    onPointer(type, x, y, P, S) {
+      if (type !== 'down') return S;
+      if (x < SB_X0 || x > SB_X1 || y < SB_Y - SB_H - 90 || y > SB_Y + SB_H + 90) return S;
+      sbStim(S, x);
+      P.probe = Math.round((x - SB_X0) / (SB_X1 - SB_X0) * 100);
+      S.hist = [];
+      return S;
+    },
+    draw(ctx, P, S) {
+      const sim = S.sim, tt = sim.t + sim.acc;
+      const geo = nerveFiber(ctx, { x0: SB_X0, x1: SB_X1, y: SB_Y, h: SB_H, V: x => sim.V(x) });
+      // 离子流（每 130 px 一个通道）
+      if (P.ions) {
+        for (let x = SB_X0 + 70; x < SB_X1 - 40; x += 130) {
+          const ph = sim.phase(x);
+          ionChannel(ctx, x, geo.top, { open: ph === 'rest' ? .2 : 1 }); ionChannel(ctx, x, geo.bot, { open: ph === 'rest' ? .2 : 1 });
+          if (ph === 'rise') { ionFlux(ctx, x, geo.top, { ion: 'Na⁺', dir: 'in', side: 1, len: 110 }); ionFlux(ctx, x, geo.bot, { ion: 'Na⁺', dir: 'in', side: -1, len: 110 }); }
+          if (ph === 'fall') { ionFlux(ctx, x, geo.top, { ion: 'K⁺', dir: 'out', side: 1, len: 110 }); ionFlux(ctx, x, geo.bot, { ion: 'K⁺', dir: 'out', side: -1, len: 110 }); }
+        }
+      }
+      if (P.cur) for (const f of sim.fronts()) { if (f.x + f.dir * 180 > SB_X0 && f.x + f.dir * 180 < SB_X1) localCurrent(ctx, geo, f.x, f.dir, { L: 80 }); }
+      // 刺激标记
+      if (S.lastStim && tt - S.lastStim[1] < 1.2) stimMark(ctx, S.lastStim[0], geo.top - 60, { alpha: 1 - (tt - S.lastStim[1]) / 1.2, flash: true });
+      // 记录点
+      const px = sbProbeX(P);
+      line(ctx, px, geo.top - 40, px, geo.bot + 40, { color: C.purple, w: 3, dash: DASHES[2] });
+      probeMark(ctx, px, geo.top - 46, '', {});
+      txt(ctx, '记录点', px, geo.top - 110, { size: 28, bold: true, color: C.purple });
+      // 曲线（最近 SB_WIN 秒，示意）
+      const ax = vAxes(240, 610, 1160, 250, [0, SB_WIN], { yname: '记录点的膜电位（示意）' });
+      ax.draw2(ctx);
+      const pts = S.hist.map(p => ax.P([p[0] - (tt - SB_WIN), p[1]]));
+      if (pts.length > 1) ax.clip(ctx, () => poly(ctx, pts, { color: C.purple, w: 5 }));
+      // 读数卡
+      const v = sim.V(px), exc = v > 0;
+      card(ctx, 1480, 580, 380, 290, { title: '记录点' });
+      txt(ctx, exc ? '兴奋：内正外负' : '内负外正', 1670, 690, { size: 32, bold: true, color: exc ? C.red : C.blue });
+      const ph = sim.phase(px);
+      txt(ctx, ph === 'rise' ? 'Na⁺ 内流' : ph === 'fall' ? 'K⁺ 外流（恢复中）' : '静息电位', 1670, 760, { size: 30, color: C.sub });
+      txt(ctx, P.cur ? '绿色环：局部电流' : '', 1670, 825, { size: 26, color: C.green });
+      note(ctx, '（示意）');
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

@@ -1,0 +1,718 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>种群基因频率的变化 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG023 种群基因频率的变化与计算（高中生物学 · 必修 2《遗传与进化》）
+ * 结构：问题引入（桦尺蛾） → 种群与基因库 → 基因频率与基因型频率的计算 → 遗传平衡（随机交配、五个条件）
+ *       → 自然选择使基因频率定向改变（逐代真算） → 规范表述 → 常见错误 → 小结
+ * 数字（全部原创，真算）：
+ *   计算例：500 只，SS 30、Ss 140、ss 330 → S = (60+140)/1000 = 20%；基因型频率 6%、28%、66%。
+ *   随机交配：配子 S 0.2、s 0.8 → 子一代 4%、32%、64%，S 仍为 20%。
+ *   选择例：1000 只，S = 10%（SS 10、Ss 180、ss 810，按随机交配的比例）；
+ *          繁殖前黑色存活 50%、浅色存活 40% → 存活 5、90、324（共 419 只、838 个基因），S = 100/838 ≈ 11.9%；
+ *          之后每代「先选择、再随机交配」，用 swgSelectSeries 逐代计算到第 40 代。 */
+
+/* ---------- 预计算 ---------- */
+const S23_W_DARK = [0.5, 0.5, 0.4];                        // 黑色占优时的存活率（SS、Ss 黑色；ss 浅色）
+const S23_SER = swgSelectSeries(0.1, S23_W_DARK, 40);      // S 的频率，第 0~40 代
+const S23_REV = swgSelectSeries(S23_SER[40], [0.4, 0.4, 0.5], 40); // 树干变浅后：浅色占优，再 40 代
+const s23Pct = (v, n = 1) => (v * 100).toFixed(n) + '%';
+const S23_P10 = S23_SER[10], S23_P40 = S23_SER[40];
+const S23_BLK = p => 1 - (1 - p) * (1 - p);                // 黑色个体比例
+const S23_Q40 = 1 - S23_P40;
+
+/* ---------- 本集小工具 ---------- */
+// 对错记号（矢量画）
+function s23Mark(ctx, x, y, ok, o = {}) {
+  const r = o.r || 30, col = ok ? C.green : C.red;
+  circle(ctx, x, y, r, { color: col, w: 5, alpha: o.alpha });
+  if (ok) poly(ctx, [[x - r * .45, y + r * .02], [x - r * .1, y + r * .38], [x + r * .5, y - r * .35]], { color: col, w: 6, alpha: o.alpha });
+  else { line(ctx, x - r * .4, y - r * .4, x + r * .4, y + r * .4, { color: col, w: 6, alpha: o.alpha }); line(ctx, x + r * .4, y - r * .4, x - r * .4, y + r * .4, { color: col, w: 6, alpha: o.alpha }); }
+}
+// 树干（竖直），dark 0~1
+function s23Trunk(ctx, x, y, w, h, dark, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  rect(ctx, x, y, w, h, { fill: '#D9D4C8', color: C.brown, w: 4 });
+  // 地衣斑块（浅色）
+  const r = rng(o.seed || 3);
+  ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
+  for (let i = 0; i < 16; i++) {
+    const cx = x + 20 + r() * (w - 40), cy = y + 20 + r() * (h - 40), rr = 14 + r() * 22;
+    circle(ctx, cx, cy, rr, { fill: '#C7CDBF', color: null });
+  }
+  if (dark > 0) rect(ctx, x, y, w, h, { fill: '#3A3833', color: null, alpha: dark });
+  rect(ctx, x, y, w, h, { color: C.brown, w: 4 });
+  // 树皮纹
+  for (let i = 1; i < 4; i++) line(ctx, x + w * i / 4, y + 10, x + w * i / 4 + 6, y + h - 10, { color: dark > .5 ? '#55524B' : '#B4AC98', w: 3 });
+  ctx.restore();
+}
+// 坐标系 + 中文轴名
+function s23Axes(o) {
+  const ax = axes(Object.assign({ xlabel: '', ylabel: '', numSize: 26, grid: true, origin: false, yfmt: v => Math.round(v * 100) + '%' }, o));
+  ax.draw2 = (ctx, d = {}) => {
+    ax.draw(ctx, d);
+    const al = d.alpha == null ? 1 : d.alpha;
+    if (al > 0) {
+      txt(ctx, o.xname || '代数', ax.x + ax.w + 10, ax.Y(0) + 64, { size: 28, color: C.sub, align: 'right', alpha: al });
+      txt(ctx, o.yname || '频率', ax.X(0) + 18, ax.y - 30, { size: 28, color: C.sub, align: 'left', alpha: al });
+      txt(ctx, '0', ax.X(0) - 14, ax.Y(0) + 22, { size: 26, color: C.sub, align: 'right', font: 'math', alpha: al });
+    }
+  };
+  return ax;
+}
+function s23Series(ax, arr, f, g1, off = 0) {
+  const pts = [];
+  const n = Math.min(arr.length - 1, Math.floor(g1));
+  for (let i = 0; i <= n; i++) pts.push([ax.X(i + off), ax.Y(f(arr[i]))]);
+  if (g1 > n && n < arr.length - 1) { const fr = g1 - n; pts.push([ax.X(n + fr + off), ax.Y(lerp(f(arr[n]), f(arr[n + 1]), fr))]); }
+  return pts;
+}
+function s23Legend(ctx, x, y, s, o = {}) {
+  line(ctx, x, y, x + 60, y, { color: o.color, w: o.w || 6, dash: o.dash, alpha: o.alpha });
+  txt(ctx, s, x + 74, y, { size: o.size || 28, align: 'left', color: o.color, bold: true, alpha: o.alpha });
+}
+// 一行「基因型 + 文字」
+function s23GtLine(ctx, gt, s, x, y, o = {}) {
+  const sz = o.size || 32;
+  const w = fml(ctx, gt, x, y, { size: sz + 6, align: 'left', color: o.color || C.ink, alpha: o.alpha }).w;
+  txt(ctx, s, x + w + 16, y, { size: sz, align: 'left', color: o.tc || C.ink, alpha: o.alpha, bold: o.bold });
+}
+// 50 只图标：3 SS、14 Ss、33 ss
+const S23_GRID = (() => { const a = []; for (let i = 0; i < 50; i++) a.push(i < 3 ? 'SS' : i < 17 ? 'Ss' : 'ss'); return a; })();
+// 基因库里的 100 个点（每点 10 个基因）：20 个 S、80 个 s，位置用 rng(23) 撒在框内（不重叠）
+const S23_POOL = (() => {
+  const r = rng(23), pts = [];
+  let guard = 0;
+  while (pts.length < 100 && guard < 20000) {
+    guard++;
+    const x = 30 + r() * 600, y = 70 + r() * 240;
+    if (pts.every(p => Math.hypot(p[0] - x, p[1] - y) > 27)) pts.push([x, y]);
+  }
+  // 随机挑 20 个作为 S
+  const idx = pts.map((_, i) => i); for (let i = idx.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [idx[i], idx[j]] = [idx[j], idx[i]]; }
+  const isS = new Set(idx.slice(0, 20));
+  return pts.map((p, i) => [p[0], p[1], isS.has(i)]);
+})();
+function s23Allele(ctx, x, y, big, o = {}) {
+  if (big) dot(ctx, x, y, o.r || 11, { fill: C.ink, alpha: o.alpha });
+  else circle(ctx, x, y, o.r || 10, { fill: '#FFFFFF', color: C.gray, w: 3.5, alpha: o.alpha });
+}
+
+const EPISODE = {
+  id: 'SWG023', title: '种群基因频率的变化', subtitle: '基因频率的计算与自然选择',
+  subject: '生物学', stage: '高中', grade: '高一·必修2', outline: 'SWG-12.3',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）·必修 2 遗传与进化 4.2：阐明具有优势性状的个体在种群中所占比例将会增加；说明自然选择促进生物更好地适应特定的生存环境（种群基因频率的变化）',
+  music: { seed: 23 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 27,
+      caps: [
+        [0.6, 4.4, '树林里有一种蛾，叫{桦尺蛾}'],
+        [4.6, 8.8, '它有浅色型，也有{黑色型}'],
+        [9.0, 13.4, '树干上长满浅色地衣时，浅色蛾占多数'],
+        [13.6, 17.8, '后来，工厂的煤烟把树干熏黑了'],
+        [18.0, 22.2, '几十年后，{黑色蛾}反而越来越多'],
+        [22.4, 26.6, '这种变化，该怎样用数字来描述？'],
+      ],
+      ev: [[1, 'pop'], [13.8, 'whoosh', .5], [18.2, 'ding', .5], [22.6, 'chime']],
+      draw(ctx, u, t) {
+        note(ctx, '（示意）');
+        const dk = seg(t, 13.8, 16.5);
+        const a0 = seg(t, .3, 1.3);
+        s23Trunk(ctx, 520, 100, 380, 800, dk, { alpha: a0, seed: 5 });
+        // 树干上的蛾：前期 5 浅 1 黑；后期 1 浅 5 黑
+        const posA = [[620, 210], [800, 300], [640, 430], [810, 560], [610, 690], [790, 800]];
+        const late = seg(t, 18.2, 20);
+        posA.forEach((p, i) => {
+          const darkEarly = i === 3, darkLate = i !== 1;
+          const ap = stagger(t, 1, i, .25, .5);
+          if (ap <= 0) return;
+          if (darkEarly === darkLate) swgPepperMoth(ctx, p[0], p[1], 120, { dark: darkEarly, alpha: ap });
+          else {
+            swgPepperMoth(ctx, p[0], p[1], 120, { dark: darkEarly, alpha: ap * (1 - late) });
+            swgPepperMoth(ctx, p[0], p[1], 120, { dark: darkLate, alpha: ap * late });
+          }
+        });
+        // 右侧两种体色
+        if (t > 4.6) {
+          const a = seg(t, 4.6, 5.6);
+          swgPepperMoth(ctx, 1250, 300, 200, { dark: false, alpha: a });
+          txt(ctx, '浅色型', 1250, 420, { size: 34, bold: true, alpha: a });
+          swgPepperMoth(ctx, 1590, 300, 200, { dark: true, alpha: a });
+          txt(ctx, '黑色型', 1590, 420, { size: 34, bold: true, alpha: a });
+        }
+        if (t > 13.6) { const a = seg(t, 13.6, 14.6); label(ctx, '煤烟 → 树干变黑', 1420, 540, { size: 34, color: C.brown, bold: true, alpha: a }); }
+        if (t > 18) {
+          const a = seg(t, 18, 19);
+          txt(ctx, '浅色多', 1290, 650, { size: 32, color: C.sub, alpha: a });
+          arrow(ctx, 1370, 650, 1490, 650, { color: C.ink, w: 5, alpha: a });
+          txt(ctx, '黑色多', 1570, 650, { size: 32, bold: true, alpha: a });
+        }
+        if (t > 22.4) { const a = seg(t, 22.4, 23.4); title(ctx, '种群基因频率', 1420, 790, { size: 64, color: C.blue, alpha: a }); }
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '种群与基因库', dur: 29,
+      caps: [
+        [0.6, 4.6, '生物进化以{种群}为基本单位'],
+        [4.8, 9.4, '种群：一定区域内同种生物的全部个体'],
+        [9.6, 13.8, '设这片林中共有 {500 只}桦尺蛾'],
+        [14.0, 18.6, '体色由一对等位基因 {S} 和 {s} 控制'],
+        [18.8, 23.0, '黑色（S）对浅色（s）为显性'],
+        [23.2, 28.0, '全部个体所含的全部基因，叫{基因库}'],
+      ],
+      ev: [[1, 'pop'], [9.8, 'tick'], [23.4, 'chime', .6]],
+      draw(ctx, u, t) {
+        note(ctx, '（示意）');
+        const k0 = segL(t, .6, 4);
+        S23_GRID.forEach((g, i) => {
+          const a = clamp(k0 * 50 - i * 0.7 + 1); if (a <= 0) return;
+          const cx = 158 + (i % 10) * 96, cy = 205 + Math.floor(i / 10) * 118;
+          swgPepperMoth(ctx, cx, cy, 72, { dark: g !== 'ss', alpha: a });
+          if (t > 14) fml(ctx, g, cx, cy + 50, { size: 28, align: 'center', color: g === 'SS' ? C.blue : g === 'Ss' ? C.purple : C.gold, alpha: seg(t, 14, 15) * a });
+        });
+        if (t > 4.8) {
+          const a = seg(t, 4.8, 5.6);
+          rect(ctx, 96, 136, 964, 610, { color: C.green, w: 4, r: 18, dash: [16, 10], alpha: a });
+          tag(ctx, '一个种群', 578, 136, { color: C.green, size: 30, alpha: a });
+        }
+        if (t > 9.6) { const a = seg(t, 9.6, 10.4); txt(ctx, '每个图标代表 10 只', 578, 790, { size: 30, color: C.sub, alpha: a }); }
+        // 右侧：个体数
+        const X = 1150;
+        if (t > 9.6) {
+          const a = seg(t, 9.6, 10.6);
+          card(ctx, X, 120, 690, 300, { alpha: a, title: '500 只桦尺蛾' });
+          s23GtLine(ctx, 'SS', '30 只（黑色）', X + 50, 230, { alpha: a * seg(t, 14, 14.8, easeIO) + (t < 14 ? 0 : 0), color: C.blue });
+          s23GtLine(ctx, 'Ss', '140 只（黑色）', X + 50, 300, { alpha: a * seg(t, 14, 14.8), color: C.purple });
+          s23GtLine(ctx, 'ss', '330 只（浅色）', X + 50, 370, { alpha: a * seg(t, 14, 14.8), color: C.gold });
+          if (t < 14.5) txt(ctx, '黑色 170 只，浅色 330 只', X + 345, 300, { size: 32, alpha: a * (1 - seg(t, 13.8, 14.4)) });
+        }
+        if (t > 18.8 && t < 23.4) {
+          const a = vis(t, 18.8, 23.4);
+          tag(ctx, 'S：黑色（显性）', X + 200, 500, { color: C.ink, size: 30, alpha: a });
+          tag(ctx, 's：浅色（隐性）', X + 490, 500, { color: C.gray, size: 30, alpha: a });
+          txt(ctx, 'SS、Ss 都是黑色', X + 345, 580, { size: 32, alpha: a });
+        }
+        // 基因库
+        if (t > 23.2) {
+          const a = seg(t, 23.2, 24.2), py = 470;
+          rect(ctx, X, py, 690, 360, { fill: '#FFFFFF', color: C.blue, w: 4, r: 24, alpha: a });
+          txt(ctx, '基因库（1000 个体色基因）', X + 345, py + 36, { size: 30, bold: true, color: C.blue, alpha: a });
+          const kd = segL(t, 23.6, 26.2);
+          S23_POOL.forEach((p, i) => { if (i / 100 < kd) s23Allele(ctx, X + p[0] + 15, py + p[1], p[2], { alpha: a }); });
+          arrow(ctx, 1070, 500, X - 14, 600, { color: C.blue, w: 5, alpha: a });
+          if (t > 26) {
+            const b = seg(t, 26, 26.8);
+            s23Allele(ctx, X + 40, py + 400, true, { alpha: b }); txt(ctx, 'S', X + 66, py + 400, { size: 30, font: 'math', italic: true, align: 'left', alpha: b });
+            s23Allele(ctx, X + 140, py + 400, false, { alpha: b }); txt(ctx, 's', X + 166, py + 400, { size: 30, font: 'math', italic: true, align: 'left', alpha: b });
+            txt(ctx, '每个点代表 10 个基因', X + 480, py + 400, { size: 28, color: C.sub, alpha: b });
+          }
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '基因频率的计算', dur: 48,
+      caps: [
+        [0.6, 4.8, '{基因频率}：某基因占全部等位基因数的比值'],
+        [5.0, 9.4, '每只蛾有 2 个体色基因，共 1000 个'],
+        [9.6, 14.2, 'S 的个数：30×2 + 140 = 200'],
+        [14.4, 18.6, 'S 的频率 = 200 ÷ 1000 = {20%}'],
+        [18.8, 22.6, 's 的频率 = 1 − 20% = {80%}'],
+        [22.8, 27.4, '{基因型频率}：某基因型个体占个体总数的比值'],
+        [27.6, 32.0, 'SS 占 6%，Ss 占 28%，ss 占 66%'],
+        [32.2, 37.0, '也可以用基因型频率来算基因频率'],
+        [37.2, 42.4, 'S 的频率 = SS 频率 + 1/2 Ss 频率'],
+        [42.6, 47.4, '6% + 14% = 20%，两种算法结果一样'],
+      ],
+      ev: [[1, 'pop'], [14.6, 'ding', .6], [23, 'pop'], [42.8, 'success', .6]],
+      draw(ctx, u, t) {
+        // 顶部定义
+        const d1 = vis(t, .4, 22.8), d2 = seg(t, 22.8, 23.6);
+        if (d1 > 0) { rect(ctx, 80, 92, 1760, 76, { fill: C.blueL, color: C.blue, w: 3, r: 14, alpha: d1 }); rich(ctx, '{基因频率}：在一个种群基因库中，某个基因占全部等位基因数的比值', 960, 130, { size: 34, hl: C.blue, alpha: d1 }); }
+        if (d2 > 0) { rect(ctx, 80, 92, 1760, 76, { fill: C.purpleL, color: C.purple, w: 3, r: 14, alpha: d2 }); rich(ctx, '{基因型频率}：某种基因型的个体数占种群个体总数的比值', 960, 130, { size: 34, hl: C.purple, alpha: d2 }); }
+        // 表格
+        const kc = seg(t, 5, 9.2), kf = seg(t, 27.6, 29);
+        const rows = [
+          ['基因型', '个体数/只', { f: 'S\\text{ 的个数}' }, { f: 's\\text{ 的个数}' }, '基因型频率'],
+          [{ f: 'SS', color: C.blue }, '30', '60', '0', '6%'],
+          [{ f: 'Ss', color: C.purple }, '140', '140', '140', '28%'],
+          [{ f: 'ss', color: C.gold }, '330', '0', '660', '66%'],
+          ['合计', '500', '200', '800', '100%'],
+        ];
+        const shown = rows.map(r => r.map((c, j) => (j >= 2 && j <= 3 && kc < 1 && r !== rows[0]) ? (kc > 0 ? c : '') : (j === 4 && kf <= 0 ? '' : c)));
+        if (kf <= 0) shown.forEach(r => r.pop());
+        const ta = seg(t, .6, 1.6);
+        ctx.save(); ctx.globalAlpha *= ta;
+        table(ctx, 80, 220, shown, { colW: kf > 0 ? [170, 170, 190, 190, 200] : [170, 170, 190, 190], rowH: 76, size: 32 });
+        ctx.restore();
+        if (t > 9.6 && t < 14.4) hlBox(ctx, 420, 296, 190, 304, { color: C.ink, alpha: vis(t, 9.6, 14.4) });
+        // 右侧计算
+        const X = 1100, fade = t > 32.2 ? 1 - .65 * seg(t, 32.2, 33) : 1;
+        ctx.save(); ctx.globalAlpha *= fade;
+        if (t > 5) fml(ctx, '\\text{等位基因总数}=500\\times 2=1000', X, 260, { size: 42, align: 'left', alpha: seg(t, 5, 5.8) });
+        if (t > 9.6) fml(ctx, 'S\\text{ 的个数}=30\\times 2+140=200', X, 340, { size: 42, align: 'left', show: lerp(0, fmlCount('S\\text{ 的个数}=30\\times 2+140=200'), seg(t, 9.6, 12)) });
+        if (t > 14.4) fml(ctx, 'S\\text{ 的频率}=\\frac{200}{1000}=20\\%', X, 450, { size: 48, align: 'left', color: C.ink, show: lerp(0, fmlCount('S\\text{ 的频率}=\\frac{200}{1000}=20\\%'), seg(t, 14.4, 16.4)) });
+        if (t > 18.8) fml(ctx, 's\\text{ 的频率}=1-20\\%=80\\%', X, 560, { size: 48, align: 'left', show: lerp(0, fmlCount('s\\text{ 的频率}=1-20\\%=80\\%'), seg(t, 18.8, 20.6)) });
+        ctx.restore();
+        if (t > 16.4 && t < 32.2) hlBox(ctx, X - 16, 400, 560, 100, { color: C.blue, alpha: vis(t, 16.4, 32.2) });
+        // 基因型频率条
+        if (t > 27.6) {
+          const a = seg(t, 27.6, 28.4);
+          swgGenoBar(ctx, 80, 690, 920, 76, [.06, .28, .66], { k: seg(t, 27.6, 29.4), alpha: a, digits: 0, size: 30 });
+          if (t > 29.4) {
+            const b = seg(t, 29.4, 30.2), X0 = 80, Wd = 920;
+            fml(ctx, 'SS', X0 + Wd * .03, 810, { size: 30, align: 'center', color: C.blue, alpha: b });
+            fml(ctx, 'Ss', X0 + Wd * .20, 810, { size: 30, align: 'center', color: C.purple, alpha: b });
+            fml(ctx, 'ss', X0 + Wd * .67, 810, { size: 30, align: 'center', color: C.gold, alpha: b });
+          }
+        }
+        // 第二种算法
+        if (t > 37.2) {
+          const f2 = 'S\\text{ 的频率}=\\c{blue}{SS\\text{ 频率}}+\\frac{1}{2}\\times \\c{purple}{Ss\\text{ 频率}}';
+          fml(ctx, f2, X - 40, 700, { size: 40, align: 'left', show: lerp(0, fmlCount(f2), seg(t, 37.2, 40)) });
+        }
+        if (t > 42.6) {
+          const f3 = '=6\\%+14\\%=20\\%';
+          fml(ctx, f3, X + 130, 810, { size: 46, align: 'left', show: lerp(0, fmlCount(f3), seg(t, 42.6, 44.4)) });
+          if (t > 44.6) s23Mark(ctx, X + 600, 810, true, { alpha: seg(t, 44.6, 45.2) });
+        }
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '遗传平衡', dur: 54,
+      caps: [
+        [0.6, 4.8, '如果这群蛾{随机交配}，下一代会怎样？'],
+        [5.0, 9.4, '亲代产生的配子：S 占 20%，s 占 80%'],
+        [9.6, 14.0, '雌雄配子随机结合，算出各种组合'],
+        [14.2, 18.8, 'SS 4%，Ss 32%，ss 64%'],
+        [19.0, 23.6, 'S 的频率 = 4% + 16% = {20%}，没有变'],
+        [23.8, 28.6, '记 S 的频率为 p，s 为 q：p²+2pq+q²=1'],
+        [28.8, 33.2, '基因型频率只在子一代变了一次'],
+        [33.4, 37.8, '满足下面的条件，以后就{代代不变}'],
+        [38.0, 42.4, '种群非常大；雌雄个体都能自由交配'],
+        [42.6, 47.4, '没有迁入迁出；没有自然选择；没有突变'],
+        [47.6, 52.4, '现实中，这些条件不可能同时满足'],
+      ],
+      ev: [[5.2, 'pop'], [14.4, 'tick'], [19.2, 'ding', .6], [33.6, 'chime', .5], [47.8, 'thud', .5]],
+      draw(ctx, u, t) {
+        // 面积按比例的配子棋盘
+        const x0 = 280, y0 = 300, L = 500, a = L * .2;
+        const kg = seg(t, 5, 6.2);
+        if (kg > 0) {
+          txt(ctx, '雄配子', x0 + L / 2, 196, { size: 30, bold: true, alpha: kg });
+          fml(ctx, 'S', x0 + a / 2, 246, { size: 36, align: 'center', alpha: kg });
+          txt(ctx, '20%', x0 + a / 2, 280, { size: 26, color: C.sub, alpha: kg });
+          fml(ctx, 's\\;\\;80\\%', x0 + a + (L - a) / 2, 262, { size: 36, align: 'center', alpha: kg });
+          txt(ctx, '雌配子', 92, y0 + L / 2, { size: 30, bold: true, alpha: kg });
+          fml(ctx, 'S', x0 - 64, y0 + a / 2 - 14, { size: 36, align: 'center', alpha: kg });
+          txt(ctx, '20%', x0 - 64, y0 + a / 2 + 22, { size: 26, color: C.sub, alpha: kg });
+          fml(ctx, 's', x0 - 64, y0 + a + (L - a) / 2 - 18, { size: 36, align: 'center', alpha: kg });
+          txt(ctx, '80%', x0 - 64, y0 + a + (L - a) / 2 + 20, { size: 26, color: C.sub, alpha: kg });
+          rect(ctx, x0, y0, L, L, { color: C.ink, w: 4, alpha: kg });
+        }
+        const kc = segL(t, 9.6, 13.6);
+        const cells = [[x0, y0, a, a, 0], [x0 + a, y0, L - a, a, 1], [x0, y0 + a, a, L - a, 1], [x0 + a, y0 + a, L - a, L - a, 2]];
+        const fills = [C.blueL, C.purpleL, C.purpleL, C.goldL], cols = [C.blue, C.purple, C.purple, C.gold];
+        cells.forEach((c, i) => {
+          const al = clamp(kc * 4 - i); if (al <= 0) return;
+          rect(ctx, c[0], c[1], c[2], c[3], { fill: fills[i], color: C.ink, w: 3, alpha: al });
+          if (i === 1 || i === 2) { ctx.save(); ctx.globalAlpha *= al * .6; ctx.beginPath(); ctx.rect(c[0], c[1], c[2], c[3]); hatchPath(ctx, C.purple, 18, 2); ctx.restore(); }
+          const g = ['SS', 'Ss', 'Ss', 'ss'][i], v = ['4%', '16%', '16%', '64%'][i];
+          const cx = c[0] + c[2] / 2, cy = c[1] + c[3] / 2;
+          if (i === 1) { label(ctx, v, cx + 70, cy, { size: 30, bold: true, color: cols[i], alpha: al }); fml(ctx, g, cx - 50, cy, { size: 34, align: 'center', color: cols[i], alpha: al }); }
+          else if (i === 3) { fml(ctx, g, cx, cy - 34, { size: 48, align: 'center', color: cols[i], alpha: al }); label(ctx, v, cx, cy + 34, { size: 40, bold: true, color: cols[i], alpha: al }); }
+          else { fml(ctx, g, cx, cy - 22, { size: 32, align: 'center', color: cols[i], alpha: al }); label(ctx, v, cx, cy + 20, { size: 26, bold: true, color: cols[i], alpha: al, pad: 3 }); }
+        });
+        txt(ctx, '（格子面积 = 组合的频率）', x0 + L / 2, y0 + L + 44, { size: 28, color: C.sub, alpha: seg(t, 11, 12) });
+        // 右侧：逐代表
+        const X = 900;
+        const rows = [
+          ['', { f: 'SS', color: C.blue }, { f: 'Ss', color: C.purple }, { f: 'ss', color: C.gold }, { f: 'S\\text{ 的频率}' }],
+          ['亲代', '6%', '28%', '66%', '20%'],
+          ['子一代', t > 14.2 ? '4%' : '', t > 14.2 ? '32%' : '', t > 14.2 ? '64%' : '', t > 19 ? '20%' : ''],
+          ['子二代', '4%', '32%', '64%', '20%'],
+        ];
+        const kr = t < 1 ? 0 : t < 28.8 ? 3 / 4 * seg(t, .6, 1.4) : 3 / 4 + seg(t, 28.8, 29.6) / 4;
+        table(ctx, X, 170, rows, { colW: [190, 170, 170, 170, 210], rowH: 66, size: 32, k: kr, hlCol: t > 19 && t < 33.2 ? 4 : undefined });
+        if (t > 28.8 && t < 33.4) {
+          const al = vis(t, 28.8, 33.4);
+          hlBox(ctx, X + 190, 170 + 66, 510, 132, { color: C.red, alpha: al });
+          txt(ctx, '变了', X + 760, 170 + 66 * 1.5 + 30, { size: 30, bold: true, color: C.red, align: 'left', alpha: al });
+          txt(ctx, '不再变', X + 760, 170 + 66 * 3.5, { size: 30, bold: true, color: C.green, align: 'left', alpha: al });
+        }
+        // 公式
+        if (t > 23.8) {
+          const f = '{p^{2}}+{2pq}+{q^{2}}=1';
+          const r = fml(ctx, f, X + 455, 500, { size: 52, align: 'center', show: lerp(0, fmlCount(f), seg(t, 23.8, 26.2)) });
+          if (t > 26.2 && t < 33.4) {
+            const b = vis(t, 26.2, 33.4);
+            const nm = [['SS', C.blue], ['Ss', C.purple], ['ss', C.gold]];
+            [0, 2, 4].forEach((ii, j) => fml(ctx, nm[j][0], r.items[ii].cx, 556, { size: 28, align: 'center', color: nm[j][1], alpha: b }));
+          }
+        }
+        // 五个条件
+        if (t > 33.4) {
+          const ac = seg(t, 33.4, 34.2);
+          card(ctx, X - 20, 580, 950, 300, { title: '遗传平衡需要的条件', alpha: ac });
+          const L5 = ['① 种群非常大', '② 所有雌雄个体都能自由交配并产生后代', '③ 没有迁入与迁出', '④ 不同表型个体生存、繁殖机会均等（无自然选择）', '⑤ 基因不发生突变'];
+          const ts = [38, 39.6, 42.6, 44, 45.6];
+          L5.forEach((s, i) => txt(ctx, s, X + 10, 668 + i * 46, { size: 29, align: 'left', alpha: seg(t, ts[i], ts[i] + .6) }));
+          if (t > 47.6) { const b = seg(t, 47.6, 48.4); label(ctx, '理想状态', X + 760, 650, { size: 30, bold: true, color: C.orange, border: C.orange, alpha: b }); }
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '自然选择使基因频率改变', dur: 58,
+      caps: [
+        [0.6, 4.8, '树干变黑后，浅色蛾更容易被鸟发现'],
+        [5.0, 9.4, '设某年林中有 1000 只蛾，S 的频率为 10%'],
+        [9.6, 13.8, 'SS 10 只，Ss 180 只，ss 810 只'],
+        [14.0, 18.6, '到繁殖时，黑色蛾存活 {50%}，浅色蛾存活 {40%}'],
+        [18.8, 23.2, '存活：SS 5 只，Ss 90 只，ss 324 只'],
+        [23.4, 28.0, 'S 有 5×2+90=100 个，共 838 个基因'],
+        [28.2, 32.6, 'S 的频率由 10% 升到约 {11.9%}'],
+        [32.8, 37.2, '随机交配后，再一代一代地算下去'],
+        [37.4, 42.0, '第 10 代约 38%，第 40 代约 83%'],
+        [42.2, 46.8, '黑色蛾的比例从 19% 升到约 97%'],
+        [47.0, 51.6, '鸟吃蛾时看的是体色，这是{表型}'],
+        [51.8, 56.8, '代代如此，S 的频率持续升高：{定向}改变'],
+      ],
+      ev: [[1, 'whoosh', .5], [9.8, 'tick'], [19, 'tick'], [28.4, 'ding', .6], [33, 'swish', .5], [52, 'chime', .6]],
+      draw(ctx, u, t) {
+        const A = 1 - seg(t, 32.4, 33.2);
+        if (A > 0) {
+          ctx.save(); ctx.globalAlpha *= A;
+          note(ctx, '（示意）');
+          // 右上：黑树干 + 鸟
+          s23Trunk(ctx, 1240, 110, 300, 470, 1, { seed: 8, alpha: seg(t, .3, 1.2) });
+          swgPepperMoth(ctx, 1330, 230, 110, { dark: true, alpha: seg(t, .8, 1.6) });
+          swgPepperMoth(ctx, 1450, 420, 110, { dark: false, alpha: seg(t, .8, 1.6) });
+          const kb = seg(t, 1.6, 3.6);
+          organism(ctx, 'bird', lerp(1830, 1680, kb), lerp(250, 380, kb), 150, { dir: -1, alpha: seg(t, 1.4, 2) });
+          if (t > 3.6) { const a = seg(t, 3.6, 4.4); circle(ctx, 1450, 420, 76, { color: C.red, w: 5, dash: [12, 8], alpha: a }); txt(ctx, '显眼', 1450, 615, { size: 30, bold: true, color: C.red, alpha: a }); }
+          // 表格
+          const rows = [
+            ['基因型', '体色', '起初/只', '存活率', '存活/只'],
+            [{ f: 'SS', color: C.blue }, '黑色', t > 9.6 ? '10' : '', t > 14 ? '50%' : '', t > 18.8 ? '5' : ''],
+            [{ f: 'Ss', color: C.purple }, '黑色', t > 9.6 ? '180' : '', t > 14 ? '50%' : '', t > 18.8 ? '90' : ''],
+            [{ f: 'ss', color: C.gold }, '浅色', t > 9.6 ? '810' : '', t > 14 ? '40%' : '', t > 18.8 ? '324' : ''],
+            ['合计', '', t > 9.6 ? '1000' : '', '', t > 18.8 ? '419' : ''],
+          ];
+          table(ctx, 80, 150, rows, { colW: [170, 150, 190, 170, 190], rowH: 72, size: 32, k: seg(t, 5, 6.2) });
+          if (t > 5) txt(ctx, '（S 的频率为 10%，按随机交配的比例：1%、18%、81%）', 80, 540, { size: 28, color: C.sub, align: 'left', alpha: seg(t, 5.6, 6.4) });
+          // 计算
+          const X = 120;
+          if (t > 23.4) {
+            const f1 = 'S\\text{ 的个数}=5\\times 2+90=100';
+            fml(ctx, f1, X, 640, { size: 42, align: 'left', show: lerp(0, fmlCount(f1), seg(t, 23.4, 25.4)) });
+            const f2 = '\\text{基因总数}=419\\times 2=838';
+            fml(ctx, f2, X, 720, { size: 42, align: 'left', show: lerp(0, fmlCount(f2), seg(t, 25.4, 27.4)) });
+          }
+          if (t > 28.2) {
+            const f3 = 'S\\text{ 的频率}=\\frac{100}{838}\\approx 11.9\\%';
+            fml(ctx, f3, X, 830, { size: 46, align: 'left', show: lerp(0, fmlCount(f3), seg(t, 28.2, 30)) });
+            const b = seg(t, 30, 30.8);
+            label(ctx, '10%  →  11.9%', 1390, 700, { size: 48, bold: true, color: C.blue, border: C.blue, alpha: b });
+            txt(ctx, '一代之后', 1390, 780, { size: 30, color: C.sub, alpha: b });
+          }
+          ctx.restore();
+        }
+        // 多代曲线
+        if (t > 32.8) {
+          const B = seg(t, 32.8, 33.8);
+          const ax = s23Axes({ x: 200, y: 150, w: 1180, h: 640, xr: [0, 40], yr: [0, 1], xstep: 5, ystep: .2 });
+          ax.draw2(ctx, { alpha: B });
+          const g = lerp(0, 40, segL(t, 34, 42));
+          ax.clip(ctx, () => {
+            poly(ctx, s23Series(ax, S23_SER, p => 1 - p, g), { color: C.orange, w: 5, dash: DASHES[2] });
+            poly(ctx, s23Series(ax, S23_SER, S23_BLK, g), { color: C.ink, w: 5, dash: DASHES[1] });
+            poly(ctx, s23Series(ax, S23_SER, p => p, g), { color: C.blue, w: 7 });
+          });
+          for (let i = 0; i <= Math.floor(g); i += 1) if (i % 5 === 0) ax.pt(ctx, i, S23_SER[i], { color: C.blue, r: 7 });
+          s23Legend(ctx, 1450, 230, 'S 的频率', { color: C.blue, w: 7, alpha: B });
+          s23Legend(ctx, 1450, 290, '黑色个体比例', { color: C.ink, dash: DASHES[1], alpha: B });
+          s23Legend(ctx, 1450, 350, 's 的频率', { color: C.orange, dash: DASHES[2], alpha: B });
+          if (t > 37.4) {
+            const a = seg(t, 37.4, 38.2);
+            label(ctx, '第 10 代 ' + s23Pct(S23_P10, 0), ax.X(10) + 20, ax.Y(S23_P10) + 52, { size: 30, bold: true, color: C.blue, align: 'left', alpha: a });
+          }
+          if (t > 40) {
+            const a = seg(t, 40, 40.8);
+            label(ctx, '第 40 代 ' + s23Pct(S23_P40, 0), ax.X(40) - 10, ax.Y(S23_P40) + 50, { size: 30, bold: true, color: C.blue, align: 'right', alpha: a });
+          }
+          if (t > 42.2) {
+            const a = seg(t, 42.2, 43);
+            label(ctx, s23Pct(S23_BLK(S23_SER[0]), 0), ax.X(0) + 50, ax.Y(S23_BLK(S23_SER[0])) - 30, { size: 30, bold: true, color: C.ink, alpha: a });
+            label(ctx, '≈' + s23Pct(S23_BLK(S23_P40), 0), ax.X(40) - 50, ax.Y(S23_BLK(S23_P40)) - 34, { size: 30, bold: true, color: C.ink, alpha: a });
+          }
+          if (t > 47) {
+            const a = seg(t, 47, 47.8);
+            card(ctx, 1430, 440, 420, 300, { alpha: a });
+            txt(ctx, '每一代：', 1460, 490, { size: 30, bold: true, align: 'left', alpha: a });
+            txt(ctx, '① 鸟按体色捕食', 1460, 550, { size: 30, align: 'left', alpha: a });
+            txt(ctx, '② 存活者随机交配', 1460, 605, { size: 30, align: 'left', alpha: a });
+            txt(ctx, '（理想化的计算模型）', 1460, 680, { size: 26, color: C.sub, align: 'left', alpha: a });
+          }
+          if (t > 51.8) {
+            const a = seg(t, 51.8, 52.8);
+            arrow(ctx, ax.X(12), ax.Y(.27), ax.X(24), ax.Y(.66), { color: C.red, w: 7, head: 28, alpha: a });
+            label(ctx, '定向改变', ax.X(15), ax.Y(.66) - 6, { size: 36, bold: true, color: C.red, border: C.red, alpha: a });
+          }
+        }
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '规范表述', dur: 25,
+      caps: [
+        [0.6, 5.0, '自然选择使种群的基因频率发生{定向改变}'],
+        [5.2, 9.6, '导致生物朝着一定的方向不断进化'],
+        [9.8, 14.2, '生物进化的实质：种群基因频率的改变'],
+        [14.4, 18.8, '若树干又变浅，方向就会反过来'],
+        [19.0, 24.0, '突变和基因重组提供原材料，选择决定方向'],
+      ],
+      ev: [[1, 'pop'], [10, 'chime', .6], [14.6, 'swish', .5]],
+      draw(ctx, u, t) {
+        const items = ['环境：树干变黑', '自然选择（作用于表型）', '种群基因频率定向改变', '生物朝一定方向进化'];
+        const ts = [.6, 1.6, 2.6, 5.2];
+        items.forEach((s, i) => {
+          const k = seg(t, ts[i], ts[i] + .7); if (k <= 0) return;
+          const y = 120 + i * 140;
+          const col = [C.brown, C.green, C.blue, C.purple][i], fl = [C.brownL, C.greenL, C.blueL, C.purpleL][i];
+          rect(ctx, 100, y, 640, 96, { fill: fl, color: col, w: 4, r: 16, alpha: k });
+          txt(ctx, s, 420, y + 48, { size: 34, bold: true, color: col, alpha: k });
+          if (i > 0) arrow(ctx, 420, y - 42, 420, y - 4, { color: C.gray, w: 5, head: 18, alpha: k });
+        });
+        if (t > 9.8) {
+          const a = seg(t, 9.8, 10.8);
+          rect(ctx, 100, 700, 640, 150, { fill: C.goldL, color: C.gold, w: 4, r: 16, alpha: a });
+          txt(ctx, '生物进化的实质', 420, 745, { size: 32, color: C.gold, bold: true, alpha: a });
+          txt(ctx, '种群基因频率的改变', 420, 805, { size: 40, bold: true, alpha: a });
+        }
+        // 右侧：先变黑、后变浅
+        const ax = s23Axes({ x: 940, y: 150, w: 860, h: 420, xr: [0, 80], yr: [0, 1], xstep: 10, ystep: .2, yname: 'S 的频率' });
+        const a0 = seg(t, 1, 2);
+        ax.draw2(ctx, { alpha: a0 });
+        const g1 = lerp(0, 40, segL(t, 1.4, 4.5));
+        ax.clip(ctx, () => poly(ctx, s23Series(ax, S23_SER, p => p, g1), { color: C.blue, w: 6, alpha: a0 }));
+        if (a0 > 0) label(ctx, '树干变黑', ax.X(20), ax.Y(.95), { size: 28, bold: true, color: C.ink, alpha: a0 });
+        if (t > 14.4) {
+          const g2 = lerp(0, 40, segL(t, 14.8, 18));
+          line(ctx, ax.X(40), ax.y, ax.X(40), ax.Y(0), { color: C.gray, w: 3, dash: [8, 8] });
+          ax.clip(ctx, () => poly(ctx, s23Series(ax, S23_REV, p => p, g2, 40), { color: C.orange, w: 6, dash: DASHES[1] }));
+          label(ctx, '树干变浅', ax.X(60), ax.Y(.95), { size: 28, bold: true, color: C.orange, alpha: seg(t, 14.4, 15.2) });
+        }
+        if (t > 19) {
+          const a = seg(t, 19, 19.8);
+          card(ctx, 940, 680, 860, 170, { alpha: a });
+          txt(ctx, '可遗传的变异（突变、基因重组）→ 原材料', 970, 735, { size: 30, align: 'left', alpha: a });
+          txt(ctx, '自然选择 → 决定进化的方向', 970, 795, { size: 30, align: 'left', bold: true, color: C.green, alpha: a });
+        }
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 35,
+      caps: [
+        [0.6, 4.8, '错误一：把 SS 和 Ss 的频率直接相加'],
+        [5.0, 9.6, '6% + 28% = 34%，这是{黑色个体}的比例'],
+        [9.8, 14.2, 'Ss 中只有一半是 S：S 的频率为 20%'],
+        [14.4, 18.8, '错误二：自然选择直接选择的是基因'],
+        [19.0, 23.6, '鸟只看得见体色，选择直接作用于{表型}'],
+        [23.8, 28.2, '错误三：ss 被淘汰，s 很快就会消失'],
+        [28.4, 34.2, '第 40 代 s 还有约 17%，大多在 Ss 中'],
+      ],
+      ev: [[.8, 'thud', .5], [10, 'ding', .5], [14.6, 'thud', .5], [19.2, 'ding', .5], [24, 'thud', .5], [28.6, 'ding', .5]],
+      draw(ctx, u, t) {
+        // 错误一
+        const e1 = vis(t, .4, 14.4);
+        if (e1 > 0) {
+          ctx.save(); ctx.globalAlpha *= e1;
+          tag(ctx, '错误一', 200, 150, { color: C.red, size: 32 });
+          swgGenoBar(ctx, 260, 240, 1400, 90, [.06, .28, .66], { digits: 0, size: 32 });
+          fml(ctx, 'SS', 260 + 1400 * .03, 370, { size: 32, align: 'center', color: C.blue });
+          fml(ctx, 'Ss', 260 + 1400 * .20, 370, { size: 32, align: 'center', color: C.purple });
+          fml(ctx, 'ss', 260 + 1400 * .67, 370, { size: 32, align: 'center', color: C.gold });
+          if (t > 1) {
+            const a = seg(t, 1, 2.6);
+            fml(ctx, 'S\\text{ 的频率}=6\\%+28\\%=34\\%', 300, 500, { size: 46, align: 'left', alpha: a });
+            s23Mark(ctx, 1020, 500, false, { alpha: seg(t, 3, 3.6) });
+          }
+          if (t > 5) txt(ctx, '34% 是黑色个体所占的比例，不是 S 的频率', 300, 590, { size: 32, color: C.red, align: 'left', alpha: seg(t, 5, 5.8) });
+          if (t > 9.8) {
+            const a = seg(t, 9.8, 11.6);
+            fml(ctx, 'S\\text{ 的频率}=6\\%+\\frac{1}{2}\\times 28\\%=20\\%', 300, 730, { size: 46, align: 'left', alpha: a });
+            s23Mark(ctx, 1150, 730, true, { alpha: seg(t, 11.8, 12.4) });
+            // Ss 一半
+            rect(ctx, 260 + 1400 * .06, 236, 1400 * .14, 98, { color: C.red, w: 5, dash: [10, 6], alpha: seg(t, 10, 10.8) });
+            txt(ctx, '只算一半', 260 + 1400 * .13, 210, { size: 28, bold: true, color: C.red, alpha: seg(t, 10, 10.8) });
+          }
+          ctx.restore();
+        }
+        // 错误二
+        const e2 = vis(t, 14.4, 23.8);
+        if (e2 > 0) {
+          ctx.save(); ctx.globalAlpha *= e2;
+          note(ctx, '（示意）');
+          tag(ctx, '错误二', 200, 150, { color: C.red, size: 32 });
+          s23Trunk(ctx, 300, 220, 560, 620, 1, { seed: 11 });
+          swgPepperMoth(ctx, 440, 400, 150, { dark: true });
+          swgPepperMoth(ctx, 720, 640, 150, { dark: true });
+          label(ctx, 'SS', 440, 500, { fml: true, size: 34, color: C.blue });
+          label(ctx, 'Ss', 720, 740, { fml: true, size: 34, color: C.purple });
+          organism(ctx, 'bird', 1040, 330, 170, { dir: -1 });
+          if (t > 19) {
+            const a = seg(t, 19, 19.8);
+            bubble(ctx, '两只都是黑色，看不出区别', 1380, 330, 1120, 330, { size: 32, alpha: a });
+            card(ctx, 1000, 520, 820, 250, { alpha: a });
+            txt(ctx, '自然选择直接作用于个体的表型', 1410, 590, { size: 34, bold: true, color: C.green, alpha: a });
+            txt(ctx, '通过表型，间接改变基因频率', 1410, 670, { size: 32, alpha: a });
+          }
+          ctx.restore();
+        }
+        // 错误三
+        const e3 = vis(t, 23.8, 40);
+        if (e3 > 0) {
+          ctx.save(); ctx.globalAlpha *= e3;
+          tag(ctx, '错误三', 200, 150, { color: C.red, size: 32 });
+          txt(ctx, '第 40 代（黑色占优）', 260, 260, { size: 32, bold: true, align: 'left' });
+          const p = S23_P40, q = 1 - p;
+          swgGenoBar(ctx, 260, 320, 1400, 90, [p * p, 2 * p * q, q * q], { size: 30 });
+          fml(ctx, 'SS', 260 + 1400 * p * p / 2, 450, { size: 32, align: 'center', color: C.blue });
+          fml(ctx, 'Ss', 260 + 1400 * (p * p + p * q), 450, { size: 32, align: 'center', color: C.purple });
+          fml(ctx, 'ss', 1660 - 1400 * q * q / 2, 450, { size: 32, align: 'center', color: C.gold });
+          if (t > 28.4) {
+            const a = seg(t, 28.4, 29.4);
+            const sIn = p * q, sss = q * q;
+            card(ctx, 260, 520, 1400, 260, { alpha: a });
+            fml(ctx, 's\\text{ 的频率}\\approx ' + (q * 100).toFixed(0) + '\\%', 320, 590, { size: 44, align: 'left', alpha: a });
+            txt(ctx, '其中约 ' + s23Pct(sIn) + ' 在 Ss 中，只有约 ' + s23Pct(sss) + ' 在 ss 中', 320, 670, { size: 32, align: 'left', alpha: a });
+            txt(ctx, '杂合子是黑色，不被淘汰，s 就「藏」在里面', 320, 735, { size: 32, align: 'left', color: C.purple, bold: true, alpha: seg(t, 30.4, 31.2) });
+          }
+          ctx.restore();
+        }
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 21,
+      caps: [
+        [0.6, 4.8, '基因频率 = 某基因数 ÷ 全部等位基因数'],
+        [5.0, 9.4, '也可以用：AA 频率 + 1/2 Aa 频率'],
+        [9.6, 14.0, '理想条件下，基因频率代代不变'],
+        [14.2, 19.6, '自然选择使种群基因频率{定向改变}'],
+      ],
+      ev: [[1, 'pop'], [5.2, 'pop'], [9.8, 'pop'], [14.4, 'success', .6]],
+      draw(ctx, u, t) {
+        title(ctx, '小结', 960, 130, { size: 64, color: C.blue, alpha: seg(t, .3, 1) });
+        const rows = [
+          [.6, '基因频率', 'A\\text{ 的频率}=\\frac{A\\text{ 的个数}}{\\text{全部等位基因数}}', C.blue],
+          [5, '也可以这样算', 'A\\text{ 的频率}=AA\\text{ 频率}+\\frac{1}{2}\\times Aa\\text{ 频率}', C.purple],
+          [9.6, '遗传平衡', '\\text{理想条件下：}p^{2}+2pq+q^{2}=1\\text{，代代不变}', C.gold],
+          [14.2, '自然选择', '\\text{种群基因频率定向改变}\\to \\text{生物进化}', C.green],
+        ];
+        rows.forEach(([t0, nm, f, col], i) => {
+          const a = seg(t, t0, t0 + .8); if (a <= 0) return;
+          const y = 260 + i * 165;
+          tag(ctx, nm, 270, y, { color: col, size: 32, alpha: a });
+          fml(ctx, f, 480, y, { size: 42, align: 'left', alpha: a });
+        });
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: '自然选择与基因频率', hint: '调 S 的初始频率、选择方向和强度，看多代基因频率曲线；拖「查看第几代」或点「逐代播放」看那一代的基因型频率（每代：先按体色选择，再随机交配）',
+    controls: [
+      { key: 'p0', label: 'S 的初始频率', min: 0.01, max: 0.99, step: 0.01, value: 0.1, fmt: v => Math.round(v * 100) + '%' },
+      { key: 'dir', label: '选择方向', type: 'select', options: [['dark', '黑色占优（树干变黑）'], ['light', '浅色占优（树干变浅）'], ['none', '无选择（遗传平衡）']], value: 'dark' },
+      { key: 'sel', label: '选择强度（劣势体色多死的比例）', min: 0.05, max: 0.8, step: 0.05, value: 0.2, fmt: v => Math.round(v * 100) + '%', hidden: P => P.dir === 'none' },
+      { key: 'gens', label: '代数', min: 10, max: 100, step: 10, value: 40 },
+      { key: 'g', label: '查看第几代', min: 0, max: 100, step: 1, value: 0 },
+    ],
+    buttons: [
+      { label: '逐代播放 / 暂停', action(P, S) { S.play = !S.play; if (S.play && P.g >= P.gens) P.g = 0; S.acc = 0; return S; } },
+      { label: '回到第 0 代', action(P, S) { P.g = 0; S.play = false; return S; } },
+    ],
+    init(P) { return { play: false, acc: 0 }; },
+    update(P, S, dt) {
+      if (!S.play) return S;
+      S.acc += Math.min(dt, .1);
+      if (S.acc > .25) { S.acc = 0; if (P.g < P.gens) P.g = P.g + 1; else S.play = false; }
+      return S;
+    },
+    draw(ctx, P, S) {
+      const w = P.dir === 'dark' ? [1, 1, 1 - P.sel] : P.dir === 'light' ? [1 - P.sel, 1 - P.sel, 1] : [1, 1, 1];
+      const n = Math.round(P.gens);
+      const ser = swgSelectSeries(P.p0, w, n);
+      const g = Math.min(Math.round(P.g), n);
+      const ax = s23Axes({ x: 160, y: 140, w: 1100, h: 600, xr: [0, n], yr: [0, 1], xstep: n / 10, ystep: .2 });
+      ax.draw2(ctx);
+      ax.clip(ctx, () => {
+        poly(ctx, s23Series(ax, ser, p => 1 - p, n), { color: C.orange, w: 5, dash: DASHES[2] });
+        poly(ctx, s23Series(ax, ser, S23_BLK, n), { color: C.ink, w: 5, dash: DASHES[1] });
+        poly(ctx, s23Series(ax, ser, p => p, n), { color: C.blue, w: 7 });
+      });
+      line(ctx, ax.X(g), ax.y, ax.X(g), ax.Y(0), { color: C.red, w: 3, dash: [10, 8] });
+      ax.pt(ctx, g, ser[g], { color: C.blue, r: 10 });
+      // 图例
+      s23Legend(ctx, 1340, 170, 'S 的频率', { color: C.blue, w: 7 });
+      s23Legend(ctx, 1340, 220, '黑色个体比例', { color: C.ink, dash: DASHES[1] });
+      s23Legend(ctx, 1340, 270, 's 的频率', { color: C.orange, dash: DASHES[2] });
+      // 第 g 代
+      const p = ser[g], q = 1 - p;
+      card(ctx, 1320, 320, 540, 430, { title: '第 ' + g + ' 代' });
+      txt(ctx, 'S 的频率  ' + s23Pct(p), 1350, 420, { size: 32, bold: true, color: C.blue, align: 'left' });
+      txt(ctx, 's 的频率  ' + s23Pct(q), 1350, 470, { size: 32, bold: true, color: C.orange, align: 'left' });
+      txt(ctx, '黑色个体  ' + s23Pct(S23_BLK(p)), 1350, 520, { size: 32, align: 'left' });
+      swgGenoBar(ctx, 1350, 570, 480, 64, [p * p, 2 * p * q, q * q], { labels: false });
+      txt(ctx, 'SS ' + s23Pct(p * p, 0) + '   Ss ' + s23Pct(2 * p * q, 0) + '   ss ' + s23Pct(q * q, 0), 1590, 680, { size: 28, color: C.sub });
+      // 存活率说明
+      const ws = P.dir === 'none' ? '三种基因型存活率相同：基因频率不变' : '相对存活率：黑色 ' + w[0].toFixed(2) + '，浅色 ' + w[2].toFixed(2);
+      txt(ctx, ws, 160, 850, { size: 30, align: 'left', color: P.dir === 'none' ? C.green : C.ink, bold: true });
+      txt(ctx, '理想化模型：种群很大、随机交配、无迁移和突变，只有体色受选择', 1860, 850, { size: 26, color: C.sub, align: 'right' });
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

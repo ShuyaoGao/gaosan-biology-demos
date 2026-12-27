@@ -1,0 +1,680 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>酶的特性 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG013 酶的特性（高中生物学 · 必修 1《分子与细胞》）
+ * 结构：问题引入 → 比较过氧化氢在不同条件下的分解 → 降低活化能与高效性 → 酶的本质
+ *       → 专一性（示意模型 + 淀粉酶对淀粉和蔗糖的作用） → 作用条件较温和（温度、pH 曲线，示意）
+ *       → 回到问题 → 常见错误 → 小结；沙盒：选酶、调温度与 pH，看相对反应速率与失活
+ * 曲线是定性示意（engine/kit/90-SWG013.js 的 enzRelT / enzRelPH），只取教材常用的最适值：
+ * 唾液淀粉酶约 37 ℃、pH 约 6.8；胃蛋白酶 pH 约 1.5。 */
+
+/* ---------- 字幕自动排时：每句 ≈ 字数 ÷ 4.5 + 0.6 秒，句间留 0.2 秒 ---------- */
+function mjCaps(list, t0 = .6) {
+  let t = t0; const caps = [], at = [];
+  list.forEach(it => {
+    const s = Array.isArray(it) ? it[0] : it, pre = Array.isArray(it) ? it[1] : 0;
+    t += pre;
+    const n = s.replace(/[{}]/g, '').length, d = Math.max(2.0, n / 4.5 + .6);
+    caps.push([+t.toFixed(2), +(t + d).toFixed(2), s]); at.push(+t.toFixed(2)); t += d + .2;
+  });
+  return { caps, at, dur: Math.ceil(t + .5) };
+}
+
+const K1 = mjCaps([
+  '馒头越嚼越甜，这是为什么？',
+  '唾液中的{唾液淀粉酶}，把淀粉分解成麦芽糖',
+  '有的洗衣粉里加了酶，又是为什么？',
+  '{蛋白酶}能分解奶渍、血渍中的蛋白质',
+  '酶有哪些特性？今天来认识{酶的特性}',
+]);
+const K2 = mjCaps([
+  '取 4 支试管，各加入 2 mL 过氧化氢溶液',
+  '1 号放在常温下，作为{对照}',
+  '2 号放在约 90 ℃ 的水浴中加热',
+  '3 号滴入 2 滴 {FeCl₃} 溶液',
+  '4 号滴入 2 滴新鲜的{肝脏研磨液}',
+  ['1 号几乎没有气泡，2 号有少量气泡', .3],
+  '3 号气泡较多，4 号气泡{最多}',
+  '把带火星的卫生香，放到 3、4 号液面上方',
+  '4 号试管中的卫生香燃烧得{更猛烈}',
+  'Fe³⁺ 和过氧化氢酶都能{催化}过氧化氢分解',
+  '其中，过氧化氢酶的催化效率更高',
+]);
+const K3 = mjCaps([
+  '加热使分子得到能量，变得容易分解',
+  '分子从常态变为容易反应的{活跃状态}',
+  '所需要的能量，叫作{活化能}',
+  '催化剂不提供能量，而是{降低}活化能',
+  '与无机催化剂相比，酶降低活化能更显著',
+  '酶的催化效率约是无机催化剂的 10⁷～10¹³ 倍',
+  '所以说，酶具有{高效性}',
+]);
+const K4 = mjCaps([
+  '酶是{活细胞}产生的具有催化作用的有机物',
+  '其中，绝大多数酶是{蛋白质}',
+  '少数酶是 {RNA}',
+]);
+const K5 = mjCaps([
+  '一种酶能催化所有反应吗？看示意模型',
+  '形状吻合的反应物，才能与酶结合',
+  '反应物被分解，酶本身不变，还能再用',
+  '形状不吻合的物质，结合不上',
+  ['实验：甲管加淀粉溶液，乙管加蔗糖溶液', .3],
+  '两管各加等量淀粉酶溶液，适宜温度下保温',
+  '再加入{斐林试剂}，50～65 ℃ 水浴加热',
+  '甲管出现{砖红色沉淀}，乙管没有',
+  '淀粉被水解成了还原糖，蔗糖没有被水解',
+  '不用碘液：它检测不出蔗糖是否被水解',
+  '一种酶只能催化{一种或一类}化学反应：{专一性}',
+]);
+const K6 = mjCaps([
+  '酶所催化的反应，一般在比较{温和}的条件下进行',
+  '在{最适温度}下，酶的活性最高',
+  '唾液淀粉酶的最适温度约为 37 ℃',
+  '温度过高，酶的{空间结构}遭到破坏',
+  '酶永久失活，降温后也不能恢复',
+  '0 ℃ 左右，酶的活性很低，但空间结构稳定',
+  '温度升到适宜时，活性可以{恢复}',
+  ['每种酶也有自己的{最适 pH}', .3],
+  '胃蛋白酶约 1.5，唾液淀粉酶约 6.8',
+  '过酸、过碱，也会使酶永久失活',
+  '所以，酶制剂适宜在{低温}下保存',
+]);
+const K7 = mjCaps([
+  '口腔接近 37 ℃，唾液淀粉酶活性高',
+  '所以馒头在嘴里越嚼越甜',
+  '到了胃里，pH 很低，唾液淀粉酶会失活',
+  '加酶洗衣粉宜用温水，不宜用开水',
+  '开水会使酶失活，去污效果反而变差',
+]);
+const K8 = mjCaps([
+  '错误一：低温会使酶变性失活',
+  '低温只抑制活性，结构稳定，可以恢复',
+  '错误二：酶只能在细胞内起作用',
+  '消化酶在消化道里、洗衣粉中的酶在衣物上都起作用',
+  '错误三：探究温度的影响，用斐林试剂检测',
+  '斐林试剂要水浴加热，会改变实验温度',
+  '应该用{碘液}检测淀粉是否被分解',
+]);
+const K9 = mjCaps([
+  '酶是活细胞产生的具有催化作用的有机物',
+  '作用：{降低}化学反应的活化能',
+  '特性：{高效性}、{专一性}、作用条件较温和',
+  '高温、过酸、过碱使酶失活；酶宜低温保存',
+]);
+
+/* ---------- 本集小部件 ---------- */
+function mjBun(ctx, x, y, w, o = {}) {   // 馒头（简笔）：x,y 底边中点
+  const h = w * .62, pts = [];
+  for (let i = 0; i <= 40; i++) { const a = Math.PI * i / 40; pts.push([x - Math.cos(a) * w / 2, y - Math.sin(a) * h * (1 - .08 * Math.sin(a * 3))]); }
+  poly(ctx, pts, { close: true, fill: C.brownL, color: C.brown, w: 4, alpha: o.alpha });
+  if (o.bite) { circle(ctx, x + w * .42, y - h * .7, w * .16, { fill: C.bg, color: C.bg, w: 1, alpha: o.alpha }); }
+}
+function mjCheck(ctx, x, y, ok, s = 34, a = 1) {  // ✓ / ✗（矢量）
+  ctx.save(); ctx.globalAlpha *= a;
+  if (ok) poly(ctx, [[x - s * .5, y], [x - s * .12, y + s * .4], [x + s * .55, y - s * .45]], { color: C.green, w: 7 });
+  else { line(ctx, x - s * .42, y - s * .42, x + s * .42, y + s * .42, { color: C.red, w: 7 }); line(ctx, x + s * .42, y - s * .42, x - s * .42, y + s * .42, { color: C.red, w: 7 }); }
+  ctx.restore();
+}
+function mjSnow(ctx, x, y, r, a = 1) {   // 低温记号（雪花）
+  for (let i = 0; i < 3; i++) { const t = i * Math.PI / 3; line(ctx, x - Math.cos(t) * r, y - Math.sin(t) * r, x + Math.cos(t) * r, y + Math.sin(t) * r, { color: C.blue, w: 4, alpha: a }); }
+}
+const BRICK = chemMix(C.red, C.orange, .45), BRICK_L = chemMix(C.redL, C.orangeL, .5);
+const FOAM = (() => { const r = rng(31), a = []; for (let i = 0; i < 9; i++) a.push([r.range(-24, 24), r.range(-4, 10), r.range(7, 12)]); return a; })();
+
+/* 4 支试管（第 2 段）：x、气泡速率（每秒个数）、开始冒泡的时刻 */
+const TUBES = [
+  { x: 250, name: '常温', rate: .25, t0: 0 },
+  { x: 560, name: '约 90 ℃ 水浴', rate: 2.2, t0: K2.at[2] + 1.6 },
+  { x: 870, name: 'FeCl₃ 溶液', rate: 7, t0: K2.at[3] + 1.6 },
+  { x: 1180, name: '肝脏研磨液', rate: 24, t0: K2.at[4] + 1.6 },
+];
+const RESULT = [['几乎没有', C.gray], ['少量', C.teal], ['较多', C.orange], ['最多', C.red]];
+
+const EPISODE = {
+  id: 'SWG013', title: '酶的特性', subtitle: '高效性、专一性、作用条件较温和',
+  subject: '生物学', stage: '高中', grade: '高一·必修1', outline: 'SWG-5.1,SWG-5.2,SWG-E6,SWG-E7',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）·必修 1「分子与细胞」·细胞的代谢：说明绝大多数酶是一类能催化生化反应的蛋白质，酶活性受到环境因素（如 pH 和温度等）的影响（要点摘要，条目编号待核）',
+  music: { seed: 13 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: K1.dur, caps: K1.caps,
+      ev: [[K1.at[0] + .3, 'pop'], [K1.at[2] + .3, 'pop'], [K1.at[4] + .4, 'chime']],
+      draw(ctx, u, t) {
+        const A = K1.at, fade = 1 - .85 * seg(t, A[4], A[4] + .8);
+        ctx.save(); ctx.globalAlpha *= fade;
+        // 左：馒头
+        const a1 = seg(t, .3, 1.1);
+        card(ctx, 110, 130, 800, 660, { alpha: a1 });
+        person(ctx, 290, 700, { h: 330, pose: 'think', color: C.blue, alpha: a1 });
+        mjBun(ctx, 620, 560, 230, { alpha: a1, bite: true });
+        if (t > A[0] + .8) bubble(ctx, '越嚼越甜', 560, 230, 380, 420, { size: 32, alpha: seg(t, A[0] + .8, A[0] + 1.4) });
+        if (t > A[1]) {
+          const k = seg(t, A[1] + .3, A[1] + 1.6);
+          txt(ctx, '淀粉', 260, 745, { size: 34, bold: true, alpha: k });
+          arrow(ctx, 330, 745, 330 + 330 * k, 745, { color: C.green, w: 5, head: 18 });
+          txt(ctx, '唾液淀粉酶', 495, 712, { size: 26, color: C.green, bold: true, alpha: k });
+          txt(ctx, '麦芽糖（甜）', 770, 745, { size: 34, bold: true, alpha: seg(t, A[1] + 1.4, A[1] + 2) });
+        }
+        // 右：加酶洗衣粉
+        if (t > A[2]) {
+          const a2 = seg(t, A[2], A[2] + .8);
+          card(ctx, 1010, 130, 800, 660, { alpha: a2 });
+          ctx.save(); ctx.globalAlpha *= a2;
+          const bk = beaker(ctx, 1410, 600, { w: 460, h: 270, level: .72, liquid: C.water });
+          rect(ctx, 1260, 430, 300, 140, { fill: C.bg, color: C.blue, w: 4, r: 10 });
+          bk.inside(ctx, () => rect(ctx, 1150, bk.liquidY, 520, 300, { fill: C.water, color: null, alpha: .55 }));
+          circle(ctx, 1360, 490, 34, { fill: C.brownL, color: C.brown, w: 3, dash: [8, 6] });
+          circle(ctx, 1460, 520, 22, { fill: C.redL, color: C.red, w: 3, dash: [8, 6] });
+          tag(ctx, '加酶洗衣粉', 1410, 230, { color: C.purple, size: 32 });
+          ctx.restore();
+        }
+        if (t > A[3]) {
+          const k = seg(t, A[3] + .3, A[3] + 1.6);
+          txt(ctx, '蛋白质', 1150, 745, { size: 34, bold: true, alpha: k });
+          arrow(ctx, 1230, 745, 1230 + 300 * k, 745, { color: C.purple, w: 5, head: 18 });
+          txt(ctx, '蛋白酶', 1380, 712, { size: 26, color: C.purple, bold: true, alpha: k });
+          txt(ctx, '被分解', 1640, 745, { size: 34, bold: true, alpha: seg(t, A[3] + 1.4, A[3] + 2) });
+        }
+        ctx.restore();
+        if (t > A[4]) {
+          const a = seg(t, A[4] + .3, A[4] + 1.2);
+          title(ctx, '酶的特性', 960, 420, { size: 80, color: C.green, alpha: a });
+          txt(ctx, '酶是什么？它有哪些特性？', 960, 540, { size: 40, color: C.sub, alpha: a });
+        }
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '比较过氧化氢在不同条件下的分解', dur: K2.dur, caps: K2.caps,
+      ev: [[K2.at[0] + .5, 'pop'], [K2.at[3] + 1.5, 'bubble', .5], [K2.at[4] + 1.5, 'bubble', .7], [K2.at[8] + .6, 'whoosh', .6], [K2.at[10] + .3, 'ding']],
+      draw(ctx, u, t) {
+        const A = K2.at;
+        // 方程式
+        fml(ctx, '\\ce{2H2O2 -> 2H2O + O2 ^}', 520, 150, { size: 48, align: 'center', alpha: seg(t, .4, 1.2) });
+        TUBES.forEach((tb, i) => {
+          const ap = seg(t, .4 + i * .3, 1.2 + i * .3);
+          if (ap <= 0) return;
+          ctx.save(); ctx.globalAlpha *= ap;
+          let bk = null;
+          if (i === 1 && t > A[2]) bk = beaker(ctx, tb.x, 710, { w: 230, h: 290, level: .78, liquid: C.water, alpha: seg(t, A[2], A[2] + .8) });
+          const T = testTube(ctx, tb.x, 300, { len: 330, w: 70, level: .45, liquid: C.water });
+          T.inside(ctx, () => bubbles(ctx, tb.x - 35, T.liquidY, 70, 630 - T.liquidY, t, { rate: tb.rate, r: i === 3 ? 8 : 6, speed: 120, t0: tb.t0, seed: 11 + i, color: C.blue }));
+          if (i === 3 && t > tb.t0 + 1.5) FOAM.forEach(([dx, dy, r]) => circle(ctx, tb.x + dx, T.liquidY - 4 + dy - 6, r, { fill: C.bg, color: C.blue, w: 3, alpha: seg(t, tb.t0 + 1.5, tb.t0 + 3) }));
+          if (bk) {
+            bk.inside(ctx, () => rect(ctx, tb.x - 120, bk.liquidY, 240, 300, { fill: C.water, color: null, alpha: .45 }));
+            txt(ctx, '约 90 ℃', tb.x + 150, 470, { size: 28, color: C.red, bold: true, align: 'left', alpha: seg(t, A[2], A[2] + .8) });
+          }
+          // 编号与条件
+          circle(ctx, tb.x, 760, 26, { fill: C.grayL, color: C.ink, w: 3 });
+          txt(ctx, String(i + 1), tb.x, 761, { size: 30, bold: true });
+          const ac = i === 0 ? seg(t, A[1], A[1] + .6) : seg(t, A[i], A[i] + .6);
+          txt(ctx, tb.name, tb.x, 818, { size: 30, bold: true, alpha: ac });
+          if (i === 0 && t > A[1]) tag(ctx, '对照', tb.x, 236, { color: C.gray, size: 26, alpha: seg(t, A[1], A[1] + .6) });
+          ctx.restore();
+          // 滴管
+          if ((i === 2 || i === 3) && t > A[i] && t < A[i] + 3.4) {
+            const tt = t - A[i], al = vis(t, A[i], A[i] + 3.4);
+            const drop = tt < .6 ? 0 : ((tt - .6) % 1.2) / 1.2;
+            dropper(ctx, tb.x, 230, { len: 160, fill: .4, drop: tt < 3 ? drop : 0, fall: 90, squeeze: drop < .5 ? drop * 2 : 0, liquid: i === 2 ? C.goldL : C.brownL, edge: i === 2 ? C.gold : C.brown, alpha: al });
+          }
+          // 结果
+          if (t > A[5] + (i < 2 ? 0 : 3)) {
+            const [s, c] = RESULT[i];
+            label(ctx, s, tb.x, 872, { size: 30, bold: true, color: c, border: c, alpha: seg(t, A[5] + (i < 2 ? i * .8 : 3 + (i - 2) * .8), A[5] + (i < 2 ? i * .8 : 3 + (i - 2) * .8) + .5) });
+          }
+          // 卫生香
+          if (i >= 2 && t > A[7]) {
+            const lit = t > A[8] ? seg(t, A[8], A[8] + 1.2) : 0;
+            const tip = [tb.x - 4, 318 - seg(t, A[7], A[7] + 1.2) * 0];
+            const ent = seg(t, A[7], A[7] + 1.2);
+            const p = [lerp(tb.x + 120, tip[0], ent), lerp(180, tip[1], ent)];
+            splint(ctx, p[0], p[1], { ang: 62, len: 250, state: lit > 0 ? 'flame' : 'ember', k: i === 3 ? .35 + .65 * lit : .25 * lit + .12, t });
+          }
+        });
+        if (t > A[7]) txt(ctx, '带火星的卫生香', 1025, 230, { size: 28, color: C.brown, bold: true, alpha: seg(t, A[7], A[7] + .8) * (1 - seg(t, A[8] + 3, A[8] + 3.5)) });
+        // 右侧结论
+        if (t > A[9]) {
+          const a = seg(t, A[9], A[9] + .8);
+          card(ctx, 1390, 260, 460, 470, { title: '催化剂', titleFill: C.greenL, alpha: a });
+          ctx.save(); ctx.globalAlpha *= a;
+          txt(ctx, 'Fe³⁺', 1420, 380, { size: 34, bold: true, align: 'left', color: C.orange });
+          txt(ctx, '无机催化剂', 1580, 380, { size: 30, align: 'left' });
+          txt(ctx, '过氧化氢酶', 1420, 460, { size: 34, bold: true, align: 'left', color: C.red });
+          txt(ctx, '（肝脏研磨液中）', 1420, 510, { size: 26, align: 'left', color: C.sub });
+          ctx.restore();
+          if (t > A[10]) {
+            const b = seg(t, A[10], A[10] + .8);
+            rich(ctx, '酶的催化效率{更高}', 1620, 630, { size: 36, bold: true, hl: C.red, alpha: b });
+            hlBox(ctx, 1450, 590, 340, 80, { color: C.red, alpha: b });
+          }
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '降低活化能 · 高效性', dur: K3.dur, caps: K3.caps,
+      ev: [[K3.at[2] + .3, 'tick'], [K3.at[4] + .3, 'tick'], [K3.at[6] + .3, 'ding']],
+      draw(ctx, u, t) {
+        const A = K3.at;
+        schematic(ctx);
+        enzEnergy(ctx, 150, 230, 860, 560, {
+          Er: .4, Ep: .16, legend: [200, 262],
+          curves: [
+            { top: .92, color: C.gray, label: '无催化剂', k: seg(t, A[0] + .2, A[1] + 1.5), ea: t > A[2] + .3, eaX: .88, eaText: '无催化剂时的活化能' },
+            { top: .7, color: C.orange, dash: DASHES[1], label: '无机催化剂', k: seg(t, A[3] + .5, A[3] + 2.2) },
+            { top: .52, color: C.green, label: '酶', k: seg(t, A[4] + .2, A[4] + 2), ea: t > A[4] + 2, eaX: .97, eaText: '有酶催化时的活化能' },
+          ],
+        });
+        if (t > A[1] && t < A[3] + .5) {   // 活跃状态（峰顶）
+          const a = vis(t, A[1], A[3] + .5);
+          label(ctx, '活跃状态', 150 + 30 + .5 * 800, 230 + 560 - .92 * 560 - 44, { size: 28, color: C.purple, bold: true, alpha: a });
+        }
+        const X = 1440;
+        if (t > A[2]) {
+          const a = seg(t, A[2], A[2] + .8);
+          card(ctx, X, 160, 430, 330, { title: '活化能', titleFill: C.redL, alpha: a });
+          lines(ctx, ['分子从常态转变为', '容易发生化学反应的', '活跃状态所需要的能量'], X + 24, 270, { size: 30, align: 'left', alpha: a, lh: 52 });
+        }
+        if (t > A[3]) {
+          const a = seg(t, A[3], A[3] + .8);
+          rich(ctx, '催化剂：{降低}活化能', X, 560, { size: 34, bold: true, align: 'left', hl: C.orange, alpha: a });
+        }
+        if (t > A[4]) rich(ctx, '酶：降低得{更显著}', X, 630, { size: 34, bold: true, align: 'left', hl: C.green, alpha: seg(t, A[4], A[4] + .8) });
+        if (t > A[5]) {
+          const a = seg(t, A[5], A[5] + .8);
+          txt(ctx, '催化效率约为无机催化剂的', X, 710, { size: 28, align: 'left', alpha: a });
+          txt(ctx, '10⁷～10¹³ 倍', X, 770, { size: 40, bold: true, align: 'left', color: C.red, alpha: a });
+        }
+        if (t > A[6]) { const a = seg(t, A[6], A[6] + .8); tag(ctx, '高效性', X + 340, 770, { color: C.red, size: 34, alpha: a }); }
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '酶的本质', dur: K4.dur, caps: K4.caps,
+      ev: [[K4.at[1] + .3, 'pop'], [K4.at[2] + .3, 'pop']],
+      draw(ctx, u, t) {
+        const A = K4.at;
+        const a0 = seg(t, .4, 1.2);
+        card(ctx, 260, 140, 1400, 150, { fill: C.greenL, color: C.green, alpha: a0 });
+        rich(ctx, '酶是{活细胞}产生的具有{催化作用}的{有机物}', 960, 215, { size: 44, bold: true, hl: C.green, alpha: a0 });
+        if (t > A[1]) {
+          const a = seg(t, A[1], A[1] + .8);
+          enzBlob(ctx, 620, 560, 150, { label: '蛋白质', size: 34, alpha: a, wob: Math.sin(t * 2) });
+          tag(ctx, '绝大多数', 620, 790, { color: C.green, size: 34, alpha: a });
+        }
+        if (t > A[2]) {
+          const a = seg(t, A[2], A[2] + .8);
+          ctx.save(); ctx.globalAlpha *= a;
+          const pts = []; for (let i = 0; i <= 60; i++) { const s = i / 60; pts.push([1100 + s * 420, 560 + 60 * Math.sin(s * Math.PI * 3)]); }
+          poly(ctx, pts, { color: C.purple, w: 6 });
+          for (let i = 2; i < 60; i += 4) { const p = pts[i]; line(ctx, p[0], p[1], p[0], p[1] + 34, { color: C.purple, w: 4 }); }
+          txt(ctx, 'RNA', 1310, 440, { size: 44, bold: true, color: C.purple });
+          ctx.restore();
+          tag(ctx, '少数', 1310, 790, { color: C.purple, size: 34, alpha: a });
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '专一性', dur: K5.dur, caps: K5.caps,
+      ev: [[K5.at[1] + 2, 'click'], [K5.at[2] + .4, 'pop'], [K5.at[3] + 1.4, 'thud', .5], [K5.at[7] + .3, 'ding'], [K5.at[10] + 2, 'success']],
+      draw(ctx, u, t) {
+        const A = K5.at;
+        /* 第一部分：示意模型 */
+        if (t < A[4] + .5) {
+          const al = 1 - seg(t, A[4] - .2, A[4] + .4);
+          ctx.save(); ctx.globalAlpha *= al;
+          note(ctx, '（示意模型）');
+          const e = enzBlob(ctx, 560, 640, 170, { label: '酶', size: 40 });
+          // 反应物甲：吻合
+          if (t > A[1] - .3) {
+            const kIn = seg(t, A[1], A[1] + 2), kSp = seg(t, A[2], A[2] + 1.6);
+            const p = lerp2([300, 300], e.site, kIn);
+            const fadeP = 1 - seg(t, A[3] - .2, A[3] + .4);
+            enzSubstrate(ctx, p[0], p[1], e.a, e.d, { kind: 'fit', rot: lerp(-.7, 0, kIn), split: kSp, label: '反应物', alpha: seg(t, A[1] - .3, A[1] + .2) * fadeP });
+            if (kSp > .6) txt(ctx, '生成物', e.site[0], e.site[1] - 270, { size: 30, bold: true, color: C.orange, alpha: seg(t, A[2] + 1, A[2] + 1.5) * fadeP });
+          }
+          // 物质乙：不吻合
+          if (t > A[3]) {
+            const k = seg(t, A[3], A[3] + 1.3), back = seg(t, A[3] + 1.6, A[3] + 2.6);
+            const target = [e.mouth[0], e.mouth[1] - 16];
+            const p = lerp2(lerp2([860, 300], target, k), [860, 330], back);
+            enzSubstrate(ctx, p[0], p[1], e.a, e.d, { kind: 'other', label: '乙' });
+            if (k >= 1) mjCheck(ctx, e.mouth[0] + 120, e.mouth[1] - 90, false, 40, seg(t, A[3] + 1.3, A[3] + 1.6));
+          }
+          // 右侧说明
+          const X = 1110;
+          if (t > A[1]) {
+            const a = seg(t, A[1], A[1] + .8);
+            enzSubstrate(ctx, X + 40, 330, 40, 50, { kind: 'fit', alpha: a });
+            txt(ctx, '形状吻合：能结合', X + 120, 290, { size: 34, bold: true, align: 'left', alpha: a });
+            mjCheck(ctx, X + 470, 290, true, 34, a);
+          }
+          if (t > A[2]) { const a = seg(t, A[2], A[2] + .8); txt(ctx, '反应后，酶本身不变', X + 120, 420, { size: 34, bold: true, align: 'left', color: C.green, alpha: a }); }
+          if (t > A[3]) {
+            const a = seg(t, A[3], A[3] + .8);
+            enzSubstrate(ctx, X + 40, 590, 40, 50, { kind: 'other', alpha: a });
+            txt(ctx, '形状不吻合：结合不上', X + 120, 545, { size: 34, bold: true, align: 'left', alpha: a });
+            mjCheck(ctx, X + 520, 545, false, 34, a);
+          }
+          ctx.restore();
+        }
+        /* 第二部分：淀粉酶对淀粉和蔗糖的作用 */
+        if (t > A[4] && t < A[10] + .6) {
+          const al = seg(t, A[4], A[4] + .8) * (1 - .85 * seg(t, A[10], A[10] + .6));
+          ctx.save(); ctx.globalAlpha *= al;
+          const steps = [['① 甲：淀粉溶液', '　 乙：蔗糖溶液'], ['② 各加等量淀粉酶', '　 溶液，保温'], ['③ 加斐林试剂，', '　 50～65 ℃ 水浴加热']];
+          steps.forEach((s, i) => { const a = seg(t, A[4 + i], A[4 + i] + .6); lines(ctx, s, 90, 200 + i * 150, { size: 30, align: 'left', alpha: a, lh: 46 }); });
+          const xs = [660, 940];
+          const lvl = lerp(.32, .52, seg(t, A[5] + .4, A[5] + 1.6));
+          const fe = seg(t, A[6] + .3, A[6] + 1.4);             // 斐林试剂加入：变蓝
+          const bath = seg(t, A[6] + 1.4, A[6] + 2.2);
+          const red = seg(t, A[7], A[7] + 1.5);                // 甲管变砖红色
+          let bk = null;
+          if (bath > 0) bk = beaker(ctx, 800, 720, { w: 520, h: 280, level: .78, liquid: C.water, alpha: bath });
+          xs.forEach((x, i) => {
+            const liquid = fe <= 0 ? C.water : i === 0 && red > 0 ? chemMix(C.blueL, BRICK_L, red) : chemMix(C.water, C.blueL, fe);
+            const edge = fe <= 0 ? C.waterEdge : i === 0 && red > 0 ? chemMix(C.blue, BRICK, red) : C.blue;
+            const T = testTube(ctx, x, 320, { len: 330, w: 76, level: lvl + .08 * fe, liquid, edge });
+            if (i === 0 && red > 0) T.inside(ctx, () => precipitate(ctx, x - 38, T.liquidY, 76, 650 - T.liquidY, t, { t0: A[7] + .3, color: BRICK, n: 40, pile: 18, seed: 5 }));
+            txt(ctx, i === 0 ? '甲：淀粉' : '乙：蔗糖', x, 770, { size: 30, bold: true, color: i === 0 ? C.blue : C.purple });
+            if (t > A[7] + 1) { const a = seg(t, A[7] + 1, A[7] + 1.6); label(ctx, i === 0 ? '砖红色沉淀' : '无砖红色沉淀', x, 830, { size: 28, bold: true, color: i === 0 ? BRICK : C.blue, border: i === 0 ? BRICK : C.blue, alpha: a }); }
+          });
+          if (bk) { bk.inside(ctx, () => rect(ctx, 530, bk.liquidY, 540, 300, { fill: C.water, color: null, alpha: .45 })); }
+          if (t > A[5] && t < A[6]) {   // 加淀粉酶（两支滴管）
+            const a = vis(t, A[5], A[6]); const dk = ((t - A[5]) % 1.2) / 1.2;
+            xs.forEach(x => dropper(ctx, x, 300, { len: 150, fill: .4, drop: dk, fall: 80, liquid: C.greenL, edge: C.green, alpha: a }));
+            txt(ctx, '淀粉酶溶液', 800, 160, { size: 28, bold: true, color: C.green, alpha: a });
+          }
+          if (t > A[6] && t < A[7]) {
+            const a = vis(t, A[6], A[7]); const dk = ((t - A[6]) % 1.2) / 1.2;
+            if (t < A[6] + 1.6) xs.forEach(x => dropper(ctx, x, 300, { len: 150, fill: .4, drop: dk, fall: 80, liquid: C.blueL, edge: C.blue, alpha: a * (1 - seg(t, A[6] + 1.2, A[6] + 1.6)) }));
+            txt(ctx, '斐林试剂', 800, 160, { size: 28, bold: true, color: C.blue, alpha: a });
+          }
+          // 右侧解释
+          const X = 1180;
+          if (t > A[8]) {
+            const a = seg(t, A[8], A[8] + .8);
+            card(ctx, X, 170, 680, 260, { title: '结果说明', titleFill: C.blueL, alpha: a });
+            lines(ctx, ['甲：淀粉 → 还原糖（被水解）', '乙：蔗糖没有被水解'], X + 26, 290, { size: 30, align: 'left', alpha: a, lh: 60 });
+          }
+          if (t > A[9]) {
+            const a = seg(t, A[9], A[9] + .8);
+            card(ctx, X, 480, 680, 290, { title: '为什么不用碘液？', titleFill: C.orangeL, alpha: a });
+            lines(ctx, ['碘液只能检测淀粉；', '蔗糖水解与否，加碘液', '都不变蓝，无法判断'], X + 26, 590, { size: 30, align: 'left', alpha: a, lh: 52 });
+          }
+          ctx.restore();
+        }
+        if (t > A[10]) {
+          const a = seg(t, A[10] + .2, A[10] + 1);
+          card(ctx, 360, 330, 1200, 300, { fill: C.greenL, color: C.green, w: 4, alpha: a });
+          rich(ctx, '每一种酶只能催化{一种或一类}化学反应', 960, 430, { size: 44, bold: true, hl: C.green, alpha: a });
+          txt(ctx, '如：淀粉酶催化淀粉水解，不能催化蔗糖水解', 960, 520, { size: 32, color: C.sub, alpha: a });
+          if (t > A[10] + 2) tag(ctx, '专一性', 960, 700, { color: C.green, size: 44, alpha: seg(t, A[10] + 2, A[10] + 2.7) });
+        }
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '作用条件较温和', dur: K6.dur, caps: K6.caps,
+      ev: [[K6.at[3] + .5, 'zap', .4], [K6.at[6] + .5, 'chime', .6], [K6.at[9] + .5, 'zap', .4], [K6.at[10] + .3, 'ding']],
+      draw(ctx, u, t) {
+        const A = K6.at;
+        schematic(ctx);
+        const partB = t > A[7];
+        if (!partB) {
+          const al = 1 - seg(t, A[7] - .5, A[7]);
+          ctx.save(); ctx.globalAlpha *= al;
+          if (t < A[1]) txt(ctx, '先看温度', 560, 470, { size: 56, bold: true, color: C.sub, alpha: vis(t, .4, A[1]) });
+          const kC = seg(t, A[1], A[1] + 2);
+          // 当前点：37 → 80（失活）→ 37 仍为 0；新酶 0 ℃ → 37 恢复
+          let at = null, dead = false, lab = '';
+          if (t > A[2] && t < A[3]) { at = 37; lab = '约 37 ℃'; }
+          else if (t >= A[3] && t < A[4]) { at = lerp(37, 80, seg(t, A[3], A[3] + 1.8)); lab = '升温'; }
+          else if (t >= A[4] && t < A[5]) { at = lerp(80, 37, seg(t, A[4] + .3, A[4] + 2)); dead = true; lab = '再降温'; }
+          else if (t >= A[5] && t < A[6]) { at = 0; lab = '0 ℃'; }
+          else if (t >= A[6]) { at = lerp(0, 37, seg(t, A[6] + .2, A[6] + 2.2)); lab = '升温'; }
+          const ch = enzRateChart(ctx, 150, 220, 820, 500, { axis: 'T', series: [{ kind: 'amylase', k: kC, mult: dead ? 0 : 1 }], opt: t > A[1] + 2 && !dead, at: dead ? null : (kC >= 1 ? at : null), atLabel: lab });
+          if (dead) {   // 失活后的曲线压平；原曲线保留成浅灰虚线供对比
+            ch.plot(ctx, v => enzRelT(v, 37), { color: C.gray, w: 3, dash: [6, 8], samples: 300 });
+            circle(ctx, ch.X(at), ch.Y(0), 12, { fill: C.red, color: C.bg, w: 3 });
+            label(ctx, '已失活：速率为 0', ch.X(at) + 10, ch.Y(0) - 50, { size: 26, color: C.red, bold: true });
+          }
+          if (kC >= 1) txt(ctx, '唾液淀粉酶', 150 + 820 * .37 + 160, 260, { size: 28, bold: true, color: C.blue, align: 'left' });
+          // 右侧三种状态
+          const X = 1150, rows = [
+            [A[1] + .5, 0, false, '最适温度', '活性最高', C.green],
+            [A[3] + 1, 1, false, '温度过高', '空间结构被破坏，永久失活', C.red],
+            [A[5], 0, true, '0 ℃ 左右', '活性很低，空间结构稳定', C.blue],
+          ];
+          rows.forEach(([t0, dn, cold, h, s, c], i) => {
+            if (t < t0) return;
+            const a = seg(t, t0, t0 + .8), y = 270 + i * 210;
+            enzBlob(ctx, X + 60, y + 10, 62, { denat: dn * seg(t, t0, t0 + 1.5), alpha: a, seed: 3 });
+            if (cold) mjSnow(ctx, X + 135, y - 50, 18, a);
+            txt(ctx, h, X + 160, y - 22, { size: 32, bold: true, align: 'left', color: c, alpha: a });
+            txt(ctx, s, X + 160, y + 28, { size: 28, align: 'left', alpha: a });
+          });
+          if (t > A[4] + .5) tag(ctx, '不可恢复', X + 600, 480, { color: C.red, size: 26, alpha: seg(t, A[4] + .5, A[4] + 1.2) });
+          if (t > A[6] + 1.5) tag(ctx, '可以恢复', X + 600, 690, { color: C.blue, size: 26, alpha: seg(t, A[6] + 1.5, A[6] + 2.2) });
+          ctx.restore();
+        } else {
+          const a0 = seg(t, A[7], A[7] + .8);
+          const ch = enzRateChart(ctx, 150, 220, 820, 500, { axis: 'pH', numEvery: 1, alpha: a0, series: [
+            { kind: 'pepsin', k: seg(t, A[7] + .3, A[7] + 1.8), dash: DASHES[1], label: '胃蛋白酶', labelDx: 40, labelAlign: 'left' },
+            { kind: 'amylase', k: seg(t, A[7] + 1, A[7] + 2.5), label: '唾液淀粉酶', labelDx: 40, labelAlign: 'left' }] });
+          if (t > A[8]) {
+            const a = seg(t, A[8], A[8] + .8);
+            [[1.5, C.red], [6.8, C.blue]].forEach(([v, c]) => {
+              line(ctx, ch.X(v), ch.Y(1), ch.X(v), ch.Y(0), { color: c, w: 3, dash: [10, 8], alpha: a });
+              label(ctx, '约 ' + v, ch.X(v), ch.Y(0) - 34, { size: 26, bold: true, color: c, alpha: a });
+            });
+          }
+          const X = 1150;
+          if (t > A[9]) {
+            const a = seg(t, A[9], A[9] + .8);
+            enzBlob(ctx, X + 60, 300, 62, { denat: seg(t, A[9], A[9] + 1.5), alpha: a, seed: 5 });
+            txt(ctx, '过酸、过碱', X + 160, 278, { size: 32, bold: true, align: 'left', color: C.red, alpha: a });
+            txt(ctx, '空间结构被破坏，永久失活', X + 160, 328, { size: 28, align: 'left', alpha: a });
+          }
+          if (t > A[10]) {
+            const a = seg(t, A[10], A[10] + .8);
+            card(ctx, X, 470, 700, 270, { title: '酶制剂的保存', titleFill: C.blueL, alpha: a });
+            mjSnow(ctx, X + 70, 620, 30, a);
+            rich(ctx, '适宜在{低温}下保存', X + 130, 590, { size: 36, bold: true, align: 'left', hl: C.blue, alpha: a });
+            txt(ctx, '低温下空间结构稳定，', X + 130, 650, { size: 28, align: 'left', alpha: a });
+            txt(ctx, '温度适宜时活性可以恢复', X + 130, 696, { size: 28, align: 'left', alpha: a });
+          }
+        }
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '回到问题', dur: K7.dur, caps: K7.caps,
+      ev: [[K7.at[0] + .5, 'pop'], [K7.at[2] + .5, 'zap', .4], [K7.at[3] + .5, 'pop']],
+      draw(ctx, u, t) {
+        const A = K7.at;
+        schematic(ctx);
+        const a1 = seg(t, .3, 1);
+        const c1 = enzRateChart(ctx, 130, 230, 560, 400, { axis: 'T', numEvery: 2, alpha: a1, series: [{ kind: 'amylase' }], at: t > A[0] + .5 ? 37 : null, atLabel: '口腔' });
+        txt(ctx, '唾液淀粉酶（温度）', 410, 160, { size: 30, bold: true, color: C.blue, alpha: a1 });
+        if (t > A[1]) { mjBun(ctx, 560, 820, 130, { alpha: seg(t, A[1], A[1] + .6), bite: true }); txt(ctx, '越嚼越甜', 330, 790, { size: 34, bold: true, color: C.brown, alpha: seg(t, A[1], A[1] + .6) }); }
+        if (t > A[2]) {
+          const a = seg(t, A[2], A[2] + .8);
+          enzRateChart(ctx, 880, 230, 520, 400, { axis: 'pH', alpha: a, series: [{ kind: 'amylase' }], at: 1.5, atLabel: '胃' });
+          txt(ctx, '唾液淀粉酶（pH）', 1140, 160, { size: 30, bold: true, color: C.blue, alpha: a });
+          txt(ctx, '胃液 pH 很低 → 失活', 1140, 790, { size: 32, bold: true, color: C.red, alpha: a });
+        }
+        if (t > A[3]) {
+          const a = seg(t, A[3], A[3] + .8);
+          ctx.save(); ctx.globalAlpha *= a;
+          rect(ctx, 1560, 120, 330, 760, { fill: C.bg, color: C.purple, w: 3, r: 16 });
+          txt(ctx, '加酶洗衣粉', 1725, 170, { size: 32, bold: true, color: C.purple });
+          thermometer(ctx, 1640, 760, { value: 40, h: 420, min: 0, max: 100, major: 20, minor: 5 });
+          thermometer(ctx, 1810, 760, { value: 100, h: 420, min: 0, max: 100, major: 20, minor: 5, nums: false });
+          txt(ctx, '温水', 1640, 830, { size: 30, bold: true });
+          txt(ctx, '开水', 1810, 830, { size: 30, bold: true });
+          mjCheck(ctx, 1690, 250, true, 34);
+          if (t > A[4]) mjCheck(ctx, 1860, 250, false, 30, seg(t, A[4], A[4] + .6));
+          ctx.restore();
+        }
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: K8.dur, caps: K8.caps,
+      ev: [[K8.at[0] + .3, 'pop'], [K8.at[2] + .3, 'pop'], [K8.at[4] + .3, 'pop'], [K8.at[6] + .3, 'ding']],
+      draw(ctx, u, t) {
+        const A = K8.at;
+        const rows = [
+          [A[0], A[1], '低温会使酶变性失活', '低温只抑制活性，空间结构稳定，温度适宜时可恢复'],
+          [A[2], A[3], '酶只能在细胞内起作用', '细胞内、细胞外、生物体外都能起作用（如消化酶、加酶洗衣粉）'],
+          [A[4], A[5], '探究温度对淀粉酶的影响，用斐林试剂检测', '斐林试剂需水浴加热，会改变温度；应改用碘液检测淀粉'],
+        ];
+        rows.forEach(([t0, t1, wrong, right], i) => {
+          if (t < t0) return;
+          const y = 190 + i * 240, a = seg(t, t0, t0 + .7);
+          tag(ctx, ['错误一', '错误二', '错误三'][i], 190, y, { color: C.red, size: 30, alpha: a });
+          txt(ctx, wrong, 300, y, { size: 34, bold: true, align: 'left', alpha: a });
+          const ww = txtW(ctx, wrong, 34, true), ks = seg(t, t1 - .4, t1 + .4);
+          if (ks > 0) line(ctx, 296, y + 2, 296 + (ww + 8) * ks, y + 2, { color: C.red, w: 5 });
+          mjCheck(ctx, 300 + ww + 60, y, false, 34, ks);
+          if (t > t1) {
+            const b = seg(t, t1, t1 + .8);
+            mjCheck(ctx, 320, y + 80, true, 32, b);
+            txt(ctx, right, 370, y + 80, { size: 32, align: 'left', color: C.green, bold: true, alpha: b });
+          }
+        });
+        if (t > A[6]) {
+          const a = seg(t, A[6], A[6] + .8);
+          hlBox(ctx, 360, 670 + 50, 1000, 70, { color: C.green, alpha: a });
+          rich(ctx, '碘液：淀粉剩得越多，蓝色越深', 860, 755, { size: 30, bold: true, color: C.ink, alpha: a });
+        }
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: K9.dur, caps: K9.caps,
+      ev: [[K9.at[0] + .3, 'tick'], [K9.at[1] + .3, 'tick'], [K9.at[2] + .3, 'tick'], [K9.at[3] + .3, 'success']],
+      draw(ctx, u, t) {
+        const A = K9.at;
+        title(ctx, '酶的特性', 960, 150, { size: 64, color: C.green, alpha: seg(t, .3, 1) });
+        const rows = [
+          ['本质', '活细胞产生的具有催化作用的有机物（绝大多数是蛋白质，少数是 RNA）', C.green],
+          ['作用', '降低化学反应的活化能', C.orange],
+          ['特性', '高效性 · 专一性 · 作用条件较温和', C.blue],
+          ['注意', '高温、过酸、过碱 → 永久失活；低温 → 抑制，可恢复，宜低温保存', C.red],
+        ];
+        rows.forEach(([h, s, c], i) => {
+          if (t < A[i]) return;
+          const a = seg(t, A[i], A[i] + .8), y = 290 + i * 150;
+          tag(ctx, h, 200, y, { color: c, size: 32, alpha: a });
+          txt(ctx, s, 290, y, { size: i === 0 || i === 3 ? 31 : 36, bold: true, align: 'left', alpha: a });
+        });
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: '温度、pH 与酶活性（示意）',
+    hint: '选一种酶，拖动温度和 pH，看相对反应速率；高温、过酸、过碱会让酶永久失活。两个演示按钮各用一份新的酶；「换一份新的酶」可重来',
+    controls: [
+      { key: 'kind', label: '酶', type: 'select', options: [['amylase', '唾液淀粉酶'], ['pepsin', '胃蛋白酶'], ['catalase', '过氧化氢酶']], value: 'amylase', reset: true },
+      { key: 'T', label: '温度', min: 0, max: 100, step: 1, value: 37, unit: '℃', fmt: v => String(Math.round(v)) },
+      { key: 'pH', label: 'pH', min: 1, max: 13, step: .1, value: 6.8, fmt: v => (+v).toFixed(1) },
+    ],
+    buttons: [
+      { label: '先煮沸再冷却', action(P, S) { P.pH = ENZ_KINDS[P.kind].pH; return { dead: 0, seq: { type: 'boil', t: 0, T0: P.T } }; } },
+      { label: '先冰浴再升温', action(P, S) { P.pH = ENZ_KINDS[P.kind].pH; return { dead: 0, seq: { type: 'ice', t: 0, T0: P.T } }; } },
+      { label: '换一份新的酶', action(P, S) { const e = ENZ_KINDS[P.kind]; P.T = e.T; P.pH = e.pH; return { dead: 0, seq: null }; } },
+    ],
+    init(P) { const e = ENZ_KINDS[P.kind] || ENZ_KINDS.amylase; P.T = e.T; P.pH = e.pH; return { dead: 0, seq: null }; },
+    update(P, S, dt) {
+      dt = Math.min(dt, .1);
+      const e = ENZ_KINDS[P.kind] || ENZ_KINDS.amylase;
+      if (S.seq) {
+        const q = S.seq; q.t += dt;
+        const peak = q.type === 'boil' ? 100 : 0, end = e.T;
+        let T;
+        if (q.t < 1.5) T = lerp(q.T0, peak, easeIO(q.t / 1.5));
+        else if (q.t < 2.7) T = peak;
+        else if (q.t < 4.7) T = lerp(peak, end, easeIO((q.t - 2.7) / 2));
+        else { T = end; S.seq = null; S.last = q.type; }
+        P.T = Math.round(T);
+      }
+      S.dead = clamp(S.dead + enzDenatRate(e, P.T, P.pH) * dt * (1 - S.dead) * 1.0);
+      return S;
+    },
+    draw(ctx, P, S) {
+      note(ctx, '（示意：定性曲线，纵轴不标数值）');
+      const e = ENZ_KINDS[P.kind] || ENZ_KINDS.amylase, live = 1 - S.dead;
+      const rel = enzRel(e, P.T, P.pH), r = rel.r * live;
+      txt(ctx, e.name + '：最适温度约 ' + e.T + ' ℃，最适 pH 约 ' + e.pH, 110, 110, { size: 30, bold: true, align: 'left', color: e.color });
+      // 两张曲线图：画的是「这份酶」现在的曲线（失活后整体压低）
+      const c1 = enzRateChart(ctx, 130, 220, 700, 400, { axis: 'T', series: [{ kind: e, color: e.color, fixed: P.pH, mult: live }], at: P.T, atLabel: Math.round(P.T) + ' ℃' });
+      if (S.dead > .02) c1.plot(ctx, v => enzRelT(v, e.T) * rel.fP, { color: C.gray, w: 3, dash: [6, 8], samples: 300 });
+      txt(ctx, '固定 pH = ' + (+P.pH).toFixed(1), 480, 172, { size: 26, color: C.sub });
+      const c2 = enzRateChart(ctx, 1040, 220, 640, 400, { axis: 'pH', numEvery: 2, series: [{ kind: e, color: e.color, fixed: P.T, mult: live }], at: P.pH, atLabel: 'pH ' + (+P.pH).toFixed(1) });
+      if (S.dead > .02) c2.plot(ctx, v => enzRelPH(v, e.pH) * rel.fT, { color: C.gray, w: 3, dash: [6, 8], samples: 300 });
+      txt(ctx, '固定温度 = ' + Math.round(P.T) + ' ℃', 1360, 172, { size: 26, color: C.sub });
+      // 下方：酶的样子 + 速率条 + 状态
+      const Y = 800;
+      enzBlob(ctx, 240, Y, 80, { denat: S.dead, seed: 9 });
+      if (P.T <= e.T - 20 && S.dead < .5) mjSnow(ctx, 340, Y - 70, 18);
+      txt(ctx, '相对反应速率', 420, Y - 50, { size: 30, bold: true, align: 'left' });
+      rect(ctx, 420, Y - 20, 640, 50, { fill: C.bg, color: C.gray, w: 3, r: 8 });
+      if (r > .003) rect(ctx, 423, Y - 17, 634 * r, 44, { fill: e.color, color: null, r: 6 });
+      txt(ctx, (r * 100).toFixed(0) + '%', 1080, Y + 5, { size: 32, bold: true, align: 'left', color: e.color });
+      let st, col;
+      if (S.dead > .95) { st = '已变性失活：空间结构被破坏，不可恢复'; col = C.red; }
+      else if (S.dead > .05) { st = '部分失活（' + (S.dead * 100).toFixed(0) + '%），不可恢复'; col = C.orange; }
+      else if (P.T <= e.T - 20) { st = '低温：活性受抑制，空间结构稳定'; col = C.blue; }
+      else if (rel.r > .8) { st = '接近最适条件：活性高'; col = C.green; }
+      else { st = '偏离最适条件：活性降低'; col = C.sub; }
+      txt(ctx, st, 420, Y + 70, { size: 30, bold: true, align: 'left', color: col });
+      if (S.dead > .02) txt(ctx, '灰色虚线：失活前的曲线', 1220, Y - 50, { size: 26, color: C.sub, align: 'left' });
+      if (S.seq) tag(ctx, S.seq.type === 'boil' ? (S.seq.t < 2.7 ? '煮沸中…' : '冷却中…') : (S.seq.t < 2.7 ? '冰浴中…' : '升温中…'), 1400, Y + 20, { color: S.seq.type === 'boil' ? C.red : C.blue, size: 30 });
+      else if (S.last) txt(ctx, S.last === 'boil' ? '煮沸后再冷却：活性不能恢复' : '冰浴后再升温：活性恢复', 1220, Y + 20, { size: 28, bold: true, align: 'left', color: S.last === 'boil' ? C.red : C.blue });
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

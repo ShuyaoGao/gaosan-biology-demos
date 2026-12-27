@@ -1,0 +1,605 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>探究抗生素对细菌的选择作用 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG056 探究抗生素对细菌的选择作用（高中生物学 · 必修2 · 探究·实践）
+ * 结构：问题引入 → 实验设计 → 观察抑菌圈 → 连续培养几代 → 为什么会变小（种群模拟）→ 规范表述 → 常见错误 → 小结
+ * 数据：abxSelSim 真抽样模拟（种子 56，2000 个细菌/代，每代从抑菌圈边缘挑 40 个），抑菌圈直径由种群耐受性中位数算出；
+ *       每代 3 个抗生素纸片的「测量值」= 模型直径 + 测量误差（rng 5601，σ = 0.5 mm）。模型与数值均为示意，不对应具体菌种和药物。 */
+
+const SW56_SIM = abxSelSim({ seed: 56, gens: 5 });
+const SW56_MEAS = (() => {
+  const r = rng(5601);
+  return SW56_SIM.map(s => {
+    const m = [0, 1, 2].map(() => Math.round((s.D + r.normal() * .5) * 10) / 10);
+    return { m, avg: Math.round(m.reduce((a, b) => a + b, 0) / 3 * 10) / 10 };
+  });
+})();
+const SW56_AVG = SW56_MEAS.map(x => x.avg);
+const SW56_FR = SW56_SIM.map(s => s.fR);
+const sw56F1 = (v, n = 1) => fmtFixed(v, n);
+const sw56Pct = v => fmtFixed(v * 100, 1) + '%';
+const SW56_HMAX = .5;
+
+// 四个纸片：①左上（对照）、②右上、③右下、④左下（抗生素）
+const sw56Discs = (gi, ks, edge) => [
+  { u: -.45, v: -.45, anti: false, zone: 0, k: ks ? ks[0] : 1 },
+  ...[0, 1, 2].map(j => ({ u: [.45, .45, -.45][j], v: [-.45, .45, .45][j], anti: true, zone: SW56_MEAS[gi].m[j], edge: edge || 0, k: ks ? ks[j + 1] : 1 })),
+];
+
+// 细菌（杆状，示意）：敏感菌蓝色；耐药菌橙色并带一条中线（形状区分）；dead 灰色虚线
+function sw56Rod(ctx, x, y, o = {}) {
+  const L = o.L || 66, h = o.h || 28;
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  ctx.translate(x, y); ctx.rotate(o.ang || 0);
+  if (o.dead) rect(ctx, -L / 2, -h / 2, L, h, { r: h / 2, fill: C.grayL, color: C.gray, w: 3, dash: [6, 6] });
+  else if (o.res) { rect(ctx, -L / 2, -h / 2, L, h, { r: h / 2, fill: C.orangeL, color: C.orange, w: 4 }); line(ctx, -L / 2 + 12, 0, L / 2 - 12, 0, { color: C.orange, w: 4 }); }
+  else rect(ctx, -L / 2, -h / 2, L, h, { r: h / 2, fill: C.blueL, color: C.blue, w: 4 });
+  ctx.restore();
+}
+// 一群细菌的位置（单位方格内，尽量不重叠），res：耐药个体下标
+const SW56_POP = (() => {
+  const r = rng(5611), pts = [];
+  for (let i = 0; i < 400 && pts.length < 26; i++) {
+    const p = [r(), r()];
+    if (pts.every(q => Math.hypot(q[0] - p[0], (q[1] - p[1]) * .8) > .16)) pts.push([p[0], p[1], (r() - .5) * 2.2]);
+  }
+  return pts;
+})();
+const SW56_RES = new Set([3, 11, 19]);
+function sw56Pop(ctx, x, y, w, h, o = {}) {
+  SW56_POP.forEach((p, i) => {
+    const res = SW56_RES.has(i);
+    const kill = res ? 0 : (o.kill || 0);
+    sw56Rod(ctx, x + 40 + p[0] * (w - 80), y + 30 + p[1] * (h - 60), { ang: p[2], res, dead: kill > .5, alpha: (o.alpha == null ? 1 : o.alpha) * (1 - kill * .45), L: o.L, h: o.h });
+  });
+}
+function sw56Legend(ctx, x, y, o = {}) {
+  sw56Rod(ctx, x, y, { res: false, alpha: o.alpha }); txt(ctx, '敏感菌', x + 50, y, { size: 28, align: 'left', alpha: o.alpha });
+  sw56Rod(ctx, x + 220, y, { res: true, alpha: o.alpha }); txt(ctx, '耐药菌', x + 270, y, { size: 28, align: 'left', alpha: o.alpha });
+}
+
+function sw56Cross(ctx, x, y, a) { line(ctx, x - 20, y - 20, x + 20, y + 20, { color: C.red, w: 7, alpha: a }); line(ctx, x + 20, y - 20, x - 20, y + 20, { color: C.red, w: 7, alpha: a }); }
+// 浓度示意曲线：纸片边缘相对浓度 16，离纸片每远 2.25 mm 减半（与 abxZoneR 一致）
+const sw56Conc = d => Math.pow(2, 4 - (d - 3) / 2.25);
+
+// 第 5 段：两代之间直方图插值
+const sw56HistAt = gg => {
+  const i = Math.min(3, Math.floor(gg)), f = gg - i, a = SW56_SIM[i].hist, b = SW56_SIM[Math.min(4, i + 1)].hist;
+  return a.map((v, j) => lerp(v, b[j], f));
+};
+
+const EPISODE = {
+  id: 'SWG056', title: '探究抗生素对细菌的选择作用', subtitle: '抑菌圈与耐药菌比例的变化',
+  subject: '生物学', stage: '高中', grade: '高一·必修2', outline: 'SWG-E20',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）·必修 2 遗传与进化 概念 4.2：适应是自然选择的结果——阐明具有优势性状的个体在种群中所占比例将会增加；说明自然选择促进生物更好地适应特定的生存环境（本集对应教材「探究·实践：探究抗生素对细菌的选择作用」；逐字原文待核）',
+  music: { seed: 56 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 24,
+      caps: [
+        [0.6, 4.4, '同一种抗生素，用得多了'],
+        [4.6, 8.8, '有些细菌好像就{不怕}它了'],
+        [9.0, 13.4, '是抗生素让细菌“学会”了耐药吗？'],
+        [13.6, 18.0, '还是耐药的细菌本来就有，被{选}了出来？'],
+        [18.2, 23.4, '今天用实验来探究：{抗生素的选择作用}'],
+      ],
+      ev: [[0.8, 'pop'], [4.8, 'whoosh', .5], [9.2, 'tick'], [13.8, 'tick'], [18.4, 'chime']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const X = 120, Y = 170, Wd = 760, Hd = 560;
+        rect(ctx, X, Y, Wd, Hd, { fill: '#FFFFFF', color: C.gray, w: 3, r: 18, alpha: seg(t, .3, 1) });
+        sw56Pop(ctx, X, Y, Wd, Hd, { alpha: seg(t, .5, 1.5), kill: seg(t, 5.2, 8.4) });
+        if (t > 4.6) {
+          const a = seg(t, 4.6, 5.4);
+          tag(ctx, '加入抗生素', X + Wd / 2, Y - 40, { color: C.purple, size: 30, alpha: a });
+          const r = rng(5612);
+          for (let i = 0; i < 40; i++) { const px = X + 30 + r() * (Wd - 60), py = Y + 20 + r() * (Hd - 40); dot(ctx, px, py, 5, { fill: C.purple, alpha: a * .55 }); }
+        }
+        sw56Legend(ctx, X + 200, Y + Hd + 60, { alpha: seg(t, 1, 2) });
+        const cx = 1040;
+        if (t > 9) {
+          const a = seg(t, 9, 9.8);
+          card(ctx, cx, 170, 780, 220, { title: '想法一', alpha: a });
+          lines(ctx, ['抗生素让细菌产生了', '耐药的变异？'], cx + 40, 285, { size: 36, align: 'left', alpha: a });
+          txt(ctx, '？', cx + 700, 310, { size: 64, bold: true, color: C.purple, alpha: a });
+        }
+        if (t > 13.6) {
+          const a = seg(t, 13.6, 14.4);
+          card(ctx, cx, 430, 780, 220, { title: '想法二', alpha: a });
+          lines(ctx, ['耐药的个体本来就有，', '抗生素把它们选了出来？'], cx + 40, 545, { size: 36, align: 'left', alpha: a });
+          txt(ctx, '？', cx + 700, 570, { size: 64, bold: true, color: C.purple, alpha: a });
+        }
+        if (t > 18.2) title(ctx, '用实验来检验', cx + 390, 760, { size: 60, color: C.blue, alpha: seg(t, 18.2, 19) });
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '实验设计', dur: 44,
+      caps: [
+        [0.6, 4.8, '准备一个倒好培养基的平板'],
+        [5.0, 9.6, '在皿底画两条垂直线，分成{四个区}'],
+        [9.8, 14.4, '把细菌培养液{均匀涂布}在平板上'],
+        [14.6, 19.4, '①区放{不含抗生素}的纸片，作对照'],
+        [19.6, 24.2, '②③④区各放一张{抗生素纸片}'],
+        [24.4, 29.0, '盖上皿盖，倒置，放进恒温箱培养'],
+        [29.2, 34.0, '抗生素会从纸片向四周{扩散}'],
+        [34.2, 38.8, '离纸片越近，抗生素{浓度越高}'],
+        [39.0, 43.4, '整个过程都要注意{无菌操作}'],
+      ],
+      ev: [[5.2, 'swish', .5], [10, 'swish', .5], [14.8, 'pop'], [19.8, 'pop'], [24.6, 'thud', .5], [29.4, 'bubble', .4]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const PX = 560, PY = 490, PR = 320;
+        const ks = [seg(t, 14.8, 15.6), stagger(t, 19.8, 0, .5, .7), stagger(t, 19.8, 1, .5, .7), stagger(t, 19.8, 2, .5, .7)];
+        const discs = sw56Discs(0, ks).map(d => Object.assign({}, d, { zone: 0 }));
+        const P = abxPlate(ctx, PX, PY, PR, { discs, quad: seg(t, 5.2, 6.6), dr: 10, alpha: seg(t, .3, 1.1) });
+        // 涂布：菌液铺开（浅蓝示意）+ 涂布器转动
+        if (t > 9.8) {
+          const k = seg(t, 10.2, 13.8);
+          ctx.save(); ctx.beginPath(); ctx.arc(PX, PY, P.inner - 2, 0, Math.PI * 2); ctx.clip();
+          circle(ctx, PX, PY, P.inner * k, { fill: C.blueL, color: null, alpha: .55 * (1 - seg(t, 24.4, 26)) });
+          ctx.restore();
+          if (t < 14.6) slcSpreader(ctx, PX + Math.cos(t * 2.2) * 90, PY + Math.sin(t * 2.2) * 90, { foot: 160, L: 300, rot: t * 90, alpha: vis(t, 9.8, 14.6) });
+          if (t > 10.2 && t < 24.4) txt(ctx, '细菌培养液（示意）', PX, PY + PR + 40, { size: 28, color: C.blue, alpha: vis(t, 10.2, 24.4) });
+        }
+        if (t > 14.6 && t < 29.2) {
+          const a = vis(t, 14.6, 29.2);
+          label(ctx, '对照', PX - .45 * P.inner, PY - .45 * P.inner + 52, { size: 28, color: C.gray, bold: true, alpha: a });
+          if (t > 19.6) label(ctx, '抗生素纸片', PX + .45 * P.inner, PY - .45 * P.inner + 56, { size: 28, color: C.purple, bold: true, alpha: seg(t, 20.4, 21) * a });
+        }
+        // 扩散：②号纸片周围的浓度环
+        if (t > 29.2) {
+          const k = seg(t, 29.4, 33.6);
+          const p = P.at(1);
+          ctx.save(); ctx.beginPath(); ctx.arc(PX, PY, P.inner - 2, 0, Math.PI * 2); ctx.clip();
+          for (let i = 6; i >= 1; i--) circle(ctx, p[0], p[1], P.px(3 + i * 2.6) * k, { fill: C.purple, color: null, alpha: .1 });
+          ctx.restore();
+          abxDisc(ctx, p[0], p[1], P.px(5), { anti: true });
+          if (t > 34.2) {
+            const a = seg(t, 34.2, 35);
+            arrow(ctx, p[0] - P.px(4), p[1] + P.px(4), p[0] - P.px(14), p[1] + P.px(14), { color: C.purple, w: 4, alpha: a });
+            label(ctx, '浓度逐渐降低', p[0] - P.px(14), p[1] + P.px(14) + 34, { size: 28, color: C.purple, bold: true, alpha: a });
+          }
+        }
+        // 右侧：步骤卡 → 浓度示意图
+        const RX = 1010;
+        if (t < 29.4) {
+          const fa = 1 - seg(t, 28.6, 29.2);
+          card(ctx, RX, 140, 840, 420, { title: '实验步骤', alpha: seg(t, .6, 1.4) * fa });
+          const S = [['1', '皿底画线，分成 4 个区', 5.0], ['2', '涂布细菌培养液', 9.8], ['3', '①区放无抗生素纸片（对照）', 14.6], ['', '②③④区放抗生素纸片', 19.6], ['4', '倒置，放入恒温箱培养', 24.4]];
+          S.forEach((s, i) => {
+            const a = seg(t, s[2], s[2] + .8) * fa; if (a <= 0) return;
+            const y = 240 + i * 66;
+            if (s[0]) { circle(ctx, RX + 52, y, 22, { fill: C.blue, color: null, alpha: a }); txt(ctx, s[0], RX + 52, y + 1, { size: 26, bold: true, color: '#FFFFFF', alpha: a }); }
+            txt(ctx, s[1], RX + 92, y, { size: 32, align: 'left', alpha: a });
+          });
+          if (t > 24.4) {
+            const a = seg(t, 24.4, 25.2) * fa;
+            mbcIncubator(ctx, 1260, 890, { w: 300, h: 270, temp: '恒温', unit: '', dishes: [2, 1], alpha: a });
+            mbcDishSide(ctx, 1640, 840, { w: 240, h: 50, medium: .45, lid: true, alpha: a });
+            txt(ctx, '倒置：皿盖在下', 1640, 870, { size: 28, color: C.sub, alpha: a });
+          }
+        }
+        if (t > 29.2) {
+          const a = seg(t, 29.4, 30.4);
+          const A = axes({ x: 1080, y: 200, w: 640, h: 440, xr: [0, 20], yr: [0, 16], xstep: 5, ystep: 4, xlabel: null, ylabel: null, numSize: 26, origin: false });
+          A.draw(ctx, { alpha: a });
+          ctx.save(); ctx.globalAlpha *= a;
+          txt(ctx, '离纸片中心的距离/mm', A.x + A.w / 2, A.y + A.h + 66, { size: 28, color: C.sub });
+          txt(ctx, '抗生素浓度（相对值）', A.x - 20, A.y - 40, { size: 28, color: C.sub, align: 'left' });
+          const pts = []; for (let d = 3; d <= 20.001; d += .25) pts.push([A.X(d), A.Y(sw56Conc(d))]);
+          lineChart(ctx, pts, { color: C.purple, w: 5, k: seg(t, 30.4, 33.6) });
+          rect(ctx, A.X(0), A.Y(16), A.X(3) - A.X(0), A.h, { fill: C.purpleL, color: null, alpha: .7 });
+          txt(ctx, '纸片', A.X(1.5), A.Y(8), { size: 26, color: C.purple, bold: true });
+          ctx.restore();
+          if (t > 39) {
+            const b = seg(t, 39, 39.8);
+            tag(ctx, '无菌操作：防止杂菌污染', 1400, 830, { color: C.green, size: 32, alpha: b });
+          }
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '观察抑菌圈', dur: 34,
+      caps: [
+        [0.6, 4.6, '培养一段时间后，长出一层{菌苔}'],
+        [4.8, 9.4, '抗生素纸片周围，出现透明的{抑菌圈}'],
+        [9.6, 13.8, '①区对照纸片周围，没有抑菌圈'],
+        [14.0, 18.6, '抑菌圈里，细菌的生长受到了抑制'],
+        [18.8, 23.6, '测量②③④区抑菌圈的{直径}'],
+        [23.8, 28.4, `取平均值：第 1 代约 {${sw56F1(SW56_AVG[0])} mm}`],
+        [28.6, 33.4, '抑菌圈越大，说明抑菌作用越{强}'],
+      ],
+      ev: [[0.8, 'bubble', .4], [5, 'ding', .5], [19, 'tick'], [24, 'tick'], [28.8, 'pop']],
+      draw(ctx, u, t) {
+        note(ctx, t > 18.8 ? '（示意）模拟数据' : '（示意）');
+        const PX = 560, PY = 490, PR = 330;
+        const P = abxPlate(ctx, PX, PY, PR, { discs: sw56Discs(0), quad: 1, dr: 10, lawn: seg(t, .6, 4), ruler: t > 18.8 ? [1, 2, 3] : [], rulerK: seg(t, 19, 21), seed: 11 });
+        if (t > 0.6 && t < 18.8) {
+          const a = vis(t, 1.2, 18.8);
+          const q = [PX - 40, PY + 30];
+          arrow(ctx, 1000, 760, q[0] + 20, q[1] + 16, { color: C.brown, w: 4, alpha: a });
+          label(ctx, '菌苔（细菌连成一片）', 1080, 790, { size: 30, color: C.brown, bold: true, alpha: a });
+        }
+        if (t > 4.8 && t < 18.8) {
+          const a = vis(t, 4.8, 18.8), p = P.at(1), rr = P.px(SW56_MEAS[0].m[0] / 2);
+          circle(ctx, p[0], p[1], rr + 6, { color: C.orange, w: 4, dash: [10, 8], alpha: a * pulse(t, 5, 9.4, 1.2) });
+          arrow(ctx, 1000, 250, p[0] + rr * .75, p[1] - rr * .5, { color: C.orange, w: 4, alpha: a });
+          label(ctx, '抑菌圈', 1060, 230, { size: 34, color: C.orange, bold: true, alpha: a });
+        }
+        if (t > 9.6 && t < 14) {
+          const a = vis(t, 9.6, 14), p = P.at(0);
+          circle(ctx, p[0], p[1], 40, { color: C.gray, w: 4, dash: [8, 8], alpha: a });
+          label(ctx, '无抑菌圈', p[0], p[1] - 68, { size: 30, color: C.ink, bold: true, alpha: a });
+        }
+        if (t > 14 && t < 18.8) {
+          const a = vis(t, 14, 18.8);
+          card(ctx, 1120, 380, 700, 190, { alpha: a });
+          lines(ctx, ['圈内：抗生素浓度高，', '细菌不能正常生长繁殖'], 1160, 450, { size: 34, align: 'left', alpha: a });
+        }
+        if (t > 18.8) {
+          const rows = [['区域', '抑菌圈直径/mm'], ['②', sw56F1(SW56_MEAS[0].m[0])], ['③', sw56F1(SW56_MEAS[0].m[1])], ['④', sw56F1(SW56_MEAS[0].m[2])]];
+          if (t > 23.8) rows.push(['平均', sw56F1(SW56_AVG[0])]);
+          table(ctx, 1150, 190, rows, { colW: [180, 320], rowH: 70, size: 32, head: true, k: seg(t, 19, 22) * 4 / rows.length + (t > 23.8 ? seg(t, 23.8, 24.6) / rows.length : 0), hlRow: t > 23.8 ? 4 : null });
+          if (t > 23.8) fml(ctx, `\\frac{${sw56F1(SW56_MEAS[0].m[0])}+${sw56F1(SW56_MEAS[0].m[1])}+${sw56F1(SW56_MEAS[0].m[2])}}{3}\\approx${sw56F1(SW56_AVG[0])}`, 1400, 640, { size: 42, align: 'center', alpha: seg(t, 24.4, 25.4) });
+        }
+        if (t > 28.6) tag(ctx, '抑菌圈越大 → 抑菌作用越强', 1400, 790, { color: C.purple, size: 34, alpha: seg(t, 28.6, 29.4) });
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '连续培养几代', dur: 44,
+      caps: [
+        [0.6, 5.0, '从抑菌圈{边缘}的菌落上挑取细菌'],
+        [5.2, 9.6, '接种到灭过菌的液体培养基中培养'],
+        [9.8, 14.4, '再涂布、放纸片，重复上面的步骤'],
+        [14.6, 19.0, '这样连续培养几代，每代都测直径'],
+        [19.2, 24.2, `第 1 代到第 5 代：${sw56F1(SW56_AVG[0])} → ${sw56F1(SW56_AVG[4])} mm`],
+        [24.4, 28.8, '抑菌圈直径{一代比一代小}'],
+        [29.0, 33.6, '说明细菌对这种抗生素的{耐药性}增强了'],
+        [33.8, 38.4, '为什么要从抑菌圈边缘挑菌？'],
+        [38.6, 43.4, '那里浓度较高，能长出的菌{耐药性较强}'],
+      ],
+      ev: [[1, 'click'], [5.4, 'bubble', .4], [10, 'swish', .4], [14.8, 'pop'], [19.4, 'tick'], [24.6, 'ding', .5], [34, 'pop']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        // A：挑菌 → 液体培养 → 再涂布
+        if (t < 14.8) {
+          const fa = 1 - seg(t, 14.2, 14.8);
+          ctx.save(); ctx.globalAlpha *= fa;
+          const P = abxPlate(ctx, 330, 470, 240, { discs: sw56Discs(0, null, 7), quad: 1, dr: 10, lawn: 1, seed: 11, hl: t < 5.2 ? [1] : [] });
+          txt(ctx, '第 1 代平板', 330, 760, { size: 30, bold: true });
+          const tb = testTube(ctx, 960, 300, { len: 330, w: 80, level: .55, liquid: C.goldL });
+          txt(ctx, '液体培养基', 960, 680, { size: 30, bold: true });
+          if (t > 5.2) for (let i = 0; i < 10; i++) { const r = rng(5620 + i); dot(ctx, 960 + (r() - .5) * 40, 470 + r() * 140, 5, { fill: C.orange, alpha: seg(t, 6, 8) }); }
+          abxPlate(ctx, 1560, 470, 240, { discs: sw56Discs(1, t > 10.4 ? null : [0, 0, 0, 0]).map(d => Object.assign({}, d, { zone: 0 })), quad: 1, dr: 10, alpha: seg(t, 9.8, 10.6) });
+          if (t > 9.8) txt(ctx, '第 2 代平板', 1560, 760, { size: 30, bold: true, alpha: seg(t, 9.8, 10.6) });
+          arrow(ctx, 600, 470, 860, 470, { color: C.ink, w: 5, alpha: seg(t, 4.6, 5.4) });
+          arrow(ctx, 1060, 470, 1290, 470, { color: C.ink, w: 5, alpha: seg(t, 9.6, 10.4) });
+          // 接种环：从②号抑菌圈边缘的菌落 → 试管
+          const p = P.at(1), rr = P.px(SW56_MEAS[0].m[0] / 2);
+          const e = [p[0] - rr * .7, p[1] + rr * .7];
+          const k = segL(t, 2.6, 5.6), tip = k < .5 ? e : lerp2(e, [960, 560], easeIO((k - .5) * 2));
+          if (t > 1 && t < 9.6) pcuLoop(ctx, tip[0], tip[1], { ang: 50, r: 12, wire: 120, handle: 160, film: k > .1, alpha: vis(t, 1, 9.6) });
+          if (t < 5.2) label(ctx, '挑取边缘菌落', 330, 160, { size: 32, color: C.orange, bold: true, alpha: vis(t, .6, 5.2) });
+          ctx.restore();
+        }
+        // B：五代平板 + 折线图
+        if (t > 14.6 && t < 33.8) {
+          const fa = vis(t, 14.6, 33.8);
+          ctx.save(); ctx.globalAlpha *= fa;
+          for (let i = 0; i < 5; i++) {
+            const a = stagger(t, 14.8, i, .7, .7); if (a <= 0) continue;
+            const x = 260 + i * 350;
+            abxPlate(ctx, x, 280, 140, { mm: 50, dr: 8, lawn: 1, seed: 20 + i, discs: [{ u: 0, v: 0, anti: true, zone: SW56_AVG[i] }], alpha: a });
+            txt(ctx, `第 ${i + 1} 代`, x, 460, { size: 30, bold: true, alpha: a });
+            if (t > 19.2) txt(ctx, sw56F1(SW56_AVG[i]) + ' mm', x, 505, { size: 30, color: C.blue, bold: true, alpha: stagger(t, 19.4, i, .7, .6) });
+          }
+          if (t > 19.2) {
+            const A = axes({ x: 560, y: 590, w: 900, h: 230, xr: [.5, 5.5], yr: [12, 26], xstep: 1, ystep: 4, xlabel: null, ylabel: null, numSize: 24, origin: false, ox: .5, oy: 12, xfmt: v => String(v) });
+            A.draw(ctx, { alpha: seg(t, 19.2, 20) });
+            txt(ctx, '代数', A.x + A.w + 50, A.Y(12), { size: 28, color: C.sub, alpha: seg(t, 19.2, 20) });
+            txt(ctx, '直径/mm', A.x - 10, A.y - 34, { size: 28, color: C.sub, align: 'left', alpha: seg(t, 19.2, 20) });
+            lineChart(ctx, SW56_AVG.map((d, i) => A.P([i + 1, d])), { color: C.blue, w: 5, dots: true, k: seg(t, 19.6, 23.4) });
+          }
+          if (t > 24.4) tag(ctx, '一代比一代小', 1700, 660, { color: C.blue, size: 32, alpha: seg(t, 24.4, 25.2) });
+          if (t > 29) tag(ctx, '耐药性增强', 1700, 760, { color: C.orange, size: 32, alpha: seg(t, 29, 29.8) });
+          ctx.restore();
+        }
+        // C：为什么从边缘挑
+        if (t > 33.8) {
+          const a = seg(t, 33.8, 34.6);
+          ctx.save(); ctx.globalAlpha *= a;
+          const P = abxPlate(ctx, 520, 480, 330, { mm: 50, dr: 8, lawn: 1, seed: 20, discs: [{ u: 0, v: 0, anti: true, zone: SW56_AVG[0], edge: 9 }], hl: t > 38.6 ? [0] : [] });
+          const rr = P.px(SW56_AVG[0] / 2);
+          const L = [
+            ['圈内：浓度高，细菌被抑制', C.purple, 520, 480 - rr * .45, 1120, 270, 34.6],
+            ['边缘：只有耐药性较强的能长', C.orange, 520 + rr * .72, 480 + rr * .62, 1120, 480, 38.6],
+            ['远处：浓度低，都能生长', C.brown, 520 + 230, 480 - 150, 1120, 690, 35.6],
+          ];
+          L.forEach(l => {
+            const b = seg(t, l[6], l[6] + .8); if (b <= 0) return;
+            arrow(ctx, l[4] - 20, l[5], l[2] + 14, l[3], { color: l[1], w: 4, alpha: b });
+            txt(ctx, l[0], l[4], l[5], { size: 32, bold: true, color: l[1], align: 'left', alpha: b });
+          });
+          ctx.restore();
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '为什么会变小', dur: 48,
+      caps: [
+        [0.6, 5.0, '细菌种群中，个体的耐药性{本来就有差异}'],
+        [5.2, 9.6, '这些差异来自可遗传的{变异}'],
+        [9.8, 14.2, `第 1 代：耐药菌只占约 {${sw56Pct(SW56_FR[0])}}`],
+        [14.4, 19.0, '在抑菌圈边缘，耐药性弱的被抑制'],
+        [19.2, 23.8, '耐药性强的活下来，并{繁殖}后代'],
+        [24.0, 28.6, '一代代挑下去，整个分布{向右移}'],
+        [28.8, 33.4, `第 5 代：耐药菌约占 {${sw56Pct(SW56_FR[4])}}`],
+        [33.6, 38.4, '抗生素并没有“制造”耐药菌'],
+        [38.6, 43.2, '它起的是{选择}作用'],
+        [43.4, 47.6, '所以耐药菌所占比例越来越高'],
+      ],
+      ev: [[1, 'pop'], [10, 'tick'], [14.6, 'whoosh', .4], [24.2, 'swish', .4], [29, 'ding', .5], [38.8, 'chime']],
+      draw(ctx, u, t) {
+        note(ctx, '模拟数据（示意模型）');
+        const gg = t < 24 ? 0 : 4 * seg(t, 24.2, 28.4);
+        const h = sw56HistAt(gg), gi = Math.round(gg);
+        const med = lerp(SW56_SIM[Math.min(3, Math.floor(gg))].med, SW56_SIM[Math.min(4, Math.floor(gg) + 1)].med, gg - Math.floor(gg));
+        const HX = 140, HY = 230, HW = 880, HH = 500;
+        const showLine = t > 14.4 && t < 24 ? vis(t, 14.4, 24) : 0;
+        const Hd = abxHist(ctx, HX, HY, HW, HH, h, SW56_SIM[0].edges, { max: SW56_HMAX, k: seg(t, .6, 2.6), line: showLine > 0 ? { g: med, color: C.red, text: '边缘处浓度' } : null });
+        txt(ctx, `第 ${gi + 1} 代`, HX + HW - 10, HY - 75, { size: 40, bold: true, color: C.ink, align: 'right', alpha: seg(t, .6, 1.4) });
+        // 被抑制的一侧
+        if (showLine > 0) {
+          rect(ctx, HX + 2, HY - 4, Hd.X(med) - HX - 2, HH + 2, { fill: 'rgba(255,255,255,0.65)', color: null, alpha: showLine * seg(t, 14.6, 15.6) });
+          txt(ctx, '被抑制', (HX + Hd.X(med)) / 2, HY + 60, { size: 32, bold: true, color: C.sub, alpha: showLine * seg(t, 14.6, 15.6) });
+          if (t > 19.2) txt(ctx, '能长出、繁殖', Hd.X(med) + 30, HY + 60, { size: 32, bold: true, color: C.green, align: 'left', alpha: seg(t, 19.2, 20) * showLine });
+        }
+        if (t > 9.8) {
+          const a = seg(t, 9.8, 10.6);
+          const x = Hd.X(1.5);
+          line(ctx, x, HY - 20, x, HY + HH, { color: C.orange, w: 3, dash: [6, 6], alpha: a });
+          label(ctx, '耐药菌（示意划分）→', x + 6, HY - 20, { size: 28, color: C.orange, bold: true, align: 'left', alpha: a });
+        }
+        if (t < 9.8) {
+          const a = vis(t, .6, 9.8);
+          txt(ctx, '耐药性弱', HX + 110, HY + HH + 80, { size: 28, color: C.blue, bold: true, alpha: a });
+          txt(ctx, '耐药性强', HX + HW - 140, HY + HH + 80, { size: 28, color: C.orange, bold: true, alpha: a });
+        }
+        // 右侧：耐药菌比例折线
+        const kp = t < 9.8 ? 0 : t < 24 ? 1 : 1 + 4 * seg(t, 24.2, 28.4);
+        if (t > 9.8) {
+          const a = seg(t, 9.8, 10.6);
+          const A = axes({ x: 1270, y: 250, w: 520, h: 400, xr: [.5, 5.5], yr: [0, 100], xstep: 1, ystep: 25, xlabel: null, ylabel: null, numSize: 24, origin: false, ox: .5, oy: 0, xfmt: v => String(v), yfmt: v => v + '%' });
+          A.draw(ctx, { alpha: a });
+          ctx.save(); ctx.globalAlpha *= a;
+          txt(ctx, '耐药菌所占比例', A.x - 30, A.y - 40, { size: 28, color: C.sub, align: 'left' });
+          txt(ctx, '代数', A.x + A.w + 50, A.Y(0), { size: 28, color: C.sub });
+          const pts = SW56_FR.map((f, i) => A.P([i + 1, f * 100]));
+          const n = Math.floor(kp);
+          for (let i = 0; i < n; i++) { dot(ctx, pts[i][0], pts[i][1], 8, { fill: C.orange }); if (i > 0) line(ctx, pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1], { color: C.orange, w: 5 }); }
+          if (kp > n && n < 5 && n > 0) { const q = lerp2(pts[n - 1], pts[n], kp - n); line(ctx, pts[n - 1][0], pts[n - 1][1], q[0], q[1], { color: C.orange, w: 5 }); }
+          ctx.restore();
+          readout(ctx, '耐药菌', sw56Pct(SW56_FR[Math.max(0, Math.min(4, n - 1))]), 1400, 760, { size: 34, alpha: a, minW: 300 });
+        }
+        if (t > 33.6) {
+          const a = seg(t, 33.6, 34.4);
+          dim(ctx, .82 * a);
+          card(ctx, 460, 300, 1000, 330, { alpha: a, color: C.gray });
+          txt(ctx, '抗生素 ≠ 制造耐药菌', 960, 400, { size: 50, bold: true, color: C.red, alpha: a });
+          if (t > 38.6) txt(ctx, '抗生素 → 选择耐药菌', 960, 520, { size: 50, bold: true, color: C.green, alpha: seg(t, 38.6, 39.4) });
+        }
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '规范表述', dur: 28,
+      caps: [
+        [0.6, 5.0, '细菌种群中本来就存在{耐药变异}'],
+        [5.2, 9.6, '变异是{不定向}的，在用药之前就有'],
+        [9.8, 14.4, '抗生素对细菌的耐药性进行{定向选择}'],
+        [14.6, 19.2, '耐药菌比例上升，{耐药基因频率}升高'],
+        [19.4, 24.0, '种群基因频率定向改变，细菌在{进化}'],
+        [24.2, 27.6, '自然选择决定生物进化的{方向}'],
+      ],
+      ev: [[0.8, 'pop'], [9.9, 'pop'], [14.7, 'pop'], [19.5, 'pop'], [24.3, 'success']],
+      draw(ctx, u, t) {
+        const B = [
+          ['存在耐药变异', '（不定向，用药前就有）', C.blue, .6],
+          ['抗生素选择', '（定向）', C.purple, 9.8],
+          ['耐药菌比例上升', '耐药基因频率升高', C.orange, 14.6],
+          ['种群进化', '（基因频率定向改变）', C.green, 19.4],
+        ];
+        const bw = 390, gap = 56, x0 = (1920 - (4 * bw + 3 * gap)) / 2, y0 = 300, bh = 230;
+        B.forEach((b, i) => {
+          const a = seg(t, b[3], b[3] + .8); if (a <= 0) return;
+          const x = x0 + i * (bw + gap);
+          rect(ctx, x, y0, bw, bh, { fill: bioLight(b[2]), color: b[2], w: 5, r: 18, alpha: a });
+          txt(ctx, b[0], x + bw / 2, y0 + 85, { size: 38, bold: true, color: b[2], alpha: a });
+          txt(ctx, b[1], x + bw / 2, y0 + 155, { size: 30, color: C.ink, alpha: i === 0 ? seg(t, 5.2, 6) : a });
+          if (i > 0) arrow(ctx, x - gap + 6, y0 + bh / 2, x - 8, y0 + bh / 2, { color: C.ink, w: 5, head: 18, alpha: a });
+        });
+        if (t > 24.2) {
+          const a = seg(t, 24.2, 25);
+          rect(ctx, 560, 640, 800, 110, { fill: C.greenL, color: C.green, w: 5, r: 16, alpha: a });
+          txt(ctx, '自然选择决定生物进化的方向', 960, 695, { size: 44, bold: true, color: C.ink, alpha: a });
+        }
+        if (t > 9.8 && t < 24.2) txt(ctx, '本实验中，抗生素就是选择因素', 960, 680, { size: 34, color: C.purple, bold: true, alpha: vis(t, 9.8, 24.2) });
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 36,
+      caps: [
+        [0.6, 5.0, '错误一：抗生素使细菌产生了耐药变异'],
+        [5.2, 9.6, '不对：耐药变异在{用药前}就已存在'],
+        [9.8, 14.4, '抗生素只是把耐药的个体{选}了出来'],
+        [14.6, 19.2, '错误二：抑菌圈越小，抗生素效果越好'],
+        [19.4, 24.0, '不对：抑菌圈越{大}，抑菌作用越强'],
+        [24.2, 28.8, '圈变小，说明细菌的{耐药性}增强了'],
+        [29.0, 35.4, '所以要{合理使用}抗生素，避免滥用'],
+      ],
+      ev: [[0.8, 'pop'], [5.4, 'zap', .4], [14.8, 'pop'], [19.6, 'zap', .4], [29.2, 'chime']],
+      draw(ctx, u, t) {
+        if (t < 14.6) {
+          const fa = vis(t, 0, 14.6);
+          ctx.save(); ctx.globalAlpha *= fa;
+          tag(ctx, '错误一', 140, 130, { color: C.red, size: 32 });
+          txt(ctx, '抗生素使细菌产生了耐药变异', 260, 130, { size: 36, bold: true, align: 'left' });
+          if (t > 0.6 && t < 5.2) { const a = seg(t, 2.6, 3.2); sw56Cross(ctx, 880, 130, a); }
+          if (t > 5.2) {
+            const a = seg(t, 5.2, 6);
+            rect(ctx, 120, 230, 620, 470, { color: C.gray, w: 3, r: 16, alpha: a });
+            ctx.save(); ctx.globalAlpha *= a; sw56Pop(ctx, 120, 230, 620, 470, { L: 56, h: 24 }); ctx.restore();
+            txt(ctx, '用药前：已有少数耐药菌', 430, 750, { size: 32, bold: true, alpha: a });
+            arrow(ctx, 790, 465, 1080, 465, { color: C.purple, w: 6, alpha: seg(t, 9.8, 10.6) });
+            txt(ctx, '抗生素选择', 935, 420, { size: 30, bold: true, color: C.purple, alpha: seg(t, 9.8, 10.6) });
+            if (t > 10.4) {
+              const b = seg(t, 10.4, 11.4);
+              rect(ctx, 1130, 230, 620, 470, { color: C.gray, w: 3, r: 16, alpha: b });
+              ctx.save(); ctx.globalAlpha *= b; sw56Pop(ctx, 1130, 230, 620, 470, { L: 56, h: 24, kill: 1 }); ctx.restore();
+              txt(ctx, '用药后：留下的多是耐药菌', 1440, 750, { size: 32, bold: true, alpha: b });
+            }
+          }
+          ctx.restore();
+          sw56Legend(ctx, 700, 830, { alpha: seg(t, 5.2, 6) * fa });
+        } else if (t < 29) {
+          const fa = vis(t, 14.6, 29);
+          ctx.save(); ctx.globalAlpha *= fa;
+          tag(ctx, '错误二', 140, 130, { color: C.red, size: 32 });
+          txt(ctx, '抑菌圈越小，抗生素效果越好', 260, 130, { size: 36, bold: true, align: 'left' });
+          if (t > 19.4) sw56Cross(ctx, 880, 130, seg(t, 19.4, 20));
+          abxPlate(ctx, 560, 470, 250, { mm: 50, dr: 8, lawn: 1, seed: 20, discs: [{ u: 0, v: 0, anti: true, zone: SW56_AVG[0] }] });
+          abxPlate(ctx, 1360, 470, 250, { mm: 50, dr: 8, lawn: 1, seed: 24, discs: [{ u: 0, v: 0, anti: true, zone: SW56_AVG[4] }] });
+          txt(ctx, `直径 ${sw56F1(SW56_AVG[0])} mm`, 560, 760, { size: 32, bold: true, color: C.blue });
+          txt(ctx, `直径 ${sw56F1(SW56_AVG[4])} mm`, 1360, 760, { size: 32, bold: true, color: C.blue });
+          if (t > 19.4) {
+            const a = seg(t, 19.4, 20.2);
+            tag(ctx, '抑菌作用较强', 560, 830, { color: C.purple, size: 32, alpha: a });
+            tag(ctx, '抑菌作用较弱', 1360, 830, { color: C.gray, size: 32, alpha: a });
+          }
+          if (t > 24.2) {
+            const a = seg(t, 24.2, 25);
+            arrow(ctx, 860, 470, 1060, 470, { color: C.orange, w: 6, alpha: a });
+            txt(ctx, '细菌耐药性增强', 960, 420, { size: 30, bold: true, color: C.orange, alpha: a });
+          }
+          ctx.restore();
+        } else {
+          const a = seg(t, 29, 29.8);
+          title(ctx, '合理使用抗生素', 960, 360, { size: 68, color: C.green, alpha: a });
+          lines(ctx, ['滥用抗生素会不断选择出耐药菌，', '使抗生素的效果越来越差'], 960, 500, { size: 38, align: 'center', alpha: seg(t, 29.6, 30.4) });
+        }
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 22,
+      caps: [
+        [0.6, 4.8, '抑菌圈：抗生素抑制细菌生长的区域'],
+        [5.0, 9.4, '连续选择几代，抑菌圈{变小}'],
+        [9.6, 14.0, '耐药变异先存在，抗生素起{选择}作用'],
+        [14.2, 18.6, '耐药菌比例上升，种群发生进化'],
+        [18.8, 21.6, '实验后的培养物要{灭菌}处理'],
+      ],
+      ev: [[0.8, 'chime']],
+      draw(ctx, u, t) {
+        title(ctx, '小结', 960, 140, { size: 64, color: C.blue, alpha: seg(t, .3, 1) });
+        const items = [['抑菌圈越大，抑菌作用越强', C.purple, .6], ['边缘挑菌、连续培养：抑菌圈变小', C.blue, 5], ['变异在前（不定向），选择在后（定向）', C.orange, 9.6], ['耐药菌比例↑ → 基因频率改变 → 进化', C.green, 14.2]];
+        items.forEach((it, i) => {
+          const a = seg(t, it[2], it[2] + .8); if (a <= 0) return;
+          const y = 280 + i * 115;
+          circle(ctx, 420, y, 28, { fill: it[1], color: null, alpha: a });
+          txt(ctx, String(i + 1), 420, y + 1, { size: 32, bold: true, color: '#FFFFFF', alpha: a });
+          txt(ctx, it[0], 475, y, { size: 42, align: 'left', bold: true, alpha: a });
+        });
+        if (t > 18.8) safety(ctx, '实验结束后，培养物和纸片等须高温灭菌后再处理', 960, 800, { alpha: seg(t, 18.8, 19.6) });
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: '抗生素的选择作用（种群模拟）', hint: '选择从哪里挑菌、每代挑多少、变异大小；拖「查看第几代」看抑菌圈和耐药性分布。模型为示意。',
+    controls: [
+      { key: 'mode', label: '挑菌位置', type: 'select', options: [['edge', '抑菌圈边缘'], ['far', '远离纸片处（对照）']], value: 'edge' },
+      { key: 'gen', label: '查看第几代', min: 1, max: 8, step: 1, value: 1, fmt: v => String(Math.round(v)) },
+      { key: 'k', label: '每代挑取菌数', min: 5, max: 100, step: 5, value: 40, fmt: v => String(Math.round(v)) },
+      { key: 'mut', label: '变异幅度', min: 0, max: .6, step: .05, value: .3, fmt: v => fmtFixed(v, 2) },
+    ],
+    buttons: [
+      { label: '换一批细菌', action(P, S) { S.seed = (S.seed || 56) + 1; return S; } },
+      { label: '逐代播放', action(P, S) { S.restart = true; S.play = 0; S.playing = true; return S; } },
+    ],
+    init(P) { return { seed: 56, playing: false, play: 0 }; },
+    update(P, S, dt) {
+      if (S.restart) { P.gen = 1; S.restart = false; }
+      if (S.playing) { S.play += dt; if (S.play > 1) { S.play = 0; if (P.gen < 8) P.gen = Math.round(P.gen) + 1; else S.playing = false; } }
+    },
+    draw(ctx, P, S) {
+      const key = [P.mode, P.k, P.mut, S.seed].join('|');
+      if (!S.cache || S.cacheKey !== key) { S.cache = abxSelSim({ seed: S.seed, gens: 8, mode: P.mode, k: Math.round(P.k), mut: P.mut, N: 1500 }); S.cacheKey = key; }
+      const sim = S.cache, g = Math.max(1, Math.min(8, Math.round(P.gen))), cur = sim[g - 1];
+      note(ctx, '示意模型 · 种子 ' + S.seed);
+      // 平板
+      abxPlate(ctx, 300, 400, 230, { mm: 50, dr: 8, lawn: 1, seed: 20 + g, discs: [{ u: 0, v: 0, anti: true, zone: cur.D, edge: P.mode === 'edge' ? 7 : 0 }] });
+      txt(ctx, `第 ${g} 代`, 300, 680, { size: 34, bold: true });
+      txt(ctx, `抑菌圈直径 ${sw56F1(cur.D)} mm`, 300, 730, { size: 30, color: C.blue, bold: true });
+      // 分布
+      abxHist(ctx, 610, 230, 600, 440, cur.hist, cur.edges, { max: .6, line: { g: cur.med, color: C.red, text: '边缘' } });
+      txt(ctx, `耐药菌 ${sw56Pct(cur.fR)}`, 910, 790, { size: 34, bold: true, color: C.orange });
+      // 两条折线
+      const drawSeries = (y, h, vals, yr, ystep, col, name, yfmt) => {
+        const A = axes({ x: 1370, y, w: 430, h, xr: [.5, 8.5], yr, xstep: 1, ystep, xlabel: null, ylabel: null, numSize: 24, origin: false, ox: .5, oy: yr[0], xfmt: v => String(v), yfmt, xnumEvery: 1 });
+        A.draw(ctx);
+        txt(ctx, name, A.x - 20, y - 34, { size: 28, color: C.sub, align: 'left' });
+        const pts = vals.map((v, i) => A.P([i + 1, Math.max(yr[0], Math.min(yr[1], v))]));
+        poly(ctx, pts, { color: col, w: 4 });
+        pts.forEach((p, i) => dot(ctx, p[0], p[1], i === g - 1 ? 11 : 6, { fill: col }));
+      };
+      drawSeries(150, 280, sim.map(s => s.D), [6, 30], 6, C.blue, '抑菌圈直径/mm', v => String(v));
+      drawSeries(560, 280, sim.map(s => s.fR * 100), [0, 100], 25, C.orange, '耐药菌比例', v => v + '%');
+      txt(ctx, '代数', 1840, 870, { size: 26, color: C.sub, align: 'right' });
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

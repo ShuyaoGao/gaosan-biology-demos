@@ -1,0 +1,693 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>生物技术的安全性与伦理问题 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG136 生物技术的安全性与伦理问题（高中生物学 · 选择性必修3 第4章第1–3节）
+ * 大纲：SWG-25.1 转基因产品的安全性；SWG-25.2 关注生殖性克隆人、禁止生物武器
+ * 结构：问题引入 → 转基因产品：人们担心什么 → 安全评价与标识制度 → 理性看待（一句传言的检验 + 我国方针）
+ *       → 克隆：同一技术两种目的（生殖性 / 治疗性） → 我国对克隆人的立场 → 禁止生物武器（时间线，间隔真算）
+ *       → 常见错误 → 小结
+ * 衔接：SWG049（核移植与克隆动物；本集只用其流程的「重构胚」结果，不重复操作步骤）、SWG102（基因工程的应用）。
+ * 生物武器段只讲公约与我国立场，不涉及任何病原体或技术细节。 */
+
+/* ================= 字幕自动排时 ================= */
+// 每句停留 ≈ 字数 ÷ 4.5 + 0.6 秒（至少 2.2 秒）；句间留 0.2 秒。项可写 [句子, 额外停留秒]
+function g136Caps(arr, t0 = .5) {
+  let t = t0;
+  return arr.map(it => {
+    const [s, ex] = Array.isArray(it) ? it : [it, 0];
+    const n = s.replace(/[{}]/g, '').length, d = Math.max(2.2, n / 4.5 + .6) + ex;
+    const c = [+t.toFixed(2), +(t + d).toFixed(2), s]; t += d + .2; return c;
+  });
+}
+const g136A = (c, i) => c[i][0];
+const g136End = c => c[c.length - 1][1];
+
+/* ================= 数据 ================= */
+// 《禁止生物武器公约》时间线（史实），间隔真算
+const G136_TL = [[1972, '开放签署'], [1975, '公约生效'], [1984, '我国加入']];
+const G136_GAP = G136_TL.slice(1).map((e, i) => e[0] - G136_TL[i][0]);   // [3, 9]
+// 沙盒：克隆情境 [情境（两行）, 类别 'repro' | 'thera' | 'animal', 结论（两行）]
+const G136_CLONE = [
+  [['用患者自己的体细胞核得到胚胎干细胞，', '再诱导成神经细胞，用于治疗'], 'thera', ['治疗性克隆：不产生新个体', '目的是治疗疾病 —— 我国不反对']],
+  [['想用克隆技术生一个孩子，', '与某人的遗传物质几乎相同'], 'repro', ['生殖性克隆人：产生新个体', '我国明令禁止（「四不」原则）']],
+  [['克隆得到的细胞培养成皮肤组织，', '用来修复烧伤的皮肤'], 'thera', ['治疗性克隆：修复受损组织', '不产生新个体']],
+  [['把克隆得到的人类早期胚胎', '移植到子宫中，让它发育'], 'repro', ['生殖性克隆人：会发育成新个体', '我国明令禁止']],
+  [['用体细胞核移植技术，', '繁育优良奶牛的后代'], 'animal', ['克隆动物：产生新个体，用于良种繁育', '禁止的是「生殖性克隆人」，不是克隆动物']],
+];
+// 沙盒：说法辨析 [说法（两行）, 判断 'ok' | 'no', 理由（两行）]
+const G136_CLAIM = [
+  [['吃了转基因食品，', '人的基因会被改变'], 'no', ['食物中都含 DNA，进入消化道', '会被分解，不会改变人的基因']],
+  [['转基因产品上市前，', '要经过严格的安全评价'], 'ok', ['我国对农业转基因生物', '实行安全评价制度']],
+  [['贴了「转基因」标识的产品，', '就是危险品'], 'no', ['标识是为了保障消费者的', '知情权和选择权，不是危险警示']],
+  [['只要是转基因产品就一定安全，', '不必再评价'], 'no', ['每一种都要科学评价、', '依法监管，不能一概而论']],
+  [['对转基因产品，既不盲目肯定，', '也不盲目否定'], 'ok', ['理性看待：依据确凿的证据', '和严谨的逻辑来判断']],
+  [['禁止生物武器，', '就是禁止研究生物技术'], 'no', ['公约禁止的是生物武器；', '生物技术应当用来造福人类']],
+];
+(function g136check() {
+  if (G136_GAP[0] !== 3 || G136_GAP[1] !== 9) throw new Error('时间线间隔算错');
+})();
+
+/* ================= 本集小函数（几何示意） ================= */
+// 食品包装盒，正面贴一条标签。x,y 为底边中点，s 为高；o.text 标签文字，o.hl 标签描边色
+function g136Pack(ctx, x, y, s, o = {}) {
+  const w = s * .72, a = o.alpha == null ? 1 : o.alpha;
+  ctx.save(); ctx.globalAlpha *= a;
+  rect(ctx, x - w / 2, y - s, w, s, { fill: '#FFFFFF', color: C.gray, w: 4, r: 10 });
+  polygon(ctx, [[x - w / 2, y - s], [x - w / 2 + 18, y - s - 18], [x + w / 2 + 18, y - s - 18], [x + w / 2, y - s]], { fill: C.grayL, color: C.gray, w: 3 });
+  polygon(ctx, [[x + w / 2, y - s], [x + w / 2 + 18, y - s - 18], [x + w / 2 + 18, y - 18], [x + w / 2, y]], { fill: C.grayL, color: C.gray, w: 3 });
+  // 豆子图案
+  [[-.18, -.62], [.05, -.7], [.2, -.58], [-.02, -.52]].forEach(([dx, dy]) => {
+    ctx.beginPath(); ctx.ellipse(x + dx * w, y + dy * s, s * .07, s * .05, .4, 0, Math.PI * 2);
+    ctx.fillStyle = C.goldL; ctx.fill(); ctx.strokeStyle = C.gold; ctx.lineWidth = 3; ctx.stroke();
+  });
+  if (o.text !== false) {
+    const tw = Math.max(w - 20, txtW(ctx, o.text || '转基因××', o.size || 28, true) + 24);
+    rect(ctx, x - tw / 2, y - s * .34 - 24, tw, 48, { fill: '#FFFFFF', color: o.hl || C.purple, w: 4, r: 8 });
+    txt(ctx, o.text || '转基因××', x, y - s * .34, { size: o.size || 28, bold: true, color: o.hl || C.purple });
+  }
+  ctx.restore();
+}
+// 公约文本（文件 + 印章圈）。x,y 中心，s 高
+function g136Doc(ctx, x, y, s, o = {}) {
+  const w = s * .76;
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  rect(ctx, x - w / 2 + 12, y - s / 2 + 12, w, s, { fill: C.grayL, color: C.gray, w: 3, r: 8 });
+  rect(ctx, x - w / 2, y - s / 2, w, s, { fill: '#FFFFFF', color: C.ink, w: 4, r: 8 });
+  for (let i = 0; i < 6; i++) line(ctx, x - w / 2 + 22, y - s / 2 + 40 + i * s * .1, x + w / 2 - 22 - (i === 5 ? w * .35 : 0), y - s / 2 + 40 + i * s * .1, { color: C.gray, w: 3 });
+  circle(ctx, x + w * .22, y + s * .3, s * .1, { color: C.red, w: 4 });
+  circle(ctx, x + w * .22, y + s * .3, s * .06, { color: C.red, w: 3 });
+  ctx.restore();
+}
+// 一碗饭（食物安全图标）
+function g136Bowl(ctx, x, y, s, a = 1) {
+  ctx.save(); ctx.globalAlpha *= a;
+  ctx.beginPath(); ctx.ellipse(x, y - s * .28, s * .44, s * .2, 0, Math.PI, 0); ctx.fillStyle = '#FFFFFF'; ctx.fill(); ctx.strokeStyle = C.gray; ctx.lineWidth = 3; ctx.stroke();
+  for (let i = 0; i < 9; i++) dot(ctx, x - s * .3 + (i % 5) * s * .15, y - s * .33 - Math.floor(i / 5) * s * .08, 4, { color: C.gray });
+  ctx.beginPath(); ctx.moveTo(x - s * .5, y - s * .28); ctx.quadraticCurveTo(x, y + s * .2, x + s * .5, y - s * .28); ctx.closePath();
+  ctx.fillStyle = C.blueL; ctx.fill(); ctx.strokeStyle = C.blue; ctx.lineWidth = 4; ctx.stroke();
+  rect(ctx, x - s * .16, y - s * .02, s * .32, s * .06, { fill: C.blueL, color: C.blue, w: 3, r: 3 });
+  ctx.restore();
+}
+// 一段 DNA（两条波浪线）；k：被「切碎」程度 0~1（示意消化分解）
+function g136Dna(ctx, x, y, len, k = 0, o = {}) {
+  const a = o.alpha == null ? 1 : o.alpha, n = 6, segW = len / n;
+  ctx.save(); ctx.globalAlpha *= a;
+  for (let i = 0; i < n; i++) {
+    const dx = (i - (n - 1) / 2) * 26 * k, dy = Math.sin(i * 2.3) * 40 * k;
+    const x0 = x + i * segW + dx, y0 = y + dy;
+    for (const sgn of [1, -1]) {
+      ctx.beginPath();
+      for (let j = 0; j <= 20; j++) { const u = j / 20, xx = x0 + u * (segW - 8 * k), yy = y0 + sgn * 12 * Math.sin((i * segW + u * segW) / 20); j ? ctx.lineTo(xx, yy) : ctx.moveTo(xx, yy); }
+      ctx.strokeStyle = o.color || C.purple; ctx.lineWidth = 4; ctx.stroke();
+    }
+    if (k < .5) for (let j = 1; j < 4; j++) { const xx = x0 + j * segW / 4, d = 12 * Math.sin((i * segW + j * segW / 4) / 20); line(ctx, xx, y0 - d, xx, y0 + d, { color: o.color || C.purple, w: 2.5 }); }
+  }
+  ctx.restore();
+}
+// 误区卡片
+function g136Wrong(ctx, i, w, r, a, b) {
+  const y = 180 + i * 250;
+  card(ctx, 140, y - 50, 1640, 210, { alpha: a, color: '#AEB5BF' });
+  crossMark(ctx, 210, y + 10, 36, { alpha: a });
+  txt(ctx, '误区：' + w, 260, y + 10, { size: 36, bold: true, color: C.red, align: 'left', alpha: a });
+  if (b > 0) { checkMark(ctx, 210, y + 95, 36, { alpha: b }); txt(ctx, r, 260, y + 95, { size: 34, bold: true, color: C.green, align: 'left', alpha: b }); }
+}
+
+/* ---- 克隆两条路的思路图（第 5 段与沙盒共用） ----
+ * o.k：{src, emb, rep, the, cmp} 各部分出现进度；o.hl：'repro' | 'thera' | 'animal' | null（突出一条路，另一条压淡）；o.t 秒 */
+function g136CloneMap(ctx, o = {}) {
+  const k = Object.assign({ src: 1, emb: 1, rep: 1, the: 1, cmp: 0 }, o.k || {}), t = o.t || 0, hl = o.hl || null;
+  const aR = hl === 'thera' ? .3 : 1, aT = hl === 'repro' || hl === 'animal' ? .3 : 1;
+  const ys = 470;
+  if (k.src > 0) {
+    const a = k.src;
+    scnDonorCell(ctx, 170, 300, 50, { alpha: a });
+    txt(ctx, '体细胞', 170, 385, { size: 30, bold: true, alpha: a });
+    txt(ctx, '（提供细胞核）', 170, 425, { size: 28, color: C.sub, alpha: a });
+    scnOocyte(ctx, 170, 620, 56, { spindle: false, polar: false, alpha: a });
+    txt(ctx, '去核的卵母细胞', 170, 735, { size: 30, bold: true, alpha: a });
+    arrow(ctx, 235, 320, 375, 430, { color: C.ink, w: 4, alpha: a });
+    arrow(ctx, 260, 600, 375, 515, { color: C.ink, w: 4, alpha: a });
+    scnOocyte(ctx, 450, ys, 52, { spindle: false, polar: false, nuc: { color: C.blue, r: .32 }, alpha: a });
+    txt(ctx, '重构胚', 450, ys + 112, { size: 30, bold: true, alpha: a });
+  }
+  if (k.emb > 0) {
+    const a = k.emb;
+    arrow(ctx, 540, ys, 640, ys, { color: C.ink, w: 4, alpha: a });
+    scnEmbryo(ctx, 720, ys, 62, 'blast', { alpha: a });
+    txt(ctx, '早期胚胎', 720, ys + 112, { size: 30, bold: true, alpha: a });
+  }
+  if (k.rep > 0) {
+    const a = k.rep * aR, col = hl === 'animal' ? C.orange : C.red;
+    arrow(ctx, 790, ys - 40, 960, 250, { color: col, w: 5, alpha: a });
+    rect(ctx, 970, 190, 300, 110, { fill: '#FFFFFF', color: col, w: 4, r: 14, alpha: a });
+    txt(ctx, '胚胎移植', 1120, 228, { size: 32, bold: true, color: col, alpha: a });
+    txt(ctx, '（在母体内发育）', 1120, 270, { size: 28, color: C.sub, alpha: a });
+    arrow(ctx, 1280, 245, 1400, 245, { color: col, w: 5, alpha: a });
+    if (hl === 'animal') { ctx.save(); ctx.globalAlpha *= a; scnSheep(ctx, 1560, 250, 170, { face: 'white', dir: -1 }); ctx.restore(); }
+    else person(ctx, 1520, 330, { h: 190, color: C.red, pose: 'stand', t, alpha: a });
+    txt(ctx, '独立生存的新个体', 1640, 370, { size: 30, bold: true, color: col, alpha: a });
+    tag(ctx, hl === 'animal' ? '克隆动物' : '生殖性克隆', 1700, 140, { color: col, size: 34, alpha: a });
+  }
+  if (k.the > 0) {
+    const a = k.the * aT, col = C.green;
+    arrow(ctx, 790, ys + 40, 960, 660, { color: col, w: 5, alpha: a });
+    rect(ctx, 970, 600, 300, 120, { fill: '#FFFFFF', color: col, w: 4, r: 14, alpha: a });
+    txt(ctx, '胚胎干细胞', 1120, 640, { size: 32, bold: true, color: col, alpha: a });
+    txt(ctx, '（诱导分化）', 1120, 684, { size: 28, color: C.sub, alpha: a });
+    arrow(ctx, 1280, 660, 1380, 660, { color: col, w: 5, alpha: a });
+    ctx.save(); ctx.globalAlpha *= a;
+    k139Neuron(ctx, 1450, 610, 150, { color: C.blue, ang: 0, seed: 7 });
+    circle(ctx, 1680, 610, 40, { fill: C.redL, color: C.red, w: 4 });
+    rect(ctx, 1745, 585, 70, 50, { fill: C.orangeL, color: C.orange, w: 4, r: 8 });
+    ctx.restore();
+    txt(ctx, '特定细胞、组织、器官', 1600, 700, { size: 30, bold: true, color: col, alpha: a });
+    txt(ctx, '修复或替代受损部分', 1600, 744, { size: 28, color: C.sub, alpha: a });
+    tag(ctx, '治疗性克隆', 1700, 540, { color: col, size: 34, alpha: a });
+  }
+  if (k.cmp > 0) {
+    rect(ctx, 330, 808, 860, 84, { fill: C.goldL, color: C.gold, w: 4, r: 14, alpha: k.cmp });
+    txt(ctx, '区别在目的：产生新个体，还是治疗疾病', 760, 850, { size: 32, bold: true, alpha: k.cmp });
+  }
+}
+
+/* ================= 字幕 ================= */
+const CAP1 = g136Caps([
+  '超市里，有的食品标签上写着“转基因”',
+  '它们安全吗？',
+  '克隆技术，能不能用来克隆人？',
+  '生物技术，会不会被用来制造武器？',
+  ['这些都是生物技术的{安全与伦理}问题', .3],
+]);
+const CAP2 = g136Caps([
+  '转基因作物已经大面积种植，如抗虫棉',
+  '对转基因产品，人们主要担心三个方面',
+  '{食物安全}：会不会对人体健康有害？',
+  '{生物安全}：会不会影响其他生物？',
+  '{环境安全}：会不会影响生态环境？',
+  '支持和反对的观点都有，争论一直存在',
+]);
+const CAP3 = g136Caps([
+  '我国怎样管理转基因产品？',
+  '首先，要经过严格的{安全评价}',
+  '试验范围一步步扩大，每一步都要评价',
+  '评价合格、取得{安全证书}，才能推广',
+  '其次，对列入目录的产品实行{标识制度}',
+  '标识保障消费者的{知情权和选择权}',
+  ['它不是“危险”警示，也不是质量等级', .3],
+]);
+const CAP4 = g136Caps([
+  '面对争论，怎样{理性看待}？',
+  '要靠{确凿的证据}和{严谨的逻辑}来判断',
+  '检验一句传言：吃转基因食品会改变基因',
+  '其实，米饭、肉、蔬菜里都含有 DNA',
+  '进入消化道后，DNA 会被分解',
+  '所以这句传言{缺乏科学依据}',
+  '我国的方针：研究上要{大胆}，坚持自主创新',
+  '推广上要{慎重}，做到确保安全',
+  ['管理上要{严格}，坚持依法监管', .3],
+]);
+const CAP5 = g136Caps([
+  '再看克隆：体细胞核移植，得到{重构胚}',
+  '重构胚发育成早期胚胎，接下来有两条路',
+  '一条：胚胎移植，发育成新个体',
+  '这叫{生殖性克隆}：产生独立生存的新个体',
+  '另一条：从胚胎中获得{胚胎干细胞}',
+  '诱导分化成特定的细胞、组织或器官',
+  '修复或替代受损部分，这叫{治疗性克隆}',
+  ['区别在{目的}：产生新个体，还是治疗疾病', .3],
+]);
+const CAP6 = g136Caps([
+  '生殖性克隆人，会带来严重的伦理问题',
+  '如冲击婚姻、家庭等伦理道德观念',
+  '技术也不成熟，可能造成严重的生理缺陷',
+  '我国政府：{不赞成、不允许、不支持、不接受}',
+  '任何{生殖性克隆人}实验',
+  ['同时，我国{不反对治疗性克隆}', .3],
+]);
+const CAP7 = g136Caps([
+  '生物技术还可能被滥用，制造{生物武器}',
+  '它会给人类带来巨大灾难，必须禁止',
+  '1972 年，《禁止生物武器公约》开放签署',
+  '3 年后，即 1975 年，公约生效',
+  '又过了 9 年，1984 年，我国加入公约',
+  '公约要求：不发展、不生产、不储存',
+  '并销毁已有的这类武器',
+  '我国在{任何情况下}都不发展、不生产、不储存',
+  ['并反对生物武器及其技术和设备的{扩散}', .3],
+]);
+const CAP8 = g136Caps([
+  '误区一：贴了“转基因”标识，就是不安全',
+  '标识保障知情权和选择权，不代表危险',
+  '误区二：治疗性克隆就是克隆人',
+  '治疗性克隆不产生新个体，目的是治病',
+  '误区三：禁止生物武器，就是禁止生物技术',
+  ['禁止的是武器，生物技术要用来造福人类', .3],
+]);
+const CAP9 = g136Caps([
+  '转基因产品：安全评价、标识管理、理性看待',
+  '克隆：分清生殖性克隆和治疗性克隆',
+  '我国禁止生殖性克隆人，不反对治疗性克隆',
+  '我国不发展、不生产、不储存生物武器',
+  ['生物技术要{造福人类}，守住安全与伦理底线', .4],
+]);
+
+const EPISODE = {
+  id: 'SWG136', title: '生物技术的安全性与伦理问题', subtitle: '转基因产品、克隆人与生物武器',
+  subject: '生物学', stage: '高中', grade: '高二·选择性必修3', outline: 'SWG-25.1,SWG-25.2',
+  std: '《普通高中生物学课程标准（2017 年版 2025 年修订）》选择性必修 3「生物技术与工程」概念 6 生物技术的安全与伦理：探讨转基因技术在应用中带来的影响，理性看待转基因产品；认同我国禁止生殖性克隆人的立场；认同我国反对生物武器及其技术和设备扩散的立场（按通行表述摘要，修订版原文措辞与条目编号待核）',
+  music: { seed: 136 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: g136End(CAP1) + .6, caps: CAP1,
+      ev: [[g136A(CAP1, 0) + .2, 'pop', .4], [g136A(CAP1, 2) + .2, 'pop', .4], [g136A(CAP1, 3) + .2, 'pop', .4], [g136A(CAP1, 4) + .2, 'chime', .5]],
+      draw(ctx, u, t) {
+        note(ctx, '（示意）');
+        const c = CAP1;
+        const P = [
+          [140, '转基因产品', C.purple, g136A(c, 0)],
+          [740, '克隆技术', C.red, g136A(c, 2)],
+          [1340, '生物武器', C.ink, g136A(c, 3)],
+        ];
+        P.forEach(([x, name, col, t0], i) => {
+          if (t < t0) return;
+          const a = seg(t, t0, t0 + .6);
+          card(ctx, x, 140, 440, 560, { alpha: a, color: col, w: 4 });
+          txt(ctx, name, x + 220, 192, { size: 38, bold: true, color: col, alpha: a });
+          if (i === 0) g136Pack(ctx, x + 220, 600, 300, { alpha: a, text: '转基因××' });
+          else if (i === 1) {
+            ctx.save(); ctx.globalAlpha *= a;
+            scnDonorCell(ctx, x + 120, 420, 46);
+            arrow(ctx, x + 180, 420, x + 260, 420, { color: C.ink, w: 4 });
+            person(ctx, x + 330, 560, { h: 220, color: C.red, t });
+            ctx.restore();
+          } else g136Doc(ctx, x + 220, 430, 280, { alpha: a });
+          txt(ctx, '？', x + 380, 640, { size: 64, bold: true, color: col, alpha: a });
+        });
+        if (t > g136A(c, 1)) txt(ctx, '安全吗？', 360, 660, { size: 34, bold: true, color: C.purple, alpha: seg(t, g136A(c, 1), g136A(c, 1) + .5) });
+        if (t > g136A(c, 4)) {
+          const b = seg(t, g136A(c, 4), g136A(c, 4) + .7);
+          rect(ctx, 460, 760, 1000, 110, { fill: C.blueL, color: C.blue, w: 5, r: 18, alpha: b });
+          txt(ctx, '生物技术的安全与伦理', 960, 815, { size: 46, bold: true, color: C.blue, alpha: b });
+        }
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '转基因产品：担心什么', dur: g136End(CAP2) + .6, caps: CAP2,
+      ev: [[g136A(CAP2, 0) + .2, 'pop', .4], [g136A(CAP2, 2) + .2, 'tick', .4], [g136A(CAP2, 3) + .2, 'tick', .4], [g136A(CAP2, 4) + .2, 'tick', .4], [g136A(CAP2, 5) + .2, 'ding', .4]],
+      draw(ctx, u, t) {
+        note(ctx, '（示意）');
+        const c = CAP2, a0 = seg(t, .3, 1);
+        title(ctx, '对转基因产品安全性的争论', 960, 118, { size: 52, color: C.purple, alpha: a0 });
+        if (t < g136A(c, 1)) {
+          const b = vis(t, .5, g136A(c, 1));
+          ctx.save(); ctx.globalAlpha *= b;
+          for (let i = 0; i < 5; i++) swc96Plant(ctx, 'crop', 560 + i * 200, 700, 260 + (i % 2) * 30);
+          line(ctx, 460, 700, 1460, 700, { color: C.brown, w: 4 });
+          ctx.restore();
+          tag(ctx, '转基因抗虫棉、转基因大豆……', 960, 780, { color: C.purple, size: 34, alpha: b });
+          return;
+        }
+        const S = [
+          ['食物安全', '会不会对人体健康有害？', ['如：会不会产生', '新的过敏原？'], 2],
+          ['生物安全', '会不会影响其他生物？', ['如：外源基因会不会', '转移到野生近缘植物？'], 3],
+          ['环境安全', '会不会影响生态环境？', ['如：会不会影响', '生态系统的稳定？'], 4],
+        ];
+        S.forEach(([h, q, eg, ci], i) => {
+          const t0 = g136A(c, ci);
+          const x = 120 + i * 580, a = seg(t, g136A(c, 1), g136A(c, 1) + .6) * (t < t0 ? .35 : 1);
+          card(ctx, x, 190, 520, 620, { alpha: a, color: C.purple, w: t > t0 && t < c[ci][1] ? 6 : 3 });
+          txt(ctx, h, x + 260, 245, { size: 38, bold: true, color: C.purple, alpha: a });
+          ctx.save(); ctx.globalAlpha *= a;
+          if (i === 0) g136Bowl(ctx, x + 260, 470, 220);
+          else if (i === 1) { swc96Plant(ctx, 'crop', x + 170, 470, 170); organism(ctx, 'insect', x + 360, 380, 100, { t }); }
+          else swc96Eco(ctx, 'grass', x + 110, 310, 300, 210, { t });
+          ctx.restore();
+          if (t > t0) {
+            const b = seg(t, t0, t0 + .6);
+            txt(ctx, q, x + 260, 600, { size: 30, bold: true, alpha: b });
+            eg.forEach((s, j) => txt(ctx, s, x + 260, 670 + j * 42, { size: 28, color: C.sub, alpha: b }));
+          }
+        });
+        if (t > g136A(c, 5)) {
+          const b = seg(t, g136A(c, 5), g136A(c, 5) + .6);
+          tag(ctx, '支持', 760, 860, { color: C.green, size: 32, alpha: b });
+          txt(ctx, '⇄', 960, 860, { size: 44, bold: true, color: C.ink, alpha: b });
+          tag(ctx, '反对', 1160, 860, { color: C.red, size: 32, alpha: b });
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '安全评价与标识制度', dur: g136End(CAP3) + .6, caps: CAP3,
+      ev: [[g136A(CAP3, 1) + .2, 'pop', .4], [g136A(CAP3, 2) + .2, 'tick', .4], [g136A(CAP3, 3) + .2, 'ding', .4], [g136A(CAP3, 4) + .2, 'pop', .4], [g136A(CAP3, 5) + .2, 'chime', .4]],
+      draw(ctx, u, t) {
+        note(ctx, '（示意）');
+        const c = CAP3, a0 = seg(t, .3, 1);
+        title(ctx, '我国怎样管理转基因产品', 960, 118, { size: 52, color: C.blue, alpha: a0 });
+        // 上半：安全评价流程
+        const k1 = seg(t, g136A(c, 1), g136A(c, 1) + .6);
+        if (k1 > 0) {
+          rect(ctx, 100, 175, 1720, 330, { fill: '#FFFFFF', color: C.blue, w: 3, r: 16, alpha: k1 });
+          tag(ctx, '① 安全评价', 260, 215, { color: C.blue, size: 32, alpha: k1 });
+          const steps = ['实验室研究', '小范围试验', '较大范围试验', '更大规模试验'];
+          const kS = segL(t, g136A(c, 2), g136A(c, 2) + 2.4);
+          steps.forEach((s, i) => {
+            const a = k1 * (t < g136A(c, 2) ? (i === 0 ? 1 : 0) : clamp(kS * 4 - i));
+            if (a <= 0) return;
+            const x = 160 + i * 300, h = 50 + i * 36, y = 460 - h;
+            rect(ctx, x, y, 220, h, { fill: C.blueL, color: C.blue, w: 3, r: 8, alpha: a });
+            txt(ctx, s, x + 110, 485, { size: 28, color: C.ink, alpha: a });
+            checkMark(ctx, x + 110, y - 30, 30, { k: seg(t, g136A(c, 2) + .6 * i + .4, g136A(c, 2) + .6 * i + .8), alpha: a });
+            if (i < 3) arrow(ctx, x + 228, 430, x + 292, 430, { color: C.blue, w: 4, alpha: a });
+          });
+          if (t > g136A(c, 2)) txt(ctx, '每一步都要评价（示意）', 760, 270, { size: 28, color: C.sub, alpha: seg(t, g136A(c, 2), g136A(c, 2) + .6) });
+          const k3 = seg(t, g136A(c, 3), g136A(c, 3) + .6);
+          if (k3 > 0) {
+            arrow(ctx, 1290, 380, 1380, 380, { color: C.green, w: 5, alpha: k3 });
+            rect(ctx, 1390, 270, 380, 210, { fill: C.greenL, color: C.green, w: 5, r: 14, alpha: k3 });
+            txt(ctx, '安全证书', 1580, 330, { size: 40, bold: true, color: C.green, alpha: k3 });
+            txt(ctx, '评价合格才发放', 1580, 385, { size: 28, color: C.ink, alpha: k3 });
+            txt(ctx, '之后才能推广', 1580, 430, { size: 28, color: C.ink, alpha: k3 });
+          }
+        }
+        // 下半：标识制度
+        const k4 = seg(t, g136A(c, 4), g136A(c, 4) + .6);
+        if (k4 > 0) {
+          rect(ctx, 100, 535, 1720, 360, { fill: '#FFFFFF', color: C.purple, w: 3, r: 16, alpha: k4 });
+          tag(ctx, '② 标识制度', 260, 575, { color: C.purple, size: 32, alpha: k4 });
+          g136Pack(ctx, 330, 870, 250, { alpha: k4, text: '转基因××' });
+          txt(ctx, '列入目录的转基因产品', 560, 650, { size: 32, bold: true, align: 'left', alpha: k4 });
+          txt(ctx, '要在包装上标注（示意）', 560, 700, { size: 30, color: C.sub, align: 'left', alpha: k4 });
+          const k5 = seg(t, g136A(c, 5), g136A(c, 5) + .6);
+          if (k5 > 0) {
+            checkMark(ctx, 600, 790, 34, { alpha: k5 });
+            txt(ctx, '保障知情权和选择权', 650, 790, { size: 36, bold: true, color: C.green, align: 'left', alpha: k5 });
+          }
+          const k6 = seg(t, g136A(c, 6), g136A(c, 6) + .6);
+          if (k6 > 0) {
+            crossMark(ctx, 1240, 700, 32, { alpha: k6 });
+            txt(ctx, '不是“危险”警示', 1290, 700, { size: 34, bold: true, color: C.red, align: 'left', alpha: k6 });
+            crossMark(ctx, 1240, 790, 32, { alpha: k6 });
+            txt(ctx, '不是质量等级', 1290, 790, { size: 34, bold: true, color: C.red, align: 'left', alpha: k6 });
+          }
+        }
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '理性看待', dur: g136End(CAP4) + .6, caps: CAP4,
+      ev: [[g136A(CAP4, 1) + .2, 'pop', .4], [g136A(CAP4, 2) + .2, 'tick', .4], [g136A(CAP4, 4) + .2, 'swish', .4], [g136A(CAP4, 5) + .2, 'ding', .4], [g136A(CAP4, 6) + .2, 'pop', .4], [g136A(CAP4, 8) + .2, 'success', .4]],
+      draw(ctx, u, t) {
+        const c = CAP4, a0 = seg(t, .3, 1), tP = g136A(c, 6);
+        if (t < tP) {
+          const A = vis(t, .3, tP);
+          title(ctx, '理性看待：靠证据和逻辑', 960, 118, { size: 52, color: C.teal, alpha: A * a0 });
+          if (t < g136A(c, 2)) {
+            const b = A * seg(t, g136A(c, 1), g136A(c, 1) + .6);
+            rect(ctx, 360, 380, 520, 150, { fill: C.tealL, color: C.teal, w: 4, r: 16, alpha: b });
+            txt(ctx, '确凿的证据', 620, 455, { size: 44, bold: true, color: C.teal, alpha: b });
+            txt(ctx, '+', 960, 455, { size: 56, bold: true, alpha: b });
+            rect(ctx, 1040, 380, 520, 150, { fill: C.tealL, color: C.teal, w: 4, r: 16, alpha: b });
+            txt(ctx, '严谨的逻辑', 1300, 455, { size: 44, bold: true, color: C.teal, alpha: b });
+            return;
+          }
+          note(ctx, '（示意）');
+          // 传言卡
+          const kR = A * seg(t, g136A(c, 2), g136A(c, 2) + .6);
+          rect(ctx, 360, 170, 1200, 100, { fill: C.grayL, color: C.ink, w: 4, r: 50, alpha: kR });
+          txt(ctx, '传言：“吃了转基因食品，人的基因会被改变”', 960, 220, { size: 34, bold: true, alpha: kR });
+          // 证据一：食物都含 DNA
+          const kE = A * seg(t, g136A(c, 3), g136A(c, 3) + .6);
+          if (kE > 0) {
+            card(ctx, 140, 320, 780, 440, { alpha: kE, color: C.teal, w: 3 });
+            txt(ctx, '证据一：普通食物也含 DNA', 530, 370, { size: 32, bold: true, color: C.teal, alpha: kE });
+            ctx.save(); ctx.globalAlpha *= kE;
+            g136Bowl(ctx, 260, 560, 170);
+            leaf(ctx, 520, 580, { len: 150, angle: -Math.PI / 2 - .3 });
+            ctx.beginPath(); ctx.ellipse(760, 530, 85, 50, 0, 0, Math.PI * 2); ctx.fillStyle = C.redL; ctx.fill(); ctx.strokeStyle = C.red; ctx.lineWidth = 4; ctx.stroke();
+            ctx.restore();
+            ['米饭', '蔬菜', '肉'].forEach((s, i) => txt(ctx, s, [260, 520, 760][i], 640, { size: 28, alpha: kE }));
+            g136Dna(ctx, 300, 710, 420, 0, { alpha: kE });
+          }
+          // 证据二：消化分解
+          const kD = A * seg(t, g136A(c, 4), g136A(c, 4) + .6);
+          if (kD > 0) {
+            arrow(ctx, 930, 540, 1000, 540, { color: C.teal, w: 5, alpha: kD });
+            card(ctx, 1010, 320, 780, 440, { alpha: kD, color: C.teal, w: 3 });
+            txt(ctx, '证据二：在消化道中被分解', 1400, 370, { size: 32, bold: true, color: C.teal, alpha: kD });
+            const kk = seg(t, g136A(c, 4) + .4, g136A(c, 4) + 2.2);
+            g136Dna(ctx, 1170, 520, 460, kk, { alpha: kD });
+            txt(ctx, kk < .99 ? 'DNA 长链' : '分解成小分子（核苷酸等）', 1400, 650, { size: 30, alpha: kD });
+            txt(ctx, '不会进入人的细胞改写基因', 1400, 700, { size: 28, color: C.sub, alpha: kD * seg(t, g136A(c, 4) + 1.6, g136A(c, 4) + 2.2) });
+          }
+          const kC = A * seg(t, g136A(c, 5), g136A(c, 5) + .6);
+          if (kC > 0) {
+            rect(ctx, 560, 790, 800, 90, { fill: C.redL, color: C.red, w: 4, r: 16, alpha: kC });
+            crossMark(ctx, 630, 835, 32, { alpha: kC });
+            txt(ctx, '这句传言缺乏科学依据', 990, 835, { size: 38, bold: true, color: C.red, alpha: kC });
+          }
+          return;
+        }
+        // 我国的方针
+        title(ctx, '我国对转基因技术的方针', 960, 150, { size: 54, color: C.blue, alpha: seg(t, tP, tP + .6) });
+        const R = [['研究上', '要大胆', '坚持自主创新', C.blue, 6], ['推广上', '要慎重', '做到确保安全', C.orange, 7], ['管理上', '要严格', '坚持依法监管', C.red, 8]];
+        R.forEach(([h, m, s, col, ci], i) => {
+          const t0 = g136A(c, ci); if (t < t0) return;
+          const a = seg(t, t0, t0 + .6), y = 290 + i * 190;
+          rect(ctx, 260, y, 1400, 150, { fill: '#FFFFFF', color: col, w: 4, r: 18, alpha: a });
+          tag(ctx, h, 390, y + 75, { color: col, size: 38, alpha: a });
+          txt(ctx, m, 690, y + 75, { size: 46, bold: true, color: col, alpha: a });
+          txt(ctx, s, 1180, y + 75, { size: 42, bold: true, alpha: a });
+        });
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '克隆：两种目的', dur: g136End(CAP5) + .6, caps: CAP5,
+      ev: [[g136A(CAP5, 0) + .2, 'pop', .4], [g136A(CAP5, 2) + .2, 'whoosh', .4], [g136A(CAP5, 3) + .2, 'ding', .4], [g136A(CAP5, 4) + .2, 'whoosh', .4], [g136A(CAP5, 6) + .2, 'ding', .4], [g136A(CAP5, 7) + .2, 'chime', .4]],
+      draw(ctx, u, t) {
+        note(ctx, '（示意）');
+        const c = CAP5;
+        const k = {
+          src: seg(t, .3, 1), emb: seg(t, g136A(c, 1), g136A(c, 1) + .6),
+          rep: seg(t, g136A(c, 2), g136A(c, 2) + .6), the: seg(t, g136A(c, 4), g136A(c, 4) + .6),
+          cmp: seg(t, g136A(c, 7), g136A(c, 7) + .6),
+        };
+        const hl = t > g136A(c, 2) && t < g136A(c, 4) ? 'repro' : t > g136A(c, 4) && t < g136A(c, 7) ? 'thera' : null;
+        g136CloneMap(ctx, { k, t, hl });
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '我国对克隆人的立场', dur: g136End(CAP6) + .6, caps: CAP6,
+      ev: [[g136A(CAP6, 0) + .2, 'pop', .4], [g136A(CAP6, 3) + .2, 'thud', .5], [g136A(CAP6, 5) + .2, 'ding', .4]],
+      draw(ctx, u, t) {
+        const c = CAP6, a0 = seg(t, .3, 1);
+        title(ctx, '关注生殖性克隆人', 960, 118, { size: 54, color: C.red, alpha: a0 });
+        const T3 = g136A(c, 3);
+        const kq = a0 * (t < T3 ? 1 : .55);
+        txt(ctx, '伦理问题', 340, 220, { size: 34, bold: true, color: C.sub, alpha: kq });
+        [['冲击婚姻、家庭等伦理道德观念', 1], ['技术不成熟，可能造成严重的生理缺陷', 2]].forEach(([s, ci], i) => {
+          const t0 = g136A(c, ci); if (t < t0) return;
+          const a = seg(t, t0, t0 + .6) * (t < T3 ? 1 : .55);
+          tag(ctx, s, 960, 290 + i * 80, { color: C.orange, size: 32, alpha: a });
+        });
+        const k1 = seg(t, T3, T3 + .6);
+        if (k1 > 0) {
+          rect(ctx, 300, 450, 1320, 230, { fill: C.redL, color: C.red, w: 5, r: 20, alpha: k1 });
+          txt(ctx, '我国政府', 960, 500, { size: 36, bold: true, alpha: k1 });
+          ['不赞成', '不允许', '不支持', '不接受'].forEach((s, i) => tag(ctx, s, 600 + i * 240, 570, { color: C.red, size: 36, alpha: seg(t, T3 + .3 + i * .3, T3 + .7 + i * .3) }));
+          const k2 = seg(t, g136A(c, 4), g136A(c, 4) + .6);
+          txt(ctx, '任何生殖性克隆人实验', 960, 640, { size: 38, bold: true, color: C.red, alpha: k2 });
+        }
+        const k3 = seg(t, g136A(c, 5), g136A(c, 5) + .6);
+        if (k3 > 0) {
+          rect(ctx, 460, 730, 1000, 110, { fill: C.greenL, color: C.green, w: 5, r: 18, alpha: k3 });
+          txt(ctx, '不反对治疗性克隆', 960, 785, { size: 44, bold: true, color: C.green, alpha: k3 });
+        }
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '禁止生物武器', dur: g136End(CAP7) + .6, caps: CAP7,
+      ev: [[g136A(CAP7, 0) + .2, 'thud', .4], [g136A(CAP7, 2) + .2, 'pop', .4], [g136A(CAP7, 3) + .2, 'pop', .4], [g136A(CAP7, 4) + .2, 'pop', .4], [g136A(CAP7, 5) + .2, 'tick', .4], [g136A(CAP7, 7) + .2, 'chime', .5]],
+      draw(ctx, u, t) {
+        const c = CAP7, a0 = seg(t, .3, 1), T2 = g136A(c, 2), T5 = g136A(c, 5);
+        title(ctx, '禁止生物武器', 960, 118, { size: 56, color: C.ink, alpha: a0 });
+        if (t < T2) {
+          const b = vis(t, .5, T2);
+          g136Doc(ctx, 960, 430, 300, { alpha: b });
+          if (t > g136A(c, 1)) {
+            const k = seg(t, g136A(c, 1), g136A(c, 1) + .6) * b;
+            rect(ctx, 560, 650, 800, 100, { fill: C.redL, color: C.red, w: 4, r: 16, alpha: k });
+            txt(ctx, '危害巨大 → 必须禁止', 960, 700, { size: 40, bold: true, color: C.red, alpha: k });
+          }
+          return;
+        }
+        if (t < T5) {
+          // 时间线：1965 → 1990
+          const X = yr => 180 + (yr - 1965) / 25 * 1560, ly = 520, b = vis(t, T2, T5);
+          line(ctx, X(1965), ly, X(1990), ly, { color: C.ink, w: 5, alpha: b * seg(t, T2, T2 + .6) });
+          for (let yr = 1965; yr <= 1990; yr += 5) {
+            line(ctx, X(yr), ly - 10, X(yr), ly + 10, { color: C.ink, w: 3, alpha: b });
+            txt(ctx, String(yr), X(yr), ly + 44, { size: 28, color: C.sub, font: 'math', alpha: b });
+          }
+          G136_TL.forEach(([yr, s], i) => {
+            const t0 = g136A(c, 2 + i); if (t < t0) return;
+            const a = b * seg(t, t0, t0 + .6), col = i === 2 ? C.red : C.blue, up = true;
+            circle(ctx, X(yr), ly, 14, { fill: col, color: col, alpha: a });
+            const yy = i === 1 ? ly - 250 : ly - 130;
+            line(ctx, X(yr), ly + (up ? -16 : 16), X(yr), yy + (up ? 36 : -36), { color: col, w: 3, alpha: a });
+            txt(ctx, yr + ' 年', X(yr), yy - 20, { size: 36, bold: true, color: col, font: 'math', alpha: a });
+            txt(ctx, s, X(yr), yy + 22, { size: 32, bold: true, alpha: a });
+            if (i > 0) {
+              const x0 = X(G136_TL[i - 1][0]), x1 = X(yr), by = ly + 100;
+              ctx.save(); ctx.globalAlpha *= a;
+              line(ctx, x0, by, x1, by, { color: C.orange, w: 3 });
+              line(ctx, x0, by - 12, x0, by + 12, { color: C.orange, w: 3 }); line(ctx, x1, by - 12, x1, by + 12, { color: C.orange, w: 3 });
+              ctx.restore();
+              label(ctx, `${yr} − ${G136_TL[i - 1][0]} = ${G136_GAP[i - 1]} 年`, (x0 + x1) / 2, by + 40, { size: 30, bold: true, color: C.orange, alpha: a });
+            }
+          });
+          g136Doc(ctx, 1710, 300, 180, { alpha: b * seg(t, T2, T2 + .6) });
+          txt(ctx, '《禁止生物武器公约》', 1710, 430, { size: 30, bold: true, alpha: b * seg(t, T2, T2 + .6) });
+          return;
+        }
+        // 公约要求与我国立场
+        const kA = seg(t, T5, T5 + .6);
+        rect(ctx, 140, 190, 1640, 260, { fill: '#FFFFFF', color: C.blue, w: 4, r: 18, alpha: kA });
+        tag(ctx, '公约要求', 300, 240, { color: C.blue, size: 32, alpha: kA });
+        ['不发展', '不生产', '不储存'].forEach((s, i) => tag(ctx, s, 640 + i * 260, 330, { color: C.blue, size: 38, alpha: seg(t, T5 + .3 + i * .3, T5 + .7 + i * .3) }));
+        const k6 = seg(t, g136A(c, 6), g136A(c, 6) + .6);
+        if (k6 > 0) tag(ctx, '销毁已有的', 1420, 330, { color: C.blue, size: 38, alpha: k6 });
+        txt(ctx, '（细菌、毒素等生物武器）', 960, 410, { size: 28, color: C.sub, alpha: kA });
+        const k7 = seg(t, g136A(c, 7), g136A(c, 7) + .6);
+        if (k7 > 0) {
+          rect(ctx, 140, 500, 1640, 360, { fill: C.redL, color: C.red, w: 5, r: 18, alpha: k7 });
+          tag(ctx, '我国立场', 300, 550, { color: C.red, size: 32, alpha: k7 });
+          txt(ctx, '在任何情况下', 960, 620, { size: 40, bold: true, color: C.red, alpha: k7 });
+          txt(ctx, '不发展、不生产、不储存生物武器', 960, 690, { size: 42, bold: true, alpha: k7 });
+          const k8 = seg(t, g136A(c, 8), g136A(c, 8) + .6);
+          txt(ctx, '并反对生物武器及其技术和设备的扩散', 960, 780, { size: 38, bold: true, color: C.ink, alpha: k8 });
+        }
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: g136End(CAP8) + .6, caps: CAP8,
+      ev: [[g136A(CAP8, 0) + .2, 'thud', .4], [g136A(CAP8, 1) + .2, 'ding', .4], [g136A(CAP8, 2) + .2, 'thud', .4], [g136A(CAP8, 3) + .2, 'ding', .4], [g136A(CAP8, 4) + .2, 'thud', .4], [g136A(CAP8, 5) + .2, 'ding', .4]],
+      draw(ctx, u, t) {
+        const c = CAP8;
+        const R = [
+          ['贴了“转基因”标识就是不安全', '标识保障知情权和选择权，不代表危险'],
+          ['治疗性克隆就是克隆人', '治疗性克隆不产生新个体，目的是治疗疾病'],
+          ['禁止生物武器就是禁止生物技术', '禁止的是武器；生物技术要用来造福人类'],
+        ];
+        R.forEach(([w, r], i) => { const t0 = g136A(c, 2 * i), t1 = g136A(c, 2 * i + 1); if (t > t0) g136Wrong(ctx, i, w, r, seg(t, t0, t0 + .6), seg(t, t1, t1 + .6)); });
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: g136End(CAP9) + .8, caps: CAP9,
+      ev: [[g136A(CAP9, 0) + .2, 'pop', .4], [g136A(CAP9, 1) + .2, 'pop', .4], [g136A(CAP9, 2) + .2, 'pop', .4], [g136A(CAP9, 3) + .2, 'pop', .4], [g136A(CAP9, 4) + .2, 'success', .5]],
+      draw(ctx, u, t) {
+        const c = CAP9;
+        title(ctx, '小结', 960, 130, { size: 60, color: C.blue, alpha: seg(t, .3, 1) });
+        const L = [
+          ['转基因产品', '安全评价 · 标识制度 · 理性看待', C.purple, 0],
+          ['克隆', '生殖性克隆：产生新个体；治疗性克隆：治疗疾病', C.red, 1],
+          ['我国立场', '禁止生殖性克隆人（四不）；不反对治疗性克隆', C.red, 2],
+          ['生物武器', '不发展、不生产、不储存，反对其扩散', C.ink, 3],
+        ];
+        L.forEach(([h, s, col, ci], i) => {
+          const t0 = g136A(c, ci); if (t < t0) return;
+          const a = seg(t, t0, t0 + .6), y = 260 + i * 120;
+          tag(ctx, h, 300, y, { color: col, size: 32, alpha: a });
+          txt(ctx, s, 470, y, { size: 34, align: 'left', alpha: a });
+        });
+        if (t > g136A(c, 4)) title(ctx, '造福人类，守住安全与伦理底线', 960, 800, { size: 50, color: C.green, alpha: seg(t, g136A(c, 4), g136A(c, 4) + .7) });
+      },
+    },
+  ],
+  sandbox: {
+    title: '克隆的两种目的 · 说法辨析', hint: '「克隆目的」：选一个情境，先让学生判断走哪条路，再打开「显示答案」；「说法辨析」：判断说法对不对、为什么',
+    controls: [
+      { key: 'mode', label: '模式', type: 'select', options: [['clone', '克隆目的'], ['claim', '说法辨析']], value: 'clone' },
+      { key: 'cs', label: '情境', type: 'select', options: G136_CLONE.map((e, i) => [String(i), e[0].join('')]), value: '0', hidden: P => P.mode !== 'clone' },
+      { key: 'cl', label: '说法', type: 'select', options: G136_CLAIM.map((e, i) => [String(i), e[0].join('')]), value: '0', hidden: P => P.mode !== 'claim' },
+      { key: 'ans', label: '显示答案', type: 'toggle', value: true },
+    ],
+    buttons: [
+      { label: '下一个情境', hidden: P => P.mode !== 'clone', action(P, S) { P.cs = String((Number(P.cs) + 1) % G136_CLONE.length); P.ans = false; return S; } },
+      { label: '下一个说法', hidden: P => P.mode !== 'claim', action(P, S) { P.cl = String((Number(P.cl) + 1) % G136_CLAIM.length); P.ans = false; return S; } },
+    ],
+    init(P) { return {}; },
+    update(P, S, dt) { S.t = (S.t || 0) + dt; },
+    draw(ctx, P, S) {
+      const t = S.t || 0;
+      if (P.mode === 'claim') {
+        const ci = Number(P.cl) || 0, [L, v, why] = G136_CLAIM[ci];
+        txt(ctx, '这个说法对吗？', 960, 140, { size: 34, bold: true, color: C.sub });
+        rect(ctx, 360, 200, 1200, 200, { fill: C.grayL, color: C.ink, w: 4, r: 20 });
+        L.forEach((s, i) => txt(ctx, s, 960, 260 + i * 70, { size: 40, bold: true }));
+        if (!P.ans) { txt(ctx, '先想一想？', 960, 560, { size: 40, color: C.sub, bold: true }); return; }
+        const ok = v === 'ok', col = ok ? C.green : C.red;
+        rect(ctx, 360, 470, 1200, 330, { fill: ok ? C.greenL : C.redL, color: col, w: 5, r: 20 });
+        if (ok) checkMark(ctx, 470, 560, 48); else crossMark(ctx, 470, 560, 48);
+        txt(ctx, ok ? '正确' : '不正确', 540, 560, { size: 46, bold: true, color: col, align: 'left' });
+        why.forEach((s, i) => txt(ctx, s, 960, 660 + i * 58, { size: 36, bold: true }));
+        return;
+      }
+      note(ctx, '（示意）');
+      const ci = Number(P.cs) || 0, [L, kind, ans] = G136_CLONE[ci];
+      g136CloneMap(ctx, { t, hl: P.ans ? kind : null });
+      rect(ctx, 100, 800, 1100, 100, { fill: C.grayL, color: C.ink, w: 3, r: 14 });
+      L.forEach((s, i) => txt(ctx, s, 650, 830 + i * 40, { size: 28, bold: true }));
+      if (P.ans) {
+        const col = kind === 'thera' ? C.green : kind === 'animal' ? C.orange : C.red;
+        rect(ctx, 1230, 800, 600, 100, { fill: '#FFFFFF', color: col, w: 4, r: 14 });
+        ans.forEach((s, i) => txt(ctx, s, 1530, 830 + i * 40, { size: 26, bold: true, color: i ? C.ink : col, maxW: 580 }));
+      } else txt(ctx, '先想一想：走哪条路？', 1530, 850, { size: 30, color: C.sub, bold: true });
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

@@ -1,0 +1,584 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DNA 的结构 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG117 DNA 的双螺旋结构（高中生物学 · 必修 2《遗传与进化》第 3 章）
+ * 结构：问题引入 → 构建模型的历程 → 结构特点（反向平行、外侧骨架、内侧配对）
+ *       → 数量规律（真数） → 算一算（原创例题） → 常见错误 → 小结
+ * 与 SWG002（DNA 的复制）衔接：碱基配色 A 红 T 蓝 G 绿 C 金同 90-SWG002 / 90-HXG092；
+ * 平面图用 90-HXG092 的 nucLadder（脱氧核糖五边形、磷酸圆、氢键虚线），与 SWG072 一致。
+ * 数字：第 4 段的链 1 序列是手写设计的（GAATCAGA），各碱基数由 s117Count 逐个数出；第 5 段例题全部在顶部算出并自检。 */
+
+/* ---------- 预计算 ---------- */
+const S117_SEQ = 'GAATCAGA';                       // 链 1（自上而下，5′→3′）
+const S117_COMP = S117_SEQ.split('').map(b => NUC_PAIR[b]).join('');
+function s117Count(s) { const c = { A: 0, T: 0, G: 0, C: 0 }; for (const b of s) c[b]++; return c; }
+const S117_C1 = s117Count(S117_SEQ), S117_C2 = s117Count(S117_COMP);
+const S117_CD = { A: S117_C1.A + S117_C2.A, T: S117_C1.T + S117_C2.T, G: S117_C1.G + S117_C2.G, C: S117_C1.C + S117_C2.C };
+function s117Gcd(a, b) { return b ? s117Gcd(b, a % b) : a; }
+function s117Frac(a, b) { const g = s117Gcd(a, b) || 1, p = a / g, q = b / g; return q === 1 ? String(p) : { f: `\\frac{${p}}{${q}}` }; }
+const S117_R = c => s117Frac(c.A + c.G, c.T + c.C);
+// 例 1：600 个碱基对，A 占全部碱基的 20%
+const S117_E1 = (() => { const bp = 600, n = bp * 2, A = n * 20 / 100, G = (n - 2 * A) / 2, hb = A * 2 + G * 3; return { bp, n, A, G, hb }; })();
+// 例 2：一条链 (A+G)/(T+C) = 0.4
+const S117_E2 = { r1: 0.4, r2: Math.round(1 / 0.4 * 100) / 100 };
+if (S117_CD.A !== S117_CD.T || S117_CD.G !== S117_CD.C || S117_E1.n !== 1200 || S117_E1.A !== 240 || S117_E1.G !== 360 || S117_E1.hb !== 1560 || S117_E2.r2 !== 2.5)
+  throw new Error('SWG117 数字自检失败');
+
+/* ---------- 本集小部件 ---------- */
+const S117_PUR = { A: 1, G: 1 };                    // 嘌呤（双环，画得宽些）
+// 一个碱基横块：从 x0 起向 dir 方向伸 len，写白色字母
+function s117Block(ctx, x0, y, b, len, dir, o = {}) {
+  const th = o.th || 50, x = dir > 0 ? x0 : x0 - len;
+  rect(ctx, x, y - th / 2, len, th, { r: 8, fill: NUC_COL()[b], color: C.ink, w: 3, alpha: o.alpha });
+  txt(ctx, b, x + len / 2, y + 1, { size: 32, bold: true, color: '#FFFFFF', alpha: o.alpha });
+}
+// 配对示意：每行两块（嘌呤长、嘧啶短），两侧骨架连成折线；返回各行左右端
+function s117PairRows(ctx, cx, y0, pairs, o = {}) {
+  const gp = o.gap || 104, LP = 150, LY = 92, mid = 8, ends = [];
+  pairs.forEach(([b1, b2], i) => {
+    const y = y0 + i * gp, l1 = S117_PUR[b1] ? LP : LY, l2 = S117_PUR[b2] ? LP : LY;
+    const w = l1 + l2 + mid, xl = cx - w / 2, xr = cx + w / 2;
+    s117Block(ctx, xl, y, b1, l1, 1, o); s117Block(ctx, xr, y, b2, l2, -1, o);
+    ends.push([xl, xr, y]);
+  });
+  const top = y0 - gp * .5, bot = y0 + (pairs.length - .5) * gp;
+  const L = [[ends[0][0], top], ...ends.map(e => [e[0], e[2]]), [ends[ends.length - 1][0], bot]];
+  const R = [[ends[0][1], top], ...ends.map(e => [e[1], e[2]]), [ends[ends.length - 1][1], bot]];
+  poly(ctx, L, { color: C.sub, w: 10, alpha: o.alpha }); poly(ctx, R, { color: C.sub, w: 10, alpha: o.alpha });
+  return ends;
+}
+// X 射线衍射图谱（几何示意：交叉的两列斑点）
+function s117Xray(ctx, x, y, r, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  circle(ctx, x, y, r, { fill: C.grayL, color: C.gray, w: 4 });
+  for (let i = -5; i <= 5; i++) {
+    if (i === 0) continue;
+    const d = i * r * 0.14, s = 9 - Math.abs(i);
+    [[d * 0.62, d], [-d * 0.62, d]].forEach(([dx, dy]) => rect(ctx, x + dx - s * 1.6, y + dy - s * .55, s * 3.2, s * 1.1, { r: 3, fill: C.ink, color: null }));
+  }
+  [-1, 1].forEach(sg => rect(ctx, x - 34, y + sg * r * 0.8 - 7, 68, 14, { r: 5, fill: C.ink, color: null }));
+  ctx.restore();
+}
+// 早期错误模型：骨架在中间，碱基伸向外侧（示意）
+function s117OutModel(ctx, cx, y0, o = {}) {
+  const gp = 92, seq = 'GATCAG';
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  line(ctx, cx - 14, y0 - 50, cx - 14, y0 + (seq.length - 1) * gp + 50, { color: C.sub, w: 10 });
+  line(ctx, cx + 14, y0 - 50, cx + 14, y0 + (seq.length - 1) * gp + 50, { color: C.sub, w: 10 });
+  seq.split('').forEach((b, i) => { const d = i % 2 ? -1 : 1; s117Block(ctx, cx + d * 22, y0 + i * gp, b, S117_PUR[b] ? 150 : 100, d, { th: 44 }); });
+  ctx.restore();
+}
+// 4 种脱氧核苷酸一行
+function s117FourNuc(ctx, cx, y, o = {}) {
+  ['A', 'T', 'G', 'C'].forEach((b, i) => nucUnit(ctx, cx - 330 + i * 220, y, { s: 0.85, kind: 'd', base: b, alpha: o.alpha }));
+}
+
+/* ---------- 第 6 段用 ---------- */
+const S117_ERR_SEQ = 'GTA';
+
+const EPISODE = {
+  id: 'SWG117', title: 'DNA 的结构', subtitle: '双螺旋与碱基互补配对',
+  subject: '生物学', stage: '高中', grade: '高一·必修2', outline: 'SWG-9.3',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）·必修 2 遗传与进化 3.1.2：概述 DNA 分子是由四种脱氧核苷酸构成，通常由两条碱基互补配对的反向平行长链形成双螺旋结构，碱基的排列顺序编码了遗传信息',
+  music: { seed: 117 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 20,
+      caps: [
+        [0.6, 4.6, '我们已经知道：{DNA} 是主要的遗传物质'],
+        [4.8, 9.0, '可是，DNA 分子长什么样？'],
+        [9.2, 13.8, '它的结构和储存遗传信息有什么关系？'],
+        [14.0, 19.2, '今天学习：{DNA 的双螺旋结构}'],
+      ],
+      ev: [[1.0, 'whoosh', .5], [5.0, 'pop'], [14.2, 'chime']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        dnaHelix(ctx, 600, 170, { len: 640, amp: 110, turns: 2, phase: t * 0.7, seq: 'GAATCAGACTGCATTGCAGT', alpha: seg(t, .3, 1.2) });
+        if (t > 4.8) {
+          const a = seg(t, 4.8, 5.6);
+          txt(ctx, '？', 860, 300, { size: 110, bold: true, color: C.purple, alpha: a });
+          txt(ctx, '？', 340, 620, { size: 90, bold: true, color: C.purple, alpha: a });
+        }
+        if (t > 9.2 && t < 14) {
+          const a = vis(t, 9.2, 14);
+          card(ctx, 1080, 360, 680, 200, { alpha: a });
+          lines(ctx, ['结构', '↕', '储存遗传信息'], 1420, 400, { size: 36, bold: true, lh: 56, alpha: a });
+        }
+        if (t > 14) title(ctx, 'DNA 的双螺旋结构', 1400, 460, { size: 64, color: C.blue, alpha: seg(t, 14, 15) });
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '构建模型的历程', dur: 66,
+      caps: [
+        [0.6, 5.0, '20 世纪 50 年代，许多科学家在研究 DNA'],
+        [5.2, 9.8, '已知 DNA 由{四种脱氧核苷酸}组成'],
+        [10.0, 15.0, '{威尔金斯}和{富兰克林}得到 DNA 衍射图谱'],
+        [15.2, 19.8, '{沃森}和{克里克}据此推算：DNA 呈{螺旋}结构'],
+        [20.0, 24.8, '他们曾把碱基放在螺旋的{外侧}'],
+        [25.0, 29.4, '这类模型与实验数据不符，被否定'],
+        [29.6, 34.6, '改为：脱氧核糖和磷酸在外，碱基在内'],
+        [34.8, 39.4, '起初让{相同的碱基}配对，如 A 配 A'],
+        [39.6, 44.4, '嘌呤大、嘧啶小，DNA 就粗细不匀了'],
+        [44.6, 49.6, '{查哥夫}发现：A 的量等于 T，G 等于 C'],
+        [49.8, 54.4, '于是改为 {A 配 T}、{G 配 C}，粗细一致'],
+        [54.6, 59.4, '1953 年，{DNA 双螺旋结构模型}诞生'],
+        [59.6, 64.8, '1962 年，他们和威尔金斯获得诺贝尔奖'],
+      ],
+      ev: [[5.4, 'pop'], [10.2, 'pop'], [25.2, 'thud', .6], [29.8, 'tick'], [39.8, 'thud', .6], [49.9, 'ding'], [54.8, 'success']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const CX = 600;
+        // 左：随讲解换画面
+        if (t < 10) {
+          const a = vis(t, 5.2, 10);
+          s117FourNuc(ctx, CX, 430, { alpha: a });
+          txt(ctx, '四种脱氧核苷酸', CX, 620, { size: 34, bold: true, alpha: a });
+          txt(ctx, '（磷酸—脱氧核糖—碱基）', CX, 670, { size: 28, color: C.sub, alpha: a });
+          if (t < 5.4) title(ctx, 'DNA 的结构是什么样的？', CX, 450, { size: 52, alpha: vis(t, .4, 5.4) });
+        } else if (t < 20) {
+          const a = vis(t, 10, 20);
+          s117Xray(ctx, CX - 170, 450, 210, { alpha: a });
+          txt(ctx, 'DNA 的 X 射线衍射图谱', CX - 170, 710, { size: 30, bold: true, alpha: a });
+          txt(ctx, '（示意）', CX - 170, 755, { size: 26, color: C.sub, alpha: a });
+          if (t > 15.2) {
+            const b = seg(t, 15.2, 16) * a;
+            arrow(ctx, CX + 70, 450, CX + 200, 450, { color: C.ink, w: 5, alpha: b });
+            dnaHelix(ctx, CX + 300, 250, { len: 400, amp: 60, turns: 1.5, phase: t * .7, alpha: b });
+            txt(ctx, '螺旋', CX + 300, 700, { size: 34, bold: true, color: C.blue, alpha: b });
+          }
+        } else if (t < 29.6) {
+          const a = vis(t, 20, 29.6);
+          s117OutModel(ctx, CX, 220, { alpha: a });
+          txt(ctx, '碱基在外侧（被否定的设想）', CX, 800, { size: 30, bold: true, alpha: a });
+          if (t > 25) crossMark(ctx, CX + 300, 450, 110, { w: 12, alpha: seg(t, 25, 25.6) * a });
+        } else if (t < 49.8) {
+          const a = vis(t, 29.6, 49.8);
+          if (t < 34.8) {
+            const b = vis(t, 29.6, 34.8);
+            // 只画两条骨架与「碱基在内」的空位
+            line(ctx, CX - 160, 210, CX - 160, 690, { color: C.sub, w: 10, alpha: b });
+            line(ctx, CX + 160, 210, CX + 160, 690, { color: C.sub, w: 10, alpha: b });
+            for (let i = 0; i < 4; i++) rect(ctx, CX - 140, 252 + i * 104, 280, 44, { r: 8, fill: C.grayL, color: C.gray, w: 3, dash: [8, 6], alpha: b });
+            leaderLabel(ctx, '脱氧核糖和磷酸', CX - 160, 230, CX - 330, 160, { size: 28, bold: true, alpha: b });
+            txt(ctx, '碱基在内侧', CX, 760, { size: 32, bold: true, color: C.orange, alpha: b });
+          } else {
+            const b = seg(t, 34.8, 35.6) * a;
+            const E = s117PairRows(ctx, CX, 260, [['A', 'A'], ['T', 'T'], ['G', 'G'], ['C', 'C']], { alpha: b });
+            txt(ctx, '相同碱基配对', CX, 130, { size: 32, bold: true, alpha: b });
+            if (t > 39.6) {
+              const c = seg(t, 39.6, 40.4) * a;
+              hlBox(ctx, E[0][0] - 20, E[0][2] - 40, E[0][1] - E[0][0] + 40, 80, { color: C.red, w: 4, alpha: c });
+              hlBox(ctx, E[1][0] - 20, E[1][2] - 40, E[1][1] - E[1][0] + 40, 80, { color: C.red, w: 4, alpha: c });
+              txt(ctx, '太宽', E[0][1] + 40, E[0][2], { size: 30, bold: true, color: C.red, align: 'left', alpha: c });
+              txt(ctx, '太窄', E[1][1] + 40, E[1][2], { size: 30, bold: true, color: C.red, align: 'left', alpha: c });
+              txt(ctx, '嘌呤（A、G）较大，嘧啶（T、C）较小', CX, 740, { size: 28, alpha: c });
+              crossMark(ctx, CX + 330, 600, 80, { w: 10, alpha: seg(t, 41, 41.6) * a });
+            }
+          }
+          if (t > 44.6) {
+            const c = seg(t, 44.6, 45.4) * a;
+            card(ctx, CX - 330, 790, 660, 100, { alpha: c, fill: C.goldL, color: C.gold });
+            txt(ctx, '查哥夫：A 的量 = T 的量，G 的量 = C 的量', CX, 840, { size: 28, bold: true, alpha: c });
+          }
+        } else if (t < 54.6) {
+          const a = vis(t, 49.8, 54.6);
+          s117PairRows(ctx, CX, 260, [['A', 'T'], ['G', 'C'], ['T', 'A'], ['C', 'G']], { alpha: a });
+          txt(ctx, 'A 配 T，G 配 C', CX, 130, { size: 32, bold: true, alpha: a });
+          txt(ctx, '每对：一个嘌呤 + 一个嘧啶，宽度相同', CX, 740, { size: 28, color: C.green, bold: true, alpha: a });
+          checkMark(ctx, CX + 300, 600, 80, { w: 10, alpha: seg(t, 51, 51.6) * a });
+        } else {
+          const a = seg(t, 54.6, 55.4);
+          dnaHelix(ctx, CX, 160, { len: 600, amp: 100, turns: 2, phase: t * .7, seq: 'ATGCTACG', alpha: a });
+          txt(ctx, '1953 年', CX, 810, { size: 40, bold: true, color: C.blue, alpha: a });
+        }
+        // 右：历程清单
+        const RX = 1150, items = [
+          [5.2, '已知：四种脱氧核苷酸', 0],
+          [10.0, '衍射图谱 → 螺旋结构', 0],
+          [20.0, '碱基在外侧', -1, 25.0],
+          [29.6, '骨架在外、碱基在内', 1],
+          [34.8, '相同碱基配对', -1, 41.0],
+          [44.6, '查哥夫：A = T，G = C', 0],
+          [49.8, 'A–T、G–C 配对', 1],
+          [54.6, '1953 年：双螺旋结构模型', 2],
+          [59.6, '1962 年：获诺贝尔生理学或医学奖', 2],
+        ];
+        card(ctx, RX, 110, 720, 790, { title: '沃森和克里克构建模型', alpha: seg(t, .3, 1) });
+        items.forEach(([t0, s, mk, t1], i) => {
+          const a = seg(t, t0, t0 + .8); if (a <= 0) return;
+          const y = 210 + i * 76;
+          circle(ctx, RX + 40, y, 9, { fill: mk === 2 ? C.blue : C.sub, color: null, alpha: a });
+          txt(ctx, s, RX + 66, y, { size: 28, bold: mk === 2, color: mk === 2 ? C.blue : C.ink, align: 'left', alpha: a });
+          if (mk === -1 && t > t1) crossMark(ctx, RX + 620, y, 40, { alpha: seg(t, t1, t1 + .6) });
+          if (mk === 1) checkMark(ctx, RX + 620, y, 40, { alpha: a });
+        });
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '结构特点', dur: 64,
+      caps: [
+        [0.6, 4.6, '把双螺旋展开，画成平面示意图'],
+        [4.8, 9.4, '每条链由许多{脱氧核苷酸}连接而成'],
+        [9.6, 14.6, '两条链{反向平行}：方向正好相反'],
+        [14.8, 19.6, '左链上端是 5′ 端，右链上端是 3′ 端'],
+        [19.8, 24.6, '两条链盘旋成规则的{双螺旋结构}'],
+        [24.8, 29.8, '{脱氧核糖}和{磷酸}交替连接，排在外侧'],
+        [30.0, 34.4, '构成 DNA 的{基本骨架}'],
+        [34.6, 39.0, '{碱基}排在内侧'],
+        [39.2, 43.8, '两条链的碱基通过{氢键}连接成碱基对'],
+        [44.0, 48.6, '{A} 与 {T} 配对，{G} 与 {C} 配对'],
+        [48.8, 53.4, '这叫{碱基互补配对原则}'],
+        [53.6, 58.4, 'A 与 T 之间 2 个氢键，G 与 C 之间 3 个'],
+        [58.6, 63.4, '每对都是嘌呤配嘧啶，DNA 直径稳定'],
+      ],
+      ev: [[5, 'whoosh', .5], [9.8, 'tick'], [25, 'pop'], [34.8, 'pop'], [44.2, 'ding'], [49, 'chime']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        dnaHelix(ctx, 180, 180, { len: 600, amp: 66, turns: 2, phase: t * 0.6, seq: S117_SEQ + 'CTGA' + S117_SEQ, alpha: seg(t, .3, 1.2) });
+        txt(ctx, '双螺旋', 180, 830, { size: 30, bold: true, alpha: seg(t, .6, 1.4) });
+        const X = 800, Y = 210, seq = S117_SEQ.slice(0, 6);
+        const k = lerp(0, 6, seg(t, 0.8, 4.4));
+        const L = nucLadder(ctx, X, Y, { seq, gap: 104, width: 560, r: 28, hbGap: 70, bth: 38, k, hb: seg(t, 39.2, 40.4), nums: t > 53.6 });
+        const xl = L.xs.L, xr = L.xs.R, y0 = L.pairY(0), y5 = L.pairY(5);
+        if (t > 4.8 && t < 9.6) {
+          const a = vis(t, 4.8, 9.6), yy = L.left.S[1][1];
+          hlBox(ctx, xl - 80, yy - 90, 400, 130, { color: C.purple, w: 4, alpha: a });
+          txt(ctx, '一个脱氧核苷酸', xl + 120, yy - 120, { size: 28, bold: true, color: C.purple, alpha: a });
+        }
+        // 反向平行
+        if (t > 9.6) {
+          const a = seg(t, 9.6, 10.4), top = y0 - 150, bot = y5 + 110;
+          arrow(ctx, xl - 110, top + 40, xl - 110, bot - 10, { color: C.blue, w: 6, alpha: a });
+          arrow(ctx, xr + 110, bot - 10, xr + 110, top + 40, { color: C.blue, w: 6, alpha: a });
+          const b = seg(t, 14.8, 15.6);
+          txt(ctx, '5′', xl - 110, top, { size: 34, bold: true, color: C.blue, alpha: b });
+          txt(ctx, '3′', xl - 110, bot + 34, { size: 34, bold: true, color: C.blue, alpha: b });
+          txt(ctx, '3′', xr + 110, top, { size: 34, bold: true, color: C.blue, alpha: b });
+          txt(ctx, '5′', xr + 110, bot + 34, { size: 34, bold: true, color: C.blue, alpha: b });
+        }
+        // 骨架
+        if (t > 24.8 && t < 34.6) {
+          const a = vis(t, 24.8, 34.6);
+          hlBox(ctx, xl - 75, y0 - 120, 115, y5 - y0 + 200, { color: C.orange, w: 4, alpha: a });
+          hlBox(ctx, xr - 40, y0 - 70, 115, y5 - y0 + 200, { color: C.orange, w: 4, alpha: a });
+          leaderLabel(ctx, '磷酸', L.left.P[2][0], L.left.P[2][1], 380, L.left.P[2][1], { size: 28, bold: true, alpha: a });
+          leaderLabel(ctx, '脱氧核糖', L.left.S[3][0] - 20, L.left.S[3][1], 380, L.left.S[3][1], { size: 28, bold: true, alpha: a });
+          if (t > 30) txt(ctx, '基本骨架', xl - 20, y5 + 150, { size: 30, bold: true, color: C.orange, alpha: seg(t, 30, 30.8) });
+        }
+        if (t > 34.6 && t < 44) {
+          const a = vis(t, 34.6, 44);
+          hlBox(ctx, xl + 40, y0 - 40, xr - xl - 80, y5 - y0 + 80, { color: C.orange, w: 4, alpha: a });
+          if (t > 39.2) label(ctx, '氢键', X, y0 - 70, { size: 28, bold: true, color: C.orange, alpha: seg(t, 39.2, 40) });
+        }
+        if (t > 44 && t < 53.6) {
+          const a = vis(t, 44, 53.6), i = t < 46.4 ? 1 : 0, yy = L.pairY(i);
+          hlBox(ctx, xl + 30, yy - 34, xr - xl - 60, 68, { color: C.orange, w: 5, alpha: a });
+        }
+        if (t > 53.6) txt(ctx, '氢键数', xr + 67, y5 + 70, { size: 26, bold: true, color: C.orange, alpha: seg(t, 53.6, 54.4) });
+        // 右：要点
+        const PX = 1340;
+        card(ctx, PX, 120, 540, 780, { title: 'DNA 的结构特点', alpha: seg(t, 4.8, 5.6) });
+        const pts = [
+          [9.6, '① 两条链反向平行', C.blue], [19.8, '　 盘旋成双螺旋', C.blue],
+          [24.8, '② 外侧：脱氧核糖和磷酸', C.orange], [24.8, '　 交替连接', C.orange], [30, '　 构成基本骨架', C.orange],
+          [34.6, '③ 内侧：碱基对', C.ink], [39.2, '　 碱基之间以氢键相连', C.ink],
+        ];
+        pts.forEach(([t0, s, col], i) => { if (t > t0) txt(ctx, s, PX + 26, 220 + i * 50, { size: 28, bold: s[0] !== '　', color: col, align: 'left', alpha: seg(t, t0, t0 + .8) }); });
+        if (t > 44) {
+          [['A', 'T', '腺嘌呤', '胸腺嘧啶'], ['G', 'C', '鸟嘌呤', '胞嘧啶']].forEach(([b1, b2, n1, n2], i) => {
+            const a = seg(t, 44 + i * 1.2, 45 + i * 1.2), yy = 600 + i * 70;
+            s117Block(ctx, PX + 30, yy, b1, 64, 1, { th: 44, alpha: a });
+            s117Block(ctx, PX + 100, yy, b2, 64, 1, { th: 44, alpha: a });
+            txt(ctx, `${n1} — ${n2}`, PX + 190, yy, { size: 28, align: 'left', alpha: a });
+          });
+        }
+        if (t > 48.8) tag(ctx, '碱基互补配对原则', PX + 270, 760, { color: C.blue, size: 30, alpha: seg(t, 48.8, 49.6) });
+        if (t > 58.6) txt(ctx, '嘌呤 + 嘧啶，宽度一致', PX + 270, 840, { size: 28, bold: true, color: C.green, alpha: seg(t, 58.6, 59.4) });
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '数量规律', dur: 31,
+      caps: [
+        [0.6, 4.8, '碱基互补配对，带来数量上的规律'],
+        [5.0, 9.6, '数一数：这段 DNA 有 8 个碱基对'],
+        [9.8, 14.4, '双链中，A 和 T 一样多，G 和 C 一样多'],
+        [14.6, 19.4, '所以 A＋G＝T＋C：嘌呤数等于嘧啶数'],
+        [19.6, 24.2, '但只看一条链，A 不一定等于 T'],
+        [24.4, 30.4, '两条链的 (A＋G)/(T＋C) 互为倒数'],
+      ],
+      ev: [[5.2, 'tick'], [9.9, 'ding'], [14.8, 'pop'], [19.8, 'thud', .5], [24.6, 'ding']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const X = 420, Y = 200;
+        const L = nucLadder(ctx, X, Y, { seq: S117_SEQ, gap: 80, width: 460, r: 22, hbGap: 56, bth: 30, phosR: 15, alpha: seg(t, .3, 1) });
+        txt(ctx, '链 1', L.xs.L, 110, { size: 30, bold: true, alpha: seg(t, .3, 1) });
+        txt(ctx, '链 2', L.xs.R, 110, { size: 30, bold: true, alpha: seg(t, .3, 1) });
+        if (t > 5 && t < 9.8) { const i = Math.min(7, Math.floor(segL(t, 5.2, 8.4) * 8)), yy = L.pairY(i); hlBox(ctx, L.xs.L + 20, yy - 26, L.xs.R - L.xs.L - 40, 52, { color: C.orange, w: 4, alpha: vis(t, 5, 9.8) }); }
+        const TX = 900, ty = 140;
+        const cnt = (c, hide) => ['A', 'T', 'G', 'C'].map(b => hide ? '' : String(c[b]));
+        const rows = [['', 'A', 'T', 'G', 'C', '(A+G)/(T+C)'],
+          ['链 1', ...cnt(S117_C1, t < 5), t > 24.4 ? S117_R(S117_C1) : ''],
+          ['链 2', ...cnt(S117_C2, t < 5), t > 24.4 ? S117_R(S117_C2) : ''],
+          ['双链', ...cnt(S117_CD, t < 9.8), t > 14.6 ? S117_R(S117_CD) : '']];
+        table(ctx, TX, ty, rows, { colW: [130, 110, 110, 110, 110, 230], rowH: 80, size: 32, k: seg(t, 1, 3), hlRow: t > 9.8 && t < 19.6 ? 3 : (t > 19.6 && t < 24.4 ? 1 : null) });
+        const fy = 560;
+        if (t > 9.8) fml(ctx, 'A=T\\quad G=C', TX + 400, fy, { size: 48, align: 'center', show: lerp(0, 7, seg(t, 9.8, 11.6)) });
+        if (t > 14.6) fml(ctx, 'A+G=T+C', TX + 400, fy + 100, { size: 48, align: 'center', color: C.blue, show: lerp(0, 7, seg(t, 14.6, 16.4)) });
+        if (t > 14.6) txt(ctx, '嘌呤数 = 嘧啶数，各占碱基总数的 50%', TX + 400, fy + 170, { size: 28, bold: true, color: C.blue, alpha: seg(t, 16.4, 17.2) });
+        if (t > 19.6) {
+          const a = seg(t, 19.6, 20.4);
+          txt(ctx, `链 1：A = ${S117_C1.A}，T = ${S117_C1.T}（不相等）`, TX + 400, fy + 240, { size: 30, bold: true, color: C.red, alpha: a });
+        }
+        if (t > 24.4) {
+          const a = seg(t, 24.4, 25.2);
+          hlBox(ctx, TX + 570, ty + 80, 230, 160, { color: C.purple, w: 5, alpha: a });
+          txt(ctx, '互为倒数', TX + 685, ty + 375, { size: 30, bold: true, color: C.purple, alpha: a });
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '算一算', dur: 33,
+      caps: [
+        [0.6, 5.0, '例 1：DNA 含 600 个碱基对，A 占 20%'],
+        [5.2, 9.6, '碱基总数 1200 个，A＝T＝240 个'],
+        [9.8, 14.6, 'G＝C＝(1200－480)÷2＝360 个'],
+        [14.8, 19.6, '氢键数：240×2＋360×3＝1560 个'],
+        [19.8, 24.4, '例 2：一条链中 (A＋G)/(T＋C)＝0.4'],
+        [24.6, 29.2, '互补链中是它的倒数：2.5'],
+        [29.4, 32.6, '整个 DNA 分子中是 1'],
+      ],
+      ev: [[0.8, 'pop'], [15, 'ding'], [20, 'pop'], [24.8, 'ding'], [29.6, 'ding']],
+      draw(ctx, u, t) {
+        const E = S117_E1;
+        card(ctx, 60, 110, 880, 790, { title: '例 1', titleFill: C.blueL, alpha: seg(t, .3, 1) });
+        lines(ctx, [`某 DNA 分子含 ${E.bp} 个碱基对，`, 'A 占全部碱基的 20%。', '求 G 的个数和氢键总数。'], 100, 220, { size: 30, align: 'left', lh: 48, alpha: seg(t, .4, 1.2) });
+        const st = [
+          [5.2, `\\text{碱基总数}=${E.bp}\\times 2=${E.n}`],
+          [7.4, `A=T=${E.n}\\times 20\\%=${E.A}`],
+          [9.8, `G=C=(${E.n}-2\\times ${E.A})\\div 2=${E.G}`],
+          [14.8, `\\text{氢键}=${E.A}\\times 2+${E.G}\\times 3=${E.hb}`],
+        ];
+        st.forEach(([t0, s], i) => { if (t > t0) fml(ctx, s, 100, 420 + i * 100, { size: 40, color: i === 3 ? C.orange : C.ink, show: lerp(0, fmlCount(s), seg(t, t0, t0 + 1.6)) }); });
+        if (t > 16.6) txt(ctx, 'A–T 2 个氢键，G–C 3 个氢键', 500, 840, { size: 28, color: C.sub, alpha: seg(t, 16.6, 17.4) });
+        if (t > 19.8) {
+          const a = seg(t, 19.8, 20.6);
+          card(ctx, 980, 110, 880, 790, { title: '例 2', titleFill: C.purpleL, alpha: a });
+          ctx.save(); ctx.globalAlpha *= a;
+          fml(ctx, '\\text{链 1：}\\frac{A_{1}+G_{1}}{T_{1}+C_{1}}=0.4', 1020, 270, { size: 42 });
+          ctx.restore();
+          if (t > 24.6) {
+            const b = seg(t, 24.6, 25.4);
+            txt(ctx, '配对：A₂ = T₁，G₂ = C₁，T₂ = A₁，C₂ = G₁', 1020, 400, { size: 28, align: 'left', color: C.sub, alpha: b });
+            const s = `\\text{链 2：}\\frac{A_{2}+G_{2}}{T_{2}+C_{2}}=\\frac{T_{1}+C_{1}}{A_{1}+G_{1}}=\\frac{1}{0.4}=${S117_E2.r2}`;
+            fml(ctx, s, 1020, 520, { size: 40, color: C.purple, show: lerp(0, fmlCount(s), seg(t, 24.8, 27)) });
+          }
+          if (t > 29.4) {
+            const s = '\\text{整个 DNA：}\\frac{A+G}{T+C}=1';
+            fml(ctx, s, 1020, 680, { size: 42, color: C.blue, show: lerp(0, fmlCount(s), seg(t, 29.4, 30.6)) });
+            txt(ctx, '（因为双链中 A = T，G = C）', 1020, 780, { size: 28, color: C.sub, align: 'left', alpha: seg(t, 30.2, 31) });
+          }
+        }
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 35,
+      caps: [
+        [0.6, 5.0, '错误一：同一条链上相邻碱基靠氢键相连'],
+        [5.2, 10.0, '正确：靠「脱氧核糖—磷酸—脱氧核糖」相连'],
+        [10.2, 14.6, '氢键连接的是{两条链之间}配对的碱基'],
+        [14.8, 19.4, '错误二：一条链中 A 一定等于 T'],
+        [19.6, 24.2, '正确：只在{双链}中 A＝T、G＝C'],
+        [24.4, 29.0, '错误三：双链中 A＋T＝G＋C'],
+        [29.2, 34.4, '正确：A＋G＝T＋C；A＋T 与 G＋C 不一定相等'],
+      ],
+      ev: [[0.8, 'pop'], [5.4, 'ding'], [15, 'pop'], [19.8, 'ding'], [24.6, 'pop'], [29.4, 'ding']],
+      draw(ctx, u, t) {
+        const panel = (t0, t1) => Math.min(seg(t, t0, t0 + .8), 1 - segL(t, t1 - .4, t1));
+        if (t < 14.8) {
+          schematic(ctx);
+          const a = panel(0.4, 14.8);
+          tag(ctx, '错误一', 160, 130, { color: C.red, size: 32, alpha: a });
+          // 左：错误画法
+          const S1 = nucStrand(ctx, 300, 260, S117_ERR_SEQ, { gap: 180, r: 30, blen: 150, bth: 40, alpha: a });
+          for (let i = 0; i < 2; i++) {
+            const [x1, y1] = S1.tips[i], [, y2] = S1.tips[i + 1];
+            for (let j = -1; j <= 1; j += 2) line(ctx, x1 - 40 + j * 12, y1 + 24, x1 - 40 + j * 12, y2 - 24, { color: C.orange, w: 4, dash: [5, 6], cap: 'butt', alpha: a });
+          }
+          crossMark(ctx, 620, 450, 100, { w: 12, alpha: a });
+          txt(ctx, '相邻碱基之间画了氢键', 400, 820, { size: 30, bold: true, color: C.red, alpha: a });
+          // 右：正确
+          const b = seg(t, 5.2, 6) * a;
+          if (b > 0) {
+            const S2 = nucStrand(ctx, 1180, 260, S117_ERR_SEQ, { gap: 180, r: 30, blen: 150, bth: 40, hlLink: 1, alpha: b });
+            leaderLabel(ctx, '脱氧核糖—磷酸—脱氧核糖', S2.links[0][1][0], S2.links[0][1][1] + 4, 1290, 170, { size: 28, bold: true, color: C.orange, align: 'left', alpha: b });
+            checkMark(ctx, 1560, 520, 100, { w: 12, alpha: b });
+          }
+          if (t > 10.2) {
+            const c = seg(t, 10.2, 11) * a;
+            txt(ctx, '氢键：在两条链配对的碱基之间', 1360, 820, { size: 30, bold: true, color: C.green, alpha: c });
+          }
+        } else if (t < 24.4) {
+          const a = panel(14.8, 24.4);
+          tag(ctx, '错误二', 160, 130, { color: C.red, size: 32, alpha: a });
+          ctx.save(); ctx.globalAlpha *= a;
+          fml(ctx, `\\text{链 1：}A_{1}=${S117_C1.A},\\quad T_{1}=${S117_C1.T}`, 560, 380, { size: 48, align: 'center' });
+          ctx.restore();
+          crossMark(ctx, 560, 520, 100, { w: 12, alpha: a });
+          txt(ctx, '单链中 A、T 数量不一定相等', 560, 660, { size: 30, bold: true, color: C.red, alpha: a });
+          const b = seg(t, 19.6, 20.4) * a;
+          if (b > 0) {
+            ctx.save(); ctx.globalAlpha *= b;
+            fml(ctx, `\\text{双链：}A=${S117_CD.A},\\quad T=${S117_CD.T}`, 1380, 380, { size: 48, align: 'center' });
+            ctx.restore();
+            checkMark(ctx, 1380, 520, 100, { w: 12, alpha: b });
+            txt(ctx, '两条链合起来才相等', 1380, 660, { size: 30, bold: true, color: C.green, alpha: b });
+          }
+          txt(ctx, `（数据来自上面那段 DNA：链 1 为 ${S117_SEQ}）`, 960, 800, { size: 28, color: C.sub, alpha: a });
+        } else {
+          const a = seg(t, 24.4, 25.2);
+          tag(ctx, '错误三', 160, 130, { color: C.red, size: 32, alpha: a });
+          ctx.save(); ctx.globalAlpha *= a;
+          fml(ctx, `A+T=${S117_CD.A + S117_CD.T},\\quad G+C=${S117_CD.G + S117_CD.C}`, 560, 380, { size: 48, align: 'center' });
+          ctx.restore();
+          crossMark(ctx, 560, 520, 100, { w: 12, alpha: a });
+          txt(ctx, 'A＋T 与 G＋C 不一定相等', 560, 660, { size: 30, bold: true, color: C.red, alpha: a });
+          const b = seg(t, 29.2, 30) * a;
+          if (b > 0) {
+            ctx.save(); ctx.globalAlpha *= b;
+            fml(ctx, `A+G=${S117_CD.A + S117_CD.G}=T+C`, 1380, 380, { size: 48, align: 'center', color: C.blue });
+            ctx.restore();
+            checkMark(ctx, 1380, 520, 100, { w: 12, alpha: b });
+            txt(ctx, '嘌呤数 = 嘧啶数', 1380, 660, { size: 30, bold: true, color: C.green, alpha: b });
+          }
+          txt(ctx, `（双链：A = T = ${S117_CD.A}，G = C = ${S117_CD.G}）`, 960, 800, { size: 28, color: C.sub, alpha: a });
+        }
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 24,
+      caps: [
+        [0.6, 5.0, '模型：沃森和克里克，1953 年构建'],
+        [5.2, 9.8, '两条链反向平行，盘旋成双螺旋'],
+        [10.0, 14.6, '外侧：脱氧核糖和磷酸交替连接，构成骨架'],
+        [14.8, 19.4, '内侧：碱基互补配对，A–T、G–C'],
+        [19.6, 23.4, '双链中：嘌呤数＝嘧啶数'],
+      ],
+      ev: [[0.8, 'chime']],
+      draw(ctx, u, t) {
+        title(ctx, 'DNA 的双螺旋结构', 760, 150, { size: 64, color: C.blue, alpha: seg(t, .3, 1) });
+        const items = [
+          ['模型：沃森和克里克（1953 年）', C.sub, .6],
+          ['两条链反向平行，盘旋成双螺旋', C.blue, 5.2],
+          ['外侧：脱氧核糖和磷酸交替连接，构成基本骨架', C.orange, 10.0],
+          ['内侧：碱基通过氢键配对，A–T、G–C', C.green, 14.8],
+          ['双链中 A = T，G = C，A + G = T + C', C.purple, 19.6],
+        ];
+        items.forEach(([s, col, t0], i) => {
+          const a = seg(t, t0, t0 + .8); if (a <= 0) return;
+          const y = 290 + i * 116;
+          circle(ctx, 140, y, 28, { fill: col, color: null, alpha: a });
+          txt(ctx, String(i + 1), 140, y + 1, { size: 30, bold: true, color: '#FFFFFF', alpha: a });
+          txt(ctx, s, 190, y, { size: 36, align: 'left', bold: true, alpha: a });
+        });
+        dnaHelix(ctx, 1650, 170, { len: 680, amp: 100, turns: 2, phase: t * .6, seq: S117_SEQ + 'CTGA', alpha: seg(t, .3, 1.2) });
+        note(ctx, '（示意）');
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: 'DNA 结构与碱基计数', hint: '点左链上的碱基可以换（A→T→G→C），右链自动按互补配对改变；右侧统计两条链和双链的碱基数',
+    controls: [
+      { key: 'seed', label: '序列种子', min: 1, max: 99, step: 1, value: 3, reset: true, fmt: v => String(v) },
+      { key: 'len', label: '碱基对数', min: 4, max: 8, step: 1, value: 6, reset: true, fmt: v => String(v) },
+      { key: 'nums', label: '显示每对氢键数', type: 'toggle', value: true },
+    ],
+    buttons: [
+      { label: '换一条序列', action(P, S) { P.seed = P.seed % 99 + 1; return EPISODE.sandbox.init(P); } },
+      { label: '第 1 个碱基换一种', action(P, S) { const o = 'ATGC', s = S.seq.split(''); s[0] = o[(o.indexOf(s[0]) + 1) % 4]; S.seq = s.join(''); return S; } },
+      { label: '全部换成 G', action(P, S) { S.seq = 'G'.repeat(S.seq.length); return S; } },
+    ],
+    init(P) { return { seq: dnaRandSeq(P.seed, P.len) }; },
+    _geo(n) { const gap = Math.min(110, 640 / n); return { gap, top: 210, X: 470 }; },
+    onPointer(type, x, y, P, S) {
+      if (type !== 'down') return;
+      const n = S.seq.length, g = EPISODE.sandbox._geo(n);
+      const i = Math.round((y - g.top + 8) / g.gap);
+      if (i < 0 || i >= n || x < g.X - 330 || x > g.X) return;
+      const o = 'ATGC', s = S.seq.split('');
+      s[i] = o[(o.indexOf(s[i]) + 1) % 4];
+      S.seq = s.join('');
+      return S;
+    },
+    draw(ctx, P, S) {
+      const n = S.seq.length, g = EPISODE.sandbox._geo(n), comp = S.seq.split('').map(b => NUC_PAIR[b]).join('');
+      const L = nucLadder(ctx, g.X, g.top, { seq: S.seq, gap: g.gap, width: 520, r: 26, hbGap: 64, bth: 34, nums: P.nums });
+      txt(ctx, '链 1（点碱基可换）', L.xs.L, 100, { size: 28, bold: true });
+      txt(ctx, '链 2', L.xs.R, 100, { size: 28, bold: true });
+      txt(ctx, '5′', L.xs.L - 90, 150, { size: 30, bold: true, color: C.blue });
+      txt(ctx, '3′', L.xs.R + 90, 150, { size: 30, bold: true, color: C.blue });
+      const yb = L.pairY(n - 1) + 90;
+      txt(ctx, '3′', L.xs.L - 90, yb, { size: 30, bold: true, color: C.blue });
+      txt(ctx, '5′', L.xs.R + 90, yb, { size: 30, bold: true, color: C.blue });
+      const c1 = s117Count(S.seq), c2 = s117Count(comp), cd = { A: c1.A + c2.A, T: c1.T + c2.T, G: c1.G + c2.G, C: c1.C + c2.C };
+      const cnt = c => ['A', 'T', 'G', 'C'].map(b => String(c[b]));
+      const rat = c => (c.T + c.C) === 0 ? '—' : S117_R(c);
+      const TX = 960;
+      table(ctx, TX, 120, [['', 'A', 'T', 'G', 'C', '(A+G)/(T+C)'], ['链 1', ...cnt(c1), rat(c1)], ['链 2', ...cnt(c2), rat(c2)], ['双链', ...cnt(cd), rat(cd)]],
+        { colW: [120, 100, 100, 100, 100, 240], rowH: 76, size: 30, hlRow: 3 });
+      const hb = cd.A * 2 + cd.G * 3;
+      readout(ctx, '碱基对', String(n), TX, 500, { size: 30, minW: 220 });
+      readout(ctx, '氢键总数', String(hb), TX + 250, 500, { size: 30, minW: 260, vcolor: C.orange });
+      readout(ctx, 'G＋C 占比', Math.round((cd.G + cd.C) / (2 * n) * 100) + '%', TX + 540, 500, { size: 30, minW: 260 });
+      txt(ctx, `双链：A＋G＝${cd.A + cd.G}，T＋C＝${cd.T + cd.C}（总相等）`, TX, 610, { size: 30, bold: true, color: C.blue, align: 'left' });
+      txt(ctx, `双链：A＋T＝${cd.A + cd.T}，G＋C＝${cd.G + cd.C}${cd.A + cd.T === cd.G + cd.C ? '（这次恰好相等）' : '（不一定相等）'}`, TX, 670, { size: 30, align: 'left' });
+      txt(ctx, `氢键 = A–T 对数 × 2 ＋ G–C 对数 × 3 = ${c1.A + c1.T}×2＋${c1.G + c1.C}×3`, TX, 740, { size: 28, align: 'left', color: C.sub });
+      if (c1.T + c1.C === 0) txt(ctx, '（链 1 没有 T、C，比值无意义）', TX, 800, { size: 26, align: 'left', color: C.sub });
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

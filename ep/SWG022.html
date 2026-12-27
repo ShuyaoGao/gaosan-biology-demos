@@ -1,0 +1,576 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>染色体数目的变异 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG022 染色体数目变异：染色体组、单倍体与多倍体（高中生物学 · 必修2《遗传与进化》）
+ * 结构：问题引入（无子西瓜）→ 两类数目变异与染色体组 → 二倍体 / 多倍体 / 单倍体 → 怎样数染色体组
+ *      → 秋水仙素抑制纺锤体形成 → 三倍体无子西瓜育种 → 单倍体育种 → 例子检验（马铃薯）→ 常见错误 → 小结
+ * 细胞与染色体：engine/kit/90-SWG022.js（swgPloidyCell、swgColchiCell），染色体画法复用 SWG001 的 chromosomeM，
+ * 配色沿用 SWG001/SWG004：第 1 组红色实心，第 2 组蓝色带白色虚线，第 3 组起绿、橙…
+ * 正常有丝分裂对照用 SWG001 的 mitosisCellP（高等植物细胞）。
+ * 数字：西瓜 2N = 22（x = 11）；马铃薯 4N = 48；普通小麦 6N = 42。下面预先算好，画面查表。 */
+
+const SW22_MELON = { x: 11 };
+SW22_MELON.n2 = 2 * SW22_MELON.x; SW22_MELON.n4 = 4 * SW22_MELON.x; SW22_MELON.n3 = 3 * SW22_MELON.x;
+SW22_MELON.g4 = SW22_MELON.n4 / 2; SW22_MELON.g2 = SW22_MELON.n2 / 2;            // 四倍体配子 22 条、二倍体配子 11 条
+const SW22_POTATO = { n: 48, groups: 4 }; SW22_POTATO.hap = SW22_POTATO.n / 2; SW22_POTATO.perGroup = SW22_POTATO.n / SW22_POTATO.groups;
+SW22_POTATO.hapGroups = SW22_POTATO.hap / SW22_POTATO.perGroup;
+const SW22_WHEAT = { n: 42, groups: 6 }; SW22_WHEAT.hap = SW22_WHEAT.n / 2; SW22_WHEAT.hapGroups = SW22_WHEAT.groups / 2;
+const SW22_PLOIDY = ['', '一', '二', '三', '四', '五', '六'];
+/** 单倍体育种：AaBb 产生的 4 种配子 → 加倍后的纯合子 */
+const SW22_GAMETES = (() => { const out = []; for (const a of ['A', 'a']) for (const b of ['B', 'b']) out.push({ g: a + b, d: a + a + b + b }); return out; })();
+
+/** 段内文字：一行带颜色的提示 */
+function sw22Line(ctx, s, x, y, o = {}) { rich(ctx, s, x, y, { size: o.size || 32, align: o.align || 'left', color: o.color || C.ink, hl: o.hl || C.orange, alpha: o.alpha, bold: o.bold }); }
+/** 箭头 + 上方文字 */
+function sw22Arrow(ctx, x1, y1, x2, y2, s, o = {}) {
+  const al = o.alpha == null ? 1 : o.alpha;
+  if (al <= 0) return;
+  arrow(ctx, x1, y1, lerp(x1, x2, o.k == null ? 1 : o.k), lerp(y1, y2, o.k == null ? 1 : o.k), { color: o.color || C.ink, w: 5, alpha: al });
+  if (s) txt(ctx, s, (x1 + x2) / 2, (y1 + y2) / 2 - (o.dy || 30), { size: o.size || 28, bold: true, color: o.tcolor || C.orange, alpha: al });
+  if (o.below) txt(ctx, o.below, (x1 + x2) / 2, (y1 + y2) / 2 + (o.dy || 30), { size: o.size || 26, color: C.sub, alpha: o.belowA == null ? al : o.belowA });
+}
+/** 一条带基因色带与字母的染色体（形态 0），竖放。x,y 中点 */
+function sw22GeneChromo(ctx, x, y, gene, col, stripe, o = {}) {
+  const s = o.s || 130, al = o.alpha == null ? 1 : o.alpha;
+  swgPloidyChromo(ctx, x, y, 0, { s, w: 16, color: col, stripe, alpha: al });
+  const by = y + s * 0.22;
+  rect(ctx, x - 12, by - 7, 24, 14, { fill: C.gold, color: C.ink, w: 2, alpha: al });
+  fml(ctx, gene, x + 30, by, { size: 36, align: 'left', alpha: al });
+}
+
+const EPISODE = {
+  id: 'SWG022', title: '染色体数目的变异', subtitle: '染色体组、单倍体与多倍体',
+  subject: '生物学', stage: '高中', grade: '高一·必修2',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）·必修 2 遗传与进化 概念 3.3「由基因突变、染色体变异和表观遗传等引起的变异是可以遗传的」：举例说明染色体结构和数量的变异都可能导致生物性状的改变甚至死亡（条目编号与原文措辞待核）',
+  outline: 'SWG-11.4',
+  music: { seed: 22 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 20,
+      caps: [
+        [0.6, 4.2, '切开一个西瓜，满是黑色的种子'],
+        [4.4, 8.2, '可{无子西瓜}里几乎没有成熟的种子'],
+        [8.4, 12.4, '没有种子，它是怎么种出来的？'],
+        [12.6, 16.6, '答案藏在{染色体的数目}里'],
+        [16.8, 19.4, '先认识「染色体组」'],
+      ],
+      ev: [[1.0, 'pop'], [4.6, 'pop'], [8.6, 'tick'], [12.8, 'chime']],
+      draw(ctx, u, t) {
+        swgWatermelon(ctx, 620, 520, 230, { cut: true, seeds: 'black', alpha: seg(t, 0.4, 1.4) });
+        txt(ctx, '普通西瓜', 620, 760, { size: 34, bold: true, alpha: seg(t, 0.8, 1.6) });
+        swgWatermelon(ctx, 1300, 520, 230, { cut: true, seeds: 'white', alpha: seg(t, 4.4, 5.4) });
+        txt(ctx, '无子西瓜', 1300, 760, { size: 34, bold: true, alpha: seg(t, 4.8, 5.6) });
+        txt(ctx, '只有白色的小种皮', 1300, 812, { size: 28, color: C.sub, alpha: seg(t, 5.6, 6.4) });
+        if (t > 8.4) txt(ctx, '？', 1600, 300, { size: 110, bold: true, color: C.orange, alpha: seg(t, 8.4, 9.2) });
+        if (t > 12.6) title(ctx, '染色体数目的变异', 960, 175, { size: 64, color: C.blue, alpha: seg(t, 12.6, 13.6) });
+        if (t > 4.4) note(ctx, '（示意）');
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '染色体组', dur: 36,
+      caps: [
+        [0.6, 4.4, '染色体数目变异分两类'],
+        [4.6, 9.0, '一类是{个别}染色体增加或减少'],
+        [9.2, 13.8, '一类以{染色体组}的形式成倍增减'],
+        [14.0, 18.2, '看一个二倍体植物细胞：2N = 8'],
+        [18.4, 22.6, '把形态相同的染色体排进同一列'],
+        [22.8, 27.2, '每一行四条，形态、大小各不相同'],
+        [27.4, 31.8, '这样的一组{非同源染色体}'],
+        [32.0, 35.6, '叫作一个{染色体组}'],
+      ],
+      ev: [[4.8, 'pop'], [9.4, 'pop'], [14.2, 'whoosh', 0.5], [18.6, 'swish'], [32.2, 'ding']],
+      draw(ctx, u, t) {
+        // 前半：两类
+        const a1 = 1 - seg(t, 13.4, 14.0);
+        if (a1 > 0) {
+          ctx.save(); ctx.globalAlpha *= a1;
+          const c1 = seg(t, 4.6, 5.4), c2 = seg(t, 9.2, 10.0);
+          if (c1 > 0) {
+            card(ctx, 160, 200, 760, 560, { alpha: c1 });
+            txt(ctx, '个别染色体增减', 540, 260, { size: 40, bold: true, color: C.purple, alpha: c1 });
+            const mini = swgPloidyCell(ctx, 540, 470, 210, { nType: 3, nGroup: 2, sort: 1, cell: false, s: 120, w: 14, alpha: c1 });
+            const ex = mini.row(1);
+            swgPloidyChromo(ctx, mini.items[5].x + 120, mini.items[5].y, 2, { s: 120, w: 14, color: C.blue, stripe: true, alpha: c1 * seg(t, 6.0, 6.8) });
+            hlBox(ctx, mini.items[2].x - 40, ex.y - mini.row(0).h + 10, 200, mini.row(0).h * 2 - 10, { color: C.orange, w: 4, alpha: c1 * seg(t, 6.4, 7.0) });
+            txt(ctx, '某一种染色体多了（或少了）一条', 540, 650, { size: 30, alpha: c1 });
+            txt(ctx, '例：21 三体综合征', 540, 700, { size: 30, color: C.sub, alpha: c1 });
+          }
+          if (c2 > 0) {
+            card(ctx, 1000, 200, 760, 560, { alpha: c2 });
+            txt(ctx, '以染色体组的形式成倍增减', 1380, 260, { size: 40, bold: true, color: C.blue, alpha: c2 });
+            swgPloidyCell(ctx, 1190, 470, 170, { nType: 3, nGroup: 2, sort: 1, cell: false, s: 80, w: 11, alpha: c2 });
+            arrow(ctx, 1290, 470, 1400, 470, { color: C.ink, w: 5, alpha: c2 });
+            swgPloidyCell(ctx, 1580, 470, 170, { nType: 3, nGroup: 4, sort: 1, cell: false, s: 80, w: 11, groupK: 2 + 2 * seg(t, 10.4, 11.6), alpha: c2 });
+            txt(ctx, '一整套一整套地增加或减少', 1380, 650, { size: 30, alpha: c2 });
+            tag(ctx, '本节重点', 1380, 704, { size: 28, color: C.orange, alpha: c2 * seg(t, 11.8, 12.6) });
+          }
+          ctx.restore();
+        }
+        if (t < 13.4) return;
+        // 后半：2N = 8 的细胞
+        const a2 = seg(t, 13.8, 14.8), so = seg(t, 18.6, 22.0);
+        const hl = t > 32.0 ? [0, 1] : t > 22.8 ? [0] : null;
+        const cell = swgPloidyCell(ctx, 560, 480, 340, { nType: 4, nGroup: 2, sort: so, seed: 5, hl, alpha: a2 });
+        note(ctx, '（示意）');
+        fml(ctx, '2N=8', 1360, 200, { align: 'center', size: 60, alpha: a2 });
+        txt(ctx, '二倍体植物的体细胞', 1360, 270, { size: 30, color: C.sub, alpha: a2 });
+        if (t > 22.0) {
+          const al = seg(t, 22.0, 22.8);
+          [0, 1].forEach(g => { const R = cell.row(g); txt(ctx, `第 ${g + 1} 组`, 920, R.y + R.h / 2, { size: 30, bold: true, align: 'left', color: g ? C.blue : C.red, alpha: al * (g === 0 || t > 32 ? 1 : 0.5) }); });
+        }
+        if (t > 22.8) sw22Line(ctx, '每行 4 条：形态、大小{各不相同}', 1100, 380, { alpha: seg(t, 22.8, 23.6) });
+        if (t > 27.4) {
+          const al = seg(t, 27.4, 28.2);
+          card(ctx, 1080, 450, 760, 340, { alpha: al, color: C.blue, w: 4 });
+          txt(ctx, '一个染色体组', 1460, 500, { size: 38, bold: true, color: C.blue, alpha: al });
+          lines(ctx, ['· 一组{非同源染色体}', '· 形态和功能各不相同', '· 互相协调，共同控制生物的', '  生长、发育、遗传和变异'], 1120, 572, { size: 32, align: 'left', alpha: al, hl: C.orange, lh: 52 });
+        }
+        if (t > 32.0) sw22Line(ctx, '2N = 8：{2} 个染色体组，每组 {4} 条', 1100, 840, { alpha: seg(t, 32.0, 32.8), size: 32 });
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '二倍体、多倍体、单倍体', dur: 39,
+      caps: [
+        [0.6, 4.6, '由{受精卵}发育成的个体：'],
+        [4.8, 9.2, '体细胞含两个染色体组，叫{二倍体}'],
+        [9.4, 13.8, '含三个或三个以上，叫{多倍体}'],
+        [14.0, 18.6, '由{配子}直接发育成的个体，叫{单倍体}'],
+        [18.8, 23.4, '它的染色体数和本物种配子相同'],
+        [23.6, 28.4, '多倍体：茎秆粗壮，果实、种子较大'],
+        [28.6, 33.0, '糖类和蛋白质等营养物质含量增加'],
+        [33.2, 38.0, '二倍体的单倍体：植株弱小，高度不育'],
+      ],
+      ev: [[0.8, 'pop'], [4.9, 'tick'], [9.5, 'pop'], [14.1, 'pop'], [23.7, 'tick'], [33.3, 'tick']],
+      draw(ctx, u, t) {
+        const X = [330, 960, 1590], Y = 400, R = 165;
+        const spec = [
+          { from: '受精卵发育', g: 2, name: '二倍体', f: '2N=8', sub: '2 个染色体组', ex: ['人、果蝇、玉米', ''], t0: 0.6, tn: 4.8 },
+          { from: '受精卵发育', g: 4, name: '多倍体', f: '4N=16', sub: '4 个染色体组（四倍体）', ex: ['香蕉（三倍体）、马铃薯（四倍体）', '普通小麦（六倍体）'], t0: 9.4, tn: 9.6 },
+          { from: '配子发育', g: 1, name: '单倍体', f: 'N=4', sub: '1 个染色体组', ex: ['蜜蜂的雄蜂', '（由未受精的卵细胞发育）'], t0: 14.0, tn: 14.4 },
+        ];
+        spec.forEach((s, i) => {
+          const al = seg(t, s.t0, s.t0 + 0.8);
+          if (al <= 0) return;
+          tag(ctx, s.from, X[i], 160, { size: 30, color: i === 2 ? C.orange : C.blue, alpha: al });
+          swgPloidyCell(ctx, X[i], Y, R, { nType: 4, nGroup: s.g, sort: 1, alpha: al, groupK: i === 1 ? 2 + 2 * seg(t, 10.0, 11.6) : null });
+          const an = seg(t, s.tn, s.tn + 0.8);
+          txt(ctx, s.name, X[i], 612, { size: 44, bold: true, color: i === 2 ? C.orange : C.blue, alpha: an });
+          fml(ctx, s.f, X[i] - 12, 664, { size: 40, align: 'right', alpha: an });
+          txt(ctx, s.sub, X[i] + 4, 664, { size: 28, align: 'left', color: C.sub, alpha: an });
+          const ae = seg(t, s.tn + 0.6, s.tn + 1.4);
+          txt(ctx, s.ex[0], X[i], 716, { size: 26, color: C.sub, alpha: ae });
+          if (s.ex[1]) txt(ctx, s.ex[1], X[i], 752, { size: 26, color: C.sub, alpha: ae });
+        });
+        if (t > 18.8) {
+          const al = seg(t, 18.8, 19.6);
+          hlBox(ctx, X[2] - 280, 582, 560, 104, { color: C.orange, w: 4, alpha: al });
+          txt(ctx, '染色体数 = 配子的染色体数', X[2], 800, { size: 28, bold: true, color: C.orange, alpha: al * (1 - seg(t, 32.6, 33.2)) });
+        }
+        if (t > 23.6) tag(ctx, '茎秆粗壮 · 果实、种子较大', X[1], 820, { size: 28, color: C.green, alpha: seg(t, 23.6, 24.4) });
+        if (t > 28.6) tag(ctx, '糖类、蛋白质等含量增加', X[1], 878, { size: 28, color: C.green, alpha: seg(t, 28.6, 29.4) });
+        if (t > 33.2) tag(ctx, '植株弱小 · 高度不育', X[2], 820, { size: 28, color: C.red, alpha: seg(t, 33.2, 34.0) });
+        note(ctx, '（示意：以 2N = 8 的植物为例）');
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '怎样数染色体组', dur: 24,
+      caps: [
+        [0.6, 4.8, '怎样数出细胞里有几个染色体组？'],
+        [5.0, 9.6, '方法一：数{形态相同}的染色体有几条'],
+        [9.8, 13.8, '每种形态都是 3 条：{3} 个染色体组'],
+        [14.0, 18.6, '方法二：看控制同一性状的基因有几个'],
+        [18.8, 23.4, '{AAaa} 是 4 个组，{Aaa} 是 3 个组'],
+      ],
+      ev: [[5.6, 'tick'], [6.9, 'tick'], [8.2, 'tick'], [10.0, 'swish'], [14.2, 'pop'], [19.0, 'ding']],
+      draw(ctx, u, t) {
+        const so = seg(t, 9.9, 11.6);
+        const cell = swgPloidyCell(ctx, 470, 470, 320, { nType: 3, nGroup: 3, sort: so, seed: 12, s: 125, alpha: seg(t, 0.4, 1.2) });
+        note(ctx, '（示意）');
+        // 方法一：逐种形态数一数
+        if (t > 5.4 && t < 10.2) {
+          const fade = 1 - seg(t, 9.6, 10.2);
+          for (let ty = 0; ty < 3; ty++) {
+            const al = seg(t, 5.6 + ty * 1.3, 6.0 + ty * 1.3) * fade;
+            if (al <= 0) continue;
+            let k = 0;
+            cell.items.filter(c => c.ty === ty).forEach(c => {
+              k++;
+              const rr = cell.s * SWGPL_LEN[ty] * 0.5 + 14;
+              circle(ctx, c.x, c.y, rr, { color: C.ink, w: 3, dash: [8, 6], alpha: al });
+              label(ctx, String(k), c.x + rr * 0.75, c.y - rr * 0.75, { size: 28, bold: true, color: C.ink, alpha: al });
+            });
+          }
+        }
+        if (t > 5.0) sw22Line(ctx, '方法一：{形态相同}的染色体有几条', 960, 170, { alpha: seg(t, 5.0, 5.8) });
+        if (t > 9.8) {
+          const al = seg(t, 10.4, 11.4);
+          fml(ctx, '\\text{染色体组数}=\\frac{\\text{染色体数}}{\\text{形态数}}=\\frac{9}{3}=3', 960, 290, { size: 40, align: 'left', alpha: al });
+          [0, 1, 2].forEach(g => { const R = cell.row(g); txt(ctx, `第 ${g + 1} 组`, 818, R.y + R.h / 2, { size: 28, bold: true, align: 'left', color: SWGPL_COLS()[g], alpha: seg(t, 11.6, 12.4) }); });
+        }
+        if (t > 14.0) {
+          const al = seg(t, 14.0, 14.8);
+          sw22Line(ctx, '方法二：控制同一性状的{基因}有几个', 960, 450, { alpha: al });
+          const gs = [['A', 'A', 'a', 'a'], ['A', 'a', 'a']];
+          gs.forEach((gg, j) => {
+            const bx = j ? 1500 : 1000, aj = j ? seg(t, 19.8, 20.6) : seg(t, 15.0, 15.8);
+            gg.forEach((g, i) => sw22GeneChromo(ctx, bx + i * 90, 650, g, SWGPL_COLS()[i], i === 1, { alpha: aj }));
+            const ar = seg(t, 18.8 + j, 19.6 + j);
+            txt(ctx, `${gg.length} 个染色体组`, bx + (gg.length - 1) * 45 + 10, 770, { size: 32, bold: true, color: C.orange, alpha: ar });
+            fml(ctx, gg.join(''), bx + (gg.length - 1) * 45 + 10, 822, { align: 'center', size: 40, alpha: aj });
+          });
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '秋水仙素的作用', dur: 36,
+      caps: [
+        [0.6, 4.6, '怎样让染色体组成倍增加？'],
+        [4.8, 9.4, '正常分裂：纺锤体把染色体拉向两极'],
+        [9.6, 13.8, '用{秋水仙素}处理正在分裂的细胞'],
+        [14.0, 18.0, '它能{抑制纺锤体的形成}'],
+        [18.2, 22.8, '着丝粒照常分裂，染色体不能移向两极'],
+        [23.0, 27.4, '细胞不分裂，染色体数目{加倍}'],
+        [27.6, 31.8, '常处理{萌发的种子}或{幼苗}'],
+        [32.0, 35.6, '那里的细胞分裂旺盛'],
+      ],
+      ev: [[4.9, 'whoosh', 0.5], [9.7, 'pop'], [14.2, 'zap', 0.5], [18.4, 'tick'], [23.2, 'ding'], [27.8, 'pop']],
+      draw(ctx, u, t) {
+        // 左：正常有丝分裂（高等植物细胞）
+        const pL = t < 4.8 ? 1 : lerp(1, 5, segL(t, 4.8, 9.4));
+        const aL = seg(t, 0.4, 1.2);
+        txt(ctx, '正常的有丝分裂', 450, 150, { size: 36, bold: true, alpha: aL });
+        mitosisCellP(ctx, 450, 450, 220, pL, { plant: true, n: 4, alpha: aL });
+        txt(ctx, pL < 4.95 ? '1 个细胞：4 条染色体' : '2 个子细胞：各 4 条', 450, 730, { size: 32, alpha: aL });
+        // 右：秋水仙素处理
+        const aR = seg(t, 9.6, 10.4);
+        if (aR > 0) {
+          const K = [[9.6, 0], [14.0, 0.3], [18.2, 0.45], [22.8, 0.66], [27.4, 1]];
+          let p = 0;
+          for (let i = 1; i < K.length; i++) if (t >= K[i - 1][0]) p = lerp(K[i - 1][1], K[i][1], segL(t, K[i - 1][0], K[i][0]));
+          txt(ctx, '秋水仙素处理', 1400, 150, { size: 36, bold: true, color: C.orange, alpha: aR });
+          const res = swgColchiCell(ctx, 1400, 450, 220, p, { n: 4, alpha: aR });
+          const gs = seg(t, 14.0, 14.8) * (1 - seg(t, 17.6, 18.4));
+          if (gs > 0) {
+            spindle(ctx, [1400, 450 - 185], [1400, 450 + 185], { n: 3, poles: false, color: C.gray, alpha: 0.4 * gs });
+            crossMark(ctx, 1400, 450, 120, { alpha: gs, w: 10 });
+            label(ctx, '不形成纺锤体', 1400, 640, { size: 30, bold: true, color: C.red, alpha: gs });
+          }
+          txt(ctx, res.count > 4 ? '仍是 1 个细胞：8 条染色体' : '1 个细胞：4 条染色体', 1400, 730, { size: 32, color: res.count > 4 ? C.orange : C.ink, bold: res.count > 4, alpha: aR });
+          if (t > 23.0) fml(ctx, '4\\to 8', 1400, 790, { align: 'center', size: 44, color: C.orange, alpha: seg(t, 23.0, 23.8) });
+        }
+        if (t > 27.6) {
+          const al = seg(t, 27.6, 28.4);
+          tag(ctx, '萌发的种子', 820, 845, { size: 30, color: C.green, alpha: al });
+          tag(ctx, '幼苗', 1060, 845, { size: 30, color: C.green, alpha: al });
+          txt(ctx, '← 有丝分裂旺盛', 1150, 845, { size: 28, color: C.sub, align: 'left', alpha: seg(t, 32.0, 32.8) });
+        }
+        note(ctx, '（示意）');
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '三倍体无子西瓜', dur: 44,
+      caps: [
+        [0.6, 4.6, '西瓜是二倍体，2N = 22'],
+        [4.8, 9.2, '第一年：用秋水仙素处理二倍体幼苗'],
+        [9.4, 13.4, '得到{四倍体}植株，4N = 44'],
+        [13.6, 18.2, '四倍体作母本，二倍体作父本，杂交'],
+        [18.4, 23.0, '配子 22 + 11：种子是{三倍体}，33 条'],
+        [23.2, 27.4, '第二年：种下三倍体种子'],
+        [27.6, 31.8, '开花时授以二倍体的花粉'],
+        [32.0, 36.4, '只为{刺激子房}发育成果实'],
+        [36.6, 40.4, '三倍体减数分裂时{联会紊乱}'],
+        [40.6, 43.6, '难形成可育配子：{无子}'],
+      ],
+      ev: [[0.8, 'pop'], [5.0, 'whoosh', 0.5], [9.6, 'pop'], [13.8, 'tick'], [18.6, 'ding'], [23.4, 'swish'], [27.8, 'pop'], [40.8, 'success']],
+      draw(ctx, u, t) {
+        const M = SW22_MELON;
+        const L = (s, x, y, al, o = {}) => txt(ctx, s, x, y, { size: o.size || 28, bold: o.bold, color: o.color || C.ink, alpha: al });
+        // 第一年
+        const y1 = 270;
+        tag(ctx, '第一年', 110, y1 - 20, { size: 30, color: C.blue, alpha: seg(t, 0.4, 1.0) });
+        const aA = seg(t, 0.6, 1.4);
+        swgSeedling(ctx, 280, 330, 140, { alpha: aA });
+        L('二倍体幼苗', 280, 366, aA, { bold: true }); fml(ctx, `2N=${M.n2}`, 280, 410, { align: 'center', size: 40, alpha: aA });
+        sw22Arrow(ctx, 380, y1, 520, y1, '秋水仙素', { alpha: seg(t, 4.8, 5.6), k: seg(t, 5.2, 6.4) });
+        const aB = seg(t, 9.4, 10.2);
+        swgSeedling(ctx, 640, 330, 175, { alpha: aB });
+        L('四倍体（母本）', 640, 366, aB, { bold: true }); fml(ctx, `4N=${M.n4}`, 640, 410, { align: 'center', size: 40, color: C.purple, alpha: aB });
+        const aC = seg(t, 13.6, 14.4);
+        txt(ctx, '×', 805, y1, { size: 64, bold: true, alpha: aC });
+        swgSeedling(ctx, 960, 330, 140, { alpha: aC });
+        L('二倍体（父本）', 960, 366, aC, { bold: true }); fml(ctx, `2N=${M.n2}`, 960, 410, { align: 'center', size: 40, alpha: aC });
+        sw22Arrow(ctx, 1090, y1, 1310, y1, '杂交', { alpha: seg(t, 14.4, 15.2), k: seg(t, 14.6, 15.6), below: `配子 ${M.g4} + ${M.g2}`, belowA: seg(t, 18.4, 19.2) });
+        const aD = seg(t, 18.4, 19.2);
+        swgWatermelon(ctx, 1500, 250, 110, { cut: true, seeds: 'black', alpha: aD });
+        L('结出的种子：三倍体', 1500, 366, aD, { bold: true }); fml(ctx, `3N=${M.n3}`, 1500, 410, { align: 'center', size: 40, color: C.orange, alpha: aD });
+        // 第二年
+        const y2 = 600;
+        tag(ctx, '第二年', 110, y2 - 20, { size: 30, color: C.blue, alpha: seg(t, 23.2, 23.8) });
+        const aS = seg(t, 23.2, 24.0);
+        if (aS > 0) {
+          const k = seg(t, 23.4, 25.0);
+          poly(ctx, [[1500, 440], [1500, 470], [300, 470], [300, 505]], { color: C.sub, w: 4, dash: [12, 8], alpha: aS * (k > 0 ? 1 : 0) });
+          arrow(ctx, 300, 490, 300, 512, { color: C.sub, w: 4, alpha: aS });
+          label(ctx, '种下三倍体种子', 900, 470, { size: 28, color: C.sub, alpha: aS });
+        }
+        const aE = seg(t, 24.0, 24.8);
+        swgSeedling(ctx, 300, 680, 150, { alpha: aE });
+        L('三倍体（母本）', 300, 716, aE, { bold: true }); fml(ctx, `3N=${M.n3}`, 300, 760, { align: 'center', size: 40, color: C.orange, alpha: aE });
+        const aF = seg(t, 27.6, 28.4);
+        txt(ctx, '×', 480, y2, { size: 64, bold: true, alpha: aF });
+        swgSeedling(ctx, 640, 680, 130, { alpha: aF });
+        L('二倍体的花粉', 640, 716, aF, { bold: true });
+        sw22Arrow(ctx, 790, y2, 1240, y2, '授粉', { alpha: seg(t, 28.0, 28.8), k: seg(t, 28.2, 29.4), below: '刺激子房发育成果实', belowA: seg(t, 32.0, 32.8) });
+        const aG = seg(t, 40.6, 41.4);
+        swgWatermelon(ctx, 1470, 600, 130, { cut: true, seeds: 'white', alpha: aG });
+        L('三倍体无子西瓜', 1470, 740, aG, { bold: true, size: 32, color: C.green });
+        // 联会紊乱
+        if (t > 36.6) {
+          const al = seg(t, 36.6, 37.4);
+          [C.red, C.blue, C.green].forEach((c, i) => swgPloidyChromo(ctx, 920 + i * 48, 830, 0, { s: 110, w: 16, color: c, stripe: i === 1, alpha: al }));
+          sw22Line(ctx, '每种形态的染色体有 {3} 条，配对紊乱', 1070, 805, { alpha: al, size: 30 });
+          sw22Line(ctx, '→ 难形成可育配子 → 瓜里没有种子', 1070, 857, { alpha: seg(t, 40.6, 41.4), size: 30 });
+        }
+        note(ctx, '（示意）');
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '单倍体育种', dur: 28,
+      caps: [
+        [0.6, 4.8, '以基因型 {AaBb} 的二倍体植物为例'],
+        [5.0, 9.4, '取花药{离体培养}，得到单倍体幼苗'],
+        [9.6, 14.0, '用秋水仙素处理，染色体数目加倍'],
+        [14.2, 18.6, '得到的全是{纯合子}，如 AABB'],
+        [18.8, 23.2, '选出所需类型，自交后代不再分离'],
+        [23.4, 27.6, '优点：明显{缩短育种年限}'],
+      ],
+      ev: [[0.8, 'pop'], [5.2, 'whoosh', 0.5], [9.8, 'whoosh', 0.5], [14.4, 'ding'], [19.0, 'tick'], [23.6, 'success']],
+      draw(ctx, u, t) {
+        const X = [210, 560, 920, 1330, 1700], Ys = [320, 430, 540, 650];
+        const a0 = seg(t, 0.4, 1.2);
+        swgSeedling(ctx, X[0], 520, 170, { alpha: a0 });
+        fml(ctx, 'AaBb', X[0], 580, { align: 'center', size: 48, alpha: a0 });
+        txt(ctx, '二倍体植株', X[0], 636, { size: 28, color: C.sub, alpha: a0 });
+        const heads = [[1, '花粉（配子）', 5.0], [2, '单倍体幼苗', 5.8], [3, '纯合植株', 10.0], [4, '选择', 18.8]];
+        heads.forEach(([i, s, t0]) => txt(ctx, s, X[i], 200, { size: 30, bold: true, alpha: seg(t, t0, t0 + 0.8) }));
+        txt(ctx, '花药离体培养', (X[1] + X[2]) / 2, 256, { size: 28, bold: true, color: C.orange, alpha: seg(t, 5.4, 6.2) });
+        txt(ctx, '秋水仙素', (X[2] + X[3]) / 2, 256, { size: 28, bold: true, color: C.orange, alpha: seg(t, 9.6, 10.4) });
+        SW22_GAMETES.forEach((G, i) => {
+          const y = Ys[i];
+          const a1 = seg(t, 5.0 + i * 0.25, 5.6 + i * 0.25);
+          arrow(ctx, X[0] + 70, 470, X[1] - 60, y, { color: C.sub, w: 3, alpha: a1 });
+          fml(ctx, G.g, X[1], y, { align: 'center', size: 42, alpha: a1 });
+          const a2 = seg(t, 6.2 + i * 0.25, 6.8 + i * 0.25);
+          arrow(ctx, X[1] + 50, y, X[2] - 110, y, { color: C.ink, w: 4, alpha: a2 });
+          swgSeedling(ctx, X[2] - 50, y + 30, 64, { alpha: a2 });
+          fml(ctx, G.g, X[2] + 30, y, { align: 'center', size: 42, alpha: a2 });
+          const a3 = seg(t, 10.2 + i * 0.3, 10.8 + i * 0.3);
+          arrow(ctx, X[2] + 90, y, X[3] - 90, y, { color: C.ink, w: 4, alpha: a3 });
+          fml(ctx, G.d, X[3], y, { align: 'center', size: 42, color: C.purple, alpha: a3 });
+          if (i === 0 && t > 18.8) {
+            const a4 = seg(t, 18.8, 19.6);
+            hlBox(ctx, X[3] - 110, y - 40, 220, 80, { color: C.orange, w: 4, alpha: a4 });
+            arrow(ctx, X[3] + 120, y, X[4] - 80, y, { color: C.orange, w: 4, alpha: a4 });
+            checkMark(ctx, X[4] - 40, y, 44, { alpha: a4 });
+            txt(ctx, '所需类型', X[4] + 40, y, { size: 30, bold: true, color: C.green, align: 'left', alpha: a4 });
+          }
+        });
+        if (t > 14.2) {
+          const al = seg(t, 14.2, 15.0);
+          tag(ctx, '全是纯合子', X[3], 724, { size: 28, color: C.purple, alpha: al });
+        }
+        if (t > 23.4) {
+          const al = seg(t, 23.4, 24.2);
+          card(ctx, 360, 780, 1200, 120, { alpha: al, color: C.green, w: 4 });
+          sw22Line(ctx, '优点：明显{缩短育种年限}', 960, 818, { align: 'center', size: 36, bold: true, alpha: al, hl: C.green });
+          txt(ctx, '单倍体高度不育、一般没有种子，所以处理的是单倍体幼苗', 960, 868, { size: 26, color: C.sub, alpha: al });
+        }
+        note(ctx, '（两对基因位于两对同源染色体上）');
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '例子检验', dur: 22,
+      caps: [
+        [0.6, 4.8, '试一试：马铃薯是四倍体，4N = 48'],
+        [5.0, 9.4, '用它的花药培养出的植株有几条染色体？'],
+        [9.6, 13.6, '48 ÷ 2 = {24} 条，含两个染色体组'],
+        [13.8, 17.4, '它是二倍体吗？'],
+        [17.6, 21.6, '不是！由配子发育而来，是{单倍体}'],
+      ],
+      ev: [[0.8, 'pop'], [5.2, 'tick'], [9.8, 'ding'], [13.9, 'tick'], [17.8, 'success']],
+      draw(ctx, u, t) {
+        const P = SW22_POTATO;
+        const a0 = seg(t, 0.4, 1.2);
+        card(ctx, 140, 220, 460, 200, { alpha: a0, color: C.blue, w: 4 });
+        txt(ctx, '马铃薯（四倍体）', 370, 280, { size: 34, bold: true, alpha: a0 });
+        fml(ctx, `4N=${P.n}`, 370, 350, { align: 'center', size: 48, alpha: a0 });
+        sw22Arrow(ctx, 620, 320, 860, 320, '花药离体培养', { alpha: seg(t, 5.0, 5.8), k: seg(t, 5.2, 6.2) });
+        const a1 = seg(t, 5.8, 6.6);
+        card(ctx, 870, 220, 480, 200, { alpha: a1, color: C.orange, w: 4 });
+        txt(ctx, '培养出的植株', 1110, 280, { size: 34, bold: true, alpha: a1 });
+        if (t < 9.6) txt(ctx, '？ 条', 1110, 350, { size: 48, bold: true, color: C.orange, alpha: a1 });
+        else fml(ctx, `${P.n}\\div 2=${P.hap}`, 1110, 350, { align: 'center', size: 42, color: C.orange, alpha: seg(t, 9.6, 10.4) });
+        if (t > 9.6) {
+          const al = seg(t, 10.4, 11.2);
+          fml(ctx, `\\text{每组}\\;${P.n}\\div ${P.groups}=${P.perGroup}\\,\\text{条}`, 1110, 480, { align: 'center', size: 38, alpha: al });
+          fml(ctx, `${P.hap}\\div ${P.perGroup}=${P.hapGroups}\\,\\text{个染色体组}`, 1110, 545, { align: 'center', size: 38, alpha: al });
+        }
+        if (t > 13.8) {
+          const al = seg(t, 13.8, 14.6);
+          txt(ctx, '二倍体？', 1560, 300, { size: 44, bold: true, alpha: al });
+          if (t > 17.6) {
+            const a2 = seg(t, 17.6, 18.4);
+            crossMark(ctx, 1680, 300, 50, { alpha: a2 });
+            txt(ctx, '单倍体', 1560, 390, { size: 48, bold: true, color: C.orange, alpha: a2 });
+            checkMark(ctx, 1680, 390, 50, { alpha: a2 });
+            card(ctx, 360, 640, 1200, 150, { alpha: a2, color: C.orange, w: 4 });
+            sw22Line(ctx, '判断看{来源}：由配子直接发育成的个体就是单倍体', 960, 690, { align: 'center', size: 34, bold: true, alpha: a2 });
+            txt(ctx, '与它含几个染色体组无关', 960, 744, { size: 30, color: C.sub, alpha: a2 });
+          }
+        }
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 27,
+      caps: [
+        [0.6, 4.8, '误区一：单倍体只含一个染色体组'],
+        [5.0, 9.4, '普通小麦（六倍体）的单倍体含 {3} 个'],
+        [9.6, 14.0, '误区二：秋水仙素使着丝粒不分裂'],
+        [14.2, 18.6, '它抑制的是{纺锤体的形成}'],
+        [18.8, 22.6, '误区三：第二年授粉是为了结种子'],
+        [22.8, 26.6, '其实是{刺激子房}发育成果实'],
+      ],
+      ev: [[0.8, 'thud', 0.5], [5.2, 'ding'], [9.8, 'thud', 0.5], [14.4, 'ding'], [19.0, 'thud', 0.5], [23.0, 'ding']],
+      draw(ctx, u, t) {
+        const W_ = SW22_WHEAT;
+        const rows = [
+          ['单倍体只含一个染色体组', `普通小麦 6N = ${W_.n}，单倍体 ${W_.hap} 条，含 {${W_.hapGroups} 个}染色体组`, 0.6, 5.0],
+          ['秋水仙素使着丝粒不能分裂', '秋水仙素{抑制纺锤体形成}，着丝粒照常分裂', 9.6, 14.2],
+          ['无子西瓜第二年授粉，是为了受精结种子', '授以二倍体花粉，是为了{刺激子房}发育成果实', 18.8, 22.8],
+        ];
+        rows.forEach(([bad, good, t0, t1], i) => {
+          const y = 200 + i * 230;
+          const a0 = seg(t, t0, t0 + 0.8), a1 = seg(t, t1, t1 + 0.8);
+          if (a0 <= 0) return;
+          crossMark(ctx, 190, y, 44, { alpha: a0 });
+          txt(ctx, `误区${'一二三'[i]}：${bad}`, 240, y, { size: 34, align: 'left', color: C.red, alpha: a0 });
+          if (a1 > 0) {
+            checkMark(ctx, 190, y + 76, 44, { alpha: a1 });
+            sw22Line(ctx, good, 240, y + 76, { size: 34, alpha: a1, hl: C.green });
+          }
+        });
+      },
+    },
+    /* 10 ----------------------------------------------------------- */
+    {
+      name: '小结', dur: 18,
+      caps: [
+        [0.6, 4.4, '染色体组：一组非同源染色体'],
+        [4.6, 8.8, '受精卵发育：几个组就是几倍体'],
+        [9.0, 13.2, '配子发育：不论几个组，都是单倍体'],
+        [13.4, 17.6, '秋水仙素抑制纺锤体，使染色体加倍'],
+      ],
+      ev: [[0.8, 'chime'], [4.8, 'tick'], [9.2, 'tick'], [13.6, 'success']],
+      draw(ctx, u, t) {
+        title(ctx, '小结', 960, 140, { size: 60, alpha: seg(t, 0.3, 1.0) });
+        const items = [
+          ['染色体组', '一组{非同源染色体}，含生长发育的全套遗传信息', 0.6],
+          ['受精卵发育', '含几个染色体组就叫几倍体（{二倍体}、{多倍体}）', 4.6],
+          ['配子发育', '不论含几个染色体组，都叫{单倍体}', 9.0],
+          ['秋水仙素', '{抑制纺锤体形成} → 染色体数目加倍 → 育种', 13.4],
+        ];
+        items.forEach(([h, s, t0], i) => {
+          const y = 280 + i * 140, al = seg(t, t0, t0 + 0.8);
+          if (al <= 0) return;
+          tag(ctx, h, 300, y, { size: 32, color: [C.blue, C.blue, C.orange, C.green][i], alpha: al });
+          sw22Line(ctx, s, 450, y, { size: 36, alpha: al });
+        });
+      },
+    },
+  ],
+  sandbox: {
+    title: '数一数：几个染色体组？几倍体？',
+    hint: '改每组条数、染色体组数和来源；按「排列」把形态相同的放进同一列；试试秋水仙素和花药离体培养',
+    controls: [
+      { key: 'nType', label: '每组染色体条数', min: 2, max: 5, step: 1, value: 4 },
+      { key: 'nGroup', label: '染色体组数', min: 1, max: 6, step: 1, value: 2 },
+      { key: 'origin', label: '个体由什么发育而来', type: 'select', options: [['zyg', '受精卵'], ['gam', '配子（如花粉）']], value: 'zyg' },
+      { key: 'sorted', label: '按形态排列', type: 'toggle', value: false },
+    ],
+    buttons: [
+      { label: '秋水仙素处理（加倍）', hidden: P => P.nGroup > 3, action(P, S) { P.nGroup = P.nGroup * 2; if (P.origin === 'gam') S.msg = '单倍体幼苗加倍后，按染色体组数命名'; else S.msg = '染色体组数加倍'; P.origin = 'zyg'; return S; } },
+      { label: '花药离体培养（取配子）', hidden: P => P.nGroup % 2 === 1 || P.origin === 'gam', action(P, S) { P.nGroup = P.nGroup / 2; P.origin = 'gam'; S.msg = '花粉（配子）中染色体组数减半'; return S; } },
+    ],
+    init(P) { return { k: P.sorted ? 1 : 0, msg: '' }; },
+    update(P, S, dt) { const tg = P.sorted ? 1 : 0; S.k += Math.sign(tg - S.k) * Math.min(Math.abs(tg - S.k), dt * 1.4); },
+    draw(ctx, P, S) {
+      const nT = Math.round(P.nType), nG = Math.round(P.nGroup), gam = P.origin === 'gam';
+      swgPloidyCell(ctx, 520, 480, 340, { nType: nT, nGroup: nG, sort: easeIO(S.k), seed: 3, hl: S.k > 0.95 ? 0 : null });
+      note(ctx, '（示意）');
+      const x0 = 960;
+      txt(ctx, '这个体细胞', x0, 150, { size: 36, bold: true, align: 'left' });
+      readout(ctx, '染色体总数', `${nT * nG} 条`, x0, 220, { size: 32 });
+      readout(ctx, '形态种类（每组条数）', `${nT} 种`, x0, 300, { size: 32 });
+      readout(ctx, '染色体组数', `${nG} 个`, x0, 380, { size: 32, color: C.orange });
+      fml(ctx, `\\frac{${nT * nG}}{${nT}}=${nG}`, x0 + 520, 300, { align: 'center', size: 44 });
+      let name, sub = '', col = C.blue;
+      if (gam) { name = '单倍体'; sub = `由配子发育而来（含 ${nG} 个染色体组）`; col = C.orange; }
+      else if (nG === 1) { name = '——'; sub = '受精卵由两个配子结合，不会只有 1 个染色体组'; col = C.gray; }
+      else { name = `${SW22_PLOIDY[nG]}倍体`; sub = nG === 2 ? '由受精卵发育而来' : '由受精卵发育而来：多倍体'; }
+      txt(ctx, '判断：', x0, 480, { size: 34, bold: true, align: 'left' });
+      txt(ctx, name, x0 + 110, 480, { size: 52, bold: true, color: col, align: 'left' });
+      txt(ctx, sub, x0, 540, { size: 28, color: C.sub, align: 'left' });
+      let fert = '';
+      if (nG % 2 === 1 && !(nG === 1 && !gam)) fert = nG === 1 ? '只有 1 个染色体组，没有同源染色体：高度不育' : '染色体组数为奇数：联会紊乱，一般不能形成可育配子';
+      if (fert) sw22Line(ctx, fert, x0, 610, { size: 28, color: C.red });
+      if (S.msg) txt(ctx, S.msg, x0, 680, { size: 28, color: C.green, align: 'left', bold: true });
+      txt(ctx, '颜色只是为了区分各组：第 1 组红、第 2 组蓝（白色虚线）…', x0, 860, { size: 24, color: C.sub, align: 'left' });
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

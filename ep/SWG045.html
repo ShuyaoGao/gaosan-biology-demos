@@ -1,0 +1,708 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>微生物的选择培养和计数 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG045 微生物的选择培养和计数（高中生物学 · 选择性必修 3《生物技术与工程》）
+ * 结构：问题引入 → 选择培养基（尿素为唯一氮源；两种培养基对照）→ 梯度稀释 → 涂布平板、选 30～300 的平板
+ *       → 计算公式与例子 → 结果为什么偏小、显微镜直接计数 → 常见错误 → 小结
+ * 只讲教材原理层面；稀释（10 g + 90 mL、1 mL + 9 mL）与涂布 0.1 mL 是教材层面的数字，不给配方和其他操作参数。
+ * 计数全部用 rng 真模拟（图库 90-SWG045.js 的 slcPlateSim）：
+ *   模型设定每克土壤有 1.5×10⁸ 个「细胞团」，每团 1 个细胞（84%）、2 个（12%）、3 个（4%），平均 1.2 个 → 真实活菌 1.8×10⁸ 个/g；
+ *   涂 0.1 mL 时，平板上的细胞团数 ~ 泊松(1.5×10⁸ × 0.1 ÷ 稀释倍数)，每团长成一个菌落。
+ *   种子 1xx 是按顺序取的第一组（非挑选），三个 10⁵ 平板为 138、132、160。 */
+
+/* ---------- 字幕自动排时 ---------- */
+function sl45Caps(list, t0 = 0.6) {
+  let t = t0; const out = [];
+  list.forEach(it => {
+    const s = Array.isArray(it) ? it[0] : it, extra = Array.isArray(it) ? it[1] : 0;
+    const d = Math.max(1.9, capPlain(s).length / 4.6 + 0.6) + extra;
+    out.push([+t.toFixed(1), +(t + d).toFixed(1), s]); t += d + 0.25;
+  });
+  return out;
+}
+const sl45End = caps => +(caps[caps.length - 1][1] + 0.7).toFixed(1);
+
+/* ---------- 数字：上标、科学记数法 ---------- */
+const SL45_SUP = { '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴', '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹', '-': '⁻' };
+const sl45Pow = n => '10' + String(n).split('').map(c => SL45_SUP[c]).join('');
+function sl45Sci(x, d = 2) {
+  const e = Math.floor(Math.log10(x)); let m = x / Math.pow(10, e);
+  if (+m.toFixed(d) >= 10) return sl45Sci(x * 1.0000001, d);
+  return m.toFixed(d) + '×' + sl45Pow(e);
+}
+function sl45SciF(x, d = 2) {             // 公式用
+  const e = Math.floor(Math.log10(x)), m = x / Math.pow(10, e);
+  return m.toFixed(d) + '\\times 10^{' + e + '}';
+}
+
+/* ---------- 模拟 ---------- */
+const SL45_SZ = [[1, 0.84], [2, 0.12], [3, 0.04]];
+const SL45_MEAN = SL45_SZ.reduce((a, b) => a + b[0] * b[1], 0);   // 1.2
+const SL45_U = 1.5e8;                                               // 每克土壤的细胞团数（模型设定）
+const SL45_TRUE = SL45_U * SL45_MEAN;                               // 1.8×10⁸ 个活菌 / g
+const SL45_V = 0.1;
+const SL45_DIL = [4, 5, 6];
+// 三个稀释度 × 每个 3 个平板（种子 140~162）
+const SL45_PL = SL45_DIL.map(k => [0, 1, 2].map(j => slcPlateSim(100 + k * 10 + j, SL45_U * SL45_V / Math.pow(10, k), { sizes: SL45_SZ })));
+const SL45_CNT = SL45_PL.map(row => row.map(p => p.count));
+const SL45_C5 = SL45_CNT[1], SL45_SUM5 = SL45_C5[0] + SL45_C5[1] + SL45_C5[2];
+const SL45_AVG = SL45_SUM5 / 3, SL45_AVGS = SL45_AVG.toFixed(1);
+const SL45_EST = +SL45_AVGS / SL45_V * 1e5;
+const SL45_CELL5 = SL45_PL[1].reduce((a, p) => a + p.cells, 0);
+// 两种培养基对照（同一份 10⁶ 倍稀释液各涂 0.1 mL）：选择培养基用上面 10⁶ 的第一个平板；
+// 牛肉膏蛋白胨培养基上：分解尿素的细菌 15 + 其他微生物 60（模型设定每克 6×10⁸ 个）
+const SL45_SEL = SL45_PL[2][0];
+const SL45_FULL = slcPlateSim(77, 15 + 60, { kinds: [['a', 15], ['b', 18], ['c', 14], ['d', 14], ['e', 14]] });
+// 自检
+(function sl45Check() {
+  if (Math.abs(SL45_TRUE - 1.8e8) > 1) throw new Error('SL45_TRUE');
+  if (SL45_C5.some(c => c < 30 || c > 300)) throw new Error('10⁵ 平板不在 30～300');
+  if (SL45_CNT[0].some(c => c <= 300) || SL45_CNT[2].some(c => c >= 30)) throw new Error('10⁴/10⁶ 平板不符合设计');
+})();
+
+/* ---------- 本集小部件 ---------- */
+function sl45Cross(ctx, x, y, s, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  line(ctx, x - s, y - s, x + s, y + s, { color: C.red, w: 7 }); line(ctx, x - s, y + s, x + s, y - s, { color: C.red, w: 7 });
+  ctx.restore();
+}
+function sl45Check2(ctx, x, y, s, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  poly(ctx, [[x - s, y], [x - s * 0.3, y + s * 0.7], [x + s, y - s * 0.8]], { color: C.green, w: 7 });
+  ctx.restore();
+}
+// 杆菌（胶囊形，示意）
+function sl45Rod(ctx, x, y, L, ang, o = {}) {
+  const c = Math.cos(ang), s = Math.sin(ang), h = o.h || L * 0.38;
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  ctx.translate(x, y); ctx.rotate(ang);
+  ctx.beginPath(); roundRectPath(ctx, -L / 2, -h / 2, L, h, h / 2);
+  if (o.fill !== null) { ctx.fillStyle = o.fill || '#FFF8E6'; ctx.fill(); }
+  ctx.strokeStyle = o.color || C.gold; ctx.lineWidth = o.w || 3; if (o.dash) ctx.setLineDash(o.dash); ctx.stroke();
+  ctx.restore();
+  return [c, s];
+}
+// 显微镜下的一群微生物（示意）：gold 杆菌 = 分解尿素的细菌；其余为其他微生物
+const SL45_MIX = (() => { const r = rng(9), a = []; for (let i = 0; i < 46; i++) { let x, y; do { x = r() * 2 - 1; y = r() * 2 - 1; } while (x * x + y * y > 0.8); a.push([x, y, r() * Math.PI, r() < 0.22 ? 'u' : ['c', 'f', 'b'][Math.floor(r() * 3)], r()]); } return a; })();
+function sl45Microbes(ctx, cx, cy, R, o = {}) {
+  SL45_MIX.forEach(([x, y, a, k, v]) => {
+    const px = cx + x * R, py = cy + y * R, al = (k === 'u' ? 1 : (o.others == null ? 1 : o.others));
+    if (al <= 0) return;
+    if (k === 'u') sl45Rod(ctx, px, py, R * 0.16, a, { color: C.gold, fill: '#FFF1C9', w: 4, alpha: al });
+    else if (k === 'c') { circle(ctx, px, py, R * 0.035, { fill: C.grayL, color: C.gray, w: 3, alpha: al }); circle(ctx, px + R * 0.07, py, R * 0.035, { fill: C.grayL, color: C.gray, w: 3, alpha: al }); }
+    else if (k === 'f') { const pts = []; for (let j = 0; j < 6; j++) pts.push([px + j * R * 0.04, py + Math.sin(j + v * 6) * R * 0.03]); poly(ctx, pts, { color: C.purple, w: 4, alpha: al }); }
+    else sl45Rod(ctx, px, py, R * 0.1, a, { color: C.teal, fill: C.tealL, w: 3, alpha: al });
+  });
+}
+// 土堆
+function sl45Soil(ctx, x, y, w, o = {}) {
+  const r = rng(o.seed || 5), pts = [[x - w / 2, y]];
+  for (let i = 0; i <= 12; i++) { const u = i / 12, a = Math.PI * (1 - u); pts.push([x + Math.cos(a) * w / 2, y - Math.sin(a) * w * 0.32 * (0.9 + 0.2 * r())]); }
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  poly(ctx, pts, { fill: C.brownL, color: C.brown, w: 4, close: true });
+  for (let i = 0; i < 22; i++) { const u = r() * 2 - 1, v = r(); dot(ctx, x + u * w * 0.38, y - v * w * 0.22 * (1 - Math.abs(u)) - 6, 4 + r() * 4, { fill: C.brown, alpha: 0.6 }); }
+  ctx.restore();
+}
+// 三行要点卡
+function sl45Card(ctx, x, y, w, h, head, rows, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  card(ctx, x, y, w, h, { color: o.color || C.green, w: 4 });
+  txt(ctx, head, x + w / 2, y + 48, { size: o.hs || 38, bold: true, color: o.color || C.green });
+  rows.forEach((s, i) => rich(ctx, s, x + 30, y + 114 + i * (o.lh || 56), { size: o.size || 30, align: 'left', color: C.ink, hl: o.color || C.green }));
+  ctx.restore();
+}
+
+/* ---------- 各段字幕 ---------- */
+const SL45_K1 = sl45Caps([
+  '一小撮土壤里，有数不清的微生物',
+  '其中有些细菌能{分解尿素}',
+  '怎样把它们从土壤里挑出来？',
+  '每克土壤里，大约有多少个这样的细菌？',
+  '这一集学{选择培养}和{计数}',
+]);
+const SL45_K2 = sl45Caps([
+  '配一种培养基：{尿素}是唯一的氮源',
+  '能合成{脲酶}的细菌，能把尿素分解成氨',
+  '氨可以作为氮源，供细菌生长繁殖',
+  '不能分解尿素的微生物，缺少氮源',
+  '生长受到抑制，长不出菌落',
+  '这样的培养基，叫{选择培养基}',
+  ['允许特定微生物生长，抑制或阻止其他微生物', 0.4],
+  '同一份稀释液，分别涂到不同平板上',
+  '牛肉膏蛋白胨培养基上：菌落多，种类多',
+  '选择培养基上：菌落明显少',
+  '说明选择培养基起到了{选择作用}',
+  '未接种的平板没有菌落：培养基没被污染',
+]);
+const SL45_K3 = sl45Caps([
+  '土壤里细菌太多，直接涂布会连成一片',
+  '所以先做{梯度稀释}',
+  '10 g 土样加入 90 mL 无菌水：稀释 10 倍',
+  '取 1 mL 加入 9 mL 无菌水：又稀释 10 倍',
+  '依次进行，每一步都稀释 10 倍',
+  '得到 10²、10³……10⁶ 倍的稀释液',
+  '每一步都要混匀，在无菌条件下操作',
+]);
+const SL45_K4 = sl45Caps([
+  '从 10⁴、10⁵、10⁶ 倍稀释液中各取 0.1 mL',
+  '滴到选择培养基上，用涂布器{涂布均匀}',
+  '每个稀释度涂 {3 个}平板，然后培养',
+  '稀释度足够高时，一个菌落来自一个活菌',
+  '10⁴ 倍：菌落太多，连成片，数不准',
+  '10⁶ 倍：菌落少于 30，偶然性大',
+  `10⁵ 倍：${SL45_C5.join('、')}，正合适`,
+  '一般选菌落数为 {30～300} 的平板计数',
+]);
+const SL45_K5 = sl45Caps([
+  '用平均菌落数，推算每克土壤中的菌数',
+  `先求平均：(${SL45_C5.join('＋')})÷3≈${SL45_AVGS}`,
+  ['公式：每克样品中的菌株数 ＝ (C÷V)×M', 0.3],
+  '{C}：某一稀释度下平板上的平均菌落数',
+  '{V}：涂布用的稀释液体积，这里是 0.1 mL',
+  '{M}：稀释倍数，这里是 10⁵',
+  `代入：${SL45_AVGS}÷0.1×10⁵≈${sl45Sci(SL45_EST)}`,
+  `每克土壤中约有 ${sl45Sci(SL45_EST)} 个这样的细菌`,
+]);
+const SL45_K6 = sl45Caps([
+  `模型里设定的真实值：每克 ${sl45Sci(SL45_TRUE, 1)} 个活菌`,
+  `算出来只有 ${sl45Sci(SL45_EST)}，为什么{偏小}？`,
+  '有些细胞{连在一起}，落在同一个地方',
+  '它们只长成{一个}菌落',
+  '所以统计的菌落数，往往比活菌实际数目少',
+  '结果一般用{菌落数}而不是活菌数表示',
+  '另一种常用方法：{显微镜直接计数}',
+  '用细菌计数板等，在显微镜下直接数',
+  '数出的一般是{活菌和死菌}的总和',
+]);
+const SL45_K7 = sl45Caps([
+  '这几种说法，对不对？',
+  '菌落越多的平板，计数越准？{不对}',
+  '超过 300，菌落容易重叠，反而数不准',
+  `漏掉 V，只算 ${SL45_AVGS}×10⁵？{不对}`,
+  '要先除以 0.1 mL，否则结果小了 10 倍',
+  '显微镜直接计数得到的是活菌数？{不对}',
+  '死菌也被数进去了，是活菌和死菌的总和',
+]);
+const SL45_K8 = sl45Caps([
+  '选择培养基：只让特定微生物生长',
+  '以尿素为唯一氮源，筛选分解尿素的细菌',
+  '稀释涂布平板法：梯度稀释，涂布，计数',
+  '选 30～300 的平板，按 (C÷V)×M 计算',
+  '菌落数往往比活菌实际数目少',
+]);
+const sl45A = (K, i) => K[i][0];
+
+/* ---------- 布局常量 ---------- */
+const SL45_ROWY = [215, 465, 715], SL45_PX = [470, 720, 970], SL45_PR = 100;
+
+const EPISODE = {
+  id: 'SWG045', title: '微生物的选择培养和计数', subtitle: '选择培养基与稀释涂布平板法',
+  subject: '生物学', stage: '高中', grade: '高二·选择性必修3', outline: 'SWG-22.3',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）选择性必修 3 概念 3.1：举例说明通过调整培养基的配方可有目的地培养某种微生物；概述稀释涂布平板法和平板划线法是实验室中进行微生物分离和纯化的常用方法（逐字原文待核）',
+  music: { seed: 45 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '土壤里的细菌', dur: sl45End(SL45_K1), caps: SL45_K1,
+      ev: [[0.8, 'whoosh', .5], [sl45A(SL45_K1, 1), 'pop'], [sl45A(SL45_K1, 4), 'chime']],
+      draw(ctx, u, t) {
+        const K = SL45_K1;
+        sl45Soil(ctx, 330, 700, 420, { alpha: seg(t, .3, 1) });
+        txt(ctx, '土壤样品', 330, 760, { size: 32, bold: true, color: C.brown, alpha: seg(t, .3, 1) });
+        const zk = seg(t, 1, 2.4);
+        if (zk > 0) {
+          line(ctx, 400, 610, 640, 420, { color: C.gray, w: 3, dash: [10, 8], alpha: zk });
+          line(ctx, 400, 610, 760, 690, { color: C.gray, w: 3, dash: [10, 8], alpha: zk });
+          const hl = t > sl45A(K, 1);
+          microscopeView(ctx, 860, 480, 270 * zk, c => sl45Microbes(c, 860, 480, 270, { others: hl ? 0.35 + 0.65 * (1 - seg(t, sl45A(K, 1), sl45A(K, 1) + 1)) : 1 }), { label: '（示意）' });
+          if (hl) leaderLabel(ctx, '分解尿素的细菌', 860 + SL45_MIX.find(m => m[3] === 'u')[0] * 270, 480 + SL45_MIX.find(m => m[3] === 'u')[1] * 270, 1180, 200, { size: 32, color: C.gold, bold: true, alpha: seg(t, sl45A(K, 1), sl45A(K, 1) + .6) });
+        }
+        const q = (i, y, s1, s2, col) => {
+          const a = seg(t, sl45A(K, i), sl45A(K, i) + .6); if (a <= 0) return;
+          card(ctx, 1280, y, 560, 190, { color: col, w: 4, alpha: a });
+          txt(ctx, s1, 1560, y + 62, { size: 36, bold: true, color: C.ink, alpha: a });
+          if (t > sl45A(K, 4)) tag(ctx, s2, 1560, y + 138, { color: col, size: 32, alpha: seg(t, sl45A(K, 4), sl45A(K, 4) + .6) });
+        };
+        q(2, 330, '① 怎样挑出来？', '选择培养', C.green);
+        q(3, 570, '② 每克有多少？', '计数', C.blue);
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '选择培养基', dur: sl45End(SL45_K2), caps: SL45_K2,
+      ev: [[sl45A(SL45_K2, 1), 'pop'], [sl45A(SL45_K2, 3), 'thud', .5], [sl45A(SL45_K2, 5), 'chime'], [sl45A(SL45_K2, 7), 'whoosh', .5], [sl45A(SL45_K2, 10), 'ding']],
+      draw(ctx, u, t) {
+        const K = SL45_K2, tB = sl45A(K, 7) - 0.3;
+        if (t < tB) {
+          const a0 = 1 - seg(t, tB - .5, tB);
+          ctx.save(); ctx.globalAlpha *= a0;
+          // 左：培养基成分（只列教材层面的营养类别）
+          card(ctx, 90, 120, 520, 470, { color: C.gold, w: 4, alpha: seg(t, .3, 1) });
+          txt(ctx, '培养基的营养', 350, 172, { size: 38, bold: true, color: C.gold, alpha: seg(t, .3, 1) });
+          ['水', '碳源', '无机盐'].forEach((s, i) => txt(ctx, s, 150, 250 + i * 70, { size: 34, align: 'left', color: C.ink, alpha: seg(t, .5 + i * .2, 1.1 + i * .2) }));
+          const an = seg(t, 1.2, 2);
+          txt(ctx, '氮源：', 150, 460, { size: 34, align: 'left', color: C.ink, alpha: an });
+          tag(ctx, '只有尿素', 380, 460, { color: C.orange, size: 34, alpha: an });
+          if (t < sl45A(K, 5)) hlBox(ctx, 120, 420, 460, 82, { color: C.orange, alpha: an * (1 - seg(t, sl45A(K, 5) - .5, sl45A(K, 5))) });
+          // 右上：能分解尿素
+          const a1 = seg(t, sl45A(K, 1), sl45A(K, 1) + .6);
+          if (a1 > 0) {
+            ctx.save(); ctx.globalAlpha *= a1;
+            card(ctx, 700, 120, 1130, 320, { color: C.green, w: 4 });
+            sl45Rod(ctx, 820, 250, 110, 0, { color: C.gold, fill: '#FFF1C9', w: 5 });
+            txt(ctx, '能合成脲酶的细菌', 820, 340, { size: 28, color: C.gold, bold: true });
+            tag(ctx, '尿素', 1010, 250, { color: C.orange, size: 32 });
+            arrow(ctx, 1070, 250, 1250, 250, { color: C.ink, w: 4 });
+            txt(ctx, '脲酶', 1160, 220, { size: 28, color: C.gold, bold: true });
+            const a2 = seg(t, sl45A(K, 2), sl45A(K, 2) + .6);
+            tag(ctx, '氨', 1300, 250, { color: C.blue, size: 32, alpha: a1 >= 1 ? 1 : a1 });
+            if (a2 > 0) {
+              arrow(ctx, 1340, 250, 1440, 250, { color: C.ink, w: 4, alpha: a2 });
+              txt(ctx, '作氮源', 1390, 218, { size: 26, color: C.sub, alpha: a2 });
+              for (let i = 0; i < 4; i++) sl45Rod(ctx, 1520 + (i % 2) * 90, 210 + Math.floor(i / 2) * 70, 70, 0, { color: C.gold, fill: '#FFF1C9', w: 4, alpha: a2 * seg(t, sl45A(K, 2) + .4 + i * .25, sl45A(K, 2) + .8 + i * .25) });
+              sl45Check2(ctx, 1760, 250, 22, { alpha: a2 });
+              txt(ctx, '生长繁殖', 1565, 360, { size: 30, color: C.green, bold: true, alpha: a2 });
+            }
+            ctx.restore();
+          }
+          // 右下：不能分解尿素
+          const a3 = seg(t, sl45A(K, 3), sl45A(K, 3) + .6);
+          if (a3 > 0) {
+            ctx.save(); ctx.globalAlpha *= a3;
+            card(ctx, 700, 470, 1130, 300, { color: C.red, w: 4 });
+            circle(ctx, 790, 590, 22, { fill: C.grayL, color: C.gray, w: 3 }); circle(ctx, 838, 590, 22, { fill: C.grayL, color: C.gray, w: 3 });
+            sl45Rod(ctx, 815, 640, 80, 0, { color: C.teal, fill: C.tealL, w: 3 });
+            txt(ctx, '其他微生物', 815, 700, { size: 28, color: C.sub, bold: true });
+            tag(ctx, '尿素', 1010, 600, { color: C.orange, size: 32 });
+            arrow(ctx, 1070, 600, 1250, 600, { color: C.gray, w: 4, dash: [12, 10] });
+            sl45Cross(ctx, 1160, 600, 18);
+            txt(ctx, '不能分解', 1160, 650, { size: 28, color: C.red });
+            txt(ctx, '缺少氮源', 1420, 600, { size: 34, color: C.ink, bold: true });
+            if (t > sl45A(K, 4)) txt(ctx, '生长受到抑制', 1650, 600, { size: 34, color: C.red, bold: true, alpha: seg(t, sl45A(K, 4), sl45A(K, 4) + .6) });
+            ctx.restore();
+          }
+          // 定义
+          const a5 = seg(t, sl45A(K, 5), sl45A(K, 5) + .6);
+          if (a5 > 0) {
+            dim(ctx, .8 * a5);
+            rect(ctx, 260, 330, 1400, 300, { fill: '#FFFFFF', color: C.green, w: 5, r: 18, alpha: a5 });
+            txt(ctx, '选择培养基', 960, 400, { size: 52, bold: true, color: C.green, alpha: a5 });
+            const a6 = seg(t, sl45A(K, 6), sl45A(K, 6) + .6);
+            lines(ctx, ['允许{特定种类}的微生物生长，同时{抑制或阻止}', '其他种类微生物生长的培养基'], 960, 490, { size: 38, align: 'center', alpha: a6, hl: C.green, lh: 64 });
+          }
+          ctx.restore();
+          note(ctx, '（示意）');
+          return;
+        }
+        // 对照：三个平板
+        const a = seg(t, tB, tB + .6), g = seg(t, sl45A(K, 7) + 1, sl45A(K, 8) + 1.5);
+        txt(ctx, '同一份土壤稀释液（10⁶ 倍），各涂 0.1 mL，培养后', 960, 130, { size: 32, color: C.sub, alpha: a });
+        const P = [
+          [380, SL45_FULL, '牛肉膏蛋白胨培养基', '接种', C.blue, sl45A(K, 8)],
+          [960, SL45_SEL, '选择培养基', '接种', C.green, sl45A(K, 9)],
+          [1540, { cols: [], count: 0 }, '选择培养基', '未接种', C.gray, sl45A(K, 11)],
+        ];
+        P.forEach(([x, sim, nm, nm2, col, tc], i) => {
+          slcPlate(ctx, x, 440, 230, { cols: sim.cols, grow: g, label: nm, label2: nm2, labelColor: col, alpha: a });
+          if (t > tc) {
+            const b = seg(t, tc, tc + .6);
+            tag(ctx, sim.count + ' 个菌落', x, 820, { color: col, size: 34, alpha: b });
+          }
+        });
+        if (t > sl45A(K, 8) && t < sl45A(K, 9) + 2) leaderLabel(ctx, '多种菌落', 380 + SL45_FULL.cols[3].x * 212, 440 + SL45_FULL.cols[3].y * 212, 120, 200, { size: 28, color: C.blue, bold: true, alpha: vis(t, sl45A(K, 8), sl45A(K, 9) + 2) });
+        if (t > sl45A(K, 10)) {
+          const b = seg(t, sl45A(K, 10), sl45A(K, 10) + .6);
+          arrow(ctx, 520, 880, 820, 880, { color: C.green, w: 5, alpha: b });
+          txt(ctx, '选择作用', 670, 852, { size: 30, bold: true, color: C.green, alpha: b });
+        }
+        note(ctx, '（示意，菌落数为模拟）');
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '梯度稀释', dur: sl45End(SL45_K3), caps: SL45_K3,
+      ev: [[sl45A(SL45_K3, 2), 'pop'], [sl45A(SL45_K3, 3), 'pop'], [sl45A(SL45_K3, 5), 'ding']],
+      draw(ctx, u, t) {
+        const K = SL45_K3;
+        // 开头：一个挤满的平板
+        if (t < sl45A(K, 1) + .4) {
+          const a = 1 - seg(t, sl45A(K, 1), sl45A(K, 1) + .4);
+          slcPlate(ctx, 960, 470, 300, { cols: SL45_PL[0][0].cols, grow: seg(t, .5, 2.5), label: '直接涂布（示意）', alpha: a });
+          return;
+        }
+        const a0 = seg(t, sl45A(K, 1) + .2, sl45A(K, 1) + .8);
+        const VX = [210, 560, 800, 1040, 1280, 1520], ty = 330, tl = 300;
+        const dens = [64, 32, 16, 8, 4, 2];
+        const tFill = i => i === 0 ? sl45A(K, 2) : i === 1 ? sl45A(K, 3) : sl45A(K, 4) + (i - 2) * 1.0;
+        // 土样 → 锥形瓶
+        const aS = seg(t, sl45A(K, 2), sl45A(K, 2) + .6);
+        sl45Soil(ctx, 210, 250, 140, { alpha: a0 * (1 - seg(t, sl45A(K, 2) + .8, sl45A(K, 2) + 1.6)) });
+        txt(ctx, '10 g 土样', 210, 290, { size: 28, bold: true, color: C.brown, alpha: a0 * (1 - seg(t, sl45A(K, 2) + .8, sl45A(K, 2) + 1.6)) });
+        if (aS > 0) arrow(ctx, 210, 310, 210, 400, { color: C.brown, w: 5, alpha: aS * (1 - seg(t, sl45A(K, 2) + .8, sl45A(K, 2) + 1.6)) });
+        VX.forEach((x, i) => {
+          const filled = segL(t, tFill(i), tFill(i) + .8);
+          const liquid = filled > 0 ? chemMix(C.water, C.brownL, Math.max(0, 1 - i / 3) * filled) : C.water;
+          const box = i === 0
+            ? (flask(ctx, x, 700, { w: 260, h: 300, level: .45, liquid, alpha: a0 }), { cx: x, top: 604, bot: 684, w: 0 })
+            : (testTube(ctx, x, ty + 120, { len: tl, w: 84, level: .55, liquid, alpha: a0 }), { cx: x, top: ty + 120 + tl * .45 + 10, bot: ty + 120 + tl - 30, w: 50 });
+          // 细菌点（示意）：每往后一管少一半画（实际是少到 1/10）
+          if (filled > 0) {
+            const r = rng(30 + i), n = Math.round(dens[i] * filled);
+            for (let j = 0; j < n; j++) { const yy = lerp(box.top, box.bot, r()), xx = box.cx + (r() * 2 - 1) * (i === 0 ? lerp(78, 108, (yy - 604) / 80) : box.w * 0.5); dot(ctx, xx, yy, 4, { fill: C.gold, alpha: a0 }); }
+          }
+          const lab = i === 0 ? '90 mL 无菌水' : '9 mL 无菌水';
+          txt(ctx, lab, x, i === 0 ? 740 : ty + 120 + tl + 40, { size: 26, color: C.sub, alpha: a0 * (1 - filled) });
+          if (filled > 0) txt(ctx, sl45Pow(i + 1) + ' 倍', x, i === 0 ? 740 : ty + 120 + tl + 40, { size: 34, bold: true, color: C.teal, alpha: filled });
+          if (i > 0) {
+            const b = segL(t, tFill(i) - .6, tFill(i));
+            if (b > 0) {
+              const x0 = VX[i - 1] + (i === 1 ? 20 : 10), x1 = x - 10;
+              curveArrow(ctx, [x0, i === 1 ? 410 : 420], [(x0 + x1) / 2, 300], [x1, 430], { color: C.purple, w: 4, alpha: b });
+              txt(ctx, '1 mL', (x0 + x1) / 2, 330, { size: 28, bold: true, color: C.purple, alpha: b });
+            }
+          }
+        });
+        // 底部：倍数链
+        if (t > sl45A(K, 4)) {
+          const b = seg(t, sl45A(K, 4), sl45A(K, 4) + .6);
+          card(ctx, 360, 822, 1200, 84, { color: C.teal, w: 3, alpha: b });
+          rich(ctx, '每一步：1 mL ＋ 9 mL ＝ 10 mL，浓度变为原来的 {1/10}', 960, 864, { size: 32, color: C.ink, hl: C.teal, alpha: b });
+        }
+        if (t > sl45A(K, 6)) { const b = seg(t, sl45A(K, 6), sl45A(K, 6) + .6); tag(ctx, '混匀 · 无菌操作', 1740, 200, { color: C.orange, size: 30, alpha: b }); }
+        note(ctx, '（示意，点数不按比例）');
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '涂布平板，选平板', dur: sl45End(SL45_K4), caps: SL45_K4,
+      ev: [[sl45A(SL45_K4, 1), 'swish'], [sl45A(SL45_K4, 2), 'pop'], [sl45A(SL45_K4, 4), 'thud', .4], [sl45A(SL45_K4, 6), 'ding'], [sl45A(SL45_K4, 7), 'chime']],
+      draw(ctx, u, t) {
+        const K = SL45_K4, tG = sl45A(K, 2) + .2;
+        if (t < tG + .4) {
+          const a = 1 - seg(t, tG, tG + .4);
+          ctx.save(); ctx.globalAlpha *= a;
+          const px = 640, py = 520, R = 300;
+          slcPlate(ctx, px, py, R, { label: '选择培养基（俯视）' });
+          // 滴液
+          const d = seg(t, .6, 2.6);
+          if (t < sl45A(K, 1) + .3) {
+            dropper(ctx, px, py - 220 + 60 * (1 - d), { len: 200, fill: .4, drop: d, fall: 160, alpha: 1 - seg(t, sl45A(K, 1), sl45A(K, 1) + .3) });
+          }
+          const spread = seg(t, sl45A(K, 1) + .3, sl45A(K, 2));
+          if (d > .9) circle(ctx, px, py, 34 + spread * 220, { fill: C.water, color: null, alpha: 0.55 * (1 - spread * .6) });
+          if (t > sl45A(K, 1)) slcSpreader(ctx, px, py, { foot: 200, L: 340, rot: (t - sl45A(K, 1)) * 160, alpha: vis(t, sl45A(K, 1), tG) });
+          // 右侧步骤
+          const S = ['取 0.1 mL 稀释液', '滴在平板中央', '用涂布器涂布均匀', '每个稀释度 3 个平板'];
+          S.forEach((s, i) => {
+            const tc = [0.4, 1.4, sl45A(K, 1), sl45A(K, 2) - .2][i], b = seg(t, tc, tc + .6);
+            tag(ctx, String(i + 1), 1140, 250 + i * 110, { color: C.teal, size: 30, alpha: b });
+            txt(ctx, s, 1190, 250 + i * 110, { size: 34, align: 'left', color: C.ink, alpha: b });
+          });
+          ctx.restore();
+          note(ctx, '（示意）');
+          return;
+        }
+        // 3 × 3 平板
+        const a = seg(t, tG, tG + .6), g = seg(t, tG + .4, sl45A(K, 3) + 1.5);
+        SL45_DIL.forEach((k, r) => {
+          const y = SL45_ROWY[r], tc = [sl45A(K, 4), sl45A(K, 6), sl45A(K, 5)][r], ok = r === 1;
+          const on = t > sl45A(K, 4) ? (t > tc ? 1 : 0.35) : 1;
+          txt(ctx, sl45Pow(k) + ' 倍', 230, y, { size: 38, bold: true, color: C.teal, alpha: a * on });
+          SL45_PX.forEach((x, j) => slcPlate(ctx, x, y, SL45_PR, { cols: SL45_PL[r][j].cols, grow: g, alpha: a * on, hl: ok && t > tc ? C.green : null }));
+          if (t > tc) {
+            const b = seg(t, tc, tc + .6);
+            const s = r === 0 ? '多于 300，连成片' : SL45_CNT[r].join('、');
+            txt(ctx, s, 1120, y - 20, { size: 34, bold: true, align: 'left', color: ok ? C.green : C.red, alpha: b, font: r === 0 ? 'sans' : 'math' });
+            txt(ctx, r === 0 ? '数不准' : r === 2 ? '少于 30，偶然性大' : '在 30～300 之间 → 用来计数', 1120, y + 30, { size: 30, align: 'left', color: C.sub, alpha: b });
+            if (ok) sl45Check2(ctx, 1080, y - 20, 18, { alpha: b }); else sl45Cross(ctx, 1080, y - 20, 16, { alpha: b });
+          }
+        });
+        if (t > sl45A(K, 3) && t < sl45A(K, 4)) {
+          const b = vis(t, sl45A(K, 3), sl45A(K, 4));
+          card(ctx, 1130, 330, 700, 250, { color: C.purple, w: 4, alpha: b });
+          lines(ctx, ['稀释度足够高时，', '培养基表面的{一个}菌落，', '来源于稀释液中的{一个}活菌'], 1170, 390, { size: 34, align: 'left', alpha: b, hl: C.purple, lh: 60 });
+        }
+        if (t > sl45A(K, 7)) {
+          const b = seg(t, sl45A(K, 7), sl45A(K, 7) + .6);
+          tag(ctx, '选菌落数 30～300 的平板计数', 1460, 870, { color: C.green, size: 34, alpha: b });
+        }
+        note(ctx, '（示意，菌落数为模拟）');
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '计算', dur: sl45End(SL45_K5), caps: SL45_K5,
+      ev: [[sl45A(SL45_K5, 1), 'tick'], [sl45A(SL45_K5, 2), 'pop'], [sl45A(SL45_K5, 6), 'ding'], [sl45A(SL45_K5, 7), 'success']],
+      draw(ctx, u, t) {
+        const K = SL45_K5;
+        const a = seg(t, .3, 1);
+        // 左：三个 10⁵ 平板
+        txt(ctx, '10⁵ 倍稀释液，每个平板涂 0.1 mL', 520, 130, { size: 30, color: C.sub, alpha: a });
+        [200, 520, 840].forEach((x, j) => {
+          slcPlate(ctx, x, 300, 130, { cols: SL45_PL[1][j].cols, alpha: a, hl: C.green });
+          txt(ctx, String(SL45_C5[j]), x, 470, { size: 40, bold: true, color: C.green, font: 'math', alpha: a });
+        });
+        if (t > sl45A(K, 1)) {
+          const b = seg(t, sl45A(K, 1), sl45A(K, 1) + .6);
+          fml(ctx, `C=(${SL45_C5.join('+')})\\div 3\\approx ${SL45_AVGS}`, 520, 560, { size: 44, align: 'center', alpha: b });
+        }
+        // 右：公式
+        if (t > sl45A(K, 2)) {
+          const src = '{\\text{每克样品中的菌株数}}=(\\c{orange}{C}\\div \\c{blue}{V})\\times \\c{purple}{M}';
+          const n = fmlCount(src), sh = seg(t, sl45A(K, 2), sl45A(K, 2) + 2.4, x => x) * n;
+          card(ctx, 1040, 100, 820, 500, { color: C.teal, w: 4, alpha: seg(t, sl45A(K, 2), sl45A(K, 2) + .5) });
+          fml(ctx, src, 1450, 190, { size: 46, align: 'center', show: sh });
+          const row = (i, col, sym, s) => {
+            const b = seg(t, sl45A(K, i), sl45A(K, i) + .6); if (b <= 0) return;
+            fml(ctx, '\\c{' + col + '}{' + sym + '}', 1100, 300 + (i - 3) * 90, { size: 46, alpha: b });
+            txt(ctx, s, 1165, 300 + (i - 3) * 90, { size: 30, align: 'left', color: C.ink, alpha: b, maxW: 680 });
+          };
+          row(3, 'orange', 'C', '某一稀释度下平板上的平均菌落数');
+          row(4, 'blue', 'V', '涂布用稀释液的体积（mL）');
+          row(5, 'purple', 'M', '稀释倍数');
+          if (t > sl45A(K, 3)) rich(ctx, '本例：{C} ≈ ' + SL45_AVGS + '　{V} = 0.1 mL　{M} = 10⁵', 1450, 560, { size: 32, color: C.ink, hl: C.teal, alpha: seg(t, sl45A(K, 5), sl45A(K, 5) + .6) });
+        }
+        if (t > sl45A(K, 6)) {
+          const b = seg(t, sl45A(K, 6), sl45A(K, 6) + .6);
+          const src = `${SL45_AVGS}\\div 0.1\\times 10^{5}\\approx ${sl45SciF(SL45_EST)}`;
+          fml(ctx, src, 960, 700, { size: 52, align: 'center', show: seg(t, sl45A(K, 6), sl45A(K, 6) + 2, x => x) * fmlCount(src) });
+        }
+        if (t > sl45A(K, 7)) {
+          const b = seg(t, sl45A(K, 7), sl45A(K, 7) + .6);
+          tag(ctx, `每克土壤约 ${sl45Sci(SL45_EST)} 个`, 960, 820, { color: C.green, size: 38, alpha: b });
+        }
+        note(ctx, '（菌落数为模拟）');
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '结果为什么偏小', dur: sl45End(SL45_K6), caps: SL45_K6,
+      ev: [[sl45A(SL45_K6, 1), 'tick'], [sl45A(SL45_K6, 2), 'pop'], [sl45A(SL45_K6, 5), 'chime'], [sl45A(SL45_K6, 6), 'whoosh', .5]],
+      draw(ctx, u, t) {
+        const K = SL45_K6, tM = sl45A(K, 6) - .3;
+        if (t < tM) {
+          const a0 = 1 - seg(t, tM - .5, tM);
+          ctx.save(); ctx.globalAlpha *= a0;
+          // 上：真实值与估算值
+          const bar = (y, v, col, name, val, tc, dash) => {
+            const b = seg(t, tc, tc + .8); if (b <= 0) return;
+            txt(ctx, name, 120, y, { size: 32, bold: true, color: col, align: 'left', alpha: b });
+            rect(ctx, 420, y - 24, 1000 * v / 2e8 * b, 48, { fill: bioLight(col), color: col, w: 4, dash });
+            txt(ctx, val, 440 + 1000 * v / 2e8, y, { size: 34, bold: true, color: col, align: 'left', alpha: b, font: 'math' });
+          };
+          bar(170, SL45_TRUE, C.blue, '真实活菌数', sl45Sci(SL45_TRUE, 1) + ' 个/g', .4, []);
+          bar(250, SL45_EST, C.orange, '按菌落数推算', sl45Sci(SL45_EST) + ' 个/g', sl45A(K, 1), DASHES[1]);
+          // 下：细胞团 → 菌落
+          const b2 = seg(t, sl45A(K, 2), sl45A(K, 2) + .6);
+          if (b2 > 0) {
+            ctx.save(); ctx.globalAlpha *= b2;
+            card(ctx, 100, 365, 1000, 500, { title: '稀释液里的细胞（示意）', color: C.gray });
+            const groups = [[1, 220, 560], [2, 420, 500], [1, 600, 640], [3, 820, 540], [1, 960, 690]];
+            let nc = 0;
+            groups.forEach(([n, x, y], gi) => {
+              nc += n;
+              for (let j = 0; j < n; j++) sl45Rod(ctx, x + (j - (n - 1) / 2) * 50, y, 54, 0, { color: C.gold, fill: '#FFF1C9', w: 4 });
+              if (n > 1) circle(ctx, x, y, 30 + n * 22, { color: C.red, w: 3, dash: [8, 6] });
+            });
+            leaderLabel(ctx, '连在一起', 420 + 70, 500 - 40, 560, 420, { size: 28, color: C.red, bold: true });
+            txt(ctx, `细胞 ${nc} 个`, 600, 800, { size: 36, bold: true, color: C.blue });
+            ctx.restore();
+          }
+          const b3 = seg(t, sl45A(K, 3), sl45A(K, 3) + .6);
+          if (b3 > 0) {
+            arrow(ctx, 1120, 600, 1220, 600, { color: C.ink, w: 5, alpha: b3 });
+            slcPlate(ctx, 1500, 620, 205, {
+              cols: [[220, 560, 'a'], [420, 500, 'a'], [600, 640, 'a'], [820, 540, 'a'], [960, 690, 'a']].map(([x, y], i) => ({ x: (x - 600) / 560, y: (y - 600) / 280, r: 0.11, kind: 'a', d: i / 5 })),
+              grow: seg(t, sl45A(K, 3), sl45A(K, 3) + 1.5), alpha: b3,
+            });
+            txt(ctx, '菌落 5 个', 1500, 868, { size: 36, bold: true, color: C.orange, alpha: b3 });
+          }
+          if (t > sl45A(K, 4)) {
+            const b = seg(t, sl45A(K, 4), sl45A(K, 4) + .6);
+            tag(ctx, `本例 3 个平板：菌落 ${SL45_SUM5} 个，实际落下细胞 ${SL45_CELL5} 个`, 1150, 312, { color: C.purple, size: 30, alpha: b });
+          }
+          if (t > sl45A(K, 5)) {
+            const b = seg(t, sl45A(K, 5), sl45A(K, 5) + .6);
+            dim(ctx, .8 * b);
+            rect(ctx, 360, 400, 1200, 200, { fill: '#FFFFFF', color: C.orange, w: 5, r: 18, alpha: b });
+            lines(ctx, ['统计的菌落数往往比活菌的实际数目{少}', '结果一般用{菌落数}而不是活菌数表示'], 960, 465, { size: 40, align: 'center', alpha: b, hl: C.orange, lh: 70 });
+          }
+          ctx.restore();
+          note(ctx, '（示意）');
+          return;
+        }
+        // 显微镜直接计数
+        const a = seg(t, tM, tM + .6);
+        title(ctx, '显微镜直接计数', 520, 140, { size: 52, color: C.teal, alpha: a });
+        const cells = (() => { const r = rng(61), out = []; for (let i = 0; i < 26; i++) out.push([r() * 2 - 1, r() * 2 - 1, r() * Math.PI, r() < 0.25]); return out; })();
+        microscopeView(ctx, 520, 520, 300, c => {
+          for (let i = -4; i <= 4; i++) { line(c, 520 + i * 70, 200, 520 + i * 70, 840, { color: C.gray, w: 2 }); line(c, 200, 520 + i * 70, 840, 520 + i * 70, { color: C.gray, w: 2 }); }
+          cells.forEach(([x, y, ang, dead]) => sl45Rod(c, 520 + x * 260, 520 + y * 260, 46, ang, dead ? { color: C.gray, fill: '#FFFFFF', w: 3, dash: [6, 5] } : { color: C.gold, fill: '#FFF1C9', w: 4 }));
+        }, { label: '计数板上的细菌（示意）', alpha: a });
+        const nd = cells.filter(c => c[3]).length, nl = cells.length - nd;
+        const b = seg(t, sl45A(K, 7), sl45A(K, 7) + .6);
+        if (b > 0) {
+          ctx.save(); ctx.globalAlpha *= b;
+          sl45Rod(ctx, 1080, 300, 60, 0, { color: C.gold, fill: '#FFF1C9', w: 4 }); txt(ctx, `活菌（实线）${nl} 个`, 1140, 300, { size: 32, align: 'left', color: C.ink });
+          sl45Rod(ctx, 1080, 380, 60, 0, { color: C.gray, fill: '#FFFFFF', w: 3, dash: [6, 5] }); txt(ctx, `死菌（虚线）${nd} 个`, 1140, 380, { size: 32, align: 'left', color: C.ink });
+          ctx.restore();
+        }
+        if (t > sl45A(K, 8)) {
+          const c = seg(t, sl45A(K, 8), sl45A(K, 8) + .6);
+          card(ctx, 1040, 470, 780, 230, { color: C.teal, w: 4, alpha: c });
+          txt(ctx, `显微镜下数出 ${cells.length} 个`, 1430, 540, { size: 38, bold: true, color: C.teal, alpha: c });
+          txt(ctx, '＝ 活菌数 ＋ 死菌数（总和）', 1430, 620, { size: 34, color: C.ink, alpha: c });
+        }
+        note(ctx, '（示意）');
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: sl45End(SL45_K7), caps: SL45_K7,
+      ev: [[sl45A(SL45_K7, 1), 'zap', .5], [sl45A(SL45_K7, 3), 'zap', .5], [sl45A(SL45_K7, 5), 'zap', .5]],
+      draw(ctx, u, t) {
+        const K = SL45_K7;
+        const R = [
+          ['菌落越多的平板，计数越准', '超过 300 时菌落易重叠连片，反而数不准；选 30～300 的平板', sl45A(K, 1), sl45A(K, 2)],
+          [`每克菌数 = ${SL45_AVGS} × 10⁵（漏掉 V）`, `应为 ${SL45_AVGS} ÷ 0.1 × 10⁵ ≈ ${sl45Sci(SL45_EST)}；漏掉 V 会小 10 倍`, sl45A(K, 3), sl45A(K, 4)],
+          ['显微镜直接计数得到的是活菌数', '死菌也被数进去：结果是活菌和死菌的总和', sl45A(K, 5), sl45A(K, 6)],
+        ];
+        R.forEach((r, i) => {
+          const y = 120 + i * 265, a = seg(t, r[2] - 0.2, r[2] + .5); if (a <= 0) return;
+          ctx.save(); ctx.globalAlpha *= a;
+          card(ctx, 90, y, 1740, 235, { color: '#AEB5BF' });
+          txt(ctx, '“' + r[0] + '”', 190, y + 64, { size: 36, bold: true, align: 'left', color: C.ink });
+          sl45Cross(ctx, 140, y + 64, 18);
+          ctx.restore();
+          if (t > r[3]) { const b = seg(t, r[3], r[3] + .6); sl45Check2(ctx, 140, y + 160, 18, { alpha: b }); txt(ctx, r[1], 190, y + 160, { size: 30, align: 'left', color: C.green, alpha: b, maxW: 1140 }); }
+          // 右侧小图
+          if (i === 0) slcPlate(ctx, 1680, y + 118, 100, { cols: SL45_PL[0][1].cols, alpha: a });
+          if (i === 2) microscopeView(ctx, 1680, y + 118, 100, c => {
+            for (let j = 0; j < 7; j++) { const dead = j % 3 === 0; sl45Rod(c, 1630 + (j % 3) * 50, y + 80 + Math.floor(j / 3) * 40, 34, j * .7, dead ? { color: C.gray, fill: '#FFFFFF', w: 3, dash: [5, 4] } : { color: C.gold, fill: '#FFF1C9', w: 3 }); }
+          }, { alpha: a, ring: 8 });
+        });
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: sl45End(SL45_K8), caps: SL45_K8,
+      ev: [[0.8, 'chime'], [sl45A(SL45_K8, 2), 'tick'], [sl45A(SL45_K8, 4), 'success']],
+      draw(ctx, u, t) {
+        const K = SL45_K8;
+        title(ctx, '微生物的选择培养和计数', 960, 120, { size: 60, color: C.green, alpha: seg(t, .3, 1) });
+        const row = (i, y, head, col, body) => {
+          const a = seg(t, sl45A(K, i), sl45A(K, i) + .6); if (a <= 0) return;
+          tag(ctx, head, 260, y, { color: col, size: 34, alpha: a });
+          rich(ctx, body, 440, y, { size: 34, align: 'left', color: C.ink, hl: col, alpha: a });
+        };
+        row(0, 250, '选择培养基', C.green, '允许{特定}微生物生长，抑制或阻止其他微生物生长');
+        row(1, 350, '实例', C.orange, '以{尿素}为唯一氮源 → 筛选能合成脲酶、分解尿素的细菌');
+        row(2, 470, '稀释涂布', C.teal, '梯度稀释 → 各取 0.1 mL 涂布 → 每个稀释度 3 个平板');
+        row(3, 570, '计数', C.blue, '选 {30～300} 的平板；每克样品中的菌株数 ＝ (C÷V)×M');
+        row(4, 690, '偏小', C.purple, '细胞连在一起只长一个菌落 → 结果用{菌落数}表示');
+        if (t > sl45A(K, 4) + 1) {
+          const a = seg(t, sl45A(K, 4) + 1, sl45A(K, 4) + 1.6);
+          txt(ctx, '显微镜直接计数：数出的是活菌和死菌的总和', 960, 810, { size: 32, color: C.sub, alpha: a });
+        }
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: '稀释涂布平板法：模拟计数', hint: '改稀释倍数、涂布体积、真实菌数和「连在一起」的比例，点「重新涂 3 个平板」，看哪个稀释度适合计数、估算值与真实值差多少',
+    controls: [
+      { key: 'dil', label: '稀释倍数', type: 'select', options: [['3', '10³ 倍'], ['4', '10⁴ 倍'], ['5', '10⁵ 倍'], ['6', '10⁶ 倍'], ['7', '10⁷ 倍']], value: '5', reset: true },
+      { key: 'V', label: '涂布体积', type: 'select', options: [['0.1', '0.1 mL'], ['0.2', '0.2 mL']], value: '0.1', reset: true },
+      { key: 'lg', label: '真实活菌数 lg（个/g）', min: 7, max: 9.5, step: 0.1, value: 8.3, reset: true },
+      { key: 'clump', label: '连在一起的细胞团占比（%）', min: 0, max: 40, step: 5, value: 16, reset: true },
+    ],
+    buttons: [
+      { label: '重新涂 3 个平板', action(P, S) { return sl45SbInit(P, S.seed + 1); } },
+    ],
+    init(P) { return sl45SbInit(P, 1); },
+    update(P, S, dt) { S.g = Math.min(1, S.g + dt / 1.5); return S; },
+    draw(ctx, P, S) {
+      txt(ctx, `${sl45Pow(+P.dil)} 倍稀释液，每个平板涂 ${(+P.V).toFixed(1)} mL`, 600, 110, { size: 34, bold: true, color: C.teal });
+      S.pl.forEach((p, j) => {
+        const x = 200 + j * 400;
+        slcPlate(ctx, x, 360, 180, { cols: p.cols, grow: S.g });
+        const tooMany = p.count > 300, tooFew = p.count < 30;
+        txt(ctx, tooMany ? '>300 连成片' : String(p.count), x, 600, { size: 40, bold: true, font: tooMany ? 'sans' : 'math', color: tooMany || tooFew ? C.red : C.green });
+        txt(ctx, `（模拟菌落数 ${p.count}）`, x, 650, { size: 26, color: C.sub });
+      });
+      const cnt = S.pl.map(p => p.count), ok = cnt.every(c => c >= 30 && c <= 300);
+      const avg = (cnt[0] + cnt[1] + cnt[2]) / 3, est = avg / (+P.V) * Math.pow(10, +P.dil), tru = Math.pow(10, +P.lg);
+      card(ctx, 100, 700, 1000, 200, { color: ok ? C.green : C.red, w: 4 });
+      if (ok) {
+        fml(ctx, `\\frac{${avg.toFixed(1)}}{${(+P.V).toFixed(1)}}\\times 10^{${P.dil}}\\approx ${sl45SciF(est)}`, 600, 770, { size: 44, align: 'center' });
+        const err = (est - tru) / tru * 100;
+        txt(ctx, `与真实值相差 ${err >= 0 ? '+' : '−'}${Math.abs(err).toFixed(1)}%`, 600, 852, { size: 32, bold: true, color: err < 0 ? C.orange : C.blue });
+      } else {
+        txt(ctx, avg > 300 ? '菌落太多，连成片：换更高的稀释倍数' : '有平板不在 30～300：换稀释倍数', 600, 770, { size: 32, bold: true, color: C.red });
+        txt(ctx, '一般选菌落数为 30～300 的平板计数', 600, 840, { size: 30, color: C.sub });
+      }
+      // 右侧：模型设定
+      const RX = 1260;
+      card(ctx, RX, 100, 610, 800, { color: '#AEB5BF' });
+      txt(ctx, '模型设定', RX + 305, 150, { size: 36, bold: true, color: C.ink });
+      const m = 1 + P.clump / 100 * 1.25;
+      lines(ctx, [
+        `真实活菌：${sl45Sci(tru)} 个/g`,
+        `细胞团：单个 ${100 - P.clump}%，`,
+        `　2 个连在一起 ${(P.clump * 0.75).toFixed(1)}%，3 个 ${(P.clump * 0.25).toFixed(1)}%`,
+        `平均每团 ${m.toFixed(2)} 个细胞`,
+        `每平板细胞团期望：${S.lam < 1e4 ? S.lam.toFixed(1) : sl45Sci(S.lam)}`,
+        '每团长成一个菌落',
+        '（泊松随机，种子 ' + S.seed + '）',
+      ], RX + 30, 230, { size: 28, align: 'left', color: C.ink, lh: 58 });
+      if (P.clump > 0) { tag(ctx, '估算值往往偏小', RX + 305, 700, { color: C.orange, size: 30 }); txt(ctx, '连在一起的越多，偏小越明显', RX + 305, 770, { size: 26, color: C.sub }); }
+      else { tag(ctx, '没有连在一起的细胞', RX + 305, 700, { color: C.blue, size: 30 }); txt(ctx, '估算值只在真实值附近随机波动', RX + 305, 770, { size: 26, color: C.sub }); }
+      note(ctx, '（示意模型）');
+    },
+  },
+};
+
+function sl45SbInit(P, seed) {
+  const c = P.clump / 100, sizes = [[1, 1 - c], [2, c * 0.75], [3, c * 0.25]];
+  const m = 1 + c * 1.25, lam = Math.pow(10, +P.lg) / m * (+P.V) / Math.pow(10, +P.dil);
+  const pl = [0, 1, 2].map(j => slcPlateSim(seed * 1000 + j * 7 + 3, lam, { sizes, maxCols: 3000 }));
+  return { seed, lam, pl, g: 0 };
+}
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

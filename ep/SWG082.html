@@ -1,0 +1,641 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>生物有共同祖先的证据 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG082 生物有共同祖先的证据（高中生物学 · 高一·必修2）
+ * 结构：问题引入 → 化石 → 比较解剖学（同源器官）→ 胚胎学 → 细胞和分子水平（细胞色素 c）→ 用数据检验 → 常见错误 → 小结
+ * 复用 90-SWC069.js（地层与化石、前肢骨骼）；新部件见 90-SWG082.js（早期胚胎、序列格）。
+ * 细胞色素 c 与人的氨基酸差异数为文献常用值（Dickerson 汇编，高中教材通用），位点位置为示意。 */
+
+/* ---------- 数据：与人的细胞色素 c 相比，不同的氨基酸数目 ---------- */
+const SW82_GROUP_COL = { 哺乳类: C.brown, 鸟类: C.purple, 爬行类: C.orange, 鱼类: C.blue, 昆虫: C.teal, 植物: C.green, 真菌: C.gray };
+const SW82_CYT = [ // 按差异从小到大
+  ['黑猩猩', 0, '哺乳类'], ['猕猴', 1, '哺乳类'], ['马', 12, '哺乳类'], ['鸡', 13, '鸟类'], ['响尾蛇', 14, '爬行类'],
+  ['金枪鱼', 21, '鱼类'], ['鲨鱼', 23, '鱼类'], ['天蚕蛾', 31, '昆虫'], ['小麦', 35, '植物'], ['酵母菌', 44, '真菌'],
+];
+const SW82_N = 104; // 人的细胞色素 c 氨基酸数
+const SW82_SHUF = [3, 8, 1, 5, 9, 2, 7, 0, 4, 6]; // 表格里的（打乱）顺序：SW82_CYT 的下标
+// 每种生物的不同位点（示意：用固定种子随机选位置，数目是真实的）
+const SW82_POS = SW82_CYT.map(([, d], i) => {
+  const r = rng(820 + i * 13), idx = Array.from({ length: SW82_N }, (_, k) => k);
+  for (let k = idx.length - 1; k > 0; k--) { const j = Math.floor(r() * (k + 1)); [idx[k], idx[j]] = [idx[j], idx[k]]; }
+  return new Set(idx.slice(0, d));
+});
+const sw82Idx = nm => SW82_CYT.findIndex(s => s[0] === nm);
+// 例子：小麦
+const SW82_WHEAT = SW82_CYT[sw82Idx('小麦')][1];
+const SW82_SAME = SW82_N - SW82_WHEAT; // 69
+const SW82_PCT = Math.round(SW82_SAME / SW82_N * 100); // 66
+const SW82_RS = SW82_CYT[sw82Idx('响尾蛇')][1], SW82_TU = SW82_CYT[sw82Idx('金枪鱼')][1];
+
+/* ---------- 共用小部件 ---------- */
+function sw82Fresh(i, s) { return SWC69_LAYERS[i].fresh.map((g, j, a) => ({ g, u: (j + .5) / a.length, v: .5, s })); }
+
+/* 四类证据的小图标（问题引入与小结共用） */
+function sw82Mini(ctx, i, cx, cy, a) {
+  if (a <= 0) return;
+  if (i === 0) swc69Strata(ctx, cx - 110, cy - 85, 220, 170, { n: 3, seed: 5, alpha: a, fossils: j => j === 0 ? [{ g: 'inv', u: .5, v: .5, s: 46 }] : j === 1 ? [{ g: 'fish', u: .5, v: .5, s: 50 }] : [{ g: 'mam', u: .5, v: .5, s: 50 }] });
+  else if (i === 1) swc69Forelimb(ctx, 'whale', cx - 40, cy - 80, .6, { alpha: a });
+  else if (i === 2) swg82Embryo(ctx, 'human', cx, cy, 190, { alpha: a });
+  else swg82SeqGrid(ctx, cx - 104, cy - 65, 26, [3, 11, 18, 26, 30, 37], { n: 40, cols: 8, alpha: a });
+}
+const SW82_EVI = ['化石', '比较解剖学', '胚胎学', '细胞和分子水平'];
+
+/* 水平条形图：rows 为 SW82_CYT 下标数组；pos(i) 给出第 i 种生物所在行（可为小数，用于排序动画） */
+function sw82Bars(ctx, x, y, rh, pos, o = {}) {
+  const unit = o.unit || 24, a = o.alpha == null ? 1 : o.alpha, gk = o.grow == null ? 1 : o.grow;
+  ctx.save(); ctx.globalAlpha *= a;
+  SW82_CYT.forEach(([nm, d, g], i) => {
+    const yy = y + pos(i) * rh + rh / 2, col = SW82_GROUP_COL[g];
+    const dm = o.dimFn ? o.dimFn(i) : 0;
+    ctx.save(); ctx.globalAlpha *= 1 - dm * .7;
+    txt(ctx, nm, x - 150, yy, { size: 30, bold: true, align: 'right' });
+    txt(ctx, g, x - 20, yy, { size: 26, color: col, bold: true, align: 'right' });
+    const w = Math.max(4, d * unit * gk);
+    rect(ctx, x, yy - rh * .32, w, rh * .64, { fill: bioLight(col), color: col, w: 3, r: 4 });
+    txt(ctx, String(Math.round(d * gk)), x + w + 14, yy, { size: 30, bold: true, align: 'left', color: col, font: 'math' });
+    ctx.restore();
+  });
+  ctx.restore();
+}
+
+/* 蝴蝶（侧上视几何示意，常见错误段用） */
+function sw82Butterfly(ctx, x, y, s, o = {}) {
+  const col = C.teal, f = bioLight(col);
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  [[-1, -.22, .3, .26, -.5], [1, -.22, .3, .26, .5], [-1, .16, .22, .18, .4], [1, .16, .22, .18, -.4]].forEach(([sd, dy, rx, ry, rot]) => {
+    ctx.beginPath(); ctx.ellipse(x + sd * rx * .9 * s, y + dy * s, rx * s, ry * s, rot, 0, Math.PI * 2);
+    ctx.fillStyle = f; ctx.fill(); ctx.strokeStyle = col; ctx.lineWidth = 4; ctx.stroke();
+  });
+  ctx.beginPath(); ctx.ellipse(x, y, .05 * s, .4 * s, 0, 0, Math.PI * 2); ctx.fillStyle = C.ink; ctx.fill();
+  line(ctx, x - 6, y - .38 * s, x - .14 * s, y - .58 * s, { color: C.ink, w: 3 });
+  line(ctx, x + 6, y - .38 * s, x + .14 * s, y - .58 * s, { color: C.ink, w: 3 });
+  ctx.restore();
+}
+
+/* 简单的结点框 */
+function sw82Node(ctx, s, x, y, col, a = 1, o = {}) {
+  const w = txtW(ctx, s, o.size || 34, true) + 44, h = (o.size || 34) + 30;
+  rect(ctx, x - w / 2, y - h / 2, w, h, { fill: bioLight(col), color: col, w: 4, r: 12, alpha: a });
+  txt(ctx, s, x, y + 1, { size: o.size || 34, bold: true, color: col, alpha: a });
+  return [w, h];
+}
+
+const EPISODE = {
+  id: 'SWG082', title: '生物有共同祖先的证据', subtitle: '化石、比较解剖学、胚胎学、细胞和分子水平',
+  subject: '生物学', stage: '高中', grade: '高一·必修2', outline: 'SWG-12.1',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）·必修 2 遗传与进化 4.1 地球上的现存物种丰富多样，它们来自共同祖先：尝试通过化石记录、比较解剖学和胚胎学等事实，说明当今生物具有共同的祖先；尝试通过细胞生物学、分子生物学等知识，说明当今生物有许多共同的特征（逐字原文待核）',
+  music: { seed: 82 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 22,
+      caps: [
+        [0.6, 4.4, '鱼在水里游，鸟在天上飞'],
+        [4.6, 8.8, '花草扎根土里，单细胞生物小到看不见'],
+        [9.0, 13.2, '它们千差万别，会有{共同的祖先}吗？'],
+        [13.4, 17.4, '这可不能凭想象，要看证据'],
+        [17.6, 21.6, '今天从四个方面来找证据'],
+      ],
+      ev: [[0.8, 'pop'], [4.8, 'pop'], [9.2, 'whoosh', .5], [17.8, 'chime']],
+      draw(ctx, u, t) {
+        const A = 1 - seg(t, 13.2, 14);
+        if (A > 0) {
+          const items = [['fish', 300, '鱼', 0.6], ['bird', 640, '鸟', 0.9], ['person', 960, '人', 1.2], ['flower', 1280, '绿色植物', 4.6], ['cell', 1620, '单细胞生物', 5.0]];
+          items.forEach(([k, x, nm, t0]) => {
+            const a = seg(t, t0, t0 + .7) * A; if (a <= 0) return;
+            if (k === 'person') person(ctx, x, 520, { h: 240, color: C.ink, alpha: a });
+            else swc69Glyph(ctx, k, x, 420, k === 'cell' ? 150 : 190, { alpha: a });
+            txt(ctx, nm, x, 590, { size: 34, bold: true, alpha: a });
+            if (t > 9) {
+              const k2 = seg(t, 9.2, 10.6) * A;
+              ctx.save(); ctx.globalAlpha *= k2;
+              line(ctx, x, 625, lerp(x, 960, k2), lerp(625, 760, k2), { color: C.gray, w: 4, dash: [12, 10] });
+              ctx.restore();
+            }
+          });
+          if (t > 10.2) sw82Node(ctx, '共同的祖先？', 960, 800, C.orange, seg(t, 10.2, 11) * A, { size: 38 });
+        }
+        if (t > 13.6) {
+          SW82_EVI.forEach((s, i) => {
+            const a = seg(t, 13.8 + i * .5, 14.6 + i * .5), x = 120 + i * 430;
+            card(ctx, x, 240, 390, 440, { alpha: a, color: C.blue, w: 4 });
+            txt(ctx, String(i + 1), x + 40, 285, { size: 36, bold: true, color: C.blue, alpha: a });
+            sw82Mini(ctx, i, x + 195, 440, a);
+            txt(ctx, s, x + 195, 620, { size: 36, bold: true, alpha: a });
+          });
+          if (t > 17.6) title(ctx, '生物有共同祖先的证据', 960, 150, { size: 60, color: C.blue, alpha: seg(t, 17.6, 18.4) });
+        }
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '化石：最直接的证据', dur: 40,
+      caps: [
+        [0.6, 4.6, '化石是保存在地层中的古代生物'],
+        [4.8, 9.4, '遗体、遗物或生活痕迹，都可以成为化石'],
+        [9.6, 13.8, '地层像一本书，越往下翻越古老'],
+        [14.0, 18.6, '古老地层：化石简单、低等，多是水生的'],
+        [18.8, 23.4, '晚近地层：化石复杂、高等，陆生的增多'],
+        [23.6, 28.2, '不同类群的化石，按先后顺序依次出现'],
+        [28.4, 33.0, '化石直接留下了古代生物的样子'],
+        [33.2, 39.2, '所以化石是研究进化{最直接、最重要}的证据'],
+      ],
+      ev: [[1, 'pop'], [5, 'tick'], [9.8, 'whoosh', .5], [14.2, 'tick'], [19, 'tick'], [33.4, 'ding']],
+      draw(ctx, u, t) {
+        note(ctx, '（示意）');
+        const X = 140, Y = 120, Wd = 600, Hd = 740, lh = Hd / 6;
+        const sa = seg(t, .3, 1.2);
+        swc69Strata(ctx, X, Y, Wd, Hd, {
+          alpha: sa, fossils: i => sw82Fresh(i, Math.min(84, 520 / SWC69_LAYERS[i].fresh.length)),
+          hl: t > 14 && t < 18.8 ? 0 : t > 18.8 && t < 23.6 ? 5 : null, dimOthers: t > 14 && t < 23.6 ? .5 : 0,
+        });
+        // 定义与三类化石
+        const A1 = vis(t, .6, 9.6);
+        if (A1 > 0) {
+          card(ctx, 860, 140, 940, 120, { alpha: A1, color: C.brown, w: 4 });
+          rich(ctx, '化石：通过自然作用保存在{地层}中的', 1330, 180, { size: 34, alpha: A1, hl: C.brown });
+          txt(ctx, '古代生物的遗体、遗物或生活痕迹等', 1330, 226, { size: 34, alpha: A1 });
+          const ex = [[1010, '遗体', '（如骨骼、外壳）'], [1330, '遗物', '（如蛋）'], [1650, '生活痕迹', '（如足迹）']];
+          ex.forEach(([x, nm, sub], j) => {
+            const a = seg(t, 5 + j * .9, 5.8 + j * .9) * A1; if (a <= 0) return;
+            rect(ctx, x - 130, 340, 260, 220, { fill: C.grayL, color: C.brown, w: 3, r: 10, alpha: a });
+            ctx.save(); ctx.globalAlpha *= a;
+            if (j === 0) swc69Glyph(ctx, 'fish', x, 450, 190, { fossil: true });
+            else if (j === 1) { ctx.beginPath(); ctx.ellipse(x - 52, 455, 40, 54, -.3, 0, Math.PI * 2); ctx.moveTo(x + 94, 468); ctx.ellipse(x + 54, 468, 40, 54, .25, 0, Math.PI * 2); ctx.strokeStyle = C.ink; ctx.lineWidth = 4; ctx.stroke(); }
+            else for (let m = 0; m < 3; m++) {
+              const fx = x - 80 + m * 70, fy = 500 - m * 50;
+              [-.5, 0, .5].forEach(an => line(ctx, fx, fy, fx + Math.sin(an) * 36, fy - Math.cos(an) * 36, { color: C.ink, w: 6 }));
+              line(ctx, fx, fy, fx, fy + 14, { color: C.ink, w: 6 });
+            }
+            ctx.restore();
+            txt(ctx, nm, x, 600, { size: 34, bold: true, alpha: a });
+            txt(ctx, sub, x, 645, { size: 28, color: C.sub, alpha: a });
+          });
+        }
+        // 地层顺序
+        if (t > 9.6) {
+          const a = seg(t, 9.6, 10.4);
+          arrow(ctx, 90, Y + Hd - 10, 90, Y + 20, { color: C.sub, w: 5, alpha: a });
+          txt(ctx, '新', 90, Y - 18 + 4, { size: 28, bold: true, color: C.sub, alpha: a });
+          txt(ctx, '古', 90, Y + Hd + 30, { size: 28, bold: true, color: C.sub, alpha: a });
+        }
+        const R0 = 800;
+        if (t > 14) {
+          const a = seg(t, 14, 14.8), yy = Y + Hd - lh / 2;
+          arrow(ctx, R0 + 40, yy, X + Wd + 14, yy, { color: C.orange, w: 5, alpha: a });
+          label(ctx, '古老：简单、低等，多为水生', R0 + 60, yy, { size: 34, bold: true, color: C.blue, align: 'left', alpha: a });
+        }
+        if (t > 18.8) {
+          const a = seg(t, 18.8, 19.6), yy = Y + lh / 2;
+          arrow(ctx, R0 + 40, yy, X + Wd + 14, yy, { color: C.orange, w: 5, alpha: a });
+          label(ctx, '晚近：复杂、高等，陆生增多', R0 + 60, yy, { size: 34, bold: true, color: C.green, align: 'left', alpha: a });
+        }
+        if (t > 23.6) {
+          const seq = ['单细胞生物', '无脊椎动物', '鱼类', '两栖类', '爬行类', '鸟类、哺乳类'];
+          txt(ctx, '动物化石出现的先后（由古到今）', R0 + 60, 340, { size: 30, bold: true, color: C.sub, align: 'left', alpha: seg(t, 23.6, 24.2) });
+          let x = R0 + 60, yy = 410;
+          seq.forEach((s, j) => {
+            const a = seg(t, 24 + j * .6, 24.6 + j * .6);
+            const w = txtW(ctx, s, 30, true) + 30;
+            if (x + w > 1860) { x = R0 + 60; yy += 80; }
+            rect(ctx, x, yy - 26, w, 52, { fill: C.blueL, color: C.blue, w: 3, r: 10, alpha: a });
+            txt(ctx, s, x + w / 2, yy + 1, { size: 30, bold: true, color: C.blue, alpha: a });
+            x += w;
+            if (j < seq.length - 1) { arrow(ctx, x + 6, yy, x + 40, yy, { color: C.sub, w: 4, head: 14, alpha: seg(t, 24.4 + j * .6, 24.9 + j * .6) }); x += 46; }
+          });
+        }
+        if (t > 28.4) {
+          const a = seg(t, 28.4, 29.2);
+          txt(ctx, '形态结构 · 生活年代 · 先后顺序，都由化石直接显示', R0 + 60, 600, { size: 30, color: C.ink, align: 'left', alpha: a });
+        }
+        if (t > 33.2) {
+          const a = seg(t, 33.2, 34);
+          rect(ctx, R0 + 60, 650, 900, 90, { fill: C.orangeL, color: C.orange, w: 5, r: 14, alpha: a });
+          txt(ctx, '化石：研究进化最直接、最重要的证据', R0 + 510, 696, { size: 38, bold: true, alpha: a });
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '比较解剖学：同源器官', dur: 40,
+      caps: [
+        [0.6, 4.8, '再看现存生物的身体结构'],
+        [5.0, 9.6, '人的上肢、猫的前肢、鲸的鳍肢、蝙蝠的翼手'],
+        [9.8, 14.2, '外形、功能各不相同：抓握、行走、游泳、飞翔'],
+        [14.4, 18.8, '骨骼却都由上臂骨、前臂骨、手骨组成'],
+        [19.0, 23.4, '排列顺序和相对位置也基本一致'],
+        [23.6, 28.6, '这样的器官叫{同源器官}'],
+        [28.8, 33.6, '起源相同，结构和部位相似，形态和功能不同'],
+        [33.8, 39.4, '说明它们由{共同的祖先}进化而来'],
+      ],
+      ev: [[5.2, 'pop'], [14.6, 'tick'], [23.8, 'ding'], [34, 'chime']],
+      draw(ctx, u, t) {
+        note(ctx, '（示意：骨骼数目简化）');
+        const items = [['human', '人的上肢', '抓握', 270, 120, 1.35], ['cat', '猫的前肢', '行走', 680, 140, 1.45], ['whale', '鲸的鳍肢', '游泳', 1080, 160, 1.25], ['bat', '蝙蝠的翼手', '飞翔', 1460, 130, 1.1]];
+        const kk = segL(t, 14.4, 17.4);
+        items.forEach(([kd, nm, fn, x, y0, s], i) => {
+          const a = seg(t, 5 + i * .7, 5.8 + i * .7); if (a <= 0) return;
+          swc69Forelimb(ctx, kd, x, y0, s, { k: kk, alpha: a });
+          txt(ctx, nm, x, 680, { size: 34, bold: true, alpha: a });
+          if (t > 9.8) tag(ctx, fn, x, 735, { size: 30, color: C.purple, alpha: seg(t, 9.8 + i * .5, 10.4 + i * .5) });
+        });
+        const LA = vis(t, 14.4, 23.6);
+        if (LA > 0) [[C.blue, '上臂骨'], [C.orange, '前臂骨'], [C.green, '手骨']].forEach(([c, s], j) => {
+          const xx = 560 + j * 300, a = LA * seg(t, 14.4 + j, 15.2 + j);
+          line(ctx, xx, 830, xx + 60, 830, { color: c, w: 14, alpha: a });
+          txt(ctx, s, xx + 80, 830, { size: 30, bold: true, align: 'left', color: c, alpha: a });
+        });
+        if (t > 19 && t < 23.6) txt(ctx, '顺序：肩 → 上臂骨 → 前臂骨 → 手骨', 960, 880, { size: 28, color: C.sub, alpha: vis(t, 19, 23.6) });
+        const DA = vis(t, 23.6, 33.8);
+        if (DA > 0) {
+          rect(ctx, 260, 790, 1400, 100, { fill: C.blueL, color: C.blue, w: 4, r: 14, alpha: DA });
+          if (t < 28.8) txt(ctx, '同源器官', 960, 840, { size: 44, bold: true, color: C.blue, alpha: DA });
+          else rich(ctx, '同源器官：起源{相同}，结构和部位{相似}，形态和功能{不同}', 960, 840, { size: 36, bold: true, alpha: DA * seg(t, 28.8, 29.4), hl: C.orange });
+        }
+        if (t > 33.8) fmlCard(ctx, '\\text{骨骼组成相似} \\Rightarrow \\text{由共同的祖先进化而来}', 960, 840, { size: 38, alpha: seg(t, 33.8, 34.6) });
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '胚胎学：早期胚胎相似', dur: 38,
+      caps: [
+        [0.6, 4.6, '再比较脊椎动物的胚胎发育'],
+        [4.8, 9.2, '鱼、鸡、人的早期胚胎，长得很相似'],
+        [9.4, 13.8, '都有{鳃裂}，都有{尾}'],
+        [14.0, 18.6, '继续发育，鱼的鳃裂发育成鳃'],
+        [18.8, 23.6, '人的鳃裂和尾，后来都消失了'],
+        [23.8, 28.6, '人的胚胎为什么会出现鳃裂？'],
+        [28.8, 33.4, '可以用人和鱼有{共同的祖先}来解释'],
+        [33.6, 37.6, '这是来自{胚胎学}的证据'],
+      ],
+      ev: [[5, 'pop'], [9.6, 'tick'], [14.2, 'swish', .5], [19, 'swish', .5], [29, 'ding']],
+      draw(ctx, u, t) {
+        note(ctx, '（示意：不按真实比例）');
+        const cols = [['fish', '鱼', 520, C.blue], ['chick', '鸡', 960, C.purple], ['human', '人', 1400, C.orange]];
+        const ra = seg(t, .4, 1.2);
+        txt(ctx, '早期胚胎', 150, 340, { size: 32, bold: true, color: C.sub, alpha: ra });
+        txt(ctx, '发育后', 150, 690, { size: 32, bold: true, color: C.sub, alpha: seg(t, 14, 14.8) });
+        cols.forEach(([kd, nm, x, col], i) => {
+          const a = seg(t, 4.8 + i * .6, 5.6 + i * .6);
+          txt(ctx, nm, x, 130, { size: 44, bold: true, color: col, alpha: Math.max(ra, a) });
+          if (a <= 0) return;
+          const hl = t > 9.4 && t < 14 ? (t < 11.6 ? 'slit' : 'tail') : (t > 23.8 && t < 28.8 && kd === 'human') ? 'slit' : null;
+          swg82Embryo(ctx, kd, x - 30, 340, 290, { alpha: a, hl, labels: t > 9.4 && i === 0, size: 30 });
+          if (t > 9.4 && i > 0) {
+            const e = swg82Embryo(ctx, kd, x - 30, 340, 290, { alpha: 0 });
+            ctx.save(); ctx.globalAlpha *= seg(t, 9.6, 10.2);
+            if (t < 11.6 || t > 23.8) circle(ctx, e.slit[0], e.slit[1], 40, { color: C.orange, w: 4, dash: [8, 6] });
+            else circle(ctx, e.tail[0], e.tail[1], 40, { color: C.orange, w: 4, dash: [8, 6] });
+            ctx.restore();
+          }
+        });
+        // 发育后
+        if (t > 14) {
+          const a0 = seg(t, 14, 14.8);
+          cols.forEach(([, , x], i) => arrow(ctx, x, 510, x, 580, { color: C.sub, w: 5, alpha: a0 * seg(t, 14 + i * .3, 14.6 + i * .3) }));
+          swc69Glyph(ctx, 'fish', 520, 700, 240, { alpha: a0 });
+          swc69Glyph(ctx, 'bird', 960, 700, 220, { alpha: seg(t, 14.4, 15.2) });
+          if (t > 14) tag(ctx, '鳃裂 → 鳃', 520, 850, { size: 32, color: C.blue, alpha: seg(t, 15, 15.8) });
+        }
+        if (t > 18.8) {
+          const a = seg(t, 18.8, 19.6);
+          person(ctx, 1400, 800, { h: 220, color: C.orange, alpha: a });
+          tag(ctx, '鳃裂、尾消失', 1400, 850, { size: 32, color: C.orange, alpha: seg(t, 19.4, 20.2) });
+        }
+        if (t > 23.8 && t < 28.8) bubble(ctx, '为什么？', 1700, 210, 1420, 300, { size: 34, alpha: vis(t, 23.8, 28.8) });
+        if (t > 28.8) {
+          const a = seg(t, 28.8, 29.6);
+          rect(ctx, 760, 820, 400, 64, { fill: C.orangeL, color: C.orange, w: 4, r: 12, alpha: a });
+          txt(ctx, '人和鱼有共同的祖先', 960, 853, { size: 32, bold: true, alpha: a });
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '细胞和分子水平', dur: 64,
+      caps: [
+        [0.6, 4.8, '深入到细胞和分子，证据更多'],
+        [5.0, 9.8, '细胞生物都有细胞膜、细胞质和核糖体'],
+        [10.0, 14.6, '遗传物质都是 DNA，共用一套遗传密码'],
+        [14.8, 19.4, '再比较同一种蛋白质：{细胞色素 c}'],
+        [19.6, 24.4, '它参与细胞呼吸，从酵母菌到人都有'],
+        [24.6, 29.4, '人的细胞色素 c 由 104 个氨基酸组成'],
+        [29.6, 34.6, '把别的生物的序列和人的逐位比较'],
+        [34.8, 39.6, '猕猴只有 {1} 个不同，酵母菌有 {44} 个'],
+        [39.8, 44.4, '把差异数从小到大排一排'],
+        [44.6, 49.4, '哺乳类最少，其次是鸟类、爬行类、鱼类'],
+        [49.6, 54.4, '昆虫更多，植物、真菌最多'],
+        [54.6, 59.4, '差异越小，{亲缘关系越近}'],
+        [59.6, 63.6, '这是{分子水平}的证据'],
+      ],
+      ev: [[5.2, 'pop'], [10.2, 'tick'], [15, 'whoosh', .5], [30, 'tick'], [35, 'tick'], [40, 'swish', .6], [54.8, 'ding'], [59.8, 'chime']],
+      draw(ctx, u, t) {
+        // A 细胞的共同结构
+        const A = vis(t, .3, 14.8);
+        if (A > 0) {
+          note(ctx, '（示意）');
+          const cx = 520, cy = 500, R = 280;
+          ctx.save(); ctx.globalAlpha *= A;
+          ctx.beginPath(); ctx.ellipse(cx, cy, R, R * .78, 0, 0, Math.PI * 2);
+          ctx.fillStyle = C.tealL; ctx.fill(); ctx.strokeStyle = C.teal; ctx.lineWidth = 8; ctx.stroke();
+          const r = rng(82);
+          for (let i = 0; i < 46; i++) {
+            const an = r() * Math.PI * 2, rr = Math.sqrt(r()) * .86;
+            const px = cx + Math.cos(an) * rr * R, py = cy + Math.sin(an) * rr * R * .78;
+            if (Math.hypot(px - cx, (py - cy) * 1.3) < 120) continue;
+            dot(ctx, px, py, 7, { fill: C.purple });
+          }
+          const dna = []; for (let k = 0; k <= 60; k++) { const u2 = k / 60; dna.push([cx - 110 + 220 * u2, cy + Math.sin(u2 * Math.PI * 4) * 34]); }
+          poly(ctx, dna, { color: C.blue, w: 5 });
+          poly(ctx, dna.map(([x, y]) => [x, 2 * cy - y]), { color: C.blue, w: 5 });
+          ctx.restore();
+          const la = A * seg(t, 5, 5.8);
+          leaderLabel(ctx, '细胞膜', cx + R * .7, cy - R * .78 * .71, cx + 360, cy - 280, { size: 30, alpha: la, align: 'left' });
+          leaderLabel(ctx, '细胞质', cx - R * .5, cy - 140, cx - 360, cy - 280, { size: 30, alpha: la, align: 'right' });
+          leaderLabel(ctx, '核糖体', cx + 180, cy + 120, cx + 360, cy + 250, { size: 30, alpha: la, align: 'left' });
+          leaderLabel(ctx, 'DNA', cx - 60, cy + 30, cx - 360, cy + 250, { size: 30, alpha: A * seg(t, 10, 10.8), align: 'right' });
+          card(ctx, 1080, 220, 740, 520, { title: '细胞生物的共同特征', titleFill: C.tealL, alpha: A });
+          const L = [[5.2, '都有细胞膜、细胞质、核糖体'], [10.2, '遗传物质都是 DNA'], [11.6, '共用一套遗传密码'], [12.8, '蛋白质都由氨基酸组成']];
+          L.forEach(([t0, s], j) => {
+            const a = A * seg(t, t0, t0 + .7);
+            dot(ctx, 1120, 340 + j * 100, 9, { fill: C.teal, alpha: a });
+            txt(ctx, s, 1145, 340 + j * 100, { size: 34, align: 'left', alpha: a });
+          });
+        }
+        // B 细胞色素 c
+        const B = vis(t, 14.8, 39.8);
+        if (B > 0) {
+          let cur = -1, k = 0;
+          if (t > 29.6 && t < 34.8) { cur = sw82Idx('猕猴'); k = seg(t, 30, 31.5); }
+          else if (t >= 34.8) { cur = sw82Idx('酵母菌'); k = seg(t, 35, 37.5); }
+          const gx = 120, gy = 290, cell = 44;
+          const ttl = cur < 0 ? '人的细胞色素 c：104 个氨基酸' : `${SW82_CYT[cur][0]}与人比较：不同 ${Math.round(SW82_CYT[cur][1] * k)} 个`;
+          txt(ctx, ttl, gx + 286, 230, { size: 34, bold: true, color: cur < 0 ? C.blue : C.orange, alpha: B * seg(t, 15, 15.8) });
+          if (t > 15) swg82SeqGrid(ctx, gx, gy, cell, cur < 0 ? [] : SW82_POS[cur], { k, alpha: B * seg(t, 15, 16) });
+          if (t > 24.6 && t < 29.6) {
+            const a = vis(t, 24.6, 29.6);
+            txt(ctx, '每一格代表一个氨基酸（示意）', gx + 286, 690, { size: 28, color: C.sub, alpha: a });
+          }
+          if (cur >= 0) {
+            const y2 = 700;
+            rect(ctx, gx + 20, y2 - 22, 40, 40, { fill: C.blueL, color: C.blue, w: 2, r: 4, alpha: B });
+            txt(ctx, '与人相同', gx + 74, y2, { size: 28, align: 'left', alpha: B });
+            rect(ctx, gx + 300, y2 - 22, 40, 40, { fill: C.orangeL, color: C.orange, w: 3, r: 4, alpha: B });
+            line(ctx, gx + 301, y2 + 17, gx + 339, y2 - 21, { color: C.orange, w: 3, alpha: B });
+            txt(ctx, '与人不同', gx + 354, y2, { size: 28, align: 'left', alpha: B });
+            note(ctx, '（不同位点的位置为示意）');
+          }
+          // 右侧
+          if (t < 29.6) {
+            const a = B * vis(t, 15.4, 29.6);
+            card(ctx, 1000, 220, 800, 400, { title: '细胞色素 c', titleFill: C.blueL, alpha: a });
+            [['一种蛋白质', 15.6], ['参与细胞呼吸（在线粒体中）', 19.8], ['从酵母菌、小麦到人，普遍存在', 21.4], ['人的：104 个氨基酸', 24.8]].forEach(([s, t0], j) => {
+              const aa = a * seg(t, t0, t0 + .7);
+              dot(ctx, 1040, 330 + j * 72, 9, { fill: C.blue, alpha: aa });
+              txt(ctx, s, 1065, 330 + j * 72, { size: 34, align: 'left', alpha: aa });
+            });
+          } else {
+            const rows = [['生物', '类群', '与人不同的氨基酸数']].concat(SW82_SHUF.map(i => [SW82_CYT[i][0], SW82_CYT[i][2], String(SW82_CYT[i][1])]));
+            const hr = cur < 0 ? null : SW82_SHUF.indexOf(cur) + 1;
+            ctx.save(); ctx.globalAlpha *= B;
+            table(ctx, 1040, 160, rows, { colW: [180, 160, 330], rowH: 56, size: 30, k: .1 + .9 * seg(t, 29.8, 33.4, easeOut), hlRow: hr });
+            ctx.restore();
+          }
+        }
+        // C 排序
+        if (t > 39.6) {
+          const a = seg(t, 39.8, 40.6), ks = seg(t, 40.8, 43.4);
+          const pos = i => lerp(SW82_SHUF.indexOf(i), i, ks);
+          const grp = t < 44.6 ? null : t < 49.6 ? ['哺乳类', '鸟类', '爬行类', '鱼类'] : t < 54.6 ? ['昆虫', '植物', '真菌'] : null;
+          sw82Bars(ctx, 520, 110, 64, pos, { alpha: a, dimFn: i => grp && !grp.includes(SW82_CYT[i][2]) ? 1 : 0 });
+          txt(ctx, '与人的细胞色素 c 不同的氨基酸数', 1180, 98, { size: 28, color: C.sub, bold: true, alpha: a });
+          if (t > 54.6) {
+            const b = seg(t, 54.6, 55.4);
+            arrow(ctx, 1640, 160, 1640, 720, { color: C.orange, w: 6, alpha: b });
+            txt(ctx, '亲缘关系', 1760, 400, { size: 30, bold: true, color: C.orange, alpha: b });
+            txt(ctx, '由近到远', 1760, 445, { size: 30, bold: true, color: C.orange, alpha: b });
+          }
+          if (t > 54.6) {
+            const b = seg(t, 55, 55.8);
+            rect(ctx, 460, 790, 1000, 90, { fill: C.orangeL, color: C.orange, w: 5, r: 14, alpha: b });
+            txt(ctx, '差异越小 → 亲缘关系越近', 960, 836, { size: 40, bold: true, alpha: b });
+          }
+          if (t < 54.6 && t > 41) txt(ctx, '按差异从小到大排列', 960, 830, { size: 30, color: C.sub, alpha: seg(t, 41, 41.8) * (1 - seg(t, 54, 54.6)) });
+          note(ctx, '数据：文献常用值');
+        }
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '用数据检验', dur: 30,
+      caps: [
+        [0.6, 4.8, '试一试：响尾蛇和金枪鱼，谁和人更近？'],
+        [5.0, 9.4, `响尾蛇差 ${SW82_RS} 个，金枪鱼差 ${SW82_TU} 个`],
+        [9.6, 13.8, `${SW82_RS} 比 ${SW82_TU} 小，所以响尾蛇和人更近`],
+        [14.0, 18.8, `小麦和人差 ${SW82_WHEAT} 个，相同的有多少？`],
+        [19.0, 23.8, `${SW82_N} 减 ${SW82_WHEAT} 等于 ${SW82_SAME}，约占 ${SW82_PCT}%`],
+        [24.0, 29.4, '连小麦和人，都还有约三分之二相同'],
+      ],
+      ev: [[5.2, 'tick'], [9.8, 'ding'], [14.2, 'pop'], [19.2, 'tick'], [24.2, 'chime']],
+      draw(ctx, u, t) {
+        const a1 = seg(t, .4, 1.2);
+        txt(ctx, '问题 1：谁和人的亲缘关系更近？', 140, 140, { size: 36, bold: true, align: 'left', color: C.blue, alpha: a1 });
+        const bx = 420, unit = 22;
+        [['响尾蛇', SW82_RS, C.orange, 230], ['金枪鱼', SW82_TU, C.blue, 320]].forEach(([nm, d, c, y]) => {
+          txt(ctx, nm, bx - 30, y, { size: 34, bold: true, align: 'right', alpha: a1 });
+          const g = seg(t, 5, 7);
+          if (g > 0) {
+            rect(ctx, bx, y - 26, d * unit * g, 52, { fill: bioLight(c), color: c, w: 3, r: 4 });
+            txt(ctx, String(Math.round(d * g)) + ' 个', bx + d * unit * g + 16, y, { size: 32, bold: true, color: c, align: 'left' });
+          }
+        });
+        if (t > 9.6) {
+          const a = seg(t, 9.6, 10.4);
+          fml(ctx, `${SW82_RS} < ${SW82_TU}`, 1250, 230, { size: 56, align: 'center', alpha: a });
+          rect(ctx, 1080, 280, 360, 64, { fill: C.orangeL, color: C.orange, w: 4, r: 12, alpha: a });
+          txt(ctx, '响尾蛇更近', 1260, 313, { size: 34, bold: true, alpha: a });
+          if (typeof checkMark === 'function') checkMark(ctx, 1500, 300, 50, { k: seg(t, 10.2, 11) });
+        }
+        if (t > 14) {
+          const a = seg(t, 14, 14.8);
+          line(ctx, 140, 420, 1780, 420, { color: '#AEB5BF', w: 2, alpha: a });
+          txt(ctx, `问题 2：小麦的细胞色素 c 有多少个氨基酸和人相同？`, 140, 480, { size: 36, bold: true, align: 'left', color: C.green, alpha: a });
+          swg82SeqGrid(ctx, 160, 540, 26, SW82_POS[sw82Idx('小麦')], { k: seg(t, 14.6, 17), alpha: a, color: C.green });
+          txt(ctx, '（示意）', 160 + 169, 770, { size: 26, color: C.sub, alpha: a });
+          const f1 = `${SW82_N} - ${SW82_WHEAT} = ${SW82_SAME}`;
+          if (t > 19) fml(ctx, f1, 760, 600, { size: 52, show: segL(t, 19, 21) * fmlCount(f1) + .01 });
+          const f2 = `${SW82_SAME} \\div ${SW82_N} \\approx ${(SW82_SAME / SW82_N).toFixed(2)}`;
+          if (t > 21) fml(ctx, f2, 760, 700, { size: 52, show: segL(t, 21, 23) * fmlCount(f2) + .01 });
+          if (t > 22.6) txt(ctx, `约 ${SW82_PCT}%`, 1300, 700, { size: 44, bold: true, align: 'left', color: C.green, alpha: seg(t, 22.6, 23.4) });
+          if (t > 24) {
+            const b = seg(t, 24, 24.8);
+            rect(ctx, 760, 770, 1000, 100, { fill: C.greenL, color: C.green, w: 4, r: 14, alpha: b });
+            txt(ctx, '植物和人也有大量相同 → 也有共同的祖先', 1260, 820, { size: 34, bold: true, alpha: b });
+          }
+        }
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 34,
+      caps: [
+        [0.6, 4.8, '错误一：形态、功能相似，就是同源器官'],
+        [5.0, 9.8, '鸟的翼和蝴蝶的翅都能飞，结构来源却不同'],
+        [10.0, 14.2, '它们不是同源器官，要看起源和结构'],
+        [14.4, 18.8, '错误二：人是由黑猩猩进化来的'],
+        [19.0, 23.8, '细胞色素 c 无差异，只说明亲缘关系很近'],
+        [24.0, 28.6, '正确说法：人和黑猩猩有{共同的祖先}'],
+        [28.8, 33.4, '化石最直接，其他证据和它{相互印证}'],
+      ],
+      ev: [[1, 'pop'], [10.2, 'thud', .5], [14.6, 'pop'], [24.2, 'ding'], [29, 'chime']],
+      draw(ctx, u, t) {
+        const P1 = vis(t, .4, 14.4);
+        if (P1 > 0) {
+          rich(ctx, '错误一：形态、功能相似 = 同源器官？', 960, 140, { size: 44, bold: true, alpha: P1, hl: C.red });
+          swc69Glyph(ctx, 'bird', 600, 420, 320, { alpha: P1 * seg(t, 5, 5.8) });
+          sw82Butterfly(ctx, 1320, 420, 300, { alpha: P1 * seg(t, 5.6, 6.4) });
+          const b = P1 * seg(t, 6.4, 7.2);
+          txt(ctx, '鸟的翼：由前肢变成，内有骨骼', 600, 640, { size: 32, bold: true, color: C.purple, alpha: b });
+          txt(ctx, '蝴蝶的翅：体壁向外延伸，无骨骼', 1320, 640, { size: 32, bold: true, color: C.teal, alpha: b });
+          if (t > 10) {
+            const a = P1 * seg(t, 10, 10.8);
+            crossMark(ctx, 960, 420, 80, { alpha: a });
+            rect(ctx, 460, 740, 1000, 90, { fill: C.redL, color: C.red, w: 4, r: 14, alpha: a });
+            txt(ctx, '不是同源器官：判断要看起源和结构', 960, 786, { size: 36, bold: true, alpha: a });
+          }
+        }
+        const P2 = vis(t, 14.4, 28.8);
+        if (P2 > 0) {
+          rich(ctx, '错误二：人是由黑猩猩进化来的？', 960, 140, { size: 44, bold: true, alpha: P2, hl: C.red });
+          // 错误示意
+          const a = P2 * seg(t, 14.6, 15.4);
+          sw82Node(ctx, '黑猩猩', 300, 420, C.brown, a);
+          arrow(ctx, 390, 420, 560, 420, { color: C.gray, w: 6, alpha: a });
+          sw82Node(ctx, '人', 630, 420, C.orange, a);
+          if (t > 16) crossMark(ctx, 470, 330, 60, { alpha: P2 * seg(t, 16, 16.6) });
+          if (t > 19) {
+            const b = P2 * seg(t, 19, 19.8);
+            rect(ctx, 140, 560, 700, 150, { fill: C.grayL, color: C.gray, w: 3, r: 14, alpha: b });
+            txt(ctx, '细胞色素 c 差异为 0', 490, 605, { size: 32, bold: true, alpha: b });
+            txt(ctx, '→ 亲缘关系很近（不是祖孙关系）', 490, 660, { size: 30, alpha: b });
+          }
+          if (t > 24) {
+            const c = P2 * seg(t, 24, 24.8);
+            const R = [1380, 700], L1 = [1180, 380], L2 = [1580, 380];
+            line(ctx, R[0], R[1] - 34, R[0], 560, { color: C.green, w: 6, alpha: c });
+            line(ctx, R[0], 560, L1[0], L1[1] + 34, { color: C.green, w: 6, alpha: c });
+            line(ctx, R[0], 560, L2[0], L2[1] + 34, { color: C.green, w: 6, alpha: c });
+            sw82Node(ctx, '共同的祖先', R[0], R[1], C.green, c);
+            sw82Node(ctx, '人', L1[0], L1[1], C.orange, c);
+            sw82Node(ctx, '黑猩猩', L2[0], L2[1], C.brown, c);
+            checkMark(ctx, 1380, 270, 60, { k: seg(t, 24.6, 25.4), alpha: P2 });
+            txt(ctx, '（示意）', 1380, 800, { size: 26, color: C.sub, alpha: c });
+          }
+        }
+        if (t > 28.8) {
+          const a = seg(t, 28.8, 29.6);
+          sw82Node(ctx, '化石：最直接', 960, 300, C.brown, a, { size: 44 });
+          const others = [['比较解剖学', 500, 620], ['胚胎学', 960, 680], ['细胞和分子水平', 1420, 620]];
+          others.forEach(([s, x, y], j) => {
+            const b = seg(t, 29.4 + j * .5, 30.2 + j * .5);
+            sw82Node(ctx, s, x, y, C.blue, b);
+            arrow(ctx, x + (960 - x) * .12, y - 50, 960 - (960 - x) * .12, 360, { color: C.sub, w: 4, both: true, alpha: b });
+          });
+          txt(ctx, '相互印证', 960, 500, { size: 36, bold: true, color: C.orange, alpha: seg(t, 31, 31.8) });
+        }
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 22,
+      caps: [
+        [0.6, 4.8, '生物有共同祖先，证据来自多个方面'],
+        [5.0, 9.4, '化石：最直接、最重要的证据'],
+        [9.6, 13.8, '比较解剖学：同源器官'],
+        [14.0, 18.0, '胚胎学：早期胚胎相似'],
+        [18.2, 21.6, '细胞和分子水平：差异越小越近'],
+      ],
+      ev: [[1, 'pop'], [5.2, 'tick'], [9.8, 'tick'], [14.2, 'tick'], [18.4, 'chime']],
+      draw(ctx, u, t) {
+        title(ctx, '生物有共同祖先的证据', 960, 110, { size: 56, color: C.blue, alpha: seg(t, .4, 1.2) });
+        const sub = ['最直接、最重要', '同源器官', '早期胚胎都有鳃裂和尾', '细胞色素 c：差异越小越近'];
+        const T0 = [5, 9.6, 14, 18.2];
+        SW82_EVI.forEach((s, i) => {
+          const a = seg(t, T0[i], T0[i] + .8);
+          const x = i % 2 ? 990 : 150, y = i < 2 ? 170 : 520, w = 780, h = 330;
+          card(ctx, x, y, w, h, { alpha: a, color: C.blue, w: 4 });
+          sw82Mini(ctx, i, x + 170, y + h / 2 + (i === 1 ? 10 : 0), a);
+          txt(ctx, s, x + 340, y + 120, { size: 40, bold: true, align: 'left', color: C.blue, alpha: a });
+          txt(ctx, sub[i], x + 340, y + 190, { size: 30, align: 'left', alpha: a });
+        });
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: '细胞色素 c 序列比较', hint: '选一种生物，看它的细胞色素 c 和人的有几个氨基酸不同；打开「按差异排序」看亲缘关系远近',
+    controls: [
+      { key: 'sp', label: '生物', type: 'select', options: SW82_CYT.map((s, i) => [String(i), s[0]]), value: '3' },
+      { key: 'sort', label: '按差异排序', type: 'toggle', value: false },
+      { key: 'reveal', label: '标出不同位点', type: 'toggle', value: true },
+    ],
+    buttons: [
+      { label: '下一种生物', action(P, S) { P.sp = String((Number(P.sp) + 1) % SW82_CYT.length); return S; } },
+    ],
+    init() { return {}; },
+    draw(ctx, P, S) {
+      const i = Number(P.sp), [nm, d, g] = SW82_CYT[i], col = SW82_GROUP_COL[g];
+      txt(ctx, `${nm}（${g}）与人比较`, 400, 130, { size: 36, bold: true, color: col });
+      swg82SeqGrid(ctx, 114, 180, 44, P.reveal ? SW82_POS[i] : [], {});
+      readout(ctx, '不同', `${d} 个`, 114, 600, { minW: 260, vcolor: C.orange });
+      readout(ctx, '相同', `${SW82_N - d} 个`, 400, 600, { minW: 260, vcolor: C.blue });
+      txt(ctx, `相同的约占 ${Math.round((SW82_N - d) / SW82_N * 100)}%`, 400, 690, { size: 34, bold: true });
+      txt(ctx, '每格一个氨基酸；不同位点的位置为示意', 400, 750, { size: 26, color: C.sub });
+      const pos = j => P.sort ? j : SW82_SHUF.indexOf(j);
+      sw82Bars(ctx, 1160, 150, 64, pos, { unit: 14, dimFn: j => j === i ? 0 : .5 });
+      const yy = 150 + pos(i) * 64;
+      hlBox(ctx, 830, yy + 2, 1060, 60, { color: C.orange, w: 4 });
+      txt(ctx, P.sort ? '从上到下：亲缘关系由近到远' : '（未排序）', 1360, 830, { size: 30, bold: true, color: P.sort ? C.orange : C.sub });
+      note(ctx, '数据：文献常用值');
+    },
+  },
+};
+
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

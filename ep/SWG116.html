@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>精子与卵细胞的形成 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG116 精子与卵细胞形成过程的比较（高中生物学 · 必修2《遗传与进化》）
+ * 衔接：SWG004 已讲减数分裂各时期（以精原细胞为例），本集不再逐期讲染色体行为，只回顾精子形成的谱系，
+ *      重点讲卵细胞形成（细胞质不均等分裂、极体）、精细胞变形、两者比较、配子种类、后期细胞图像判断。
+ *      受精作用见 SWG078，基因重组与 2ⁿ 种配子的模拟见 SWG080。
+ * 画面部件：engine/kit/90-SWG116.js（ogOocyteCell 卵原细胞的减数分裂、ogAnaCell 后期细胞、ogSpermio 精细胞变形、
+ *      ogTree 谱系图、ogChromSet 染色体组成）；精子形成的连续画面用 90-SWG004.js 的 meiosisCellP。
+ * 染色体配色同 SWG004：母方红色实心，父方蓝色带白色虚线；2N = 4（一长一短两对）。
+ * 卵细胞系细胞粉色、精子系细胞金色，并在画面上写名称（不只靠颜色区分）。 */
+
+/* ---------- 共用 ---------- */
+const S116_X = 480, S116_Y = 545, S116_R = 230;     // 卵原细胞减数分裂画面
+/** 段内时间 → 时期坐标：K = [[t, p]…]，段间缓动 */
+function s116P(t, K) {
+  if (t <= K[0][0]) return K[0][1];
+  for (let i = 1; i < K.length; i++) if (t <= K[i][0]) return lerp(K[i - 1][1], K[i][1], easeIO((t - K[i - 1][0]) / (K[i][0] - K[i - 1][0])));
+  return K[K.length - 1][1];
+}
+/** 时期名（卵细胞的形成，含 9–10 极体退化） */
+function s116Stage(p) { return p >= 9.05 ? '极体退化消失' : p >= 9 ? '末期Ⅱ结束' : meioStage(p); }
+/** 卵细胞形成：当前主细胞名称 */
+function s116EggName(p) { return p < 1 ? '卵原细胞' : p < 5 ? '初级卵母细胞' : p < 9 ? '次级卵母细胞' : '卵细胞'; }
+/** 精子形成：当前细胞名称（p>9 为变形） */
+function s116SpName(p) { return p < 0.72 ? '精原细胞' : p < 5 ? '初级精母细胞' : p < 9 ? '次级精母细胞' : p < 9.5 ? '精细胞' : '精细胞 → 精子'; }
+/** 谱系图中当前所在列 */
+function s116Col(p, kind) { if (p < 0.72) return 0; if (p < 5) return 1; if (p < 9) return 2; return kind === 'sperm' && p >= 9.5 ? 4 : 3; }
+/** 图例：来自母方 / 来自父方 */
+function s116Legend(ctx, x, y, al = 1) {
+  if (al <= 0) return;
+  chromosomeM(ctx, x, y, { a: 22, b: 22, w: 12, color: C.red, alpha: al });
+  txt(ctx, '来自母方', x + 40, y, { size: 26, align: 'left', alpha: al });
+  chromosomeM(ctx, x + 190, y, { a: 22, b: 22, w: 12, color: C.blue, stripe: true, alpha: al });
+  txt(ctx, '来自父方', x + 230, y, { size: 26, align: 'left', alpha: al });
+}
+/** 卵细胞形成画面的细胞名称引线标注 */
+function s116EggLabels(ctx, g, p, al = 1) {
+  if (al <= 0) return;
+  const L = (s, ax, ay, lx, ly, o = {}) => leaderLabel(ctx, s, ax, ay, lx, ly, { size: 30, bold: true, alpha: al, ...o });
+  const e = g.egg;
+  if (p < 5) L(p < 0.72 ? '卵原细胞' : '初级卵母细胞', e[0] - e[2] * 0.7, e[1] + e[2] * 0.7, 290, 860, { color: C.pink });
+  else L(p < 9 ? '次级卵母细胞' : '卵细胞', e[0] - e[2] * 0.7, e[1] + e[2] * 0.7, 290, 860, { color: C.pink });
+  if (p >= 4.6 && g.pb1 && p < 8.6) L('极体', g.pb1[0] + g.pb1[2] * 0.6, g.pb1[1] + g.pb1[2] * 0.6, 900, 760, { alpha: al * seg(p, 4.6, 4.9) });
+  if (p >= 8.6 && g.pb1s) { L('极体', g.pb1s[1][0] + g.pb1s[1][2] * 0.6, g.pb1s[1][1] + g.pb1s[1][2] * 0.6, 900, 760); L('极体', g.pb1s[0][0] + g.pb1s[0][2] * 0.6, g.pb1s[0][1] - g.pb1s[0][2] * 0.6, 900, 330); }
+  if (p >= 8.6 && g.pb2) L('极体', g.pb2[0] + g.pb2[2] * 0.7, g.pb2[1] - g.pb2[2] * 0.4, 720, 180);
+}
+/** 一个画了染色体的圆细胞（配子种类段用） */
+function s116Ball(ctx, x, y, r, set, o = {}) {
+  const al = o.alpha == null ? 1 : o.alpha;
+  if (al <= 0) return;
+  ctx.save(); ctx.globalAlpha *= al;
+  _meioBlob(ctx, [[x, y, r]], o.fill || C.pinkL, o.color || C.pink, 5);
+  ogChromSet(ctx, x, y, set, { s: o.s || r * 0.85, w: o.w || 11 });
+  if (o.label) txt(ctx, o.label, x, y + r + 32, { size: 28, bold: true, color: o.lcolor || C.ink });
+  ctx.restore();
+}
+
+const S116_A = OG_EGG_SET(0), S116_B = OG_PB_SET(0);
+
+const EPISODE = {
+  id: 'SWG116', title: '精子与卵细胞的形成', subtitle: '比较两种生殖细胞的形成过程',
+  subject: '生物学', stage: '高中', grade: '高一·必修2', outline: 'SWG-8.2',
+  std: '《普通高中生物学课程标准（2017 年版 2025 年修订）》必修 2 遗传与进化 3.2.1：阐明减数分裂产生染色体数量减半的精细胞或卵细胞，并说明在有性生殖过程中精子和卵细胞结合，使后代的染色体数恢复到亲代水平（条目号与措辞待核）',
+  music: { seed: 116 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 20,
+      caps: [
+        [0.6, 4.4, '精子和卵细胞，都是经减数分裂形成的'],
+        [4.6, 8.6, '可它们的大小、形态差别很大'],
+        [8.8, 12.8, '人的卵细胞直径约 0.1 毫米，是个大圆球'],
+        [13.0, 16.4, '精子却很小，还拖着长长的尾'],
+        [16.6, 19.6, '两种生殖细胞的形成，有什么不同？'],
+      ],
+      ev: [[1.0, 'pop'], [9.0, 'pop', .6], [13.2, 'swish', .5], [16.8, 'chime', .6]],
+      draw(ctx, u, t) {
+        note(ctx, '（示意，未按比例）');
+        const a1 = seg(t, 0.6, 1.6);
+        ctx.save(); ctx.globalAlpha *= a1;
+        _meioBlob(ctx, [[640, 470, 230]], C.pinkL, C.pink, 5);
+        circle(ctx, 640, 470, 70, { fill: C.purpleL, color: C.purple, w: 4 });
+        txt(ctx, '卵细胞', 640, 750, { size: 36, bold: true, color: C.pink });
+        ctx.restore();
+        const a2 = seg(t, 1.6, 2.6);
+        sperm(ctx, 1380, 470, { s: 70, t, alpha: a2 });
+        txt(ctx, '精子', 1300, 750, { size: 36, bold: true, color: C.orange, alpha: a2 });
+        if (t > 8.8) { const a = seg(t, 8.8, 9.6); arrow(ctx, 410, 820, 870, 820, { both: true, color: C.ink, w: 4, alpha: a }); label(ctx, '约 0.1 mm（人）', 640, 820, { size: 30, bold: true, alpha: a }); }
+        if (t > 13) { const a = seg(t, 13, 13.8); leaderLabel(ctx, '尾', 1220, 470, 1180, 380, { size: 30, alpha: a }); leaderLabel(ctx, '头部', 1385, 455, 1440, 370, { size: 30, alpha: a }); }
+        if (t > 16.6) { const a = seg(t, 16.6, 17.4); txt(ctx, '？', 1010, 470, { size: 96, bold: true, color: C.purple, alpha: a }); }
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '回顾：精子的形成', dur: 32,
+      caps: [
+        [0.6, 4.6, '先回顾精子的形成：在{睾丸}中进行'],
+        [4.8, 9.2, '精原细胞的染色体复制，成为初级精母细胞'],
+        [9.4, 13.6, '减数分裂Ⅰ：形成 2 个次级精母细胞'],
+        [13.8, 17.8, '减数分裂Ⅱ：形成 4 个精细胞'],
+        [18.0, 22.4, '两次分裂，细胞质都是{均等分裂}'],
+        [22.6, 26.8, '精细胞再经过{变形}，成为精子'],
+        [27.0, 31.4, '1 个精原细胞 → 4 个精子'],
+      ],
+      ev: [[1.0, 'pop'], [5.2, 'tick'], [9.8, 'tick'], [14.2, 'tick'], [18.4, 'ding', .5], [23.0, 'swish', .5], [27.2, 'chime', .6]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        tag(ctx, '场所：睾丸', 960, 112, { color: C.orange, size: 30, alpha: seg(t, 0.8, 1.6) });
+        const K = t < 4.8 ? seg(t, 0.8, 1.8) : t < 9.4 ? 1 + seg(t, 5.0, 6.2) : t < 13.8 ? 2 + seg(t, 9.6, 10.8) : t < 22.6 ? 3 + seg(t, 14.0, 15.2) : 4 + seg(t, 22.8, 24.0);
+        const hl = t < 4.8 ? 0 : t < 9.4 ? 1 : t < 13.8 ? 2 : t < 22.6 ? 3 : 4;
+        const g = ogTree(ctx, 240, 470, { kind: 'sperm', k: K, dx: 345, hl, nameY: 700, size: 30 });
+        s116Legend(ctx, 120, 790, seg(t, 5, 6));
+        if (t > 18) {
+          const a = seg(t, 18, 18.8);
+          [[(g.cols[1][0][0] + g.cols[2][0][0]) / 2, 300], [(g.cols[2][0][0] + g.cols[3][0][0]) / 2, 230]].forEach(([xx, yy]) => tag(ctx, '均等', xx, yy, { color: C.orange, size: 28, alpha: a }));
+        }
+        if (t > 22.6) { const a = seg(t, 22.8, 23.6); tag(ctx, '变形', (g.cols[3][0][0] + g.cols[4][0][0]) / 2 - 20, 230, { color: C.purple, size: 28, alpha: a }); }
+        if (t > 27) { const a = seg(t, 27, 27.8); rich(ctx, '{1} 个精原细胞 → {4} 个精子', 1100, 820, { size: 40, bold: true, hl: C.orange, alpha: a }); }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '精细胞的变形', dur: 21,
+      caps: [
+        [0.6, 4.4, '放大一个精细胞，看它怎样变形'],
+        [4.6, 9.2, '细胞核浓缩，成为精子{头部}的主要部分'],
+        [9.4, 13.4, '长出长长的{尾}，可以摆动游动'],
+        [13.6, 17.8, '大部分细胞质被丢弃，精子变得很小'],
+        [18.0, 20.6, '精子形成：均等分裂，再变形'],
+      ],
+      ev: [[1.0, 'pop'], [5.0, 'tick'], [9.8, 'swish', .5], [14.0, 'whoosh', .5], [18.2, 'ding', .5]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const k = seg(t, 3.0, 17.4, x => x);
+        ogSpermio(ctx, 1060, 470, 300, k, { t, labels: true, size: 30, alpha: seg(t, 0.4, 1.2) });
+        txt(ctx, k < 0.05 ? '精细胞' : k < 0.95 ? '变形中……' : '精子', 1060, 760, { size: 36, bold: true, color: C.orange, alpha: seg(t, 0.4, 1.2) });
+        if (t > 18) { const a = seg(t, 18, 18.8); tag(ctx, '均等分裂 + 变形', 1060, 150, { color: C.orange, size: 32, alpha: a }); }
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '卵细胞的形成', dur: 58,
+      caps: [
+        [0.6, 4.4, '卵细胞在{卵巢}中形成'],
+        [4.6, 9.0, '卵原细胞体积增大，染色体复制'],
+        [9.2, 12.8, '成为{初级卵母细胞}'],
+        [13.0, 17.4, '前期Ⅰ联会，纺锤体却偏在细胞一侧'],
+        [17.6, 21.8, '后期Ⅰ：同源染色体分离，移向两极'],
+        [22.0, 26.4, '细胞质{不均等分裂}：一大一小'],
+        [26.6, 31.0, '大的叫{次级卵母细胞}，小的叫{极体}'],
+        [31.2, 35.6, '减数分裂Ⅱ：次级卵母细胞又不均等分裂'],
+        [35.8, 40.0, '形成一个大的{卵细胞}和一个小的极体'],
+        [40.2, 44.6, '同时，先分出的极体也均等地分成两个'],
+        [44.8, 48.8, '结果：{1 个卵细胞} + {3 个极体}'],
+        [49.0, 52.8, '3 个极体都退化消失'],
+        [53.0, 57.4, '卵细胞不变形，保留了大量的细胞质'],
+      ],
+      ev: [[1.0, 'pop'], [9.4, 'tick'], [17.8, 'whoosh', .5], [22.4, 'swish', .6], [26.8, 'ding', .5], [36, 'tick'], [40.4, 'tick'], [45, 'ding', .6], [49.2, 'swish', .4], [53.2, 'chime', .5]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const p = s116P(t, [[1.0, 0], [4.8, 0.05], [9.0, 0.98], [13.2, 1.0], [17.2, 2.5], [21.6, 3.95], [26.0, 4.99], [31.4, 4.99], [35.6, 8.1], [39.8, 9.0], [49.2, 9.0], [52.6, 10]]);
+        const a0 = seg(t, 0.4, 1.2);
+        tag(ctx, '场所：卵巢', S116_X, 112, { color: C.pink, size: 30, alpha: a0 });
+        ctx.save(); ctx.globalAlpha *= a0;
+        const g = ogOocyteCell(ctx, S116_X, S116_Y, S116_R, p);
+        ctx.restore();
+        // 时期
+        if (t > 4.6) txt(ctx, s116Stage(p), S116_X, 175, { size: 30, bold: true, color: C.blue, alpha: seg(t, 4.6, 5.2) });
+        s116EggLabels(ctx, g, p, seg(t, 4.6, 5.4));
+        // 不均等的强调：虚线圈出两部分大小
+        if (t > 22 && t < 31) { const a = vis(t, 22.4, 31); tag(ctx, '不均等', S116_X + 300, 430, { color: C.pink, size: 30, alpha: a }); }
+        if (t > 31.2 && t < 40) { const a = vis(t, 31.6, 40); tag(ctx, '不均等', S116_X - 140, 255, { color: C.pink, size: 30, alpha: a }); }
+        if (t > 40.2 && t < 49) { const a = vis(t, 40.4, 49); tag(ctx, '均等', S116_X + 420, 445, { color: C.orange, size: 28, alpha: a }); }
+        // 右侧：谱系图
+        const col = s116Col(p, 'egg');
+        const K = t < 4.6 ? 0.9 : col + 1;
+        ogTree(ctx, 1140, 380, { kind: 'egg', k: K, dx: 215, s: 0.8, nameY: 575, size: 26, hl: col, degen: g.degen, alpha: seg(t, 1.0, 2.0) });
+        s116Legend(ctx, 1130, 640, seg(t, 5, 6));
+        if (t > 44.8) {
+          const a = seg(t, 44.8, 45.6);
+          rich(ctx, '{1} 个卵原细胞 → {1} 个卵细胞 + 3 个极体', 1470, 740, { size: 34, bold: true, hl: C.pink, alpha: a });
+        }
+        if (t > 53) { const a = seg(t, 53, 53.8); lines(ctx, ['卵细胞：不变形', '细胞质多，储存营养物质'], 1470, 810, { size: 30, lh: 46, alpha: a, color: C.ink }); }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '比较', dur: 38,
+      caps: [
+        [0.6, 4.4, '把两种生殖细胞的形成放在一起比较'],
+        [4.6, 8.4, '场所：精子在睾丸，卵细胞在卵巢'],
+        [8.6, 13.2, '细胞质：精子形成时两次都均等分裂'],
+        [13.4, 18.2, '卵母细胞两次都不均等，极体均等分裂'],
+        [18.4, 22.8, '结果：1 个精原细胞形成 4 个精子'],
+        [23.0, 27.4, '1 个卵原细胞只形成 1 个卵细胞'],
+        [27.6, 31.4, '精细胞要变形，卵细胞不变形'],
+        [31.6, 37.4, '相同的是：染色体行为一样，数目都减半'],
+      ],
+      ev: [[1.0, 'pop'], [4.8, 'tick'], [8.8, 'tick'], [18.6, 'tick'], [27.8, 'tick'], [31.8, 'ding', .6]],
+      draw(ctx, u, t) {
+        const rows = [['', '精子的形成', '卵细胞的形成'],
+          ['场所', '睾丸', '卵巢'],
+          ['细胞质分裂', '两次都均等', '卵母细胞不均等；极体均等'],
+          ['结果', '1 个精原细胞 → 4 个精子', '1 个卵原细胞 → 1 个卵细胞 + 3 个极体'],
+          ['是否变形', '变形', '不变形']];
+        const kRow = t < 4.6 ? seg(t, 0.6, 1.4) * 0.2 : t < 8.6 ? 0.4 : t < 18.4 ? 0.6 : t < 27.6 ? 0.8 : 1;
+        const hlRow = t < 4.6 ? null : t < 8.6 ? 1 : t < 18.4 ? 2 : t < 27.6 ? 3 : t < 31.6 ? 4 : null;
+        table(ctx, 120, 140, rows, { colW: [260, 620, 780], rowH: 104, size: 34, k: kRow, hlRow });
+        // 列头颜色提示
+        if (t > 0.6) { const a = seg(t, 0.6, 1.4); circle(ctx, 640 - 140, 192, 14, { fill: C.goldL, color: C.orange, w: 4, alpha: a }); circle(ctx, 1360 - 160, 192, 14, { fill: C.pinkL, color: C.pink, w: 4, alpha: a }); }
+        if (t > 31.6) {
+          const a = seg(t, 31.6, 32.4);
+          card(ctx, 120, 700, 1660, 150, { fill: C.purpleL, color: C.purple, alpha: a });
+          rich(ctx, '相同点：都经减数分裂，{染色体的行为相同}；', 950, 750, { size: 34, bold: true, hl: C.purple, alpha: a });
+          rich(ctx, '形成的精子、卵细胞，染色体数目都是体细胞的{一半}', 950, 805, { size: 34, bold: true, hl: C.purple, alpha: seg(t, 33.4, 34.2) });
+        }
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '配子的种类', dur: 35,
+      caps: [
+        [0.6, 4.6, '再看染色体组成（不考虑互换）'],
+        [4.8, 9.6, '1 个精原细胞的 4 个精子：两两相同，2 种'],
+        [9.8, 14.4, '1 个卵原细胞只产生 1 个卵细胞：1 种'],
+        [14.6, 19.2, '第二极体与卵细胞来自同一个次级卵母细胞'],
+        [19.4, 23.8, '组成和卵细胞相同；另 2 个极体与它互补'],
+        [24.0, 28.8, '卵巢中有许多卵原细胞，排列方式随机'],
+        [29.0, 34.4, '个体仍能产生 2ⁿ 种卵细胞（n 为同源染色体对数）'],
+      ],
+      ev: [[1.0, 'pop'], [5.0, 'tick'], [10.0, 'tick'], [14.8, 'tick'], [19.6, 'ding', .5], [24.2, 'swish', .4], [29.2, 'chime', .6]],
+      draw(ctx, u, t) {
+        note(ctx, '（示意：极体放大画）');
+        s116Legend(ctx, 700, 112, seg(t, 0.6, 1.4));
+        // 左：精子一组
+        const aL = seg(t, 4.8, 5.8);
+        txt(ctx, '1 个精原细胞 → 4 个精细胞', 430, 200, { size: 32, bold: true, color: C.orange, alpha: aL });
+        [[250, 330, S116_A], [610, 330, S116_A], [250, 560, S116_B], [610, 560, S116_B]].forEach(([x, y, set], i) => s116Ball(ctx, x, y, 78, set, { fill: C.goldL, color: C.orange, alpha: seg(t, 5 + i * 0.4, 5.8 + i * 0.4) }));
+        if (t > 7.4) {
+          const a = seg(t, 7.4, 8.2);
+          hlBox(ctx, 150, 240, 560, 180, { color: C.orange, dash: [14, 10], alpha: a }); hlBox(ctx, 150, 470, 560, 180, { color: C.blue, dash: [4, 10], alpha: a });
+          txt(ctx, '2 种', 430, 710, { size: 40, bold: true, color: C.orange, alpha: a });
+        }
+        // 右：卵细胞一组
+        const aR = seg(t, 9.8, 10.8);
+        txt(ctx, '1 个卵原细胞 → 1 个卵细胞 + 3 个极体', 1380, 200, { size: 32, bold: true, color: C.pink, alpha: aR });
+        s116Ball(ctx, 1140, 440, 130, S116_A, { s: 92, w: 15, alpha: aR, label: '卵细胞', lcolor: C.pink });
+        s116Ball(ctx, 1460, 320, 66, S116_A, { alpha: seg(t, 14.6, 15.4), label: '第二极体' });
+        s116Ball(ctx, 1460, 560, 66, S116_B, { alpha: seg(t, 19.6, 20.4) });
+        s116Ball(ctx, 1700, 560, 66, S116_B, { alpha: seg(t, 19.6, 20.4) });
+        if (t > 19.6) { const a = seg(t, 19.6, 20.4); txt(ctx, '另 2 个极体（与卵细胞互补）', 1580, 670, { size: 28, bold: true, alpha: a }); }
+        if (t > 12) { const a = seg(t, 12, 12.8); txt(ctx, '1 种', 1140, 700, { size: 40, bold: true, color: C.pink, alpha: a }); }
+        if (t > 15.4) { const a = seg(t, 15.4, 16.2); txt(ctx, '=', 1310, 380, { size: 56, bold: true, color: C.green, alpha: a }); }
+        // 下：个体水平
+        if (t > 24) {
+          const a = seg(t, 24, 24.8);
+          card(ctx, 160, 760, 1600, 120, { fill: C.blueL, color: C.blue, alpha: a });
+          rich(ctx, '许多卵原细胞，中期Ⅰ排列各自随机 → 2N = 4 时卵细胞有 {2² = 4} 种', 960, 800, { size: 32, bold: true, hl: C.blue, alpha: a });
+          rich(ctx, '一般地：n 对同源染色体 → {2ⁿ} 种（基因重组一集有模拟）', 960, 848, { size: 30, hl: C.blue, alpha: seg(t, 29, 29.8) });
+        }
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '练一练：判断细胞名称', dur: 42,
+      caps: [
+        [0.6, 4.4, '练一练：这四个细胞都处于分裂后期'],
+        [4.6, 8.6, '它们分别是什么细胞？（2N = 4）'],
+        [8.8, 13.2, '第一步看染色体：同源染色体分离吗？'],
+        [13.4, 17.8, '①②：同源染色体分离，是后期Ⅰ'],
+        [18.0, 22.8, '③④：着丝粒分裂，每极无同源染色体，后期Ⅱ'],
+        [23.0, 26.8, '第二步看细胞质是否均等'],
+        [27.0, 31.6, '①均等：初级精母细胞；②不均等：初级卵母细胞'],
+        [31.8, 35.8, '③不均等：次级卵母细胞'],
+        [36.0, 41.4, '④均等：次级精母细胞，也可能是极体'],
+      ],
+      ev: [[1.0, 'pop'], [9.0, 'tick'], [13.6, 'tick'], [18.2, 'tick'], [23.2, 'tick'], [27.2, 'ding', .5], [32, 'ding', .5], [36.2, 'ding', .5]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const F = [
+          { x: 260, div: 'I', un: false, ans: '初级精母细胞', col: C.orange },
+          { x: 720, div: 'I', un: true, ans: '初级卵母细胞', col: C.pink },
+          { x: 1180, div: 'II', un: true, ans: '次级卵母细胞', col: C.pink },
+          { x: 1640, div: 'II', un: false, ans: '次级精母细胞或极体', col: C.orange },
+        ];
+        const Y0 = 360;
+        F.forEach((f, i) => {
+          const a = seg(t, 0.8 + i * 0.4, 1.6 + i * 0.4);
+          // 统一用中性灰底：画面上不先透露答案
+          const neutral = t < 23;
+          ogAnaCell(ctx, f.x, Y0, 165, { div: f.div, unequal: f.un, alpha: a, fill: neutral ? C.grayL : null, color: neutral ? C.gray : null });
+          txt(ctx, '①②③④'[i], f.x, 150, { size: 40, bold: true, alpha: a });
+          // 第一步结论
+          const s1 = i < 2 ? seg(t, 13.4, 14.2) : seg(t, 18, 18.8);
+          if (s1 > 0) tag(ctx, f.div === 'I' ? '后期Ⅰ' : '后期Ⅱ', f.x, 580, { color: C.blue, size: 30, alpha: s1 });
+          const s2 = seg(t, [27, 29, 31.8, 36][i], [27.8, 29.8, 32.6, 36.8][i]);
+          if (s2 > 0) {
+            txt(ctx, f.un ? '不均等' : '均等', f.x, 640, { size: 30, bold: true, color: f.col, alpha: s2 });
+            txt(ctx, f.ans, f.x, 696, { size: 32, bold: true, color: f.col, alpha: s2 });
+          }
+        });
+        if (t > 8.8) {
+          const a = seg(t, 8.8, 9.6);
+          card(ctx, 140, 750, 1640, 150, { fill: '#FFFFFF', color: C.gray, alpha: a });
+          rich(ctx, '看染色体：{同源染色体分离}（每条仍含两条单体）→ 后期Ⅰ；{着丝粒分裂} → 后期Ⅱ', 960, 795, { size: 30, hl: C.blue, alpha: a });
+          rich(ctx, '看细胞质：{不均等} → 卵母细胞；{均等} → 精母细胞（后期Ⅱ还可能是极体）', 960, 852, { size: 30, hl: C.pink, alpha: seg(t, 23, 23.8) });
+        }
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 30,
+      caps: [
+        [0.6, 4.6, '错误一：3 个极体都由次级卵母细胞产生？'],
+        [4.8, 9.0, '不对：第一个极体由初级卵母细胞分出'],
+        [9.2, 13.8, '它再分成 2 个；另 1 个来自次级卵母细胞'],
+        [14.0, 18.4, '错误二：后期Ⅱ均等分裂的一定是次级精母细胞？'],
+        [18.6, 22.4, '不对：极体分裂时也是均等的'],
+        [22.6, 26.4, '错误三：1 个初级卵母细胞形成 4 个卵细胞？'],
+        [26.6, 29.6, '不对：只有 1 个卵细胞，3 个是极体'],
+      ],
+      ev: [[1.0, 'pop'], [5.0, 'thud', .5], [9.4, 'tick'], [14.2, 'pop'], [18.8, 'thud', .5], [22.8, 'pop'], [26.8, 'thud', .5]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        if (t < 14) {
+          const a = vis(t, 0.4, 14);
+          ctx.save(); ctx.globalAlpha *= a;
+          const g = ogOocyteCell(ctx, 520, 560, 210, 9.0);
+          ctx.restore();
+          rich(ctx, '错误一：3 个极体都由{次级卵母细胞}产生？', 1380, 200, { size: 32, bold: true, hl: C.red, alpha: a });
+          if (t > 4.8) {
+            const b = seg(t, 4.8, 5.6) * a;
+            crossMark(ctx, 1380, 270, 44, { alpha: b });
+            const p1 = g.pb1s;
+            const pr = p1[0][2] + 12; hlBox(ctx, p1[0][0] - pr, p1[0][1] - pr, 2 * pr, p1[1][1] - p1[0][1] + 2 * pr, { color: C.orange, alpha: b });
+            lines(ctx, ['初级卵母细胞 →（减数分裂Ⅰ）→ 第一极体', '第一极体 →（减数分裂Ⅱ）→ 2 个极体'], 1000, 400, { size: 30, lh: 60, align: 'left', alpha: b, color: C.ink });
+            leaderLabel(ctx, '来自第一极体', p1[1][0] + pr, p1[1][1] + 20, 980, 800, { size: 30, bold: true, color: C.orange, alpha: b, align: 'left' });
+          }
+          if (t > 9.2) {
+            const b = seg(t, 9.2, 10) * a;
+            hlBox(ctx, g.pb2[0] - 55, g.pb2[1] - 55, 110, 110, { color: C.pink, alpha: b });
+            lines(ctx, ['次级卵母细胞 →（减数分裂Ⅱ）→ 卵细胞 + 1 个极体'], 1000, 540, { size: 30, align: 'left', alpha: b, color: C.ink });
+            leaderLabel(ctx, '来自次级卵母细胞', g.pb2[0] + 55, g.pb2[1], 980, 260, { size: 30, bold: true, color: C.pink, alpha: b, align: 'left' });
+          }
+        } else if (t < 22.6) {
+          const a = vis(t, 14, 22.6);
+          rich(ctx, '错误二：后期Ⅱ均等分裂的一定是{次级精母细胞}？', 960, 170, { size: 34, bold: true, hl: C.red, alpha: a });
+          ogAnaCell(ctx, 700, 470, 190, { div: 'II', unequal: false, alpha: a });
+          if (t > 18.6) {
+            const b = seg(t, 18.6, 19.4) * a;
+            crossMark(ctx, 1500, 170, 44, { alpha: b });
+            lines(ctx, ['可能是：次级精母细胞', '也可能是：（第一）极体'], 1100, 420, { size: 34, lh: 70, align: 'left', alpha: b, color: C.ink });
+            txt(ctx, '要结合题目给出的性别等信息判断', 960, 760, { size: 30, color: C.sub, alpha: b });
+          }
+        } else {
+          const a = seg(t, 22.6, 23.4);
+          rich(ctx, '错误三：1 个初级卵母细胞形成 {4 个卵细胞}？', 960, 170, { size: 34, bold: true, hl: C.red, alpha: a });
+          ogTree(ctx, 480, 480, { kind: 'egg', k: 4, dx: 320, alpha: a, nameY: 720, size: 30 });
+          if (t > 26.6) {
+            const b = seg(t, 26.6, 27.4);
+            crossMark(ctx, 1500, 170, 44, { alpha: b });
+            tag(ctx, '1 个卵细胞 + 3 个极体', 1440, 820, { color: C.pink, size: 32, alpha: b });
+          }
+        }
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 18,
+      caps: [
+        [0.6, 4.6, '精子：在睾丸中形成，均等分裂，要变形'],
+        [4.8, 8.8, '1 个精原细胞 → 4 个精子'],
+        [9.0, 13.4, '卵细胞：在卵巢中形成，卵母细胞不均等分裂'],
+        [13.6, 17.4, '1 个卵原细胞 → 1 个卵细胞 + 3 个极体'],
+      ],
+      ev: [[1.0, 'pop'], [5.0, 'tick'], [9.2, 'pop'], [13.8, 'chime', .6]],
+      draw(ctx, u, t) {
+        const a1 = seg(t, 0.6, 1.4), a2 = seg(t, 9.0, 9.8);
+        card(ctx, 120, 130, 820, 700, { fill: C.goldL, color: C.orange, alpha: a1 });
+        card(ctx, 980, 130, 820, 700, { fill: C.pinkL, color: C.pink, alpha: a2 });
+        title(ctx, '精子的形成', 530, 200, { size: 44, color: C.orange, alpha: a1 });
+        title(ctx, '卵细胞的形成', 1390, 200, { size: 44, color: C.pink, alpha: a2 });
+        lines(ctx, ['场所：睾丸', '细胞质：两次都{均等分裂}', '精细胞要{变形}'], 200, 300, { size: 34, lh: 70, align: 'left', hl: C.orange, alpha: a1 });
+        lines(ctx, ['场所：卵巢', '卵母细胞：{不均等分裂}', '卵细胞不变形'], 1060, 300, { size: 34, lh: 70, align: 'left', hl: C.pink, alpha: a2 });
+        sperm(ctx, 560, 600, { s: 60, t, alpha: a1 });
+        if (a2 > 0) { ctx.save(); ctx.globalAlpha *= a2; _meioBlob(ctx, [[1360, 600, 90]], '#FFFFFF', C.pink, 5); _meioBlob(ctx, [[1500, 540, 22], [1520, 620, 22], [1560, 580, 22]].map(c => c), '#FFFFFF', C.pink, 4); ctx.restore(); txt(ctx, '卵细胞', 1360, 600, { size: 30, bold: true, color: C.pink, alpha: a2 }); txt(ctx, '极体', 1620, 520, { size: 28, bold: true, alpha: a2 }); }
+        rich(ctx, '{1} 个精原细胞 → {4} 个精子', 530, 760, { size: 36, bold: true, hl: C.orange, alpha: seg(t, 4.8, 5.6) });
+        rich(ctx, '1 个卵原细胞 → {1} 个卵细胞 + 3 个极体', 1390, 760, { size: 34, bold: true, hl: C.pink, alpha: seg(t, 13.6, 14.4) });
+        txt(ctx, '相同：染色体行为相同，数目都减半', 960, 870, { size: 30, bold: true, color: C.purple, alpha: seg(t, 13.6, 14.4) });
+      },
+    },
+  ],
+
+  sandbox: {
+    title: '精子与卵细胞的形成', hint: '选「卵细胞的形成」拖时期滑块，看细胞质怎样一大一小；选「精子的形成」把时期拖过 9，看精细胞变形；选「判断后期细胞」组合两个条件，看细胞名称',
+    controls: [
+      { key: 'mode', label: '模式', type: 'select', options: [['egg', '卵细胞的形成'], ['sperm', '精子的形成'], ['id', '判断后期细胞']], value: 'egg' },
+      { key: 'p', label: '时期', min: 0, max: 10, step: 0.01, value: 4.6, fmt: v => v >= 9 ? (v >= 9.05 ? '9 以后' : '末期Ⅱ结束') : meioStage(v), hidden: P => P.mode === 'id' },
+      { key: 'combo', label: '中期Ⅰ排列', type: 'select', options: [['0', '排列①'], ['1', '排列②']], value: 0, hidden: P => P.mode === 'id' },
+      { key: 'lab', label: '细胞名称', type: 'toggle', value: true, hidden: P => P.mode === 'id' },
+      { key: 'div', label: '分裂时期', type: 'select', options: [['I', '后期Ⅰ'], ['II', '后期Ⅱ']], value: 'I', hidden: P => P.mode !== 'id' },
+      { key: 'cyto', label: '细胞质', type: 'select', options: [['un', '不均等'], ['eq', '均等']], value: 'un', hidden: P => P.mode !== 'id' },
+      { key: 'ans', label: '显示答案', type: 'toggle', value: true, hidden: P => P.mode !== 'id' },
+    ],
+    buttons: [
+      { label: '播放 / 暂停', action(P, S) { S.run = !S.run; if (S.run && P.p >= 10) P.p = 0; return S; }, hidden: P => P.mode === 'id' },
+      { label: '下一时期', action(P, S) { P.p = P.p >= 10 ? 0 : Math.min(10, Math.floor(P.p + 1e-6) + 1); S.run = false; return S; }, hidden: P => P.mode === 'id' },
+    ],
+    init(P) { return { run: false }; },
+    update(P, S, dt) { if (S.run && P.mode !== 'id') { P.p = Math.min(10, P.p + dt * 0.25); if (P.p >= 10) S.run = false; } return S; },
+    draw(ctx, P, S) {
+      schematic(ctx);
+      const combo = +P.combo || 0;
+      if (P.mode === 'id') {
+        const un = P.cyto === 'un', div = P.div === 'II' ? 'II' : 'I';
+        ogAnaCell(ctx, 620, 470, 250, { div, unequal: un, combo });
+        s116Legend(ctx, 330, 820);
+        txt(ctx, (div === 'I' ? '后期Ⅰ' : '后期Ⅱ') + '，细胞质' + (un ? '不均等' : '均等'), 620, 140, { size: 36, bold: true, color: C.blue });
+        if (P.ans) {
+          const name = div === 'I' ? (un ? '初级卵母细胞' : '初级精母细胞') : (un ? '次级卵母细胞' : '次级精母细胞 或 极体');
+          card(ctx, 1150, 250, 690, 470, { fill: un ? C.pinkL : C.goldL, color: un ? C.pink : C.orange });
+          txt(ctx, name, 1495, 330, { size: 40, bold: true, color: un ? C.pink : C.orange });
+          const why = div === 'I'
+            ? ['同源染色体分离，', '每条染色体仍含两条染色单体', un ? '→ 卵母细胞的减数分裂Ⅰ' : '→ 精母细胞的减数分裂Ⅰ']
+            : ['着丝粒分裂，每极无同源染色体', un ? '细胞质不均等 → 卵母细胞' : '细胞质均等：精母细胞，', un ? '→ 形成卵细胞和极体' : '或第一极体再分裂'];
+          lines(ctx, why, 1200, 430, { size: 30, lh: 64, align: 'left', color: C.ink });
+        }
+        return;
+      }
+      const p = P.p;
+      // 右侧：谱系图与读数
+      const kind = P.mode === 'sperm' ? 'sperm' : 'egg', col = s116Col(p, kind);
+      if (kind === 'egg') {
+        const g = ogOocyteCell(ctx, S116_X, S116_Y, S116_R, p, { combo });
+        txt(ctx, s116Stage(p), S116_X, 175, { size: 32, bold: true, color: C.blue });
+        if (P.lab) s116EggLabels(ctx, g, p);
+        ogTree(ctx, 1140, 380, { kind: 'egg', k: col + 1, dx: 215, s: 0.8, nameY: 575, size: 26, hl: col, degen: g.degen, combo });
+      } else {
+        const pc = Math.min(p, 9), kf = seg(p, 9, 9.2);
+        const g = meiosisCellP(ctx, S116_X, S116_Y - 20, S116_R, pc, { n: 4, combo, alpha: 1 - kf });
+        if (p > 9) g.quads.forEach((q, i) => ogSpermio(ctx, q[0] - 20, q[1], 100, seg(p, 9.1, 10, x => x), { t: p * 3, alpha: kf }));
+        txt(ctx, p >= 9 ? (p >= 9.05 ? '精细胞变形' : '末期Ⅱ结束') : meioStage(p), S116_X, 175, { size: 32, bold: true, color: C.blue });
+        if (P.lab) txt(ctx, s116SpName(p), S116_X, 850, { size: 32, bold: true, color: C.orange });
+        ogTree(ctx, 1110, 380, { kind: 'sperm', k: col + 1, dx: 180, s: 0.72, nameY: 540, size: 24, hl: col, combo });
+      }
+      // 读数
+      const pc = Math.min(p, 9), mc = meioCount(pc, 4);
+      const uneq = kind === 'egg' && ((p >= 3 && p < 5) || (p >= 7 && p < 9));
+      const eqTxt = p < 3 || (p >= 5 && p < 7) || p >= 9 ? '—' : kind === 'egg' ? '卵母细胞不均等（极体均等）' : '均等';
+      const who = kind === 'egg' ? (p < 5 ? '初级卵母细胞' : p < 9 ? '次级卵母细胞' : '卵细胞') : (p < 5 ? '初级精母细胞' : p < 9 ? '次级精母细胞' : '精细胞');
+      const rowsTxt = [
+        `细胞质分裂：${eqTxt}`,
+        `${p < 0.72 ? (kind === 'egg' ? '卵原细胞' : '精原细胞') : who}中：染色体 ${mc.chr} 条`,
+        `核 DNA ${Number.isInteger(mc.dna) ? mc.dna : '4～8'} 个，染色单体 ${Number.isInteger(mc.cht) ? mc.cht : '0～8'} 条`,
+      ];
+      lines(ctx, rowsTxt, 1060, 640, { size: 28, lh: 56, align: 'left', color: uneq ? C.pink : C.ink });
+      s116Legend(ctx, 1080, 840);
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

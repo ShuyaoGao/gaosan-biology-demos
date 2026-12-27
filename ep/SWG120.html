@@ -1,0 +1,600 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>生长素的作用特点 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG120 生长素的合成、运输、分布与作用特点（高中生物学 · 选择性必修 1《稳态与调节》）
+ * 结构：问题引入（横放幼苗：根向下弯、茎向上弯）→ 合成与分布 → 运输（极性运输实验、非极性运输、横向运输）
+ *       → 作用与浓度特点（曲线：最适浓度、零点、敏感程度）→ 解释根向地性、茎背地性 → 解释顶端优势
+ *       → 例子检验（a、b 两点同效，求远地侧浓度范围）→ 常见错误 → 小结
+ * 衔接 SWG015（发现史、向光性已讲，这里只一句带过）；术语与 SWG015/SWG057 一致：「浓度较低时促进，浓度过高时抑制」。
+ * 浓度—作用曲线沿用 90-SWG015.js 的 auxEffect（定性示意，横轴对数刻度、不标数值）。
+ * 横放幼苗两侧浓度、顶端优势侧芽浓度都是曲线上的相对位置（假设），弯曲角按两侧生长快慢之差真算。 */
+
+/* ---------- 字幕自动排时 ---------- */
+// 每句停留 ≈ 字数 ÷ 4.6 + 0.6 秒（≥1.9 秒），句间留 0.2 秒；项可写成 [句子, 额外停留秒数]
+function e120Caps(list, t0 = 0.6) {
+  let t = t0; const out = [];
+  list.forEach(it => {
+    const s = Array.isArray(it) ? it[0] : it, extra = Array.isArray(it) ? it[1] : 0;
+    const d = Math.max(1.9, capPlain(s).length / 4.6 + 0.6) + extra;
+    out.push([+t.toFixed(1), +(t + d).toFixed(1), s]); t += d + 0.2;
+  });
+  return out;
+}
+const e120End = caps => +(caps[caps.length - 1][1] + 0.7).toFixed(1);
+const e120T0 = (caps, i) => caps[i][0];
+const e120T1 = (caps, i) => caps[i][1];
+
+/* ---------- 预计算：横放幼苗 ---------- */
+// rb、sb：根、茎伸长区原有浓度（对数浓度的相对位置，同 auxEffect 的 lx）；d：重力引起横向运输后两侧偏离的量。
+// 生长快慢 = 1 + auxEffect（对照 = 1）。弯曲角 = 1.3 ×（快侧 − 慢侧），限幅 ±1.5 弧度（约 86°）。
+function e120Grav(rb, sb, d) {
+  const rN = rb + d, rF = rb - d, sN = sb + d, sF = sb - d;
+  const eRN = auxEffect('root', rN), eRF = auxEffect('root', rF), eSN = auxEffect('stem', sN), eSF = auxEffect('stem', sF);
+  return {
+    rN, rF, sN, sF, eRN, eRF, eSN, eSF,
+    bendR: clamp(1.3 * (eRF - eRN), -1.5, 1.5),   // 正 = 根向下弯（远地侧快）
+    bendS: clamp(1.3 * (eSN - eSF), -1.5, 1.5),   // 正 = 茎向上弯（近地侧快）
+  };
+}
+const E120_RB = -9.5, E120_SB = -6.0, E120_D = 0.9;
+const E120_G = e120Grav(E120_RB, E120_SB, E120_D);
+
+/* ---------- 预计算：顶端优势 ---------- */
+// 顶芽与 4 个侧芽（从上往下）处的浓度位置（假设）；摘去顶芽后侧芽处浓度都降低 1.8
+const E120_APEX = -8.0, E120_LAT = [-5.9, -6.1, -6.3, -6.5], E120_CUT = 1.8;
+const E120_LAT_E = E120_LAT.map(v => auxEffect('bud', v));
+const E120_LAT_E2 = E120_LAT.map(v => auxEffect('bud', v - E120_CUT));
+
+/* ---------- 预计算：例子检验 ---------- */
+// 茎曲线上 a 点（最适浓度左侧），二分求最适浓度右侧与 a 作用相同的 b 点
+const E120_A = -5.9, E120_EA = auxEffect('stem', E120_A);
+const E120_B = (() => { let lo = -4.6, hi = -3.1; for (let i = 0; i < 60; i++) { const m = (lo + hi) / 2; if (auxEffect('stem', m) > E120_EA) lo = m; else hi = m; } return (lo + hi) / 2; })();
+
+/* ---------- 本集小部件 ---------- */
+// 曲线上的一个标记点：实心点 + 白底标签
+function e120Mark(ctx, ch, organ, lx, s, o = {}) {
+  const col = C[AUX_ORGANS[organ].color], p = [ch.X(lx), ch.Y(auxEffect(organ, lx))];
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  circle(ctx, p[0], p[1], 13, { fill: '#FFFFFF', color: col, w: 5 });
+  dot(ctx, p[0], p[1], 6, { color: col });
+  if (s) label(ctx, s, p[0] + (o.dx || 0), p[1] + (o.dy == null ? -42 : o.dy), { size: o.size || 28, bold: true, color: col, border: col });
+  ctx.restore();
+  return p;
+}
+// 作用文字
+const e120Word = v => v > .03 ? '促进' : v < -.03 ? '抑制' : '几乎无影响';
+const e120Col = v => v > .03 ? C.green : v < -.03 ? C.red : C.gray;
+// 错误对比行
+function e120ErrRow(ctx, y, t, t0, t1, tg, wrong, right) {
+  const a = seg(t, t0, t0 + .6); if (a <= 0) return;
+  tag(ctx, tg, 200, y + 40, { color: C.red, size: 30, alpha: a });
+  txt(ctx, '✗ ' + wrong, 310, y + 40, { size: 34, bold: true, align: 'left', color: C.red, alpha: a });
+  const b = seg(t, t1, t1 + .6); if (b <= 0) return;
+  txt(ctx, '✓ ' + right, 310, y + 108, { size: 34, bold: true, align: 'left', color: C.green, alpha: b });
+}
+// 横放幼苗 + 曲线（视频第 5 段与沙盒共用）。G 为 e120Grav 的结果，tau 生长进度，k 各部分出现 {aux, side, chart, rows}
+function e120GravPanel(ctx, G, tau, k = {}) {
+  const sx = 560, sy = 430;
+  const pick = v => clamp(1 + (v + 9.5) * .55, 0, 2);   // 浓度位置 → 颗粒密度（只为示意多少）
+  const auxK = k.aux == null ? 1 : k.aux;
+  const S = sw120HzSeedling(ctx, sx, sy, {
+    shootLen: 300, rootLen: 300, bendS: G.bendS * tau, bendR: G.bendR * tau, sideLabels: (k.side || 0) > .5,
+    aux: auxK > 0 ? { sNear: pick(G.sN - 3.5) * auxK, sFar: pick(G.sF - 3.5) * auxK, rNear: pick(G.rN) * auxK, rFar: pick(G.rF) * auxK } : null,
+  });
+  // 重力
+  arrow(ctx, 820, 640, 820, 790, { color: C.ink, w: 5, head: 18 });
+  txt(ctx, '重力', 820, 610, { size: 30, bold: true });
+  txt(ctx, '根', S.rootTip[0] + (G.bendR * tau > .6 ? 50 : -10), S.rootTip[1] + (G.bendR * tau > .6 ? 30 : -50), { size: 30, bold: true, color: C.brown });
+  txt(ctx, '茎', S.shootTip[0] + (G.bendS * tau > .6 ? 60 : 0), S.shootTip[1] - 70, { size: 30, bold: true, color: C.green });
+  // 曲线
+  const ck = k.chart == null ? 1 : k.chart;
+  if (ck > 0) {
+    const ch = auxEffectChart(ctx, 1010, 200, 800, 440, { show: ['root', 'stem'], alpha: ck, size: 28 });
+    e120Mark(ctx, ch, 'root', G.rN, '根·近', { alpha: ck, dy: 44 });
+    e120Mark(ctx, ch, 'root', G.rF, '根·远', { alpha: ck, dx: -80, dy: 0 });
+    e120Mark(ctx, ch, 'stem', G.sN, '茎·近', { alpha: ck, dx: 85, dy: 0 });
+    e120Mark(ctx, ch, 'stem', G.sF, '茎·远', { alpha: ck, dy: -44, dx: -30 });
+  }
+  const rk = k.rows || [0, 0];
+  const rows = [
+    [rk[0], '根', G.eRN, G.eRF, G.bendR > .05 ? '→ 向地弯曲' : G.bendR < -.05 ? '→ 向上弯曲' : '→ 基本不弯', C.red],
+    [rk[1], '茎', G.eSN, G.eSF, G.bendS > .05 ? '→ 背地弯曲' : G.bendS < -.05 ? '→ 向下弯曲' : '→ 基本不弯', C.blue],
+  ];
+  rows.forEach(([a, n, eN, eF, res, col], i) => {
+    if (a <= 0) return;
+    const y = 740 + i * 70;
+    tag(ctx, n, 1040, y, { color: col, size: 30, alpha: a });
+    txt(ctx, '近地侧' + e120Word(eN), 1100, y, { size: 32, bold: true, align: 'left', color: e120Col(eN), alpha: a });
+    txt(ctx, '远地侧' + e120Word(eF), 1320, y, { size: 32, bold: true, align: 'left', color: e120Col(eF), alpha: a });
+    txt(ctx, res, 1600, y, { size: 32, bold: true, align: 'left', color: col, alpha: a });
+  });
+  return S;
+}
+
+/* ---------- 字幕 ---------- */
+const CAP1 = e120Caps([
+  '把一株幼苗横放在暗处',
+  '几天后，根向下弯，茎却向上弯',
+  '都受重力影响，方向为什么相反？',
+  '上一集，我们用生长素解释了向光性',
+  '今天看生长素的{合成、运输与作用特点}',
+]);
+const CAP2 = e120Caps([
+  '生长素主要在哪里合成？',
+  '主要合成部位：{芽、幼嫩的叶}',
+  '和{发育中的种子}',
+  '在这些部位，{色氨酸}经过一系列反应',
+  '转变成生长素',
+  '生长素在植物体各器官中都有分布',
+  '但相对集中在{生长旺盛}的部分',
+]);
+const CAP3 = e120Caps([
+  '合成后，生长素怎样运输？做个实验',
+  '取一段胚芽鞘，上端放含生长素的琼脂块',
+  '下端放空白琼脂块，过一段时间',
+  '下端的琼脂块里检测到了生长素',
+  '把切段倒过来，上方仍放含生长素的琼脂块',
+  '下端的琼脂块里检测不到生长素',
+  '生长素只能从{形态学上端}运到{形态学下端}',
+  '这叫{极性运输}，是一种主动运输',
+  '在成熟组织中，生长素通过输导组织',
+  '进行{非极性运输}',
+  '单侧光、重力等还会引起{横向运输}',
+]);
+const CAP4 = e120Caps([
+  '生长素怎样起作用？',
+  '它不直接参与代谢，而是给细胞传达信息',
+  '细胞水平：促进细胞伸长生长、诱导细胞分化',
+  '器官水平：影响器官的生长、发育',
+  '如促进侧根和不定根发生',
+  '作用特点：浓度{较低}时促进生长',
+  '浓度{过高}时抑制生长',
+  '曲线穿过横轴处：既不促进也不抑制',
+  '不同器官敏感程度不同：根 > 芽 > 茎',
+  '一般幼嫩的细胞敏感，衰老的细胞比较迟钝',
+]);
+const CAP5 = e120Caps([
+  '回到横放的幼苗',
+  '受重力影响，生长素运向{近地侧}',
+  '近地侧浓度高，远地侧浓度低',
+  '根敏感：近地侧浓度过高，生长被{抑制}',
+  '远地侧浓度低，促进生长，长得快',
+  '于是根{向地}弯曲生长',
+  '茎不敏感：近地侧浓度高，促进作用更强',
+  '近地侧长得快，茎{背地}弯曲生长',
+  '同样的分布，敏感程度不同，结果相反',
+]);
+const CAP6 = e120Caps([
+  '许多植物顶芽优先生长，侧芽受抑制',
+  '这种现象叫{顶端优势}',
+  '顶芽产生的生长素逐渐向下运输',
+  '枝条上部的侧芽处，生长素浓度较高',
+  '侧芽对生长素敏感，发育受到{抑制}',
+  '摘去顶芽，侧芽处生长素浓度降低',
+  '侧芽很快发育成侧枝',
+  '棉花「打顶」，就是解除顶端优势',
+]);
+const CAP7 = e120Caps([
+  '检验：茎的曲线上，a、b 两点促进作用相同',
+  '横放的茎，近地侧浓度为 b',
+  '远地侧浓度在什么范围？先想一想',
+  '远地侧浓度比 b 低',
+  '远地侧长得慢，促进作用比 b 处弱',
+  'a、b 之间促进作用比 b 处强，排除',
+  '所以远地侧浓度{大于 0、小于 a}',
+]);
+const CAP8 = e120Caps([
+  '错误一：极性运输是重力造成的',
+  '极性运输与重力无关，失重时照样进行',
+  '错误二：茎背地生长体现了高浓度抑制',
+  '茎两侧都被促进，只是近地侧促进更强',
+  '错误三：顶端优势时，侧芽处生长素少',
+  '恰恰相反：侧芽处浓度高，所以受抑制',
+]);
+const CAP9 = e120Caps([
+  '合成：芽、幼叶、发育中的种子',
+  '运输：极性运输、非极性运输、横向运输',
+  '作用：浓度较低时促进，过高时抑制',
+  '根向地性、顶端优势都体现了高浓度抑制',
+]);
+
+const EPISODE = {
+  id: 'SWG120', title: '生长素的作用特点', subtitle: '合成、运输、分布与浓度效应',
+  subject: '生物学', stage: '高中', grade: '高二·选择性必修1', outline: 'SWG-17.2',
+  std: '《普通高中生物学课程标准（2017 年版 2025 年修订）》选择性必修 1「稳态与调节」1.6 植物生命活动的调节：概述科学家经过不断的探索，发现了植物生长素，并揭示了它在调节植物生长时，既能促进生长，也能抑制生长（按通行表述摘要，原文措辞待核）',
+  music: { seed: 120 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '横放的幼苗', dur: e120End(CAP1), caps: CAP1,
+      ev: [[1.0, 'pop'], [e120T0(CAP1, 2) + .2, 'tick'], [e120T0(CAP1, 4) + .2, 'chime']],
+      draw(ctx, u, t) {
+        const c = CAP1; note(ctx, '（示意）');
+        const a0 = seg(t, .3, 1);
+        rect(ctx, 380, 150, 1160, 640, { fill: C.grayL, color: C.gray, w: 5, r: 10, alpha: a0 * .9 });
+        txt(ctx, '暗处（避免单侧光的影响）', 960, 190, { size: 30, bold: true, color: C.sub, alpha: a0 });
+        const tau = seg(t, e120T0(c, 1) - .2, e120T1(c, 1) + .6);
+        const S = sw120HzSeedling(ctx, 960, 480, { bendS: E120_G.bendS * tau, bendR: E120_G.bendR * tau, alpha: a0 });
+        if (t > e120T0(c, 1)) {
+          const a = seg(t, e120T1(c, 1) - .4, e120T1(c, 1) + .4);
+          txt(ctx, '根向下弯', S.rootTip[0] - 20, S.rootTip[1] + 56, { size: 32, bold: true, color: C.brown, alpha: a });
+          txt(ctx, '茎向上弯', S.shootTip[0] + 150, S.shootTip[1] - 20, { size: 32, bold: true, color: C.green, alpha: a });
+        }
+        arrow(ctx, 1640, 380, 1640, 560, { color: C.ink, w: 5, head: 18, alpha: a0 });
+        txt(ctx, '重力', 1640, 350, { size: 32, bold: true, alpha: a0 });
+        if (t > e120T0(c, 2) && t < e120T0(c, 3) + .3) bubble(ctx, '方向为什么相反？', 640, 270, 820, 420, { size: 34, alpha: vis(t, e120T0(c, 2), e120T0(c, 3) + .3) });
+        if (t > e120T0(c, 3) && t < e120T0(c, 4)) tag(ctx, '已学：向光性（生长素横向运输到背光侧）', 960, 850, { color: C.purple, size: 30, alpha: vis(t, e120T0(c, 3), e120T0(c, 4)) });
+        if (t > e120T0(c, 4)) title(ctx, '生长素的合成、运输与作用特点', 960, 850, { size: 56, color: C.green, alpha: seg(t, e120T0(c, 4), e120T0(c, 4) + .8) });
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '合成与分布', dur: e120End(CAP2), caps: CAP2,
+      ev: [[e120T0(CAP2, 1) + .2, 'pop'], [e120T0(CAP2, 2) + .2, 'pop'], [e120T0(CAP2, 3) + .4, 'whoosh', .5], [e120T0(CAP2, 6) + .2, 'ding']],
+      draw(ctx, u, t) {
+        const c = CAP2; note(ctx, '（示意）');
+        const a0 = seg(t, .3, 1);
+        const hl = [];
+        const distr = t > e120T0(c, 5);
+        if (t > e120T0(c, 1) && !distr) hl.push('apex', 'young');
+        if (t > e120T0(c, 2) && !distr) hl.push('seed');
+        if (t > e120T0(c, 6)) hl.push('apex', 'seed', 'root');
+        const dk = seg(t, e120T0(c, 5), e120T0(c, 5) + 1);
+        sw120Plant(ctx, 480, 800, { h: 560, n: 4, pod: 1, alpha: a0, hl, dots: dk > 0 ? { apex: 2 * dk, lat: [1 * dk, .7 * dk, .5 * dk, .4 * dk], stem: .8 * dk } : null });
+        if (t > e120T0(c, 1) && !distr) {
+          const a = seg(t, e120T0(c, 1), e120T0(c, 1) + .5);
+          leaderLabel(ctx, '芽、幼嫩的叶', 520, 260, 700, 200, { size: 30, bold: true, color: C.orange, alpha: a });
+        }
+        if (t > e120T0(c, 2) && !distr) {
+          const a = seg(t, e120T0(c, 2), e120T0(c, 2) + .5);
+          leaderLabel(ctx, '发育中的种子', 590, 640, 700, 720, { size: 30, bold: true, color: C.orange, alpha: a });
+        }
+        const X = 1000;
+        // 合成部位卡
+        if (t > e120T0(c, 1)) {
+          const a = seg(t, e120T0(c, 1), e120T0(c, 1) + .6);
+          card(ctx, X, 140, 820, 330, { title: '合成', titleFill: C.goldL, alpha: a });
+          txt(ctx, '主要部位：芽、幼嫩的叶、发育中的种子', X + 40, 240, { size: 32, bold: true, align: 'left', alpha: a, maxW: 760 });
+          if (t > e120T0(c, 3)) {
+            const b = seg(t, e120T0(c, 3), e120T0(c, 3) + .6), b2 = seg(t, e120T0(c, 4), e120T0(c, 4) + .6);
+            tag(ctx, '色氨酸', X + 150, 370, { color: C.brown, size: 34, alpha: b });
+            arrow(ctx, X + 250, 370, X + 480 * (b2 > 0 ? 1 : b * .6 + .4), 370, { color: C.ink, w: 5, head: 18, alpha: b });
+            txt(ctx, '一系列反应', X + 370, 330, { size: 28, color: C.sub, alpha: b });
+            if (b2 > 0) tag(ctx, '生长素（IAA）', X + 620, 370, { color: C.red, size: 34, alpha: b2 });
+          }
+        }
+        if (distr) {
+          const a = seg(t, e120T0(c, 5), e120T0(c, 5) + .6);
+          card(ctx, X, 520, 820, 340, { title: '分布', titleFill: C.greenL, alpha: a });
+          txt(ctx, '各器官中都有分布', X + 40, 620, { size: 32, bold: true, align: 'left', alpha: a });
+          if (t > e120T0(c, 6)) {
+            const b = seg(t, e120T0(c, 6), e120T0(c, 6) + .6);
+            txt(ctx, '相对集中在生长旺盛的部分，如：', X + 40, 690, { size: 32, bold: true, align: 'left', color: C.orange, alpha: b });
+            lines(ctx, ['胚芽鞘，芽和根尖的分生组织，', '形成层，发育中的种子和果实'], X + 40, 750, { size: 30, align: 'left', alpha: b, lh: 48 });
+          }
+          txt(ctx, '● 生长素（示意）', 120, 130, { size: 28, color: C.red, bold: true, align: 'left', alpha: a });
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '生长素的运输', dur: e120End(CAP3), caps: CAP3,
+      ev: [[e120T0(CAP3, 1) + .3, 'pop'], [e120T0(CAP3, 3) + .2, 'ding', .6], [e120T0(CAP3, 4) + .4, 'swish'], [e120T0(CAP3, 5) + .2, 'tick'], [e120T0(CAP3, 7) + .2, 'chime', .6]],
+      draw(ctx, u, t) {
+        const c = CAP3; note(ctx, '（示意）');
+        const a1 = seg(t, e120T0(c, 1), e120T0(c, 1) + .6);
+        const k1 = segL(t, e120T0(c, 2) + .3, e120T1(c, 3));
+        const dimK = t > e120T0(c, 8) ? .45 : 1;
+        if (a1 > 0) {
+          const R = sw120PolarSeg(ctx, 300, 230, { L: 330, k: k1, alpha: a1 * dimK });
+          txt(ctx, '正放', 300, 200, { size: 32, bold: true, alpha: a1 * dimK });
+          txt(ctx, '供体', 170, R.donorY, { size: 28, bold: true, align: 'right', color: C.gold, alpha: a1 * dimK });
+          txt(ctx, '受体', 170, R.recvY, { size: 28, bold: true, align: 'right', color: C.blue, alpha: a1 * dimK });
+          if (t > e120T0(c, 3)) tag(ctx, '受体：有生长素', 300, 720, { color: C.green, size: 30, alpha: seg(t, e120T0(c, 3), e120T0(c, 3) + .5) * dimK });
+        }
+        const a2 = seg(t, e120T0(c, 4), e120T0(c, 4) + .6);
+        if (a2 > 0) {
+          sw120PolarSeg(ctx, 760, 230, { L: 330, inverted: true, k: segL(t, e120T0(c, 5), e120T1(c, 5)), alpha: a2 * dimK });
+          txt(ctx, '倒放', 760, 200, { size: 32, bold: true, alpha: a2 * dimK });
+          if (t > e120T0(c, 5)) tag(ctx, '受体：没有生长素', 760, 720, { color: C.red, size: 30, alpha: seg(t, e120T0(c, 5) + .6, e120T0(c, 5) + 1.1) * dimK });
+        }
+        if (t > e120T0(c, 1) && t < e120T0(c, 6)) txt(ctx, '● 生长素（示意）', 530, 820, { size: 28, color: C.red, bold: true, alpha: a1 });
+        const X = 1140;
+        const items = [
+          [6, '极性运输', '形态学上端 → 形态学下端', '胚芽鞘、芽、幼叶、幼根中；主动运输', C.teal, 150],
+          [8, '非极性运输', '成熟组织中', '通过输导组织（韧皮部）', C.brown, 420],
+          [10, '横向运输', '单侧光、重力等引起', '如向光侧 → 背光侧', C.purple, 650],
+        ];
+        items.forEach(([i, h, l1, l2, col, y]) => {
+          const a = seg(t, e120T0(c, i), e120T0(c, i) + .6); if (a <= 0) return;
+          const hh = i === 6 ? 230 : 190;
+          card(ctx, X, y, 720, hh, { title: h, titleFill: i === 6 ? C.tealL : i === 8 ? C.brownL : C.purpleL, alpha: a });
+          txt(ctx, l1, X + 36, y + 100, { size: 32, bold: true, align: 'left', color: col, alpha: a });
+          const b = i === 6 ? seg(t, e120T0(c, 7), e120T0(c, 7) + .6) : a;
+          txt(ctx, l2, X + 36, y + 154, { size: 30, align: 'left', alpha: b, maxW: 660 });
+        });
+        if (t > e120T0(c, 6) && t < e120T0(c, 8)) hlBox(ctx, 140, 215, 500, 530, { color: C.teal, w: 4, alpha: vis(t, e120T0(c, 6), e120T0(c, 8)) });
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '作用与浓度', dur: e120End(CAP4), caps: CAP4,
+      ev: [[e120T0(CAP4, 2) + .2, 'pop'], [e120T0(CAP4, 3) + .2, 'pop'], [e120T0(CAP4, 5) + .2, 'tick'], [e120T0(CAP4, 7) + .2, 'tick'], [e120T0(CAP4, 8) + .3, 'ding']],
+      draw(ctx, u, t) {
+        const c = CAP4;
+        const sw = e120T0(c, 5);
+        if (t < sw) {
+          const out = 1 - seg(t, sw - .5, sw);
+          const a = seg(t, e120T0(c, 1), e120T0(c, 1) + .6) * out;
+          if (a > 0) fmlCard(ctx, '\\text{生长素：给细胞传达调节代谢的信息}', 960, 210, { size: 38, alpha: a, color: C.green, fill: C.greenL });
+          const rows = [[2, '细胞水平', '促进细胞伸长生长；诱导细胞分化', C.blue], [3, '器官水平', '影响器官的生长、发育', C.orange]];
+          rows.forEach(([i, h, s, col], k) => {
+            const b = seg(t, e120T0(c, i), e120T0(c, i) + .6) * out; if (b <= 0) return;
+            tag(ctx, h, 420, 400 + k * 150, { color: col, size: 34, alpha: b });
+            txt(ctx, s, 560, 400 + k * 150, { size: 36, bold: true, align: 'left', alpha: b });
+          });
+          const b = seg(t, e120T0(c, 4), e120T0(c, 4) + .6) * out;
+          if (b > 0) txt(ctx, '例：促进侧根和不定根发生；影响花、叶和果实发育', 560, 620, { size: 30, align: 'left', color: C.sub, alpha: b });
+          return;
+        }
+        note(ctx, '（示意）');
+        const a0 = seg(t, sw, sw + .6);
+        const kStem = seg(t, sw, e120T1(c, 6), x => x);
+        const kAll = seg(t, e120T0(c, 8), e120T0(c, 8) + 1.4, x => x);
+        const show = t > e120T0(c, 8) ? ['root', 'bud', 'stem'] : ['stem'];
+        const ch = auxEffectChart(ctx, 240, 200, 1060, 560, { show, k: { stem: kStem, root: kAll, bud: kAll }, opt: t > e120T0(c, 8) + 1.4, alpha: a0 });
+        const X = 1420;
+        if (t > sw && t < e120T0(c, 8)) {
+          const a = seg(t, sw + .2, sw + .8);
+          tag(ctx, '以茎为例', X + 200, 240, { color: C.blue, size: 32, alpha: a });
+          if (t > e120T0(c, 5) + 1.4) e120Mark(ctx, ch, 'stem', -4.6, '最适浓度', { alpha: seg(t, e120T0(c, 5) + 1.4, e120T0(c, 5) + 2) * vis(t, 0, e120T0(c, 8)), dy: -46 });
+          txt(ctx, '较低：促进', X + 200, 360, { size: 36, bold: true, color: C.green, alpha: seg(t, e120T0(c, 5), e120T0(c, 5) + .6) });
+          txt(ctx, '过高：抑制', X + 200, 440, { size: 36, bold: true, color: C.red, alpha: seg(t, e120T0(c, 6), e120T0(c, 6) + .6) });
+        }
+        if (t > e120T0(c, 7) && t < e120T0(c, 8)) {
+          const a = seg(t, e120T0(c, 7), e120T0(c, 7) + .6);
+          const zx = ch.X(auxZero('stem')), zy = ch.Y(0);
+          circle(ctx, zx, zy, 16, { color: C.purple, w: 5, alpha: a });
+          leaderLabel(ctx, '既不促进也不抑制', zx, zy + 16, zx - 60, zy + 150, { size: 30, bold: true, color: C.purple, alpha: a, align: 'right' });
+          lines(ctx, ['零点左边：促进', '零点右边：抑制'], X + 200, 560, { size: 32, bold: true, align: 'center', color: C.purple, alpha: a, lh: 50 });
+        }
+        if (t > e120T0(c, 8)) {
+          const a = seg(t, e120T0(c, 8) + .8, e120T0(c, 8) + 1.4);
+          card(ctx, X, 200, 440, 220, { title: '敏感程度', titleFill: C.goldL, alpha: a });
+          txt(ctx, '根 > 芽 > 茎', X + 220, 330, { size: 48, bold: true, alpha: a });
+          txt(ctx, '最适浓度：根最低，茎最高', X + 220, 470, { size: 28, bold: true, color: C.sub, alpha: a });
+        }
+        if (t > e120T0(c, 9)) {
+          const a = seg(t, e120T0(c, 9), e120T0(c, 9) + .6);
+          card(ctx, X, 540, 440, 220, { title: '细胞年龄', titleFill: C.greenL, alpha: a });
+          lines(ctx, ['幼嫩细胞：敏感', '衰老细胞：迟钝'], X + 220, 640, { size: 34, bold: true, align: 'center', alpha: a, lh: 56 });
+        }
+        txt(ctx, '横轴对数刻度，不标数值；只表示相对位置', 770, 860, { size: 26, color: C.sub, alpha: a0 });
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '根向地，茎背地', dur: e120End(CAP5), caps: CAP5,
+      ev: [[e120T0(CAP5, 1) + .3, 'whoosh', .5], [e120T0(CAP5, 3) + .2, 'tick'], [e120T0(CAP5, 5) + .2, 'ding'], [e120T0(CAP5, 7) + .2, 'ding'], [e120T0(CAP5, 8) + .2, 'chime', .6]],
+      draw(ctx, u, t) {
+        const c = CAP5; note(ctx, '（示意）');
+        const aux = seg(t, e120T0(c, 1), e120T1(c, 2));
+        const G0 = e120Grav(E120_RB, E120_SB, E120_D * aux);
+        // 根先弯（第 4–6 句），茎后弯（第 7–8 句）
+        const tauR = seg(t, e120T0(c, 4), e120T1(c, 5) + .4), tauS = seg(t, e120T0(c, 6) + .3, e120T1(c, 7) + .4);
+        const G = Object.assign({}, G0, { bendR: G0.bendR * tauR, bendS: G0.bendS * tauS });
+        const ck = seg(t, e120T0(c, 2), e120T0(c, 2) + .8);
+        e120GravPanel(ctx, G, 1, { aux: seg(t, .3, 1), side: t > e120T0(c, 1) ? 1 : 0, chart: ck, rows: [seg(t, e120T0(c, 5), e120T0(c, 5) + .6), seg(t, e120T0(c, 7), e120T0(c, 7) + .6)] });
+        txt(ctx, '● 生长素（示意）', 120, 130, { size: 28, color: C.red, bold: true, align: 'left' });
+        if (t > e120T0(c, 3) && t < e120T0(c, 6)) {
+          const a = vis(t, e120T0(c, 3), e120T0(c, 6));
+          hlBox(ctx, 1010, 160, 330, 500, { color: C.red, w: 4, alpha: a });
+        }
+        if (t > e120T0(c, 6) && t < e120T0(c, 8)) {
+          const a = vis(t, e120T0(c, 6), e120T0(c, 8));
+          hlBox(ctx, 1460, 160, 380, 500, { color: C.blue, w: 4, alpha: a });
+        }
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '顶端优势', dur: e120End(CAP6), caps: CAP6,
+      ev: [[e120T0(CAP6, 1) + .2, 'pop'], [e120T0(CAP6, 2) + .3, 'tick'], [e120T0(CAP6, 5) + .3, 'swish'], [e120T0(CAP6, 6) + .2, 'ding'], [e120T0(CAP6, 7) + .2, 'chime', .6]],
+      draw(ctx, u, t) {
+        const c = CAP6; note(ctx, '（示意）');
+        const a0 = seg(t, .3, 1);
+        const dk = seg(t, e120T0(c, 2), e120T1(c, 3));
+        const pick = v => clamp((v + 8.5) * .7, 0, 2);
+        sw120Plant(ctx, 470, 830, { h: 540, n: 4, roots: false, alpha: a0, hl: t > e120T0(c, 3) && t < e120T0(c, 5) ? ['lat'] : [], dots: dk > 0 ? { apex: 1 * dk, lat: E120_LAT.map(v => pick(v) * dk), stem: dk } : null });
+        txt(ctx, '保留顶芽', 470, 880, { size: 32, bold: true, alpha: a0 });
+        if (t > e120T0(c, 1)) leaderLabel(ctx, '顶芽', 490, 300, 640, 230, { size: 30, bold: true, color: C.green, alpha: seg(t, e120T0(c, 1), e120T0(c, 1) + .5) });
+        if (t > e120T0(c, 2) && t < e120T0(c, 5)) {
+          const a = vis(t, e120T0(c, 2), e120T0(c, 5));
+          arrow(ctx, 520, 340, 520, 640, { color: C.teal, w: 5, alpha: a });
+          txt(ctx, '向下运输', 540, 490, { size: 28, bold: true, align: 'left', color: C.teal, alpha: a });
+        }
+        if (t > e120T0(c, 4)) txt(ctx, '侧芽：抑制', 470, 170, { size: 34, bold: true, color: C.red, alpha: seg(t, e120T0(c, 4), e120T0(c, 4) + .6) });
+        // 右：摘去顶芽
+        const a2 = seg(t, e120T0(c, 5), e120T0(c, 5) + .6);
+        if (a2 > 0) {
+          const g = seg(t, e120T0(c, 6) - .2, e120T1(c, 6) + .6);
+          sw120Plant(ctx, 1050, 830, { h: 540, n: 4, roots: false, apex: false, alpha: a2, branch: E120_LAT_E2.map(v => clamp(v) * g), dots: { lat: E120_LAT.map(v => pick(v - E120_CUT)) } });
+          txt(ctx, '摘去顶芽', 1050, 880, { size: 32, bold: true, alpha: a2 });
+          if (t > e120T0(c, 6)) txt(ctx, '侧芽：发育成侧枝', 1050, 170, { size: 34, bold: true, color: C.green, alpha: seg(t, e120T0(c, 6), e120T0(c, 6) + .6) });
+        }
+        // 右侧要点
+        const X = 1400;
+        card(ctx, X, 230, 460, 560, { title: '为什么？', titleFill: C.goldL, alpha: a0 });
+        const steps = [
+          [2, '顶芽产生生长素', C.ink], [2.5, '↓ 向下运输', C.teal], [3, '上部侧芽处浓度高', C.red], [4, '侧芽敏感 → 抑制', C.red],
+          [5, '摘顶芽 → 浓度降低', C.purple], [6, '侧芽发育成侧枝', C.green], [7, '应用：棉花打顶', C.blue],
+        ];
+        steps.forEach(([i, s, col], k) => {
+          const t0 = i % 1 ? e120T0(c, Math.floor(i)) + 1.2 : e120T0(c, i);
+          const a = seg(t, t0, t0 + .6); if (a > 0) txt(ctx, s, X + 30, 320 + k * 66, { size: 32, bold: true, align: 'left', color: col, alpha: a });
+        });
+        if (dk > 0) txt(ctx, '● 生长素（示意）', 120, 130, { size: 28, color: C.red, bold: true, align: 'left', alpha: dk });
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '检验：远地侧浓度', dur: e120End(CAP7), caps: CAP7,
+      ev: [[e120T0(CAP7, 0) + 1, 'pop'], [e120T0(CAP7, 1) + .3, 'pop'], [e120T0(CAP7, 3) + .2, 'tick'], [e120T0(CAP7, 5) + .2, 'tick'], [e120T0(CAP7, 6) + .2, 'ding']],
+      draw(ctx, u, t) {
+        const c = CAP7; note(ctx, '（示意）');
+        const a0 = seg(t, .3, 1);
+        const ch = auxEffectChart(ctx, 240, 220, 1100, 560, { show: ['stem'], lx0: -9, lx1: -2, alpha: a0, legend: false });
+        const yA = ch.Y(E120_EA);
+        // a、b 等高虚线
+        line(ctx, ch.X(E120_A), yA, ch.X(E120_B), yA, { color: C.gray, w: 3, dash: [10, 8], alpha: a0 });
+        [[E120_A, 'a'], [E120_B, 'b']].forEach(([lx, s]) => {
+          line(ctx, ch.X(lx), yA, ch.X(lx), ch.Y(0), { color: C.blue, w: 3, dash: [6, 8], alpha: a0 });
+          e120Mark(ctx, ch, 'stem', lx, null, { alpha: a0 });
+          fml(ctx, s, ch.X(lx), ch.Y(0) + 34, { size: 44, align: 'center', alpha: a0 });
+        });
+        txt(ctx, '茎', ch.X(-4.6), ch.Y(1) - 30, { size: 32, bold: true, color: C.blue, alpha: a0 });
+        if (t > e120T0(c, 1)) { const a = seg(t, e120T0(c, 1), e120T0(c, 1) + .5); label(ctx, '近地侧', ch.X(E120_B) + 70, yA - 50, { size: 28, bold: true, color: C.teal, border: C.teal, alpha: a }); }
+        // 排除 a~b 区间
+        if (t > e120T0(c, 5)) {
+          const a = seg(t, e120T0(c, 5), e120T0(c, 5) + .6);
+          rect(ctx, ch.X(E120_A), ch.Y(1.1), ch.X(E120_B) - ch.X(E120_A), ch.Y(0) - ch.Y(1.1), { fill: C.redL, color: null, alpha: a * .55 });
+          txt(ctx, '✗', (ch.X(E120_A) + ch.X(E120_B)) / 2, ch.Y(.25), { size: 56, bold: true, color: C.red, alpha: a });
+        }
+        if (t > e120T0(c, 6)) {
+          const a = seg(t, e120T0(c, 6), e120T0(c, 6) + .6);
+          rect(ctx, ch.X(-9) + 4, ch.Y(1.1), ch.X(E120_A) - ch.X(-9) - 4, ch.Y(0) - ch.Y(1.1), { fill: C.greenL, color: null, alpha: a * .7 });
+          txt(ctx, '远地侧在这里', (ch.X(-9) + ch.X(E120_A)) / 2, ch.Y(.75), { size: 32, bold: true, color: C.green, alpha: a });
+        }
+        // 右侧推理
+        const X = 1420;
+        card(ctx, X, 220, 440, 560, { title: '推理', titleFill: C.tealL, alpha: a0 });
+        const steps = [[1, '近地侧 = b', C.teal], [3, '远地侧 < b', C.ink], [4, '远地侧促进更弱', C.ink], [5, '排除 a~b 之间', C.red], [6, '0 < 远地侧 < a', C.green]];
+        steps.forEach(([i, s, col], k) => { const a = seg(t, e120T0(c, i), e120T0(c, i) + .6); if (a > 0) txt(ctx, s, X + 30, 320 + k * 90, { size: 34, bold: true, align: 'left', color: col, alpha: a }); });
+        if (t > e120T0(c, 2) && t < e120T0(c, 3)) txt(ctx, '？', 1340, 300, { size: 80, bold: true, color: C.purple, alpha: vis(t, e120T0(c, 2), e120T0(c, 3)) });
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: e120End(CAP8), caps: CAP8,
+      ev: [[e120T0(CAP8, 0) + .2, 'pop'], [e120T0(CAP8, 1) + .2, 'tick'], [e120T0(CAP8, 2) + .1, 'pop'], [e120T0(CAP8, 3) + .2, 'tick'], [e120T0(CAP8, 4) + .1, 'pop'], [e120T0(CAP8, 5) + .2, 'tick']],
+      draw(ctx, u, t) {
+        const c = CAP8;
+        e120ErrRow(ctx, 140, t, e120T0(c, 0), e120T0(c, 1), '错误一', '极性运输是重力造成的', '极性运输与重力无关，失重时照样进行');
+        e120ErrRow(ctx, 390, t, e120T0(c, 2), e120T0(c, 3), '错误二', '茎背地生长体现了高浓度抑制', '茎两侧都被促进，只是近地侧促进更强');
+        e120ErrRow(ctx, 640, t, e120T0(c, 4), e120T0(c, 5), '错误三', '顶端优势时，侧芽处生长素少', '侧芽处生长素浓度高，侧芽又敏感，所以受抑制');
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: e120End(CAP9), caps: CAP9,
+      ev: [[0.8, 'chime']],
+      draw(ctx, u, t) {
+        const c = CAP9;
+        title(ctx, '生长素的合成、运输与作用特点', 960, 130, { size: 56, alpha: seg(t, .3, 1) });
+        const rows = [
+          [0, '合成', '芽、幼嫩的叶、发育中的种子：色氨酸 → 生长素', C.brown],
+          [1, '运输', '极性运输（主动运输）、非极性运输、横向运输', C.teal],
+          [2, '作用', '浓度较低时促进，过高时抑制；根 > 芽 > 茎', C.blue],
+          [3, '解释', '根向地性、顶端优势：都体现了高浓度抑制', C.red],
+        ];
+        rows.forEach(([i, h, s, col], k) => {
+          const a = seg(t, e120T0(c, i), e120T0(c, i) + .6); if (a <= 0) return;
+          tag(ctx, h, 300, 280 + k * 140, { color: col, size: 34, alpha: a });
+          txt(ctx, s, 400, 280 + k * 140, { size: 36, bold: true, align: 'left', alpha: a });
+        });
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: '生长素浓度与器官生长', hint: '「横放幼苗」：调重力引起的横向运输和两器官原有浓度，点「生长」看根、茎怎样弯；「顶端优势」：摘去顶芽看侧芽；「浓度曲线」：拖动浓度读三种器官的作用（定性示意）',
+    controls: [
+      { key: 'mode', label: '模式', type: 'select', reset: true, options: [['grav', '横放幼苗'], ['apex', '顶端优势'], ['curve', '浓度曲线']], value: 'grav' },
+      { key: 'd', label: '横向运输程度', min: 0, max: 100, step: 1, value: 75, hidden: P => P.mode !== 'grav' },
+      { key: 'rb', label: '根原有浓度（相对）', min: 0, max: 100, step: 1, value: 50, hidden: P => P.mode !== 'grav' },
+      { key: 'sb', label: '茎原有浓度（相对）', min: 0, max: 100, step: 1, value: 40, hidden: P => P.mode !== 'grav' },
+      { key: 'cut', label: '摘去顶芽', type: 'toggle', value: false, reset: true, hidden: P => P.mode !== 'apex' },
+      { key: 'lx', label: '生长素浓度（相对）', min: 0, max: 100, step: 1, value: 45, hidden: P => P.mode !== 'curve' },
+    ],
+    buttons: [
+      { label: '生长 / 暂停', action(P, S) { if (S.tau >= 1) S.tau = 0; S.play = !S.play; return S; }, hidden: P => P.mode === 'curve' },
+      { label: '重来', action(P, S) { S.tau = 0; S.play = false; return S; }, hidden: P => P.mode === 'curve' },
+    ],
+    init(P) { return { tau: 0, play: false }; },
+    update(P, S, dt) {
+      if (S.play) { S.tau = Math.min(1, S.tau + Math.min(dt, .05) / 4); if (S.tau >= 1) S.play = false; }
+      return S;
+    },
+    draw(ctx, P, S) {
+      note(ctx, '（示意）');
+      const mode = String(P.mode);
+      if (mode === 'curve') {
+        const lx = lerp(-12, -1, P.lx / 100);
+        auxEffectChart(ctx, 200, 170, 1080, 620, { cursor: lx, opt: true });
+        card(ctx, 1400, 170, 440, 420, { title: '虚线处的作用', titleFill: C.goldL });
+        [['stem', '茎'], ['bud', '芽'], ['root', '根']].forEach(([k, n], i) => {
+          const v = auxEffect(k, lx);
+          txt(ctx, n + '：' + e120Word(v), 1620, 290 + i * 90, { size: 40, bold: true, color: e120Col(v) });
+        });
+        txt(ctx, '敏感程度：根 > 芽 > 茎', 1620, 660, { size: 32, bold: true });
+        txt(ctx, '曲线为定性示意，横轴不标数值', 1620, 720, { size: 26, color: C.sub });
+        return;
+      }
+      if (mode === 'apex') {
+        const cut = !!P.cut, g = S.tau;
+        const lat = E120_LAT.map(v => cut ? v - E120_CUT : v), eff = lat.map(v => auxEffect('bud', v));
+        const pick = v => clamp((v + 8.5) * .7, 0, 2);
+        sw120Plant(ctx, 520, 860, { h: 560, n: 4, roots: false, apex: !cut, branch: eff.map(v => clamp(v) * g), dots: { apex: cut ? 0 : 1, lat: lat.map(pick), stem: cut ? 0 : 1 } });
+        txt(ctx, cut ? '已摘去顶芽' : '保留顶芽', 520, 910 - 10, { size: 32, bold: true });
+        txt(ctx, '● 生长素（示意）', 120, 130, { size: 28, color: C.red, bold: true, align: 'left' });
+        const ch = auxEffectChart(ctx, 1000, 200, 820, 420, { show: ['bud'], lx0: -11, lx1: -4 });
+        eff.forEach((v, i) => e120Mark(ctx, ch, 'bud', lat[i], i === 0 ? '侧芽 1~4' : null, { dx: cut ? -150 : 110, dy: cut ? -10 : -40, size: 26 }));
+        if (!cut) e120Mark(ctx, ch, 'bud', E120_APEX, '顶芽', { dy: -46 });
+        eff.forEach((v, i) => txt(ctx, '侧芽' + (i + 1) + '：' + e120Word(v), 1040 + (i % 2) * 400, 730 + Math.floor(i / 2) * 64, { size: 32, bold: true, align: 'left', color: e120Col(v) }));
+        txt(ctx, '侧芽从上往下编号；点「生长」看结果', 1040, 860, { size: 26, align: 'left', color: C.sub });
+        return;
+      }
+      const G = e120Grav(lerp(-10.8, -8, P.rb / 100), lerp(-8, -3.5, P.sb / 100), 1.2 * P.d / 100);
+      e120GravPanel(ctx, G, S.tau, { side: 1, rows: [1, 1] });
+      txt(ctx, '● 生长素（示意）', 120, 130, { size: 28, color: C.red, bold: true, align: 'left' });
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

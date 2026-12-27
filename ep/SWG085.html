@@ -1,0 +1,603 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>神经调节的结构基础 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG085 神经调节的结构基础（高中生物学 · 选择性必修 1《稳态与调节》）
+ * 结构：问题引入 → 神经系统的组成（中枢 / 外周；脑神经 12 对、脊神经 31 对）→ 脑和脊髓（各部分功能）
+ *       → 外周神经按功能分（传入 / 传出；躯体运动神经与自主神经系统）→ 交感与副交感神经作用对比
+ *       → 组成神经系统的细胞（神经元结构、神经纤维与神经、神经胶质细胞）→ 规范表述（结构图）→ 例子检验 → 常见错误 → 小结
+ * 只讲本条目：反射与反射弧（SWG-14.2）、兴奋的传导与传递（SWG006、SWG024）、分级调节（SWG-14.5）只在旁白里一句带过。
+ * 人体、脑、器官全部为原创几何示意（90-SWG085.js）；神经元结构图复用 neuronDiagram（90-SWC006.js），与初中 SWC006 一致。
+ * 器官图标只表示「加强 / 减弱」的方向，不对应真实数值。 */
+
+/* ---------- 共用 ---------- */
+function s85pw(t, pts) {
+  if (t <= pts[0][0]) return pts[0][1];
+  for (let i = 1; i < pts.length; i++) if (t <= pts[i][0]) return lerp(pts[i - 1][1], pts[i][1], easeIO((t - pts[i - 1][0]) / (pts[i][0] - pts[i - 1][0])));
+  return pts[pts.length - 1][1];
+}
+/** 结构图里的一个方框：中心 x,y；s 为文字或文字数组（多行）。返回 {l, r, t, b, x, y} */
+function s85Node(ctx, s, x, y, o = {}) {
+  const size = o.size || 30, ls = Array.isArray(s) ? s : [s];
+  const w = Math.max(...ls.map(l => txtW(ctx, l, size, true))) + size * 1.2, h = ls.length * size * 1.35 + size * .55;
+  const a = o.alpha == null ? 1 : o.alpha;
+  const box = { l: x - w / 2, r: x + w / 2, t: y - h / 2, b: y + h / 2, x, y };
+  if (a <= 0) return box;
+  const col = o.color || C.ink;
+  ctx.save(); ctx.globalAlpha *= a;
+  rect(ctx, box.l, box.t, w, h, { fill: o.fill || '#FFFFFF', color: col, w: o.hl ? 6 : 3.5, r: 12, dash: o.dash });
+  ctx.restore();
+  ls.forEach((l, i) => txt(ctx, l, x, y + (i - (ls.length - 1) / 2) * size * 1.35, { size, bold: true, color: col, alpha: a }));
+  return box;
+}
+/** 折线连接：父框右侧中点 → 子框左侧中点 */
+function s85Link(ctx, A, B, o = {}) {
+  const a = o.alpha == null ? 1 : o.alpha; if (a <= 0) return;
+  const mx = o.mx == null ? (A.r + B.l) / 2 : o.mx;
+  poly(ctx, [[A.r, A.y], [mx, A.y], [mx, B.y], [B.l, B.y]], { color: o.color || C.gray, w: 3.5, alpha: a, dash: o.dash });
+}
+/** 多行说明卡：左侧名称，右侧若干行说明 */
+function s85Info(ctx, x, y, w, name, lines0, o = {}) {
+  const a = o.alpha == null ? 1 : o.alpha;
+  const h = 44 + lines0.length * 42;
+  if (a <= 0) return h;
+  const col = o.color || C.ink;
+  ctx.save(); ctx.globalAlpha *= a;
+  rect(ctx, x, y, w, h, { fill: o.hl ? C.orangeL : '#FFFFFF', color: o.hl ? C.orange : col, w: o.hl ? 5 : 3, r: 14 });
+  ctx.restore();
+  txt(ctx, name, x + 24, y + h / 2, { size: 34, bold: true, color: col, align: 'left', alpha: a });
+  lines0.forEach((l, i) => txt(ctx, l, x + (o.nameW || 190), y + 43 + i * 42, { size: 28, color: C.ink, align: 'left', alpha: a }));
+  return h;
+}
+const S85_ORG = [['heart', '心脏'], ['bronchus', '支气管'], ['pupil', '瞳孔'], ['gut', '胃肠']];
+const S85_STATE = { heart: ['心跳加快', '心跳减慢'], bronchus: ['扩张', '收缩'], pupil: ['扩张', '收缩'], gut: ['蠕动减弱', '蠕动加强'] };
+/** 四个器官一排 + 状态标签。lv：+1 交感占优势，−1 副交感占优势；show：{键: 0~1} 状态标签透明度 */
+function s85Organs(ctx, y, lv, t, o = {}) {
+  const xs = o.xs || [330, 730, 1130, 1530], s = o.s || 190, a = o.alpha == null ? 1 : o.alpha;
+  S85_ORG.forEach(([k, nm], i) => {
+    swg85Organ(ctx, k, xs[i], y, s, { lv, t, alpha: a });
+    txt(ctx, nm, xs[i], y + s * .5 + 52, { size: 32, bold: true, color: C.ink, alpha: a });
+    const sa = (o.show ? (o.show[k] == null ? 1 : o.show[k]) : 1) * a * clamp((Math.abs(lv) - .45) / .3);
+    if (sa > 0) tag(ctx, S85_STATE[k][lv > 0 ? 0 : 1], xs[i], y + s * .5 + 108, { size: 30, color: lv > 0 ? C.orange : C.teal, fill: lv > 0 ? C.orangeL : C.tealL, alpha: sa });
+  });
+}
+const s85K = (t, a, d = .6) => seg(t, a, a + d);
+
+/* ---------- 第 3 段：脑的各部分说明 ---------- */
+const S85_BRAIN_INFO = [
+  ['cere', '大脑', ['表面是大脑皮层，是调节机体活动的', '最高级中枢'], C.purple, 3.8],
+  ['cbl', '小脑', ['位于大脑的后下方；协调运动，维持身体平衡'], C.teal, 8.8],
+  ['hypo', '下丘脑', ['有体温调节中枢、水平衡调节中枢等，', '还与生物节律等的控制有关'], C.gold, 13.0],
+  ['stem', '脑干', ['连接脊髓和脑其他部分的重要通路；', '有调节呼吸、心脏功能的基本活动中枢'], C.blue, 22.0],
+  ['cord', '脊髓', ['脑与躯干、内脏之间的联系通路；', '调节运动的低级中枢'], C.purple, 31.6],
+];
+const S85_BRAIN_Y = (() => { let y = 120; return S85_BRAIN_INFO.map(r => { const y0 = y; y += 44 + r[2].length * 42 + 16; return y0; }); })();
+if (S85_BRAIN_Y[4] + 44 + 2 * 42 > 900) throw new Error('第 3 段说明卡超出主区');
+
+/* ---------- 第 5 段：交感 / 副交感占优势（示意，−1 … +1） ---------- */
+const S85_LV5 = t => s85pw(t, [[9.4, 0], [10.8, 1], [22.8, 1], [24.4, -1], [36.2, -1], [37.6, 0]]);
+/* ---------- 第 8 段 ---------- */
+const S85_LV8 = t => s85pw(t, [[.4, 0], [2.0, 1], [13.2, 1], [15.0, -1]]);
+
+/* ---------- 第 6 段：神经胶质细胞位置（避开神经元的树突与轴突） ---------- */
+const S85_GLIA = [[560, 290, 0], [585, 470, 1], [840, 300, 2], [1010, 465, .5], [1200, 300, 1.4], [150, 590, .8], [140, 190, 2.2]];
+
+/* ---------- 沙盒 ---------- */
+const S85_NS_INFO = {
+  cns: ['中枢神经系统', ['包括脑和脊髓，', '分别位于颅腔和椎管内']],
+  brain: ['脑', ['包括大脑、小脑、脑干、', '下丘脑等']],
+  cord: ['脊髓', ['脑与躯干、内脏之间的联系通路；', '调节运动的低级中枢']],
+  pns: ['外周神经系统', ['与脑和脊髓相连的神经：', '脑神经 12 对、脊神经 31 对；', '按功能分为传入神经和传出神经']],
+  cranial: ['脑神经（12 对）', ['与脑相连，主要分布在头面部，', '负责管理头面部的感觉和运动']],
+  spinal: ['脊神经（31 对）', ['与脊髓相连，主要分布在躯干、四肢，', '负责管理躯干、四肢的感觉和运动']],
+};
+const S85_BR_KEY = { cere: 0, cbl: 1, hypo: 2, stem: 3, cord: 4 };
+
+const EPISODE = {
+  id: 'SWG085', title: '神经调节的结构基础', subtitle: '神经系统的组成与神经元',
+  subject: '生物学', stage: '高中', grade: '高二·选择性必修1', outline: 'SWG-14.1',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）·选择性必修 1 稳态与调节 1.3：概述神经调节的结构基础——神经系统由中枢神经系统和外周神经系统组成，神经元是神经系统结构与功能的基本单位；自主神经系统由交感神经和副交感神经组成（摘要）',
+  music: { seed: 85 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 18,
+      caps: [
+        [0.5, 4.3, '篮球飞来，你抬手接住，这由你做主'],
+        [4.5, 8.6, '可同时心跳加快、呼吸变急，由不得你'],
+        [8.8, 12.4, '这些都离不开{神经系统}的调节'],
+        [12.6, 17.4, '神经系统由哪些部分、哪些细胞组成？'],
+      ],
+      ev: [[1.0, 'whoosh', .5], [3.6, 'thud', .5], [5.0, 'pop'], [12.8, 'chime']],
+      draw(ctx, u, t) {
+        const a = seg(t, .3, 1);
+        const kb = seg(t, .8, 3.6, k => k);
+        const pp = person(ctx, 420, 820, { h: 360, color: C.blue, pose: kb > .55 ? 'wave' : 'stand', t: 0, alpha: a });
+        const B0 = [1160, 230], Bc = [800, 120], B1 = [pp.hand[0] + 22, pp.hand[1] - 22];
+        const bp = [lerp(lerp(B0[0], Bc[0], kb), lerp(Bc[0], B1[0], kb), kb), lerp(lerp(B0[1], Bc[1], kb), lerp(Bc[1], B1[1], kb), kb)];
+        if (t > .8) {
+          circle(ctx, bp[0], bp[1], 34, { fill: C.orangeL, color: C.orange, w: 5 });
+          line(ctx, bp[0] - 34, bp[1], bp[0] + 34, bp[1], { color: C.orange, w: 3 });
+          line(ctx, bp[0], bp[1] - 34, bp[0], bp[1] + 34, { color: C.orange, w: 3 });
+        }
+        tag(ctx, '受意识支配', 420, 870, { size: 30, color: C.blue, fill: C.blueL, alpha: s85K(t, 2.4) });
+        // 心脏（跳动加快）
+        const lv = s85pw(t, [[4.6, 0], [6.6, 1]]);
+        const ha = s85K(t, 4.5);
+        swg85Organ(ctx, 'heart', 1300, 520, 230, { lv, t, alpha: ha });
+        txt(ctx, '心跳加快', 1300, 700, { size: 32, bold: true, color: C.red, alpha: s85K(t, 6.0) });
+        tag(ctx, '不受意识支配', 1300, 870, { size: 30, color: C.orange, fill: C.orangeL, alpha: s85K(t, 7.0) });
+        if (t > 12.6) title(ctx, '神经调节的结构基础', 960, 150, { size: 64, color: C.purple, alpha: s85K(t, 12.6, .9) });
+        if (t > 8.8) rich(ctx, '靠什么结构？', 860, 430, { size: 40, bold: true, color: C.purple, alpha: s85K(t, 8.8) });
+        note(ctx, '（示意）');
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '神经系统的组成', dur: 34,
+      caps: [
+        [0.5, 4.6, '{脑和脊髓}位于颅腔和椎管内'],
+        [4.8, 8.6, '合称{中枢神经系统}'],
+        [8.8, 13.0, '与脑和脊髓相连、通往全身的神经'],
+        [13.2, 16.8, '组成{外周神经系统}'],
+        [17.0, 21.4, '与脑相连的是{脑神经}，共 12 对'],
+        [21.6, 26.0, '与脊髓相连的是{脊神经}，共 31 对'],
+        [26.2, 33.4, '脑神经主要管头面部，脊神经主要管躯干和四肢'],
+      ],
+      ev: [[1.0, 'pop'], [5.0, 'ding', .6], [9.2, 'swish', .5], [13.4, 'ding', .6], [17.2, 'pop'], [21.8, 'pop']],
+      draw(ctx, u, t) {
+        const hl = (t > 4.8 && t < 8.6) ? 'cns' : (t > 13.2 && t < 16.8) ? 'pns' : (t > 17 && t < 21.4) || (t > 26.2 && t < 29.8) ? 'cranial' : (t > 21.6 && t < 26) || (t > 29.8 && t < 33.4) ? 'spinal' : null;
+        swg85BodyNS(ctx, 420, 100, 780, {
+          k: { body: seg(t, .3, 1), brain: seg(t, .8, 1.8), cord: seg(t, 1.2, 2.6), cranial: seg(t, 9.0, 10.6), spinal: seg(t, 9.4, 12.0, k => k), limb: seg(t, 10.4, 12.8) },
+          hl, labels: true, labelK: { brain: s85K(t, 1.6), cord: s85K(t, 2.4), cranial: s85K(t, 17.0), spinal: s85K(t, 21.6) },
+        });
+        // 右侧结构图
+        const R = s85Node(ctx, '神经系统', 1310, 150, { alpha: s85K(t, .6) });
+        const N1 = s85Node(ctx, '中枢神经系统', 1040, 300, { color: C.purple, fill: C.purpleL, hl: hl === 'cns', alpha: s85K(t, 4.8) });
+        const N2 = s85Node(ctx, '外周神经系统', 1580, 300, { color: C.blue, fill: C.blueL, hl: hl === 'pns', alpha: s85K(t, 13.2) });
+        const a1 = s85K(t, 4.8), a2 = s85K(t, 13.2);
+        poly(ctx, [[R.x, R.b], [R.x, 225], [N1.x, 225], [N1.x, N1.t]], { color: C.gray, w: 3.5, alpha: a1 });
+        poly(ctx, [[R.x, R.b], [R.x, 225], [N2.x, 225], [N2.x, N2.t]], { color: C.gray, w: 3.5, alpha: a2 });
+        const c1 = s85Node(ctx, '脑', 950, 450, { color: C.purple, alpha: s85K(t, 5.4) });
+        const c2 = s85Node(ctx, '脊髓', 1130, 450, { color: C.purple, alpha: s85K(t, 5.4) });
+        [c1, c2].forEach(c => poly(ctx, [[N1.x, N1.b], [N1.x, 380], [c.x, 380], [c.x, c.t]], { color: C.gray, w: 3.5, alpha: s85K(t, 5.4) }));
+        const d1 = s85Node(ctx, '脑神经 12 对', 1440, 450, { color: C.blue, hl: hl === 'cranial', alpha: s85K(t, 17.0) });
+        const d2 = s85Node(ctx, '脊神经 31 对', 1720, 450, { color: C.blue, hl: hl === 'spinal', alpha: s85K(t, 21.6) });
+        poly(ctx, [[N2.x, N2.b], [N2.x, 380], [d1.x, 380], [d1.x, d1.t]], { color: C.gray, w: 3.5, alpha: s85K(t, 17.0) });
+        poly(ctx, [[N2.x, N2.b], [N2.x, 380], [d2.x, 380], [d2.x, d2.t]], { color: C.gray, w: 3.5, alpha: s85K(t, 21.6) });
+        lines(ctx, ['主要分布于', '头面部'], 1440, 540, { size: 28, color: C.blue, lh: 40, alpha: s85K(t, 26.2) });
+        lines(ctx, ['主要分布于', '躯干、四肢'], 1720, 540, { size: 28, color: C.blue, lh: 40, alpha: s85K(t, 28.0) });
+        if (t > 0.5) lines(ctx, ['脑在颅腔内', '脊髓在椎管内'], 1040, 560, { size: 28, color: C.purple, lh: 40, alpha: s85K(t, 0.8) });
+        // 图例
+        const la = s85K(t, 13.4);
+        line(ctx, 900, 760, 960, 760, { color: C.purple, w: 12, alpha: s85K(t, 4.8) });
+        txt(ctx, '中枢神经系统', 980, 760, { size: 28, color: C.purple, align: 'left', alpha: s85K(t, 4.8) });
+        line(ctx, 1260, 760, 1320, 760, { color: C.blue, w: 4, alpha: la });
+        txt(ctx, '外周神经系统', 1340, 760, { size: 28, color: C.blue, align: 'left', alpha: la });
+        txt(ctx, '人体示意：图的左侧是人体右侧；脑神经只画了几条', 900, 830, { size: 26, color: C.sub, align: 'left', alpha: s85K(t, 17.4) });
+        note(ctx, '（示意）');
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '脑和脊髓', dur: 39,
+      caps: [
+        [0.5, 3.6, '把脑放大看（侧面示意）'],
+        [3.8, 8.6, '{大脑}：表面是大脑皮层，最高级中枢'],
+        [8.8, 12.8, '{小脑}：协调运动，维持身体平衡'],
+        [13.0, 18.0, '{下丘脑}：有体温、水平衡调节中枢等'],
+        [18.2, 21.8, '还与生物节律等的控制有关'],
+        [22.0, 26.6, '{脑干}：连接脊髓和脑的其他部分'],
+        [26.8, 31.4, '有调节呼吸、心脏功能的基本中枢'],
+        [31.6, 38.6, '{脊髓}：脑与躯干、内脏的联系通路，低级中枢'],
+      ],
+      ev: [[0.8, 'whoosh', .5], [4.0, 'pop'], [9.0, 'pop'], [13.2, 'pop'], [22.2, 'pop'], [31.8, 'pop']],
+      draw(ctx, u, t) {
+        const cur = S85_BRAIN_INFO.reduce((c, r, i) => t >= r[4] ? i : c, -1);
+        const hl = cur >= 0 && t < 38.6 ? S85_BRAIN_INFO[cur][0] : null;
+        swg85Brain(ctx, 540, 440, 1.05, { alpha: seg(t, .3, 1.2), hl, labels: true, labelK: Object.fromEntries(S85_BRAIN_INFO.map(r => [r[0], s85K(t, r[4])])) });
+        S85_BRAIN_INFO.forEach((r, i) => s85Info(ctx, 1040, S85_BRAIN_Y[i], 800, r[1], r[2], { color: r[3], hl: i === cur && t < 38.6, alpha: s85K(t, r[4] + .2), nameW: 170 }));
+        txt(ctx, '面朝左（示意）', 300, 880, { size: 26, color: C.sub, alpha: seg(t, .5, 1.2) });
+        note(ctx, '（示意）');
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '传入神经与传出神经', dur: 34,
+      caps: [
+        [0.5, 4.2, '外周神经还可以按功能分'],
+        [4.4, 9.0, '{传入神经}：把信息从感受器传向中枢'],
+        [9.2, 13.8, '{传出神经}：把指令从中枢传向效应器'],
+        [14.0, 18.4, '传出神经中，有的支配{躯体运动}'],
+        [18.6, 23.0, '有的支配{内脏、血管和腺体}'],
+        [23.2, 27.4, '它们的活动不受意识支配'],
+        [27.6, 33.4, '称为{自主神经系统}，脑神经、脊神经里都有'],
+      ],
+      ev: [[4.6, 'swish', .5], [9.4, 'swish', .5], [14.2, 'pop'], [18.8, 'pop'], [27.8, 'chime']],
+      draw(ctx, u, t) {
+        const A = s85Node(ctx, '感受器', 220, 360, { alpha: seg(t, .3, 1) });
+        const N = s85Node(ctx, ['中枢神经系统', '（脑和脊髓）'], 830, 360, { color: C.purple, fill: C.purpleL, alpha: seg(t, .3, 1) });
+        const M1 = s85Node(ctx, '骨骼肌（躯体运动）', 1560, 220, { color: C.blue, alpha: s85K(t, 14.0) });
+        const M2 = s85Node(ctx, '内脏、血管和腺体', 1560, 520, { color: C.green, hl: t > 27.6, alpha: s85K(t, 18.6) });
+        // 传入
+        const k1 = s85K(t, 4.4, 1.2);
+        if (k1 > 0) {
+          arrow(ctx, A.r + 8, 360, lerp(A.r + 8, N.l - 10, k1), 360, { color: C.blue, w: 5, head: 22 });
+          txt(ctx, '传入神经', (A.r + N.l) / 2, 310, { size: 32, bold: true, color: C.blue, alpha: k1 });
+          txt(ctx, '（感觉神经）', (A.r + N.l) / 2, 412, { size: 28, color: C.blue, alpha: k1 });
+          if (t > 5.4 && t < 9.0) impulseDot(ctx, lerp(A.r + 10, N.l - 20, ((t - 5.4) / 1.6) % 1), 360);
+        }
+        // 传出：两支
+        const k2 = s85K(t, 9.2, 1.0);
+        if (k2 > 0) {
+          const P0 = [N.r + 8, 360], Pm = [1140, 360];
+          const sA = s85K(t, 14.0, .9), sB = s85K(t, 18.6, .9);
+          line(ctx, P0[0], 360, lerp(P0[0], Pm[0], k2), 360, { color: C.ink, w: 5 });
+          if (k2 >= 1) {
+            if (t < 14.4) {
+              const ea = 1 - s85K(t, 13.9, .5);
+              arrow(ctx, Pm[0], 360, 1420, 360, { color: C.ink, w: 5, head: 22, alpha: ea });
+              s85Node(ctx, '效应器', 1530, 360, { alpha: ea });
+            }
+            if (sA > 0) arrow(ctx, Pm[0], 360, lerp(Pm[0], M1.l - 10, sA), lerp(360, 220, sA), { color: C.blue, w: 5, head: 22 });
+            if (sB > 0) arrow(ctx, Pm[0], 360, lerp(Pm[0], M2.l - 10, sB), lerp(360, 520, sB), { color: C.green, w: 5, head: 22, dash: DASHES[1] });
+          }
+          txt(ctx, '传出神经', 1060, 310, { size: 32, bold: true, color: C.ink, alpha: k2 });
+          txt(ctx, '（运动神经）', 1060, 412, { size: 28, color: C.ink, alpha: k2 });
+          if (t > 9.8 && t < 13.8) impulseDot(ctx, lerp(P0[0], Pm[0], ((t - 9.8) / 1.2) % 1), 360);
+          txt(ctx, '躯体运动神经', 1280, 245, { size: 28, bold: true, color: C.blue, alpha: sA, align: 'right' });
+          txt(ctx, '内脏运动神经', 1290, 500, { size: 28, bold: true, color: C.green, alpha: sB, align: 'right' });
+        }
+        tag(ctx, '受意识支配', 1560, 300, { size: 26, color: C.blue, fill: C.blueL, alpha: s85K(t, 23.2) });
+        tag(ctx, '不受意识支配', 1560, 600, { size: 26, color: C.green, fill: C.greenL, alpha: s85K(t, 23.2) });
+        if (t > 27.6) {
+          const b = s85K(t, 27.6);
+          title(ctx, '自主神经系统', 1560, 690, { size: 44, color: C.green, alpha: b });
+          txt(ctx, '（支配内脏、血管和腺体的传出神经）', 1560, 745, { size: 26, color: C.green, alpha: b });
+        }
+        // 底部：两种分法
+        const ba = seg(t, .6, 1.4);
+        card(ctx, 120, 800, 1100, 104, { alpha: ba });
+        txt(ctx, '外周神经系统：', 150, 830, { size: 28, bold: true, color: C.blue, align: 'left', alpha: ba });
+        txt(ctx, '按位置 → 脑神经、脊神经', 360, 830, { size: 28, color: C.ink, align: 'left', alpha: ba });
+        txt(ctx, '按功能 → 传入神经、传出神经', 360, 874, { size: 28, color: C.ink, align: 'left', alpha: ba });
+        hlBox(ctx, 340, 852, 450, 44, { color: C.orange, w: 4, alpha: ba * vis(t, .6, 14) });
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '交感神经与副交感神经', dur: 41,
+      caps: [
+        [0.5, 5.0, '自主神经系统由{交感神经}和{副交感神经}组成'],
+        [5.2, 9.2, '二者常支配同一器官，作用通常{相反}'],
+        [9.4, 13.6, '紧张、运动时，{交感神经}活动占优势'],
+        [13.8, 18.4, '心跳加快，支气管扩张，瞳孔扩张'],
+        [18.6, 22.6, '胃肠蠕动和消化腺分泌减弱'],
+        [22.8, 27.0, '安静时，{副交感神经}活动占优势'],
+        [27.2, 31.8, '心跳减慢，支气管收缩，瞳孔收缩'],
+        [32.0, 36.0, '胃肠蠕动和消化液分泌加强'],
+        [36.2, 40.4, '使机体对刺激作出更精确的反应'],
+      ],
+      ev: [[1.0, 'pop'], [9.6, 'whoosh', .5], [23.0, 'swish', .5], [36.4, 'chime']],
+      draw(ctx, u, t) {
+        const lv = S85_LV5(t);
+        swg85Balance(ctx, 960, 150, 560, lv, { alpha: seg(t, .3, 1) });
+        txt(ctx, '谁的活动占优势', 960, 215, { size: 26, color: C.sub, alpha: seg(t, .3, 1) });
+        const sym = t < 22.8;
+        const show = sym ? { heart: s85K(t, 13.8), bronchus: s85K(t, 14.8), pupil: s85K(t, 16.2), gut: s85K(t, 18.6) }
+          : { heart: s85K(t, 27.2), bronchus: s85K(t, 28.2), pupil: s85K(t, 29.6), gut: s85K(t, 32.0) };
+        s85Organs(ctx, 430, lv, t, { alpha: seg(t, 1.0, 2.0), show });
+        if (t > 5.2 && t < 9.4) {
+          const b = vis(t, 5.2, 9.4);
+          tag(ctx, '同一器官 · 双重支配 · 作用通常相反', 960, 290, { size: 30, color: C.purple, fill: C.purpleL, alpha: b });
+        }
+        // 情境
+        if (lv > .3) {
+          const b = clamp((lv - .3) / .4);
+          person(ctx, 180, 880, { h: 140, color: C.orange, pose: 'walk', t, alpha: b });
+          txt(ctx, '紧张、运动时', 250, 830, { size: 32, bold: true, color: C.orange, align: 'left', alpha: b });
+        }
+        if (lv < -.3) {
+          const b = clamp((-lv - .3) / .4);
+          person(ctx, 180, 880, { h: 140, color: C.teal, pose: 'stand', alpha: b });
+          txt(ctx, '安静时（如饭后休息）', 250, 830, { size: 32, bold: true, color: C.teal, align: 'left', alpha: b });
+        }
+        if (t > 36.2) {
+          const b = s85K(t, 36.2);
+          card(ctx, 760, 780, 1060, 110, { alpha: b, color: C.purple });
+          txt(ctx, '一快一慢、一强一弱，互相配合，', 1290, 815, { size: 30, color: C.purple, bold: true, alpha: b });
+          txt(ctx, '使机体更好地适应环境的变化', 1290, 858, { size: 30, color: C.purple, bold: true, alpha: b });
+        }
+        note(ctx, '（示意：只表示增强或减弱）');
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '组成神经系统的细胞', dur: 47,
+      caps: [
+        [0.5, 4.2, '组成神经系统的细胞主要有两类'],
+        [4.4, 9.0, '{神经元}：神经系统结构与功能的基本单位'],
+        [9.2, 13.0, '由细胞体、树突和轴突等构成'],
+        [13.2, 17.6, '{树突}短而多，接受信息传向细胞体'],
+        [17.8, 22.4, '{轴突}长，把信息从细胞体传出去'],
+        [22.6, 27.0, '树突和轴突末端的细小分支叫{神经末梢}'],
+        [27.2, 31.6, '轴突外大都套有{髓鞘}，构成{神经纤维}'],
+        [31.8, 37.0, '许多神经纤维集结成束，外包包膜，就是{一条神经}'],
+        [37.2, 41.4, '{神经胶质细胞}广泛分布在神经元之间'],
+        [41.6, 46.4, '有支持、保护、营养和修复神经元等作用'],
+      ],
+      ev: [[4.6, 'pop'], [13.4, 'swish', .4], [18.0, 'swish', .4], [27.4, 'pop'], [32.0, 'whoosh', .5], [37.4, 'pop']],
+      draw(ctx, u, t) {
+        const ga = s85K(t, 37.2);
+        const na = seg(t, 4.4, 5.4) * (1 - .45 * ga);
+        const hl = (t > 13.2 && t < 17.6) ? 'dend' : (t > 17.8 && t < 22.4) ? 'axon' : (t > 22.6 && t < 27.0) ? 'term' : (t > 27.2 && t < 31.6) ? 'sheath' : (t > 9.2 && t < 13.0) ? 'body' : null;
+        const pulse = (t > 13.6 && t < 17.4) ? .3 * ((t - 13.6) / 3.8) : (t > 18.2 && t < 22.2) ? .3 + .68 * ((t - 18.2) / 4.0) : null;
+        const lk = clamp((t - 9.2) / .6) + clamp((t - 9.9) / .6) + clamp((t - 10.6) / .6) + clamp((t - 27.2) / .6) + clamp((t - 22.6) / .6);
+        neuronDiagram(ctx, 300, 380, { len: 1100, r: 62, alpha: na, hl, pulse, labels: ['body', 'dend', 'axon', 'sheath', 'term'], labelK: lk * (1 - ga) });
+        if (t < 4.4) {
+          tag(ctx, '神经元', 760, 380, { size: 36, color: C.blue, fill: C.blueL, alpha: s85K(t, .8) });
+          tag(ctx, '神经胶质细胞', 1160, 380, { size: 36, color: C.green, fill: C.greenL, alpha: s85K(t, 1.6) });
+        }
+        if (t > 4.4 && t < 37.2) txt(ctx, '神经元（示意）', 1700, 140, { size: 30, bold: true, color: C.blue, alpha: s85K(t, 4.6) * vis(t, 4.4, 37.2) });
+        // 神经纤维：括号
+        const fa = s85K(t, 28.2) * (1 - ga);
+        if (fa > 0) {
+          const x0 = 300 + 1100 * .2, x1 = 300 + 1100;
+          poly(ctx, [[x0, 425], [x0, 440], [x1, 440], [x1, 425]], { color: C.gold, w: 4, alpha: fa });
+          txt(ctx, '神经纤维（轴突 + 髓鞘）', (x0 + x1) / 2 + 80, 476, { size: 30, bold: true, color: C.gold, alpha: fa });
+        }
+        // 一条神经
+        const ba = s85K(t, 31.8) * (1 - ga);
+        if (ba > 0) {
+          ctx.save(); ctx.globalAlpha *= ba;
+          line(ctx, 760, 445, 760, 630, { color: C.gray, w: 3, dash: DASHES[2] });
+          rect(ctx, 640, 640, 620, 200, { fill: C.grayL, color: C.brown, w: 5, r: 60 });
+          for (let i = 0; i < 6; i++) {
+            const yy = 668 + i * 29;
+            line(ctx, 680, yy, 1240, yy, { color: C.gold, w: 14 });
+            line(ctx, 680, yy, 1240, yy, { color: C.blue, w: 4 });
+          }
+          ctx.restore();
+          swg85NerveXS(ctx, 1420, 740, 110, { alpha: ba, k: s85K(t, 32.6, 1.6) });
+          line(ctx, 1260, 650, 1400, 632, { color: C.gray, w: 2.5, dash: DASHES[1], alpha: ba });
+          line(ctx, 1260, 830, 1400, 848, { color: C.gray, w: 2.5, dash: DASHES[1], alpha: ba });
+          leaderLabel(ctx, '包膜', 1515, 690, 1600, 640, { size: 28, bold: true, color: C.brown, alpha: ba });
+          leaderLabel(ctx, '神经纤维', 1440, 760, 1600, 820, { size: 28, bold: true, color: C.gold, alpha: ba });
+          txt(ctx, '一条神经', 950, 880, { size: 32, bold: true, color: C.brown, alpha: ba });
+          txt(ctx, '横切面', 1420, 880, { size: 28, color: C.sub, alpha: ba });
+        }
+        // 神经胶质细胞
+        if (ga > 0) {
+          S85_GLIA.forEach((g, i) => swg85Glia(ctx, g[0], g[1], 16, { rot: g[2], alpha: s85K(t, 37.4 + i * .15) }));
+          leaderLabel(ctx, '神经胶质细胞', 840, 318, 900, 600, { size: 32, bold: true, color: C.green, alpha: s85K(t, 38.0) });
+          txt(ctx, '神经胶质细胞（示意）', 1700, 140, { size: 30, bold: true, color: C.green, alpha: ga });
+          ['支持', '保护', '营养', '修复'].forEach((s, i) => tag(ctx, s, 640 + i * 200, 780, { size: 34, color: C.green, fill: C.greenL, alpha: s85K(t, 41.8 + i * .5) }));
+        }
+        note(ctx, '（示意）');
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '规范表述', dur: 20,
+      caps: [
+        [0.5, 4.6, '把神经调节的结构基础整理成一张图'],
+        [4.8, 9.4, '神经系统分为中枢神经系统和外周神经系统'],
+        [9.6, 14.2, '外周神经按功能分为传入神经和传出神经'],
+        [14.4, 19.4, '自主神经系统属于传出神经，分交感和副交感'],
+      ],
+      ev: [[0.8, 'pop'], [5.0, 'pop'], [9.8, 'pop'], [14.6, 'chime']],
+      draw(ctx, u, t) {
+        const k0 = s85K(t, .6), k1 = s85K(t, 4.8), k1b = s85K(t, 6.4), k2 = s85K(t, 9.6), k3 = s85K(t, 14.4), k3b = s85K(t, 15.6);
+        const R = s85Node(ctx, '神经系统', 180, 470, { size: 32, alpha: k0 });
+        const N1 = s85Node(ctx, '中枢神经系统', 530, 230, { color: C.purple, fill: C.purpleL, alpha: k1 });
+        const N2 = s85Node(ctx, '外周神经系统', 530, 640, { color: C.blue, fill: C.blueL, alpha: k1 });
+        s85Link(ctx, R, N1, { alpha: k1 }); s85Link(ctx, R, N2, { alpha: k1 });
+        const b1 = s85Node(ctx, '脑', 860, 150, { color: C.purple, alpha: k1b });
+        const b2 = s85Node(ctx, '脊髓', 860, 310, { color: C.purple, alpha: k1b });
+        s85Link(ctx, N1, b1, { alpha: k1b }); s85Link(ctx, N1, b2, { alpha: k1b });
+        const b3 = s85Node(ctx, '大脑、小脑、脑干、下丘脑等', 1230, 150, { color: C.purple, size: 28, alpha: k1b });
+        s85Link(ctx, b1, b3, { alpha: k1b });
+        const p1 = s85Node(ctx, '脑神经（12 对）', 1000, 455, { color: C.blue, size: 28, alpha: k1b });
+        const p2 = s85Node(ctx, '脊神经（31 对）', 1000, 535, { color: C.blue, size: 28, alpha: k1b });
+        s85Link(ctx, N2, p1, { alpha: k1b, mx: 730 }); s85Link(ctx, N2, p2, { alpha: k1b, mx: 730 });
+        txt(ctx, '按位置', 790, 495, { size: 26, color: C.sub, align: 'left', alpha: k1b });
+        const q1 = s85Node(ctx, '传入神经', 960, 700, { color: C.blue, size: 28, alpha: k2 });
+        const q2 = s85Node(ctx, '传出神经', 960, 800, { color: C.blue, size: 28, alpha: k2 });
+        s85Link(ctx, N2, q1, { alpha: k2, mx: 730 }); s85Link(ctx, N2, q2, { alpha: k2, mx: 730 });
+        txt(ctx, '按功能', 790, 750, { size: 26, color: C.sub, align: 'left', alpha: k2 });
+        const r1 = s85Node(ctx, '躯体运动神经', 1330, 730, { color: C.blue, size: 28, alpha: k3 });
+        const r2 = s85Node(ctx, '自主神经系统', 1330, 850, { color: C.green, fill: C.greenL, size: 28, hl: t > 14.4, alpha: k3 });
+        s85Link(ctx, q2, r1, { alpha: k3 }); s85Link(ctx, q2, r2, { alpha: k3 });
+        const s1 = s85Node(ctx, '交感神经', 1700, 800, { color: C.orange, size: 28, alpha: k3b });
+        const s2 = s85Node(ctx, '副交感神经', 1700, 880, { color: C.teal, size: 28, dash: DASHES[1], alpha: k3b });
+        s85Link(ctx, r2, s1, { alpha: k3b }); s85Link(ctx, r2, s2, { alpha: k3b });
+        txt(ctx, '作用通常相反', 1700, 740, { size: 26, color: C.purple, bold: true, alpha: k3b });
+        txt(ctx, '基本单位：神经元；另有神经胶质细胞', 1520, 420, { size: 28, bold: true, color: C.ink, alpha: s85K(t, 2.0) });
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '例子检验', dur: 23,
+      caps: [
+        [0.5, 4.6, '小林上台演讲前，心怦怦跳、没胃口'],
+        [4.8, 8.4, '此时哪种神经活动占优势？'],
+        [8.6, 13.0, '{交感神经}：心跳加快，胃肠活动减弱'],
+        [13.2, 17.0, '演讲完吃过饭、安静休息，又会怎样？'],
+        [17.2, 22.6, '{副交感神经}占优势：心跳减慢，消化加强'],
+      ],
+      ev: [[0.8, 'pop'], [8.8, 'ding'], [13.4, 'swish', .5], [17.4, 'ding']],
+      draw(ctx, u, t) {
+        const lv = S85_LV8(t), a = seg(t, .3, 1);
+        const late = t > 13.2;
+        // 左：情境
+        if (!late) {
+          rect(ctx, 260, 640, 180, 240, { fill: C.brownL, color: C.brown, w: 4, r: 8, alpha: a });
+          person(ctx, 350, 640, { h: 260, color: C.purple, pose: 'point', alpha: a });
+          txt(ctx, '演讲前', 350, 330, { size: 34, bold: true, color: C.purple, alpha: a });
+        } else {
+          const b = s85K(t, 13.2);
+          rect(ctx, 200, 760, 300, 24, { fill: C.brownL, color: C.brown, w: 4, r: 6, alpha: b });
+          line(ctx, 230, 784, 230, 880, { color: C.brown, w: 5, alpha: b }); line(ctx, 470, 784, 470, 880, { color: C.brown, w: 5, alpha: b });
+          ctx.save(); ctx.globalAlpha *= b;
+          ctx.beginPath(); ctx.arc(350, 740, 60, 0, Math.PI); ctx.closePath(); ctx.fillStyle = C.goldL; ctx.fill(); ctx.strokeStyle = C.gold; ctx.lineWidth = 4; ctx.stroke();
+          ctx.restore();
+          person(ctx, 580, 880, { h: 260, color: C.teal, pose: 'stand', dir: -1, alpha: b });
+          txt(ctx, '饭后安静休息', 450, 560, { size: 34, bold: true, color: C.teal, alpha: b });
+        }
+        swg85Balance(ctx, 1260, 150, 480, lv, { alpha: a });
+        swg85Organ(ctx, 'heart', 1050, 400, 190, { lv, t, alpha: a });
+        swg85Organ(ctx, 'gut', 1470, 400, 230, { lv, t, alpha: a });
+        txt(ctx, '心脏', 1050, 540, { size: 30, bold: true, alpha: a });
+        txt(ctx, '胃肠', 1470, 540, { size: 30, bold: true, alpha: a });
+        // 问答
+        const qa = (q, ans, col, t0, t1) => {
+          const b = s85K(t, t0);
+          card(ctx, 760, 620, 1080, 230, { alpha: b });
+          txt(ctx, q, 800, 670, { size: 32, bold: true, align: 'left', alpha: b });
+          if (t > t1) {
+            const c = s85K(t, t1);
+            rich(ctx, ans[0], 800, 740, { size: 32, bold: true, color: col, align: 'left', alpha: c });
+            txt(ctx, ans[1], 800, 800, { size: 30, color: C.ink, align: 'left', alpha: c });
+          }
+        };
+        if (!late) qa('问：此时哪种神经活动占优势？', ['答：交感神经', '心跳加快，胃肠蠕动和消化腺分泌减弱'], C.orange, 4.8, 8.6);
+        else qa('问：饭后安静休息时，又会怎样？', ['答：副交感神经占优势', '心跳减慢，胃肠蠕动和消化液分泌加强'], C.teal, 13.2, 17.2);
+        note(ctx, '（示意）');
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 28,
+      caps: [
+        [0.5, 4.8, '误区：副交感神经只会起抑制作用'],
+        [5.0, 9.6, '它会{加强}胃肠蠕动和消化液分泌'],
+        [9.8, 14.0, '误区：自主神经系统里有传入神经'],
+        [14.2, 18.8, '它是{传出神经}，支配内脏、血管和腺体'],
+        [19.0, 22.8, '误区：一条神经就是一个神经元'],
+        [23.0, 27.4, '一条神经由{许多神经纤维}集结成束'],
+      ],
+      ev: [[0.8, 'thud', .5], [5.2, 'ding'], [10.0, 'thud', .5], [14.4, 'ding'], [19.2, 'thud', .5], [23.2, 'ding']],
+      draw(ctx, u, t) {
+        const rows = [
+          ['副交感神经只起抑制作用', ['副交感神经使心跳减慢，', '但使胃肠蠕动、消化液分泌加强'], .5, 5.0],
+          ['自主神经系统包括传入神经', ['自主神经系统是传出神经，', '支配内脏、血管和腺体'], 9.8, 14.2],
+          ['一条神经就是一个神经元', ['许多神经纤维集结成束，', '外包包膜，才构成一条神经'], 19.0, 23.0],
+        ];
+        rows.forEach((r, i) => {
+          const y = 120 + i * 260, a1 = s85K(t, r[2]), a2 = s85K(t, r[3]);
+          card(ctx, 100, y, 760, 200, { alpha: a1, color: C.red });
+          crossMark(ctx, 160, y + 100, 52, { alpha: a1 });
+          txt(ctx, r[0], 220, y + 100, { size: 32, bold: true, color: C.ink, align: 'left', alpha: a1 });
+          if (a2 > 0) {
+            arrow(ctx, 880, y + 100, 960, y + 100, { color: C.gray, w: 5, head: 20, alpha: a2 });
+            card(ctx, 980, y, 840, 200, { alpha: a2, color: C.green });
+            checkMark(ctx, 1040, y + 100, 52, { alpha: a2 });
+            txt(ctx, r[1][0], 1100, y + 72, { size: 32, bold: true, color: C.green, align: 'left', alpha: a2 });
+            txt(ctx, r[1][1], 1100, y + 128, { size: 32, bold: true, color: C.green, align: 'left', alpha: a2 });
+          }
+        });
+      },
+    },
+    /* 10 ----------------------------------------------------------- */
+    {
+      name: '小结', dur: 14,
+      caps: [
+        [0.5, 4.6, '中枢：脑和脊髓；外周：脑神经和脊神经'],
+        [4.8, 8.8, '自主神经分交感、副交感，作用通常相反'],
+        [9.0, 13.4, '神经元和神经胶质细胞组成神经系统'],
+      ],
+      ev: [[0.8, 'pop'], [5.0, 'pop'], [9.2, 'success', .6]],
+      draw(ctx, u, t) {
+        swg85BodyNS(ctx, 330, 130, 720, { alpha: seg(t, .2, .9) });
+        const L = [
+          ['{中枢神经系统}：脑和脊髓', '{外周神经系统}：脑神经 12 对、脊神经 31 对', .5, C.purple],
+          ['{自主神经系统}：交感神经、副交感神经', '支配内脏、血管和腺体，作用通常相反', 4.8, C.green],
+          ['{神经元}：结构与功能的基本单位', '{神经胶质细胞}：支持、保护、营养和修复', 9.0, C.blue],
+        ];
+        L.forEach((r, i) => {
+          const a = s85K(t, r[2]), y = 200 + i * 230;
+          card(ctx, 720, y - 60, 1100, 180, { alpha: a, color: r[3] });
+          rich(ctx, r[0], 760, y, { size: 36, align: 'left', hl: r[3], alpha: a });
+          rich(ctx, r[1], 760, y + 62, { size: 32, align: 'left', hl: r[3], alpha: a });
+        });
+        note(ctx, '（示意）');
+      },
+    },
+  ],
+  sandbox: {
+    title: '神经调节的结构基础', hint: '选模式：拨动「谁占优势」看器官怎样变；或点选神经系统、脑的各部分看功能',
+    controls: [
+      { key: 'mode', label: '模式', type: 'select', options: [['ans', '交感与副交感'], ['ns', '神经系统的组成'], ['brain', '脑的各部分']], value: 'ans' },
+      { key: 'lv', label: '占优势：−1 副交感 … +1 交感', min: -1, max: 1, step: .05, value: 0, hidden: P => P.mode !== 'ans' },
+      { key: 'part', label: '突出', type: 'select', options: [['cns', '中枢神经系统'], ['brain', '脑'], ['cord', '脊髓'], ['pns', '外周神经系统'], ['cranial', '脑神经'], ['spinal', '脊神经']], value: 'cns', hidden: P => P.mode !== 'ns' },
+      { key: 'br', label: '部位', type: 'select', options: [['cere', '大脑'], ['cbl', '小脑'], ['hypo', '下丘脑'], ['stem', '脑干'], ['cord', '脊髓']], value: 'cere', hidden: P => P.mode !== 'brain' },
+    ],
+    buttons: [
+      { label: '紧张、运动时', action(P, S) { P.lv = 1; return S; }, hidden: P => P.mode !== 'ans' },
+      { label: '饭后安静时', action(P, S) { P.lv = -1; return S; }, hidden: P => P.mode !== 'ans' },
+      { label: '居中', action(P, S) { P.lv = 0; return S; }, hidden: P => P.mode !== 'ans' },
+    ],
+    init(P) { return { t: 0 }; },
+    update(P, S, dt) { S.t += dt; },
+    draw(ctx, P, S) {
+      if (P.mode === 'ans') {
+        const lv = +P.lv;
+        swg85Balance(ctx, 960, 140, 560, lv);
+        s85Organs(ctx, 420, lv, S.t);
+        const msg = lv > .45 ? '交感神经活动占优势：心跳加快，支气管、瞳孔扩张，胃肠活动减弱'
+          : lv < -.45 ? '副交感神经活动占优势：心跳减慢，支气管、瞳孔收缩，胃肠活动加强'
+            : '两者处于相对平衡（拨向两端看变化）';
+        txt(ctx, msg, 960, 820, { size: 30, bold: true, color: lv > .45 ? C.orange : lv < -.45 ? C.teal : C.sub });
+        note(ctx, '（示意：只表示增强或减弱）');
+      } else if (P.mode === 'ns') {
+        swg85BodyNS(ctx, 420, 100, 780, { hl: P.part, labels: true });
+        const d = S85_NS_INFO[P.part] || S85_NS_INFO.cns;
+        const col = (P.part === 'cns' || P.part === 'brain' || P.part === 'cord') ? C.purple : C.blue;
+        s85Info(ctx, 900, 300, 920, d[0], [], { color: col, hl: true });
+        lines(ctx, d[1], 920, 450, { size: 32, lh: 52, align: 'left', color: C.ink });
+        note(ctx, '（示意）');
+      } else {
+        swg85Brain(ctx, 540, 440, 1.05, { hl: P.br, labels: true });
+        const r = S85_BRAIN_INFO[S85_BR_KEY[P.br] || 0];
+        s85Info(ctx, 1040, 360, 800, r[1], r[2], { color: r[3], hl: true, nameW: 170 });
+        note(ctx, '（示意，面朝左）');
+      }
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

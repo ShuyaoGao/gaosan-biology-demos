@@ -1,0 +1,703 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>蛋白质工程的原理和应用 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG103 蛋白质工程的原理和应用（高中生物学 · 选择性必修 3《生物技术与工程》）
+ * 结构：问题引入（天然蛋白质不一定符合需要）→ 回顾：基因 → 蛋白质 → 功能 → 蛋白质工程的基本思路（反向五步）
+ *       → 实例：T4 溶菌酶加一个二硫键更耐热（推到密码子与 DNA）→ 例子检验：由氨基酸序列推出的基因唯一吗（真算 24 种）
+ *       → 应用：长效胰岛素（与速效胰岛素）→ 与基因工程的区别和联系 → 常见错误 → 小结
+ * 只讲教材原理层面，不给任何实验操作参数。复用 90-SWG009（CODON_TABLE / AA_NAME / aaBead）、
+ * 90-SWG035（mutRead / mutSeqRow）、90-SWG031（pepFoldPts / pepBead）、90-HXG091（amnProtein）、90-SWG102（gappVial）。
+ * 「AUU」等具体密码子是为了演示而假设的（异亮氨酸有 AUU、AUC、AUA 三种），画面已注明。 */
+
+/* ---------- 字幕自动排时 ---------- */
+function s103Caps(list, t0 = 0.6) {
+  let t = t0; const out = [];
+  list.forEach(it => {
+    const s = Array.isArray(it) ? it[0] : it, extra = Array.isArray(it) ? it[1] : 0;
+    const d = Math.max(1.9, capPlain(s).length / 4.8 + 0.5) + extra;
+    out.push([+t.toFixed(1), +(t + d).toFixed(1), s]); t += d + 0.2;
+  });
+  return out;
+}
+const s103End = caps => caps[caps.length - 1][1];
+const S103A = (caps, i) => caps[i][0];
+const S103B = (caps, i) => caps[i][1];
+
+/* ---------- 密码子计算（真算） ---------- */
+function s103CodonsOf(aa) { return Object.keys(CODON_TABLE).filter(c => CODON_TABLE[c] === aa); }
+function s103Ham(a, b) { let n = 0; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) n++; return n; }
+/** 把原密码子改成编码 aa 的密码子：选改动碱基最少的那个（并列时取密码子表顺序中的第一个） */
+function s103Best(orig, aa) {
+  let best = null, bn = 99;
+  s103CodonsOf(aa).forEach(c => { const n = s103Ham(orig, c); if (n < bn) { bn = n; best = c; } });
+  return { codon: best, n: bn };
+}
+function s103Count(aas) { return aas.reduce((p, a) => p * s103CodonsOf(a).length, 1); }
+const s103ToDNA = r => r.replace(/U/g, 'T');
+
+// 演示用的一段（6 个氨基酸，示意）：甲硫氨酸-天冬酰胺-异亮氨酸-苯丙氨酸-谷氨酸-甲硫氨酸
+const S103_MRNA = 'AUGAAUAUUUUCGAAAUG';
+const S103_LIST = mutRead(S103_MRNA).list;
+const S103_AAS = S103_LIST.map(x => x.aa);
+const S103_DEG = S103_AAS.map(a => s103CodonsOf(a).length);      // [1,2,3,2,2,1]
+const S103_TOTAL = s103Count(S103_AAS);                           // 24
+// 实例：第 3 位 异亮氨酸（假设密码子 AUU）→ 半胱氨酸
+const S103_ILE = 'AUU';
+const S103_CYS = s103Best(S103_ILE, 'C');                         // UGU，改 2 个
+(function s103SelfTest() {
+  codonSelfTest();
+  const ok = S103_AAS.join('') === 'MNIFEM' && S103_DEG.join(',') === '1,2,3,2,2,1' && S103_TOTAL === 24
+    && S103_CYS.codon === 'UGU' && S103_CYS.n === 2 && s103CodonsOf('C').join(',') === 'UGU,UGC';
+  if (!ok) throw new Error('SWG103 密码子自检失败');
+})();
+
+/* ---------- 折叠肽链（示意）：找一个和第 3 颗珠子在空间上靠近、序号又相隔很远的珠子 ---------- */
+const S103_FOLD = pepFoldPts(30, 470, 410, { R: 205, d: 42, variant: 2 });
+const S103_FAR = (() => {
+  let bi = -1, bd = 1e9; const p = S103_FOLD[2];
+  for (let i = 10; i < S103_FOLD.length; i++) { const q = S103_FOLD[i], d = Math.hypot(p[0] - q[0], p[1] - q[1]); if (d < bd) { bd = d; bi = i; } }
+  return bi;
+})();
+
+/* ---------- 本集小部件 ---------- */
+// 带文字的圆角框
+function s103Box(ctx, x, y, w, h, lines_, o = {}) {
+  const a = o.alpha == null ? 1 : o.alpha; if (a <= 0) return;
+  const col = o.color || C.gray;
+  rect(ctx, x - w / 2, y - h / 2, w, h, { r: 14, fill: o.fill || bioLight(col), color: col, w: o.w || 3, alpha: a });
+  const L = Array.isArray(lines_) ? lines_ : [lines_], size = o.size || 30, lh = size * 1.25;
+  L.forEach((s, i) => txt(ctx, s, x, y + (i - (L.length - 1) / 2) * lh + 1, { size, bold: true, color: o.tc || C.ink, alpha: a }));
+}
+// 二硫键：两点之间的粗虚线 + 「—S—S—」标签
+function s103SS(ctx, p, q, o = {}) {
+  const a = o.alpha == null ? 1 : o.alpha; if (a <= 0) return;
+  const k = o.k == null ? 1 : o.k;
+  line(ctx, p[0], p[1], lerp(p[0], q[0], k), lerp(p[1], q[1], k), { color: C.orange, w: 7, dash: [10, 7], alpha: a });
+  if (o.label !== false && k >= 1) label(ctx, '—S—S—', (p[0] + q[0]) / 2 + (o.dx || 0), (p[1] + q[1]) / 2 + (o.dy || 0), { size: 26, bold: true, color: C.orange, alpha: a });
+}
+// 错误对比行
+function s103ErrRow(ctx, y, t, t0, t1, tagS, wrong, right) {
+  const a = seg(t, t0, t0 + .6); if (a <= 0) return;
+  tag(ctx, tagS, 200, y + 40, { color: C.red, size: 30, alpha: a });
+  txt(ctx, '✗ ' + wrong, 310, y + 40, { size: 36, bold: true, align: 'left', color: C.red, alpha: a });
+  const b = seg(t, t1, t1 + .6); if (b <= 0) return;
+  txt(ctx, '✓ ' + right, 310, y + 104, { size: 32, bold: true, align: 'left', color: C.green, alpha: b });
+}
+// 流程两行：上面自然方向、下面蛋白质工程方向
+const S103_COLX = [250, 595, 940, 1285, 1630];
+const S103_NAT = [['基因', '（DNA）'], ['mRNA'], ['多肽链', '（氨基酸序列）'], ['空间结构'], ['生物功能']];
+const S103_NAT_ARR = ['转录', '翻译', '盘曲折叠', '行使'];
+function s103NatRow(ctx, y, t, t0, step, o = {}) {
+  const a0 = o.alpha == null ? 1 : o.alpha;
+  S103_NAT.forEach((s, i) => {
+    const k = (t0 == null ? 1 : stagger(t, t0, i, step, .5)) * a0; if (k <= 0) return;
+    s103Box(ctx, S103_COLX[i], y, 270, 100, s, { color: C.blue, size: s.length > 1 ? 28 : 32, alpha: k });
+    if (i > 0) {
+      arrow(ctx, S103_COLX[i - 1] + 140, y, S103_COLX[i] - 140, y, { color: C.blue, w: 4, head: 14, alpha: k });
+      txt(ctx, S103_NAT_ARR[i - 1], (S103_COLX[i - 1] + S103_COLX[i]) / 2, y - 72, { size: 26, color: C.blue, bold: true, alpha: k });
+    }
+  });
+}
+const S103_ENG = [['改造现有基因', '或合成新基因'], ['找到相对应的', '脱氧核苷酸序列'], ['推测应有的', '氨基酸序列'], ['设计预期的', '蛋白质结构'], ['从预期的', '蛋白质功能出发']];
+// 第 i 步（0 起，从右往左：功能 → 结构 → 氨基酸序列 → 脱氧核苷酸序列 → 基因）出现的进度 ks[i]
+function s103EngRow(ctx, y, ks, o = {}) {
+  for (let i = 0; i < 5; i++) {
+    const k = ks[i]; if (k <= 0) continue;
+    const col = 4 - i, x = S103_COLX[col];
+    s103Box(ctx, x, y, 290, 116, S103_ENG[col], { color: C.orange, size: 28, alpha: k, w: o.hl === i ? 6 : 3 });
+    circle(ctx, x - 145, y - 58, 22, { fill: C.orange, color: null, alpha: k });
+    txt(ctx, String(i + 1), x - 145, y - 57, { size: 28, bold: true, color: '#FFFFFF', alpha: k });
+    if (i > 0) arrow(ctx, S103_COLX[col + 1] - 148, y, x + 148, y, { color: C.orange, w: 5, head: 16, alpha: k });
+  }
+}
+
+/* ---------- 字幕 ---------- */
+const CAP1 = s103Caps([
+  '上一节：工程菌能大量生产{人胰岛素}',
+  '但天然的蛋白质，不一定完全符合需要',
+  '比如有的酶在较高温度下容易{失活}',
+  '病人也希望胰岛素的药效{维持更久}',
+  '基因工程原则上只能生产{自然界已存在}的蛋白质',
+  '能不能按需要「定制」蛋白质？',
+  '这就是{蛋白质工程}',
+]);
+const CAP2 = s103Caps([
+  '先回忆：细胞里的蛋白质是怎样来的？',
+  '基因中的{脱氧核苷酸序列}，转录出 mRNA',
+  'mRNA 翻译出{氨基酸序列}，形成多肽链',
+  '多肽链盘曲折叠，形成{空间结构}',
+  '有特定的结构，才有特定的{生物功能}',
+  '这是自然界的方向：从基因到功能',
+]);
+const CAP3 = s103Caps([
+  '蛋白质工程，把这条路{反过来想}',
+  '第一步：从{预期的蛋白质功能}出发',
+  '第二步：设计{预期的蛋白质结构}',
+  '第三步：推测应有的{氨基酸序列}',
+  '第四步：找到相对应的{脱氧核苷酸序列}',
+  '第五步：{改造}现有基因，或{合成}新基因',
+  '再通过基因工程表达，获得所需的蛋白质',
+  '所以，蛋白质工程靠{改造或合成基因}',
+  ['来改造现有蛋白质，或制造{新的蛋白质}', .6],
+]);
+const CAP4 = s103Caps([
+  '实例：{T4 溶菌酶}在较高温度下容易失活',
+  '预期功能：让它{更耐热}',
+  '设计结构：多加一个{二硫键}，把肽链连牢',
+  '第 97 位本来就是{半胱氨酸}',
+  '把第 3 位的{异亮氨酸}换成半胱氨酸',
+  '两个半胱氨酸之间就能形成{二硫键}',
+  '接着从氨基酸推到密码子，再推到基因',
+  '异亮氨酸 AUU 改成半胱氨酸 {UGU}',
+  '对应的 DNA 上要改 {2 个碱基对}',
+  ['改造后的酶，耐热性提高了', .4],
+]);
+const CAP5 = s103Caps([
+  '由氨基酸序列推基因，答案只有一个吗？',
+  '以一段 {6 个}氨基酸为例',
+  '甲硫氨酸只有 {1 种}密码子',
+  '天冬酰胺、苯丙氨酸、谷氨酸各有 {2 种}',
+  '异亮氨酸有 {3 种}',
+  '可能的序列：1×2×3×2×2×1 = {24} 种',
+  '这是因为{密码子的简并}',
+  '推出的脱氧核苷酸序列往往{不唯一}',
+  ['选其中合适的一种，就能编码这段肽链', .4],
+]);
+const CAP6 = s103Caps([
+  '再看医药上的例子：{胰岛素}',
+  '人胰岛素由 {A、B 两条肽链}组成',
+  'A 链 {21} 个氨基酸，B 链 {30} 个',
+  '天然胰岛素注射后，作用时间有限',
+  '改变个别氨基酸，B 链末端再加 2 个',
+  '注射后在皮下形成沉淀，{缓慢释放}',
+  '药效维持更久，可以减少注射次数',
+  ['同样的思路，也做出了起效更快的{速效胰岛素}', .4],
+]);
+const CAP7 = s103Caps([
+  '蛋白质工程和基因工程，有什么不同？',
+  '基因工程：把{已有的目的基因}转入受体表达',
+  '原则上只能生产{自然界已存在}的蛋白质',
+  '蛋白质工程：从{预期功能}出发，反向设计',
+  '可以改造现有蛋白质，或制造{新的蛋白质}',
+  '联系：二者都要操作{基因}',
+  '蛋白质工程是在基因工程基础上发展的',
+  ['所以被称为{第二代基因工程}', .4],
+]);
+const CAP8 = s103Caps([
+  '错误一：蛋白质工程直接改造{蛋白质分子}',
+  '其实改造的是{基因}：蛋白质不能自我复制',
+  '错误二：一种氨基酸序列只对应一种基因',
+  '密码子有简并，对应的序列往往{不止一种}',
+  '错误三：蛋白质工程用不着基因工程',
+  ['改造或合成的基因，仍要靠基因工程来表达', .4],
+]);
+const CAP9 = s103Caps([
+  '蛋白质工程：以{结构与功能的关系}为基础',
+  '通过{改造或合成基因}，得到所需的蛋白质',
+  '思路：功能 → 结构 → 氨基酸序列 → 基因',
+  ['应用：耐热的酶、长效胰岛素等', .8],
+]);
+
+/* ---------- 胰岛素示意：A 链 21、B 链 30 个氨基酸 ---------- */
+const S103_GX = 42, S103_AX0 = 330, S103_AY = 250, S103_BY = 420;
+const s103AX = i => S103_AX0 + (i - 1) * S103_GX;   // 第 i 位（1 起）
+// 示意曲线：血液中胰岛素相对浓度（定性，无单位，不是实测数据）
+function s103Curve(kind, u) {
+  if (kind === 'reg') return Math.exp(-Math.pow((u - .2) / .1, 2)) * .85 + 0;
+  if (kind === 'fast') return Math.exp(-Math.pow((u - .1) / .06, 2)) * .95;
+  return (1 - Math.exp(-u / .06)) * .32 * (u < .85 ? 1 : Math.max(0, 1 - (u - .85) / .15));
+}
+
+/* ---------- 沙盒 ---------- */
+const S103_AA_OPTS = 'ARNDCQEGHILKMFPSTWYV'.split('').map(a => [a, AA_NAME[a]]);
+
+const EPISODE = {
+  id: 'SWG103', title: '蛋白质工程的原理和应用', subtitle: '从预期功能出发，改造或合成基因',
+  subject: '生物学', stage: '高中', grade: '高二·选择性必修3', outline: 'SWG-24.5',
+  std: '《普通高中生物学课程标准（2017 年版 2025 年修订）》选择性必修 3「生物技术与工程」概念 5 基因工程：5.2 蛋白质工程——举例说明蛋白质工程是基于对蛋白质结构与功能关系的认识，通过改造或合成基因来改造现有蛋白质或制造新的蛋白质，以满足人类生产生活的需求（按通行表述摘要，修订版原文措辞待核）',
+  music: { seed: 103 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: s103End(CAP1) + .6, caps: CAP1,
+      ev: [[1.0, 'pop'], [S103A(CAP1, 2) + .6, 'thud'], [S103A(CAP1, 3) + .3, 'tick'], [S103A(CAP1, 5) + .3, 'whoosh'], [S103A(CAP1, 6) + .3, 'chime']],
+      draw(ctx, u, t) {
+        const c = CAP1;
+        note(ctx, '（示意）');
+        const aOut = 1 - seg(t, S103A(c, 5) - .5, S103A(c, 5));
+        if (aOut > 0) {
+          const k0 = seg(t, .4, 1.1) * aOut;
+          card(ctx, 110, 110, 800, 560, { title: '工业用酶', titleFill: C.greenL, alpha: Math.max(k0 * .4, seg(t, S103A(c, 1), S103A(c, 1) + .6) * aOut) });
+          card(ctx, 1010, 110, 800, 560, { title: '药用胰岛素', titleFill: C.blueL, alpha: k0 });
+          gappVial(ctx, 1410, 560, 330, { text: '胰岛素', alpha: k0 });
+          // 酶：较高温度下失活（示意）
+          const ke = seg(t, S103A(c, 1), S103A(c, 1) + .6) * aOut;
+          if (ke > 0) {
+            const un = seg(t, S103A(c, 2) + .6, S103A(c, 2) + 2.4);
+            amnProtein(ctx, 510, 410, 130, { unfold: un, seed: 3, ends: true, alpha: ke });
+            tag(ctx, un > .5 ? '较高温度下：空间结构被破坏，失活' : '天然的酶', 510, 610, { color: un > .5 ? C.red : C.green, size: 30, alpha: ke });
+          }
+          const kc = seg(t, S103A(c, 3), S103A(c, 3) + .6) * aOut;
+          if (kc > 0) {
+            circle(ctx, 1660, 300, 70, { fill: '#FFFFFF', color: C.blue, w: 5, alpha: kc });
+            const ang = -Math.PI / 2 + seg(t, S103A(c, 3), S103B(c, 3)) * Math.PI * 1.6;
+            line(ctx, 1660, 300, 1660 + 50 * Math.cos(ang), 300 + 50 * Math.sin(ang), { color: C.blue, w: 5, alpha: kc });
+            line(ctx, 1660, 300, 1660, 255, { color: C.ink, w: 5, alpha: kc });
+            txt(ctx, '药效能否更久？', 1660, 410, { size: 30, bold: true, color: C.blue, alpha: kc });
+          }
+          const kg = seg(t, S103A(c, 4), S103A(c, 4) + .6) * aOut;
+          if (kg > 0) rich(ctx, '基因工程：原则上只能生产{自然界已存在}的蛋白质', 960, 790, { size: 38, bold: true, align: 'center', hl: C.purple, alpha: kg });
+        }
+        const aT = seg(t, S103A(c, 5), S103A(c, 5) + .6);
+        if (aT > 0) {
+          title(ctx, '按需要「定制」蛋白质？', 960, 330, { size: 60, alpha: aT });
+          const k2 = seg(t, S103A(c, 6), S103A(c, 6) + .6);
+          title(ctx, '蛋白质工程', 960, 520, { size: 72, color: C.orange, alpha: k2 });
+          txt(ctx, '选择性必修 3 · 基因工程 · 原理层面', 960, 640, { size: 30, color: C.sub, alpha: k2 });
+        }
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '回顾：结构决定功能', dur: s103End(CAP2) + .6, caps: CAP2,
+      ev: [[S103A(CAP2, 1) + .3, 'pop'], [S103A(CAP2, 2) + .3, 'pop'], [S103A(CAP2, 3) + .3, 'pop'], [S103A(CAP2, 4) + .3, 'ding']],
+      draw(ctx, u, t) {
+        const c = CAP2;
+        note(ctx, '（示意）');
+        tag(ctx, '自然界：中心法则的方向', 960, 170, { color: C.blue, size: 32, alpha: seg(t, .5, 1.1) });
+        // 逐个出现
+        const ks = [S103A(c, 1), S103A(c, 1) + 1.2, S103A(c, 2) + 1, S103A(c, 3) + .8, S103A(c, 4) + .8];
+        const y = 420;
+        S103_NAT.forEach((s, i) => {
+          const k = seg(t, ks[i], ks[i] + .6); if (k <= 0) return;
+          s103Box(ctx, S103_COLX[i], y, 270, 100, s, { color: C.blue, size: s.length > 1 ? 28 : 32, alpha: k });
+          if (i > 0) {
+            arrow(ctx, S103_COLX[i - 1] + 140, y, S103_COLX[i] - 140, y, { color: C.blue, w: 4, head: 14, alpha: k });
+            txt(ctx, S103_NAT_ARR[i - 1], (S103_COLX[i - 1] + S103_COLX[i]) / 2, y - 72, { size: 26, color: C.blue, bold: true, alpha: k });
+          }
+        });
+        // 下面的小图（示意）
+        const yi = 640;
+        const k0 = seg(t, ks[0], ks[0] + .6);
+        if (k0 > 0) mutSeqRow(ctx, S103_COLX[0] - 70, yi, 'ATGAAT', { gap: 28, cgap: 0, size: 30, color: C.ink, alpha: k0 });
+        const k1 = seg(t, ks[1], ks[1] + .6);
+        if (k1 > 0) mutSeqRow(ctx, S103_COLX[1] - 70, yi, 'AUGAAU', { gap: 28, cgap: 0, size: 30, color: C.orange, alpha: k1 });
+        const k2 = seg(t, ks[2], ks[2] + .6);
+        if (k2 > 0) pepChain(ctx, [0, 1, 2, 3, 4].map(i => [S103_COLX[2] - 100 + i * 50, yi]), [0, 1, 2, 3, 4], { r: 18, alpha: k2 });
+        const k3 = seg(t, ks[3], ks[3] + .6);
+        if (k3 > 0) amnProtein(ctx, S103_COLX[3], yi, 80, { seed: 3, alpha: k3 });
+        const k4 = seg(t, ks[4], ks[4] + .6);
+        if (k4 > 0) { tag(ctx, '催化', S103_COLX[4], yi - 40, { color: C.green, size: 28, alpha: k4 }); tag(ctx, '调节', S103_COLX[4], yi + 40, { color: C.green, size: 28, alpha: k4 }); }
+        const k5 = seg(t, S103A(c, 5), S103A(c, 5) + .6);
+        if (k5 > 0) {
+          arrow(ctx, 200, 800, 1700, 800, { color: C.blue, w: 6, head: 22, alpha: k5 });
+          label(ctx, '基因  →  功能', 960, 800, { size: 34, bold: true, color: C.blue, alpha: k5 });
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '蛋白质工程的基本思路', dur: s103End(CAP3) + .6, caps: CAP3,
+      ev: [[S103A(CAP3, 0) + .4, 'whoosh'], [S103A(CAP3, 1) + .3, 'tick'], [S103A(CAP3, 2) + .3, 'tick'], [S103A(CAP3, 3) + .3, 'tick'], [S103A(CAP3, 4) + .3, 'tick'], [S103A(CAP3, 5) + .3, 'tick'], [S103A(CAP3, 7) + .3, 'ding']],
+      draw(ctx, u, t) {
+        const c = CAP3;
+        note(ctx, '（示意）');
+        const aN = seg(t, .3, 1) * (1 - .45 * seg(t, S103A(c, 0), S103A(c, 0) + 1));
+        tag(ctx, '中心法则的方向（正向）', 960, 100, { color: C.blue, size: 28, alpha: aN });
+        s103NatRow(ctx, 225, t, null, 0, { alpha: aN });
+        const kT = seg(t, S103A(c, 0), S103A(c, 0) + .6);
+        tag(ctx, '蛋白质工程的思路（反向）', 960, 345, { color: C.orange, size: 32, alpha: kT });
+        if (kT > 0) {
+          const ang = seg(t, S103A(c, 0) + .3, S103A(c, 0) + 1.5);
+          curveArrow(ctx, [1720, 280], [1830, 345], [1720, 410], { color: C.orange, w: 5, alpha: ang });
+        }
+        const ks = [1, 2, 3, 4, 5].map(i => seg(t, S103A(c, i), S103A(c, i) + .6));
+        const hl = [1, 2, 3, 4, 5].findIndex((i, j) => t >= S103A(c, i) && t < S103B(c, i) + .2);
+        s103EngRow(ctx, 480, ks, { hl });
+        // 再用基因工程表达
+        const k6 = seg(t, S103A(c, 6), S103A(c, 6) + .6) * (1 - seg(t, S103A(c, 7) - .4, S103A(c, 7)));
+        if (k6 > 0) {
+          arrow(ctx, S103_COLX[0], 542, S103_COLX[0], 640, { color: C.purple, w: 5, head: 16, alpha: k6 });
+          rect(ctx, S103_COLX[0] - 145, 640, 1430, 90, { r: 14, fill: C.purpleL, color: C.purple, w: 3, alpha: k6 });
+          txt(ctx, '基因工程：导入受体细胞并表达', 680, 686, { size: 32, bold: true, color: C.purple, alpha: k6 });
+          arrow(ctx, 1150, 686, 1270, 686, { color: C.purple, w: 5, head: 16, alpha: k6 });
+          txt(ctx, '获得所需的蛋白质', 1420, 686, { size: 32, bold: true, color: C.purple, alpha: k6 });
+        }
+        // 定义
+        const k7 = seg(t, S103A(c, 7), S103A(c, 7) + .6);
+        if (k7 > 0) {
+          card(ctx, 140, 630, 1640, 260, { title: '蛋白质工程', titleFill: C.orangeL, alpha: k7 });
+          rich(ctx, '以蛋白质分子的{结构规律}及其与{生物功能}的关系作为基础，', 190, 730, { size: 32, align: 'left', hl: C.orange, alpha: k7 });
+          rich(ctx, '通过{改造或合成基因}，', 190, 790, { size: 32, align: 'left', hl: C.orange, alpha: k7 });
+          const k8 = seg(t, S103A(c, 8), S103A(c, 8) + .6);
+          rich(ctx, '来{改造现有蛋白质}，或{制造一种新的蛋白质}，以满足人类生产和生活的需求', 190, 850, { size: 32, align: 'left', hl: C.orange, alpha: k8 });
+        }
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '实例：让酶更耐热', dur: s103End(CAP4) + .6, caps: CAP4,
+      ev: [[S103A(CAP4, 1) + .3, 'pop'], [S103A(CAP4, 3) + .3, 'tick'], [S103A(CAP4, 4) + .4, 'click'], [S103A(CAP4, 5) + .5, 'ding'], [S103A(CAP4, 7) + .4, 'click'], [S103A(CAP4, 9) + .4, 'success']],
+      draw(ctx, u, t) {
+        const c = CAP4;
+        note(ctx, '（示意：只画出部分氨基酸）');
+        const a0 = seg(t, .3, 1);
+        const swapL = seg(t, S103A(c, 9) - .5, S103A(c, 9));    // 左边换成耐热对比
+        // 左卡：折叠的肽链
+        const aL = a0 * (1 - swapL);
+        if (aL > 0) {
+          card(ctx, 60, 100, 860, 600, { title: 'T4 溶菌酶的肽链（示意）', titleFill: C.greenL, alpha: aL });
+          const sw = seg(t, S103A(c, 4) + .5, S103A(c, 4) + 1.3);   // 第 3 位换掉
+          const P = S103_FOLD, i3 = 2, iF = S103_FAR;
+          const p3 = P[i3], pF = P[iF];
+          const kS = seg(t, S103A(c, 5) + .2, S103A(c, 5) + 1.2);
+          ctx.save(); ctx.globalAlpha *= aL;
+          for (let i = 0; i < P.length - 1; i++) line(ctx, P[i][0], P[i][1], P[i + 1][0], P[i + 1][1], { color: C.ink, w: 5 });
+          ctx.restore();
+          if (kS > 0) s103SS(ctx, p3, pF, { k: kS, alpha: aL, label: false });
+          ctx.save(); ctx.globalAlpha *= aL;
+          P.forEach((p, i) => { if (i !== i3 && i !== iF) pepBead(ctx, p[0], p[1], 0, { r: 16, plain: true }); });
+          const kF = seg(t, S103A(c, 3), S103A(c, 3) + .5);
+          pepBead(ctx, P[iF][0], P[iF][1], 0, { r: 26, plain: true, ring: kF > 0 ? C.orange : null });
+          txt(ctx, '97', P[iF][0], P[iF][1] + 1, { size: 24, bold: true });
+          const k3 = seg(t, S103A(c, 4), S103A(c, 4) + .5);
+          pepBead(ctx, P[i3][0], P[i3][1], sw > .5 ? 3 : 1, { r: 26, ring: k3 > 0 ? (sw > .5 ? C.orange : C.blue) : null });
+          txt(ctx, '3', P[i3][0], P[i3][1] + 1, { size: 24, bold: true });
+          ctx.restore();
+          if (kS >= 1) leaderLabel(ctx, '二硫键', (p3[0] + pF[0]) / 2, (p3[1] + pF[1]) / 2, 740, 200, { size: 28, bold: true, color: C.orange, alpha: aL, align: 'left' });
+          leaderLabel(ctx, '第 97 位：半胱氨酸', pF[0], pF[1] + 26, 560, 650, { size: 28, bold: true, color: C.orange, alpha: kF * aL, align: 'left' });
+          const k3a = seg(t, S103A(c, 4), S103A(c, 4) + .5) * aL;
+          leaderLabel(ctx, '第 3 位', p3[0] - 26, p3[1], 360, 190, { size: 28, bold: true, color: sw > .5 ? C.orange : C.blue, alpha: k3a, align: 'right' });
+          if (k3a > 0) txt(ctx, sw > .5 ? '第 3 位：异亮氨酸 → 半胱氨酸' : '第 3 位：异亮氨酸', 100, 600, { size: 28, bold: true, align: 'left', color: sw > .5 ? C.orange : C.blue, alpha: k3a });
+          const kD = seg(t, S103A(c, 2), S103A(c, 2) + .6) * (1 - seg(t, S103A(c, 3) - .3, S103A(c, 3)));
+          if (kD > 0) label(ctx, '在哪里加一个二硫键？', 490, 650, { size: 30, bold: true, color: C.orange, border: C.orange, alpha: kD * aL });
+        }
+        // 左卡（替换）：较高温度下的对比
+        if (swapL > 0) {
+          card(ctx, 60, 100, 860, 600, { title: '较高温度下（示意）', titleFill: C.redL, alpha: swapL });
+          const un = seg(t, S103A(c, 9) + .2, S103A(c, 9) + 1.6);
+          amnProtein(ctx, 270, 390, 120, { unfold: un, seed: 3, alpha: swapL });
+          txt(ctx, '改造前', 270, 600, { size: 32, bold: true, color: C.gray, alpha: swapL });
+          txt(ctx, un > .5 ? '容易失活' : '', 270, 645, { size: 28, color: C.red, bold: true, alpha: swapL });
+          amnProtein(ctx, 700, 390, 120, { unfold: un * .12, seed: 3, alpha: swapL });
+          s103SS(ctx, [640, 330], [760, 330], { alpha: swapL, label: false });
+          txt(ctx, 'S—S', 700, 300, { size: 26, bold: true, color: C.orange, alpha: swapL });
+          txt(ctx, '改造后', 700, 600, { size: 32, bold: true, color: C.green, alpha: swapL });
+          txt(ctx, un > .5 ? '耐热性提高' : '', 700, 645, { size: 28, color: C.green, bold: true, alpha: swapL });
+        }
+        // 右卡：推到基因
+        const kR = seg(t, S103A(c, 6), S103A(c, 6) + .6);
+        if (kR > 0) {
+          card(ctx, 980, 100, 880, 600, { title: '从氨基酸推到基因', titleFill: C.orangeL, alpha: kR });
+          const rows = [['氨基酸', 220], ['mRNA 密码子', 340], ['DNA 编码链', 460], ['DNA 模板链', 560]];
+          rows.forEach(([s, y], i) => txt(ctx, s, 1010, y, { size: 28, bold: true, align: 'left', color: C.sub, alpha: kR }));
+          const xo = 1300, xn = 1640;
+          aaBead(ctx, xo, 220, '异亮氨酸', { w: 170, h: 54, size: 28, fill: C.blue, alpha: kR });
+          const k7 = seg(t, S103A(c, 7), S103A(c, 7) + .6);
+          aaBead(ctx, xn, 220, '半胱氨酸', { w: 170, h: 54, size: 28, fill: C.orange, alpha: k7 });
+          arrow(ctx, xo + 100, 220, xn - 100, 220, { color: C.orange, w: 4, head: 14, alpha: k7 });
+          const hlI = [0, 1];
+          mutSeqRow(ctx, xo - 44, 340, S103_ILE, { gap: 44, cgap: 0, size: 44, colors: RNA_COL(), alpha: kR });
+          mutSeqRow(ctx, xn - 44, 340, S103_CYS.codon, { gap: 44, cgap: 0, size: 44, colors: RNA_COL(), hl: k7 > .5 ? hlI : [], alpha: k7 });
+          arrow(ctx, xo + 90, 340, xn - 90, 340, { color: C.orange, w: 4, head: 14, alpha: k7 });
+          if (k7 > 0) txt(ctx, '半胱氨酸的密码子：UGU、UGC', 1420, 400, { size: 26, color: C.sub, alpha: k7 });
+          const k8 = seg(t, S103A(c, 8), S103A(c, 8) + .6);
+          const dOld = s103ToDNA(S103_ILE), dNew = s103ToDNA(S103_CYS.codon);
+          mutSeqRow(ctx, xo - 44, 460, dOld, { gap: 44, cgap: 0, size: 40, alpha: kR });
+          mutSeqRow(ctx, xo - 44, 560, dnaComp(dOld), { gap: 44, cgap: 0, size: 40, color: C.blue, alpha: kR });
+          mutSeqRow(ctx, xn - 44, 460, dNew, { gap: 44, cgap: 0, size: 40, hl: k8 > .3 ? hlI : [], alpha: k8 });
+          mutSeqRow(ctx, xn - 44, 560, dnaComp(dNew), { gap: 44, cgap: 0, size: 40, color: C.blue, hl: k8 > .3 ? hlI : [], alpha: k8 });
+          [460, 560].forEach(y => arrow(ctx, xo + 90, y, xn - 90, y, { color: C.orange, w: 4, head: 14, alpha: k8 }));
+          if (k8 > 0) tag(ctx, '改 ' + S103_CYS.n + ' 个碱基对', 1420, 640, { color: C.red, size: 30, alpha: k8 });
+        }
+        const kN = seg(t, S103A(c, 7), S103A(c, 7) + .6);
+        if (kN > 0) txt(ctx, '注：异亮氨酸有 AUU、AUC、AUA 三种密码子，这里假设原来是 AUU', 960, 760, { size: 28, color: C.sub, alpha: kN });
+        const kF = seg(t, S103A(c, 9), S103A(c, 9) + .6);
+        if (kF > 0) rich(ctx, '功能 → 结构 → 氨基酸 → 密码子 → {基因}：改的是基因', 960, 850, { size: 36, bold: true, align: 'center', hl: C.orange, alpha: kF });
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '推出的基因唯一吗', dur: s103End(CAP5) + .6, caps: CAP5,
+      ev: [[S103A(CAP5, 1) + .3, 'pop'], [S103A(CAP5, 2) + .3, 'tick'], [S103A(CAP5, 3) + .3, 'tick'], [S103A(CAP5, 4) + .3, 'tick'], [S103A(CAP5, 5) + 2, 'ding'], [S103A(CAP5, 7) + .3, 'chime']],
+      draw(ctx, u, t) {
+        const c = CAP5;
+        const xs = i => 335 + i * 250;
+        const k0 = seg(t, S103A(c, 1), S103A(c, 1) + .8);
+        txt(ctx, '氨基酸', 120, 180, { size: 28, bold: true, color: C.sub, align: 'left', alpha: k0 });
+        txt(ctx, 'mRNA 上', 120, 300, { size: 28, bold: true, color: C.sub, align: 'left', alpha: k0 });
+        txt(ctx, '的密码子', 120, 340, { size: 28, bold: true, color: C.sub, align: 'left', alpha: k0 });
+        txt(ctx, '种数', 120, 530, { size: 28, bold: true, color: C.sub, align: 'left', alpha: k0 });
+        // 每个氨基酸在哪句字幕亮起
+        const when = a => a === 'M' ? 2 : a === 'I' ? 4 : 3;
+        S103_LIST.forEach((it, i) => {
+          const k = stagger(t, S103A(c, 1), i, .25, .5); if (k <= 0) return;
+          if (i > 0) line(ctx, xs(i - 1) + 100, 180, xs(i) - 100, 180, { color: C.ink, w: 5, alpha: k });
+          aaBead(ctx, xs(i), 180, it.name, { w: 196, h: 56, size: 28, alpha: k });
+          const w = when(it.aa), kc = seg(t, S103A(c, w), S103A(c, w) + .6);
+          if (kc <= 0) return;
+          const cs = s103CodonsOf(it.aa);
+          cs.forEach((cd, j) => mutSeqRow(ctx, xs(i) - 36, 290 + j * 56, cd, { gap: 36, cgap: 0, size: 36, colors: RNA_COL(), alpha: kc }));
+          const on = t >= S103A(c, w) && t < S103B(c, w);
+          if (on) rect(ctx, xs(i) - 90, 255, 180, cs.length * 56 + 14, { r: 12, color: C.orange, w: 4, alpha: kc });
+          txt(ctx, cs.length + ' 种', xs(i), 530, { size: 40, bold: true, color: C.orange, alpha: kc });
+        });
+        const k5 = seg(t, S103A(c, 5), S103B(c, 5));
+        if (k5 > 0) {
+          const src = S103_DEG.join('\\times ') + '=' + S103_TOTAL;
+          fml(ctx, src, 960, 640, { size: 60, align: 'center', show: k5 * fmlCount(src) + .01 });
+          if (k5 >= 1) txt(ctx, '（种）', 960 + fmlW(ctx, src, 60) / 2 + 60, 642, { size: 36, color: C.ink });
+        }
+        const k6 = seg(t, S103A(c, 6), S103A(c, 6) + .6);
+        if (k6 > 0) rich(ctx, '一种氨基酸可能有几个密码子——{密码子的简并}', 960, 740, { size: 34, bold: true, align: 'center', hl: C.orange, alpha: k6 });
+        const k7 = seg(t, S103A(c, 7), S103A(c, 7) + .6);
+        if (k7 > 0) hlBox(ctx, 390, 790, 1140, 90, { color: C.orange, alpha: k7 });
+        if (k7 > 0) rich(ctx, '由氨基酸序列推出的脱氧核苷酸序列{不唯一}', 960, 835, { size: 36, bold: true, align: 'center', hl: C.red, alpha: k7 });
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '应用：长效胰岛素', dur: s103End(CAP6) + .6, caps: CAP6,
+      ev: [[S103A(CAP6, 1) + .3, 'pop'], [S103A(CAP6, 2) + .3, 'tick'], [S103A(CAP6, 4) + .4, 'click'], [S103A(CAP6, 5) + .4, 'bubble'], [S103A(CAP6, 7) + .4, 'ding']],
+      draw(ctx, u, t) {
+        const c = CAP6;
+        note(ctx, '（示意）');
+        const k1 = seg(t, S103A(c, 1), S103A(c, 1) + 1.2);
+        const nA = 21 * k1, nB = 30 * k1;
+        const chg = seg(t, S103A(c, 4) + .3, S103A(c, 4) + 1);
+        // 二硫键（A6–A11 链内；A7–B7、A20–B19 链间）
+        const kS = seg(t, S103A(c, 1) + 1, S103A(c, 1) + 1.6);
+        if (kS > 0) {
+          line(ctx, s103AX(7), S103_AY, s103AX(7), S103_BY, { color: C.orange, w: 5, dash: [8, 6], alpha: kS });
+          line(ctx, s103AX(20), S103_AY, s103AX(19), S103_BY, { color: C.orange, w: 5, dash: [8, 6], alpha: kS });
+          ctx.save(); ctx.globalAlpha *= kS; ctx.strokeStyle = C.orange; ctx.lineWidth = 5; ctx.setLineDash([8, 6]);
+          ctx.beginPath(); ctx.moveTo(s103AX(6), S103_AY - 16); ctx.quadraticCurveTo((s103AX(6) + s103AX(11)) / 2, S103_AY - 90, s103AX(11), S103_AY - 16); ctx.stroke(); ctx.restore();
+          leaderLabel(ctx, '二硫键', (s103AX(19) + s103AX(20)) / 2, (S103_AY + S103_BY) / 2, 1250, 335, { size: 28, color: C.orange, bold: true, alpha: kS });
+        }
+        const drawChain = (n, y, col, idx) => {
+          for (let i = 1; i <= Math.ceil(n); i++) {
+            const a = clamp(n - i + 1); if (a <= 0) break;
+            if (i > 1) line(ctx, s103AX(i - 1) + 15, y, s103AX(i) - 15, y, { color: col, w: 4, alpha: a });
+            const changed = idx && idx(i);
+            circle(ctx, s103AX(i), y, 16, { fill: changed ? C.redL : bioLight(col), color: changed ? C.red : col, w: changed ? 6 : 4, alpha: a });
+          }
+        };
+        drawChain(nA, S103_AY, C.green, i => i === 21 && chg > .5);
+        drawChain(nB, S103_BY, C.blue, null);
+        if (k1 > 0) {
+          txt(ctx, 'A 链', 230, S103_AY, { size: 32, bold: true, color: C.green, alpha: k1 });
+          txt(ctx, 'B 链', 230, S103_BY, { size: 32, bold: true, color: C.blue, alpha: k1 });
+        }
+        const k2 = seg(t, S103A(c, 2), S103A(c, 2) + .6);
+        if (k2 > 0) {
+          txt(ctx, '21 个氨基酸', s103AX(21) + 150, S103_AY, { size: 30, bold: true, color: C.green, alpha: k2 * (1 - chg) });
+          txt(ctx, '30 个氨基酸', s103AX(30) + 150, S103_BY, { size: 30, bold: true, color: C.blue, alpha: k2 * (1 - chg) });
+        }
+        if (chg > 0) {
+          for (let j = 1; j <= 2; j++) {
+            const x = s103AX(30 + j);
+            line(ctx, x - S103_GX + 15, S103_BY, x - 15, S103_BY, { color: C.red, w: 4, alpha: chg });
+            circle(ctx, x, S103_BY, 16, { fill: C.redL, color: C.red, w: 6, alpha: chg });
+          }
+          leaderLabel(ctx, '换掉 1 个', s103AX(21) + 14, S103_AY - 12, s103AX(21) + 80, S103_AY - 70, { size: 28, bold: true, color: C.red, alpha: chg });
+          leaderLabel(ctx, '加上 2 个', s103AX(32) + 14, S103_BY + 12, s103AX(32) + 70, S103_BY + 70, { size: 28, bold: true, color: C.red, alpha: chg });
+          txt(ctx, '拓展：这是一种长效胰岛素类似物（甘精胰岛素）的改法', 960, 545, { size: 28, color: C.sub, alpha: chg });
+        }
+        // 示意曲线
+        const kG = seg(t, S103A(c, 3), S103A(c, 3) + .6);
+        if (kG > 0) {
+          const gx = 330, gy = 880, gw = 900, gh = 250;
+          ctx.save(); ctx.globalAlpha *= kG;
+          arrow(ctx, gx, gy, gx + gw + 30, gy, { color: C.ink, w: 3, head: 14 });
+          arrow(ctx, gx, gy, gx, gy - gh - 30, { color: C.ink, w: 3, head: 14 });
+          txt(ctx, '注射后的时间', gx + gw + 30, gy + 28, { size: 26, color: C.sub, align: 'right' });
+          txt(ctx, '血液中的胰岛素（相对量，示意）', gx + 20, gy - gh - 20, { size: 26, color: C.sub, align: 'left' });
+          ctx.restore();
+          const curve = (kind, k, opt) => {
+            const pts = []; for (let i = 0; i <= 120; i++) { const uu = i / 120; pts.push([gx + uu * gw, gy - s103Curve(kind, uu) * gh]); }
+            polyPart(ctx, pts, k, opt);
+          };
+          curve('reg', seg(t, S103A(c, 3) + .3, S103A(c, 3) + 1.8), { color: C.blue, w: 5 });
+          const kL = seg(t, S103A(c, 5) + .3, S103A(c, 6) + 1);
+          if (kL > 0) curve('long', kL, { color: C.red, w: 6, dash: [16, 10] });
+          const kQ = seg(t, S103A(c, 7) + .3, S103A(c, 7) + 1.8);
+          if (kQ > 0) curve('fast', kQ, { color: C.green, w: 5, dash: [4, 10] });
+          // 图例
+          const lx = 1330;
+          line(ctx, lx, 690, lx + 70, 690, { color: C.blue, w: 5, alpha: kG }); txt(ctx, '天然人胰岛素', lx + 90, 690, { size: 28, align: 'left', alpha: kG });
+          const kl = seg(t, S103A(c, 5), S103A(c, 5) + .6);
+          line(ctx, lx, 760, lx + 70, 760, { color: C.red, w: 6, dash: [16, 10], alpha: kl }); txt(ctx, '长效胰岛素：平稳、持久', lx + 90, 760, { size: 28, align: 'left', color: C.red, bold: true, alpha: kl });
+          const kq = seg(t, S103A(c, 7), S103A(c, 7) + .6);
+          line(ctx, lx, 830, lx + 70, 830, { color: C.green, w: 5, dash: [4, 10], alpha: kq }); txt(ctx, '速效胰岛素：起效更快', lx + 90, 830, { size: 28, align: 'left', color: C.green, bold: true, alpha: kq });
+        }
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '与基因工程的区别和联系', dur: s103End(CAP7) + .6, caps: CAP7,
+      ev: [[S103A(CAP7, 1) + .3, 'pop'], [S103A(CAP7, 3) + .3, 'pop'], [S103A(CAP7, 5) + .3, 'tick'], [S103A(CAP7, 7) + .3, 'chime']],
+      draw(ctx, u, t) {
+        const c = CAP7;
+        const X0 = 120, XL = 400, XG = 1130, XR = 1800;
+        const rowsY = [[110, 190], [190, 300], [300, 410], [410, 520]];
+        const a0 = seg(t, .3, 1);
+        ctx.save(); ctx.globalAlpha *= a0;
+        rect(ctx, X0, 110, XR - X0, 410, { r: 12, fill: '#FFFFFF', color: C.gray, w: 3 });
+        rect(ctx, X0, 110, XR - X0, 80, { r: 12, fill: C.grayL, color: null });
+        rowsY.slice(1).forEach(([y0]) => line(ctx, X0, y0, XR, y0, { color: C.gray, w: 2 }));
+        line(ctx, XL, 110, XL, 520, { color: C.gray, w: 2 }); line(ctx, XG, 110, XG, 520, { color: C.gray, w: 2 });
+        txt(ctx, '基因工程', (XL + XG) / 2, 150, { size: 34, bold: true, color: C.purple });
+        txt(ctx, '蛋白质工程', (XG + XR) / 2, 150, { size: 34, bold: true, color: C.orange });
+        ['起点', '思路', '结果'].forEach((s, i) => txt(ctx, s, (X0 + XL) / 2, (rowsY[i + 1][0] + rowsY[i + 1][1]) / 2, { size: 32, bold: true, color: C.sub }));
+        ctx.restore();
+        const cy = i => (rowsY[i + 1][0] + rowsY[i + 1][1]) / 2;
+        const kg1 = seg(t, S103A(c, 1), S103A(c, 1) + .6), kg2 = seg(t, S103A(c, 2), S103A(c, 2) + .6);
+        txt(ctx, '已有的目的基因', (XL + XG) / 2, cy(0), { size: 32, bold: true, alpha: kg1 });
+        txt(ctx, '正向：基因 → 蛋白质', (XL + XG) / 2, cy(1), { size: 32, bold: true, alpha: kg1 });
+        txt(ctx, '自然界已存在的蛋白质', (XL + XG) / 2, cy(2), { size: 32, bold: true, color: C.purple, alpha: kg2 });
+        const kp1 = seg(t, S103A(c, 3), S103A(c, 3) + .6), kp2 = seg(t, S103A(c, 4), S103A(c, 4) + .6);
+        txt(ctx, '预期的蛋白质功能', (XG + XR) / 2, cy(0), { size: 32, bold: true, alpha: kp1 });
+        txt(ctx, '反向：功能 → 结构 → 序列 → 基因', (XG + XR) / 2, cy(1), { size: 30, bold: true, alpha: kp1 });
+        txt(ctx, '改造的蛋白质，或新的蛋白质', (XG + XR) / 2, cy(2), { size: 32, bold: true, color: C.orange, alpha: kp2 });
+        const kc = seg(t, S103A(c, 5), S103A(c, 5) + .6);
+        if (kc > 0) {
+          card(ctx, 120, 570, 1680, 320, { title: '联系', titleFill: C.goldL, alpha: kc });
+          rich(ctx, '都要通过操作{基因}来实现：改造或合成的基因，仍要靠基因工程导入受体、表达', 170, 680, { size: 32, align: 'left', hl: C.purple, alpha: kc });
+          const k6 = seg(t, S103A(c, 6), S103A(c, 6) + .6);
+          rich(ctx, '蛋白质工程是在{基因工程的基础上}发展起来的', 170, 750, { size: 32, align: 'left', hl: C.purple, alpha: k6 });
+          const k7 = seg(t, S103A(c, 7), S103A(c, 7) + .6);
+          if (k7 > 0) tag(ctx, '第二代基因工程', 960, 830, { color: C.orange, size: 38, alpha: k7 });
+        }
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: s103End(CAP8) + .6, caps: CAP8,
+      ev: [[S103A(CAP8, 0) + .2, 'thud'], [S103A(CAP8, 2) + .2, 'thud'], [S103A(CAP8, 4) + .2, 'thud']],
+      draw(ctx, u, t) {
+        const c = CAP8;
+        s103ErrRow(ctx, 130, t, S103A(c, 0), S103A(c, 1), '错误一', '蛋白质工程直接改造蛋白质分子', '改造的是基因：改了基因，改造后的蛋白质才能持续产生、遗传下去');
+        s103ErrRow(ctx, 380, t, S103A(c, 2), S103A(c, 3), '错误二', '一种氨基酸序列只对应一种基因', '密码子有简并：推出的脱氧核苷酸序列往往不止一种');
+        s103ErrRow(ctx, 630, t, S103A(c, 4), S103A(c, 5), '错误三', '蛋白质工程用不着基因工程', '改造或合成的基因，仍要靠基因工程导入受体细胞并表达');
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: s103End(CAP9) + .8, caps: CAP9,
+      ev: [[S103A(CAP9, 0) + .2, 'pop'], [S103A(CAP9, 2) + .2, 'pop'], [S103A(CAP9, 3) + .2, 'chime']],
+      draw(ctx, u, t) {
+        const c = CAP9;
+        title(ctx, '蛋白质工程的原理和应用', 960, 150, { alpha: seg(t, .3, 1) });
+        const k0 = seg(t, S103A(c, 0), S103A(c, 0) + .6);
+        rich(ctx, '基础：蛋白质分子的{结构}与{功能}的关系', 960, 260, { size: 36, bold: true, align: 'center', hl: C.blue, alpha: k0 });
+        const k1 = seg(t, S103A(c, 1), S103A(c, 1) + .6);
+        rich(ctx, '手段：{改造或合成基因}', 960, 330, { size: 36, bold: true, align: 'center', hl: C.orange, alpha: k1 });
+        const ks = [0, 1, 2, 3, 4].map(i => stagger(t, S103A(c, 2), i, .35, .5));
+        s103EngRow(ctx, 500, ks, {});
+        const k3 = seg(t, S103A(c, 3), S103A(c, 3) + .6);
+        if (k3 > 0) {
+          tag(ctx, '耐热的酶（加二硫键）', 620, 720, { color: C.green, size: 32, alpha: k3 });
+          tag(ctx, '长效、速效胰岛素', 1150, 720, { color: C.blue, size: 32, alpha: k3 });
+          tag(ctx, '……', 1520, 720, { color: C.gray, size: 32, alpha: k3 });
+          txt(ctx, '与基因工程：原则上只能生产自然界已存在的蛋白质 —— 蛋白质工程可以「定制」', 960, 830, { size: 30, color: C.sub, alpha: k3 });
+        }
+      },
+    },
+  ],
+  /* ---------- 沙盒 ---------- */
+  sandbox: {
+    title: '蛋白质设计台：从氨基酸推到基因（示意）',
+    hint: '选要改的位置和新的氨基酸，看密码子和 DNA 至少要改几个碱基，以及能编码新序列的 mRNA 有多少种',
+    controls: [
+      { key: 'pos', label: '改第几位', min: 1, max: 6, step: 1, value: 3 },
+      { key: 'aa', label: '换成', type: 'select', options: S103_AA_OPTS, value: 'I' },
+      { key: 'all', label: '显示该氨基酸的全部密码子', type: 'toggle', value: true },
+    ],
+    buttons: [
+      { label: '示例：第 3 位 → 半胱氨酸', action(P, S) { S.req = { pos: 3, aa: 'C' }; return S; } },
+      { label: '恢复原序列', action(P, S) { S.req = { pos: +P.pos || 3, aa: S103_AAS[(+P.pos || 3) - 1] }; return S; } },
+    ],
+    init(P) { return { req: null }; },
+    update(P, S, dt) {
+      if (S.req) { P.pos = S.req.pos; P.aa = S.req.aa; S.req = null; }
+      return S;
+    },
+    draw(ctx, P, S) {
+      note(ctx, '（示意：序列与密码子为假设）');
+      const pos = clamp(Math.round(+P.pos || 3), 1, 6), aa = AA_NAME[String(P.aa)] ? String(P.aa) : 'I';
+      const i0 = pos - 1, oldC = S103_LIST[i0].codon, best = s103Best(oldC, aa);
+      const newM = S103_MRNA.slice(0, i0 * 3) + best.codon + S103_MRNA.slice(i0 * 3 + 3);
+      const newL = mutRead(newM).list, newAAs = newL.map(x => x.aa);
+      const diff = []; for (let j = 0; j < 3; j++) if (oldC[j] !== best.codon[j]) diff.push(i0 * 3 + j);
+      const same = aa === S103_AAS[i0];
+      const X0 = 560, opt = { gap: 46, cgap: 30, size: 42 };
+      // 原来
+      txt(ctx, '原来', 120, 140, { size: 32, bold: true, color: C.blue, align: 'left' });
+      const r0 = mutSeqRow(ctx, X0, 260, S103_MRNA, Object.assign({ colors: RNA_COL() }, opt));
+      mutAAChain(ctx, r0.cx, 175, S103_LIST, { w: 140, h: 52, size: 26 });
+      txt(ctx, '氨基酸', 120, 175, { size: 28, color: C.sub, align: 'left' });
+      txt(ctx, 'mRNA', 120, 260, { size: 28, color: C.sub, align: 'left' });
+      rect(ctx, r0.cx(i0) - 78, 140, 156, 160, { r: 12, color: C.orange, w: 4 });
+      // 改造后
+      line(ctx, 100, 330, 1820, 330, { color: C.gray, w: 2, dash: [10, 8] });
+      txt(ctx, '改造后', 120, 380, { size: 32, bold: true, color: C.orange, align: 'left' });
+      const r1 = mutSeqRow(ctx, X0, 500, newM, Object.assign({ colors: RNA_COL(), hl: diff }, opt));
+      mutAAChain(ctx, r1.cx, 415, newL, { w: 140, h: 52, size: 26, changed: newL.map((x, j) => x.aa !== S103_AAS[j]) });
+      txt(ctx, '氨基酸', 120, 415, { size: 28, color: C.sub, align: 'left' });
+      txt(ctx, 'mRNA', 120, 500, { size: 28, color: C.sub, align: 'left' });
+      const dna = s103ToDNA(newM);
+      mutSeqRow(ctx, X0, 590, dna, Object.assign({ hl: diff }, opt));
+      mutSeqRow(ctx, X0, 660, dnaComp(dna), Object.assign({ hl: diff, color: C.blue }, opt));
+      txt(ctx, 'DNA 编码链', 120, 590, { size: 28, color: C.sub, align: 'left' });
+      txt(ctx, 'DNA 模板链', 120, 660, { size: 28, color: C.sub, align: 'left' });
+      // 读数
+      const yR = 760;
+      rect(ctx, 100, yR - 50, 1720, 180, { r: 14, fill: '#FFFFFF', color: C.gray, w: 3 });
+      if (same) txt(ctx, '新氨基酸与原来相同：基因不用改', 140, yR, { size: 32, bold: true, color: C.sub, align: 'left' });
+      else rich(ctx, '第 ' + pos + ' 位：' + AA_NAME[S103_AAS[i0]] + ' ' + oldC + ' → ' + AA_NAME[aa] + ' {' + best.codon + '}，DNA 上至少改 {' + best.n + ' 个碱基对}', 140, yR, { size: 32, bold: true, align: 'left', hl: C.red });
+      const cs = s103CodonsOf(aa);
+      if (P.all) txt(ctx, AA_NAME[aa] + '的密码子（' + cs.length + ' 种）：' + cs.join('、'), 140, yR + 52, { size: 28, align: 'left', color: C.ink });
+      const tot = s103Count(newAAs);
+      rich(ctx, '能编码这 6 个氨基酸的 mRNA：' + newAAs.map(a => s103CodonsOf(a).length).join('×') + ' = {' + tot + ' 种}', 140, yR + 100, { size: 28, align: 'left', hl: C.orange });
+      if (pos === 3 && aa === 'C') txt(ctx, '若它与远处第 97 位半胱氨酸靠近，可形成二硫键', 1800, yR + 100, { size: 26, color: C.orange, bold: true, align: 'right' });
+      else txt(ctx, '改造后的功能如何，要表达出蛋白质后检测', 1800, yR + 100, { size: 26, color: C.sub, align: 'right' });
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

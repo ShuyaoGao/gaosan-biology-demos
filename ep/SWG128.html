@@ -1,0 +1,739 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>生命系统的结构层次 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG128 生命系统的结构层次（高中生物学 · 必修 1《分子与细胞》第 1 章第 1 节）
+ * 结构：池塘里的问题 → 从细胞到个体（衔接初中 SWC036/SWC045）→ 个体之上（种群、群落、生态系统、生物圈）
+ *       → 九个层次排一排 → 不同生物的层次（荷没有系统、草履虫细胞即个体）→ 为什么细胞最基本（分子、病毒）
+ *       → 判一判（用池塘真数）→ 常见错误 → 小结
+ * 衔接：SWG127 细胞学说（细胞是基本单位）；原核、真核细胞留给 SWG-1.3。
+ * 数字：池塘里的生物由 rng(种子) 生成并真数（鲫鱼、鲤鱼条数）；病毒增殖按 1→2→4→8 示意。 */
+
+/* ---------- 九个层次 ---------- */
+const S128_LV = [
+  { key: 'cell', name: '细胞', col: 'red' },
+  { key: 'tissue', name: '组织', col: 'orange' },
+  { key: 'organ', name: '器官', col: 'pink' },
+  { key: 'system', name: '系统', col: 'purple' },
+  { key: 'indiv', name: '个体', col: 'teal' },
+  { key: 'pop', name: '种群', col: 'blue' },
+  { key: 'com', name: '群落', col: 'green' },
+  { key: 'eco', name: '生态系统', col: 'brown' },
+  { key: 'bio', name: '生物圈', col: 'ink' },
+];
+// 各种生物具有哪些层次（1 有，0 没有）
+const S128_ORG = {
+  fish: { name: '鲫鱼', has: [1, 1, 1, 1, 1, 1, 1, 1, 1], note: '动物：九个层次都有' },
+  lotus: { name: '荷', has: [1, 1, 1, 0, 1, 1, 1, 1, 1], note: '植物：没有「系统」层次，器官直接构成个体' },
+  para: { name: '草履虫', has: [1, 0, 0, 0, 1, 1, 1, 1, 1], note: '单细胞生物：一个细胞就是一个个体' },
+  virus: { name: '病毒', has: [0, 0, 0, 0, 0, 0, 0, 0, 0], note: '没有细胞结构，不属于生命系统的结构层次' },
+};
+
+/* ---------- 池塘（rng 生成，真数） ---------- */
+const S128_SURF = 400, S128_DEPTH = 360, S128_X0 = 120, S128_PW = 1380;
+function s128PondGen(seed) {
+  const r = rng(seed);
+  const n1 = r.int(9, 13), n2 = r.int(4, 6);
+  const pts = [];
+  const place = (L) => {
+    for (let k = 0; k < 400; k++) {
+      const x = r.range(230, 1400), y = r.range(475, 715);
+      if (pts.every(p => Math.hypot(p.x - x, (p.y - y) * 1.6) > (p.L + L) * .62)) return [x, y];
+    }
+    return [r.range(230, 1400), r.range(475, 715)];
+  };
+  const fish = [];
+  for (let i = 0; i < n1 + n2; i++) {
+    const sp = i < n1 ? 'crucian' : 'carp', L = sp === 'crucian' ? 96 : 140;
+    const [x, y] = place(L);
+    const f = { sp, x, y, L, dir: r() < .5 ? 1 : -1, ph: r() * 6.28 };
+    pts.push(f); fish.push(f);
+  }
+  return { n1, n2, fish, lotus: [420, 1250], weed: [[620, 3], [980, 4], [1460, 3]] };
+}
+const S128_SEED = 5;
+const S128_P = s128PondGen(S128_SEED);
+const S128_N1 = S128_P.n1, S128_N2 = S128_P.n2, S128_NF = S128_N1 + S128_N2;
+const S128_SPECIES = 2 + 2 + 2; // 鲫鱼、鲤鱼、荷、浮萍、草履虫、细菌（细菌按一类计，只作「多种」示意）
+
+/* ---------- 池塘画法 ---------- */
+// scope: 'none' | 'one' | 'pop' | 'fish' | 'com' | 'eco'；k 为高亮进度；micro 0~1 放大镜；abio 0~1 非生物标签
+function s128Pond(ctx, P, o = {}) {
+  const t = o.t || 0, sc = o.scope || 'none', k = o.k == null ? 1 : o.k;
+  const A = o.alpha == null ? 1 : o.alpha; if (A <= 0) return;
+  ctx.save(); ctx.globalAlpha *= A;
+  const surf = S128_SURF, mudY = surf + S128_DEPTH;
+  // 阳光与空气
+  const ab = o.abio || 0;
+  const sx = 240, sy = 170;
+  circle(ctx, sx, sy, 46, { fill: C.goldL, color: C.gold, w: 5 });
+  for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5; line(ctx, sx + Math.cos(a) * 60, sy + Math.sin(a) * 60, sx + Math.cos(a) * 82, sy + Math.sin(a) * 82, { color: C.gold, w: 4 }); }
+  k50Pond(ctx, S128_X0, surf, S128_PW, S128_DEPTH, { mud: 80, t });
+  // 被选中的程度
+  const selOf = (kind, i) => {
+    if (sc === 'one') return kind === 'crucian' && i === 0;
+    if (sc === 'pop') return kind === 'crucian';
+    if (sc === 'fish') return kind === 'crucian' || kind === 'carp';
+    if (sc === 'com' || sc === 'eco') return true;
+    return sc === 'none';
+  };
+  const lowA = sc === 'none' ? 1 : lerp(1, .3, k);
+  // 荷、浮萍
+  P.lotus.forEach(x => {
+    const s = selOf('lotus');
+    k50Lotus(ctx, x, surf, mudY, { h: 150, leafR: 72, t, alpha: s ? 1 : lowA });
+  });
+  P.weed.forEach(([x, n], i) => k50Duckweed(ctx, x, surf, 30, { n, t, seed: 3 + i, alpha: selOf('weed') ? 1 : lowA }));
+  // 鱼
+  let ci = 0;
+  P.fish.forEach(f => {
+    const idx = f.sp === 'crucian' ? ci++ : -1;
+    const s = selOf(f.sp, idx);
+    const x = f.x + Math.sin(t * .5 + f.ph) * 10;
+    const hl = s && sc !== 'none' && sc !== 'eco' && sc !== 'com' && k > .5 ? 'body' : null;
+    fshSide(ctx, x, f.y, f.L, { dir: f.dir, tail: Math.sin(t * 3 + f.ph), color: f.sp === 'crucian' ? C.teal : C.brown, hl, alpha: s ? 1 : lowA });
+  });
+  // 放大镜：水中的微生物（示意）
+  const mk = o.micro || 0;
+  if (mk > 0) {
+    ctx.save(); ctx.globalAlpha *= mk;
+    const mx = 890, my = 215, mr = 100, wx = 900, wy = 600;
+    circle(ctx, wx, wy, 22, { color: C.ink, w: 3 });
+    line(ctx, wx, wy - 22, mx, my + mr, { color: C.ink, w: 3, dash: [8, 6] });
+    circle(ctx, mx, my, mr, { fill: '#FFFFFF', color: C.ink, w: 5 });
+    swcParamecium(ctx, mx - 8, my - 18, 120, { ang: -.3, t, inner: false });
+    const rb = rng(11);
+    for (let i = 0; i < 7; i++) {
+      const a = rb() * 6.28, d = 30 + rb() * 50, x = mx + Math.cos(a) * d, y = my + 40 + Math.sin(a) * 30;
+      ctx.save(); ctx.translate(x, Math.min(y, my + 80)); ctx.rotate(rb() * 3);
+      rect(ctx, -9, -4, 18, 8, { r: 4, fill: C.purpleL, color: C.purple, w: 2 }); ctx.restore();
+    }
+    txt(ctx, '草履虫、细菌等', mx + mr + 20, my - 30, { size: 28, bold: true, color: C.ink, align: 'left' });
+    txt(ctx, '（放大示意）', mx + mr + 20, my + 10, { size: 26, color: C.sub, align: 'left' });
+    ctx.restore();
+  }
+  // 非生物环境标签
+  if (ab > 0) {
+    tag(ctx, '阳光', sx + 120, sy, { size: 30, color: C.gold, alpha: ab });
+    tag(ctx, '空气', 620, 300, { size: 30, color: C.gray, alpha: ab });
+    tag(ctx, '水', 760, 745, { size: 30, color: C.blue, alpha: ab });
+    tag(ctx, '泥土（含无机盐）', 1140, mudY + 40, { size: 30, color: C.brown, alpha: ab });
+  }
+  // 范围框
+  if (sc === 'com' && k > 0) rect(ctx, S128_X0 + 6, 205, S128_PW - 12, mudY - 205 + 70, { color: C.green, w: 5, dash: [16, 10], r: 18, alpha: k });
+  if (sc === 'eco' && k > 0) rect(ctx, 84, 82, S128_PW + 60, mudY + 86 - 82, { color: C.brown, w: 7, r: 20, alpha: k });
+  ctx.restore();
+}
+// 右侧说明面板（x 1530–1880）
+function s128Panel(ctx, lvIdx, lines, o = {}) {
+  const a = o.alpha == null ? 1 : o.alpha; if (a <= 0) return;
+  const lv = S128_LV[lvIdx], col = lvIdx < 0 ? C.gray : C[lv.col];
+  ctx.save(); ctx.globalAlpha *= a;
+  rect(ctx, 1536, 110, 348, 640, { fill: '#FFFFFF', color: col, w: 5, r: 18 });
+  txt(ctx, lvIdx < 0 ? (o.head || '？') : lv.name, 1710, 190, { size: 56, bold: true, color: col });
+  lines.forEach((s, i) => rich(ctx, s, 1710, 290 + i * 56, { size: 30, color: C.ink, align: 'center', hl: col }));
+  ctx.restore();
+}
+
+/* ---------- 层次小卡片 ---------- */
+function s128Mini(ctx, key, cx, cy, s, t = 0) {
+  if (key === 'cell') swcLvCell(ctx, 'mus', cx, cy, s * 1.1);
+  else if (key === 'tissue') swcLvTissue(ctx, 'mus', cx - s * .55, cy - s * .4, s * 1.1, s * .8, { cell: s * .26, r: 10 });
+  else if (key === 'organ') kx123Heart(ctx, cx, cy + s * .06, s * .82);
+  else if (key === 'system') {
+    fshSide(ctx, cx, cy, s * 1.2, { color: C.gray });
+    ctx.save(); ctx.beginPath(); ctx.ellipse(cx - s * .04, cy + s * .02, s * .34, s * .1, 0, 0, Math.PI * 2);
+    ctx.strokeStyle = C.red; ctx.lineWidth = 4; ctx.stroke(); ctx.restore();
+    circle(ctx, cx + s * .26, cy + s * .1, s * .07, { fill: C.red, color: C.red, w: 2 });
+  } else if (key === 'indiv') fshSide(ctx, cx, cy, s * 1.2, { color: C.teal, tail: Math.sin(t * 3) });
+  else if (key === 'pop') {
+    [[-.3, -.25, 1], [.28, -.05, -1], [-.18, .3, 1]].forEach(([u, v, d], i) => fshSide(ctx, cx + u * s, cy + v * s, s * .6, { color: C.teal, dir: d, tail: Math.sin(t * 3 + i) }));
+  } else if (key === 'com') {
+    ctx.save(); ctx.beginPath(); ctx.ellipse(cx + s * .28, cy - s * .3, s * .26, s * .1, 0, 0, Math.PI * 2);
+    ctx.fillStyle = C.greenL; ctx.fill(); ctx.strokeStyle = C.green; ctx.lineWidth = 4; ctx.stroke(); ctx.restore();
+    fshSide(ctx, cx - s * .25, cy - s * .12, s * .56, { color: C.teal, tail: Math.sin(t * 3) });
+    fshSide(ctx, cx + s * .12, cy + s * .26, s * .7, { color: C.brown, dir: -1, tail: Math.sin(t * 3 + 1) });
+    dot(ctx, cx - s * .42, cy + s * .34, 5, { color: C.purple }); dot(ctx, cx - s * .3, cy + s * .42, 5, { color: C.purple });
+  } else if (key === 'eco') {
+    circle(ctx, cx - s * .38, cy - s * .38, s * .12, { fill: C.goldL, color: C.gold, w: 3 });
+    rect(ctx, cx - s * .55, cy - s * .12, s * 1.1, s * .44, { fill: C.blueL, color: C.blue, w: 3, r: 6 });
+    rect(ctx, cx - s * .55, cy + s * .32, s * 1.1, s * .16, { fill: C.brownL, color: C.brown, w: 3, r: 4 });
+    fshSide(ctx, cx + s * .1, cy + s * .1, s * .5, { color: C.teal, tail: Math.sin(t * 3) });
+    line(ctx, cx - s * .25, cy + s * .32, cx - s * .25, cy - s * .2, { color: C.green, w: 4 });
+    ctx.save(); ctx.beginPath(); ctx.ellipse(cx - s * .25, cy - s * .22, s * .16, s * .06, 0, 0, Math.PI * 2);
+    ctx.fillStyle = C.greenL; ctx.fill(); ctx.strokeStyle = C.green; ctx.lineWidth = 3; ctx.stroke(); ctx.restore();
+  } else if (key === 'bio') earth(ctx, cx, cy, s * .46, { axis: false, pole: false });
+}
+// 一张卡片：x,y 左上角
+function s128Tile(ctx, i, x, y, w, h, o = {}) {
+  const a = o.alpha == null ? 1 : o.alpha; if (a <= 0) return;
+  const lv = S128_LV[i], col = C[lv.col];
+  ctx.save(); ctx.globalAlpha *= a;
+  if (o.absent) {
+    rect(ctx, x, y, w, h, { fill: '#FFFFFF', color: C.gray, w: 3, r: 16, dash: [12, 9] });
+    txt(ctx, '没有', x + w / 2, y + h * .4, { size: 32, bold: true, color: C.gray });
+  } else {
+    rect(ctx, x, y, w, h, { fill: '#FFFFFF', color: o.hl ? col : '#AEB5BF', w: o.hl ? 7 : 3, r: 16 });
+    const s = Math.min(w, h - 70) * .78;
+    s128Mini(ctx, o.icon || lv.key, x + w / 2, y + (h - 60) / 2 + 4, s, o.t || 0);
+  }
+  if (o.sub) txt(ctx, o.sub, x + w / 2, y + h - 74, { size: 26, color: C.sub });
+  txt(ctx, o.name || lv.name, x + w / 2, y + h - 32, { size: o.size || 32, bold: true, color: o.absent ? C.gray : col });
+  ctx.restore();
+}
+// 九张卡一排
+const S128_TW = 180, S128_TG = 22, S128_TX0 = (1920 - (9 * S128_TW + 8 * S128_TG)) / 2;
+const s128TX = i => S128_TX0 + i * (S128_TW + S128_TG);
+function s128Ladder(ctx, y, h, ks, o = {}) {
+  for (let i = 0; i < 9; i++) {
+    const a = ks(i); if (a <= 0) continue;
+    const x = s128TX(i);
+    s128Tile(ctx, i, x, y, S128_TW, h, { alpha: a, hl: o.hl && o.hl(i), absent: o.has && !o.has[i], t: o.t });
+    if (i > 0) arrow(ctx, x - S128_TG + 2, y + h / 2, x - 2, y + h / 2, { color: C.gray, w: 4, head: 12, alpha: a });
+  }
+}
+
+/* ---------- 第 5 段：表格里的小图标 ---------- */
+function s128LotusIcon(ctx, cx, cy, s) {
+  line(ctx, cx, cy + s * .5, cx, cy - s * .1, { color: C.green, w: 5 });
+  ctx.save(); ctx.beginPath(); ctx.ellipse(cx - s * .16, cy + s * .1, s * .34, s * .12, -.2, 0, Math.PI * 2);
+  ctx.fillStyle = C.greenL; ctx.fill(); ctx.strokeStyle = C.green; ctx.lineWidth = 4; ctx.stroke(); ctx.restore();
+  for (const d of [-1, 0, 1]) {
+    ctx.save(); ctx.translate(cx, cy - s * .12); ctx.rotate(d * .5);
+    ctx.beginPath(); ctx.ellipse(0, -s * .2, s * .1, s * .22, 0, 0, Math.PI * 2);
+    ctx.fillStyle = C.pinkL; ctx.fill(); ctx.strokeStyle = C.pink; ctx.lineWidth = 4; ctx.stroke(); ctx.restore();
+  }
+}
+function s128RowIcon(ctx, org, cx, cy, s, t) {
+  if (org === 'fish') fshSide(ctx, cx, cy, s, { color: C.teal, tail: Math.sin(t * 3) });
+  else if (org === 'lotus') s128LotusIcon(ctx, cx, cy, s * .8);
+  else if (org === 'para') swcParamecium(ctx, cx, cy, s, { inner: false, t });
+  else if (org === 'virus') cdgTmv(ctx, cx, cy, s * .9);
+}
+// 层次对照表：rows 为生物键名；k(r) 行出现进度
+const S128_GX0 = 330, S128_GCW = 172;
+function s128Grid(ctx, rows, y0, rowH, k, o = {}) {
+  const t = o.t || 0;
+  S128_LV.forEach((lv, i) => txt(ctx, lv.name, S128_GX0 + i * S128_GCW + S128_GCW / 2, y0 - 40, { size: 28, bold: true, color: C[lv.col] }));
+  rows.forEach((org, r) => {
+    const a = k(r); if (a <= 0) return;
+    const y = y0 + r * rowH, d = S128_ORG[org];
+    ctx.save(); ctx.globalAlpha *= a;
+    s128RowIcon(ctx, org, 140, y + rowH / 2 - 12, 120, t);
+    txt(ctx, d.name, 140, y + rowH - 18, { size: 30, bold: true, color: C.ink });
+    d.has.forEach((h, i) => {
+      const x = S128_GX0 + i * S128_GCW + 10, w = S128_GCW - 20, yy = y + 18, hh = rowH - 36;
+      const cell = segL(a, i / 12, i / 12 + .25);
+      if (cell <= 0) return;
+      ctx.save(); ctx.globalAlpha *= cell;
+      if (h) rect(ctx, x, yy, w, hh, { fill: C[S128_LV[i].col + 'L'] || C.grayL, color: C[S128_LV[i].col], w: 4, r: 12 });
+      else { rect(ctx, x, yy, w, hh, { fill: '#FFFFFF', color: C.gray, w: 3, r: 12, dash: [10, 8] }); txt(ctx, '没有', x + w / 2, yy + hh / 2, { size: 28, color: C.gray, bold: true }); }
+      if (h) checkMark(ctx, x + w / 2, yy + hh / 2, 40, { color: C[S128_LV[i].col], w: 6 });
+      ctx.restore();
+    });
+    if (o.hlRow === r) hlBox(ctx, 60, y + 4, S128_GX0 + 9 * S128_GCW - 50, rowH - 8, { color: C.orange, w: 6 });
+    ctx.restore();
+  });
+}
+
+/* ---------- 字幕排时（每句 ≈ 字数/4.5 + 0.7 秒） ---------- */
+function s128Caps(list, t0 = 0.6) {
+  let t = t0;
+  return list.map(s => {
+    const n = s.replace(/[{}]/g, '').length, d = Math.max(2.0, n / 4.5 + .7);
+    const c = [+t.toFixed(1), +(t + d).toFixed(1), s]; t += d + .25; return c;
+  });
+}
+const s128Dur = caps => Math.ceil(caps[caps.length - 1][1] + .9);
+
+const S128_C1 = s128Caps([
+  '校园池塘里，游着一条条鲫鱼',
+  '{一条鲫鱼}、{所有鲫鱼}、{整个池塘}',
+  '它们是同一个层次的东西吗？',
+  '上一集：细胞是生物体的基本单位',
+  '从细胞往上，能排出几个层次？',
+]);
+const S128_C2 = s128Caps([
+  '先看一条鲫鱼身上的层次（示意）',
+  '许多{肌肉细胞}构成{肌肉组织}',
+  '几种组织构成{心脏}，这是器官',
+  '心脏和血管等构成{循环系统}',
+  '多个系统协调配合，就是{一条鱼}',
+  '这五个层次，初中已经学过',
+  '高中要再往上走四层',
+]);
+const S128_C3 = s128Caps([
+  `数一数：池塘里的鲫鱼共有 {${S128_N1} 条}`,
+  '一定空间内，同种生物的所有个体',
+  '形成的集合，叫作{种群}',
+  '池塘里还有鲤鱼、荷、浮萍',
+  '水中还有草履虫、细菌等微生物',
+  '这里所有的种群合在一起',
+  '构成一个{群落}',
+  '再加上阳光、空气、水、泥土',
+  '群落和它的非生物环境相互作用',
+  '形成的统一整体：{生态系统}',
+  '地球上最大的生态系统：{生物圈}',
+]);
+const S128_C4 = s128Caps([
+  '把这些层次从小到大排起来',
+  '细胞、组织、器官、系统、个体',
+  '种群、群落、生态系统、生物圈',
+  '它们层层相依，一层套着一层',
+  '每一层又有特定的组成、结构和功能',
+  '{细胞}是最基本的生命系统',
+  '{生物圈}是最大的生命系统',
+]);
+const S128_C5 = s128Caps([
+  '每种生物都有这九个层次吗？',
+  '鲫鱼是动物：九个层次一个不少',
+  '荷是植物：{没有系统}这一层',
+  '根、茎、叶等器官直接构成植物体',
+  '草履虫是单细胞生物',
+  '一个细胞，就是一个{个体}',
+  '它没有组织、器官和系统',
+  '个体以上的层次，大家都有',
+]);
+const S128_C6 = s128Caps([
+  '分子、原子也有组成和结构',
+  '但它们不能独立完成生命活动',
+  '所以它们{不是生命系统}',
+  '病毒没有细胞结构（示意）',
+  '离开活细胞，病毒不能繁殖',
+  '进入活细胞，才能大量增殖',
+  '病毒{不属于}生命系统的结构层次',
+  '生命活动离不开细胞',
+]);
+const S128_C7 = s128Caps([
+  '用这个池塘来判一判',
+  '① 池塘里所有的鲫鱼：{种群}',
+  `② 所有的鱼：${S128_N1} 条鲫鱼、${S128_N2} 条鲤鱼`,
+  '两种鱼，不是种群；也不是群落',
+  '③ 一只草履虫：既是细胞，又是个体',
+  '④ 池塘里的生物，加上水、泥土等',
+  '合起来是一个{生态系统}',
+  '关键看：几种生物？有没有环境？',
+]);
+const S128_C8 = s128Caps([
+  '这三种说法，错在哪里？',
+  '「植物体也有系统」：{错}',
+  '植物体由器官直接构成，没有系统',
+  '「病毒是最基本的生命系统」：{错}',
+  '病毒没有细胞结构，不属于生命系统',
+  '「生态系统只包括生物」：{错}',
+  '还要加上它的{非生物环境}',
+]);
+const S128_C9 = s128Caps([
+  '生命系统共有九个结构层次',
+  '细胞最基本，生物圈最大',
+  '植物没有系统；单细胞生物细胞即个体',
+  '层层相依，又各有组成、结构和功能',
+  '下一集：细胞的多样性和统一性',
+]);
+const s128At = (C, i) => C[i][0];
+
+const EPISODE = {
+  id: 'SWG128', title: '生命系统的结构层次', subtitle: '从细胞到生物圈',
+  subject: '生物学', stage: '高中', grade: '高一·必修1', outline: 'SWG-1.2',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）必修 1「分子与细胞」概念 1：细胞是生物体结构与生命活动的基本单位（本集：细胞是基本的生命系统；生命系统的结构层次。摘要，原文措辞待核）',
+  music: { seed: 128 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '池塘里的问题', dur: s128Dur(S128_C1), caps: S128_C1,
+      ev: [[s128At(S128_C1, 1), 'pop', .6], [s128At(S128_C1, 2), 'tick'], [s128At(S128_C1, 4), 'chime', .6]],
+      draw(ctx, u, t) {
+        const t1 = s128At(S128_C1, 1), t3 = s128At(S128_C1, 3);
+        let sc = 'none', k = 0;
+        if (t > t1) { const st = (t - t1) / 1.5; sc = st < 1 ? 'one' : st < 2 ? 'pop' : 'eco'; k = seg(t, t1, t1 + .6); }
+        const fade = 1 - .75 * seg(t, t3, t3 + 1);
+        s128Pond(ctx, S128_P, { t, scope: t < t3 ? sc : 'eco', k: t < t3 ? (sc === 'eco' ? 1 : k) : 1, alpha: fade, abio: t > t1 + 3 && t < t3 ? 1 : 0 });
+        if (t > t1 && t < t3) {
+          const nm = sc === 'one' ? '一条鲫鱼' : sc === 'pop' ? '所有鲫鱼' : '整个池塘';
+          tag(ctx, nm, 1710, 420, { size: 40, color: C.orange });
+        }
+        if (t > t3) {
+          const a = seg(t, t3, t3 + .8);
+          s128Tile(ctx, 0, 860, 520, 200, 300, { alpha: a, hl: true });
+          const a2 = seg(t, s128At(S128_C1, 4), s128At(S128_C1, 4) + .8);
+          arrow(ctx, 960, 500, 960, 240, { color: C.ink, w: 6, head: 22, alpha: a2 });
+          txt(ctx, '？', 1020, 300, { size: 72, bold: true, color: C.orange, alpha: a2 });
+          title(ctx, '生命系统的结构层次', 960, 160, { size: 64, color: C.ink, alpha: a2 });
+        }
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '从细胞到个体', dur: s128Dur(S128_C2), caps: S128_C2,
+      ev: [[s128At(S128_C2, 1), 'pop'], [s128At(S128_C2, 2), 'pop'], [s128At(S128_C2, 3), 'pop'], [s128At(S128_C2, 4), 'ding', .6]],
+      draw(ctx, u, t) {
+        note(ctx, '（示意）');
+        const names = ['肌肉细胞', '肌肉组织', '心脏', '循环系统', '一条鲫鱼'];
+        const starts = [s128At(S128_C2, 1), s128At(S128_C2, 1) + 1.8, s128At(S128_C2, 2), s128At(S128_C2, 3), s128At(S128_C2, 4)];
+        const tw = 270, tg = 60, x0 = (1920 - (5 * tw + 4 * tg)) / 2, y = 230, h = 360;
+        const cur = starts.reduce((m, s, i) => t > s ? i : m, -1);
+        for (let i = 0; i < 5; i++) {
+          const a = seg(t, starts[i], starts[i] + .7); if (a <= 0) continue;
+          const x = x0 + i * (tw + tg);
+          s128Tile(ctx, i, x, y, tw, h, { alpha: a, name: names[i], sub: S128_LV[i].name, hl: i === cur && t < s128At(S128_C2, 5), t, size: 34 });
+          if (i > 0) arrow(ctx, x - tg + 8, y + h / 2, x - 8, y + h / 2, { color: C.gray, w: 5, head: 16, alpha: a });
+        }
+        const t5 = s128At(S128_C2, 5), t6 = s128At(S128_C2, 6);
+        if (t > t5) {
+          const a = seg(t, t5, t5 + .6);
+          ctx.save(); ctx.globalAlpha *= a;
+          line(ctx, x0, y + h + 50, x0 + 5 * tw + 4 * tg, y + h + 50, { color: C.teal, w: 4 });
+          line(ctx, x0, y + h + 36, x0, y + h + 50, { color: C.teal, w: 4 }); line(ctx, x0 + 5 * tw + 4 * tg, y + h + 36, x0 + 5 * tw + 4 * tg, y + h + 50, { color: C.teal, w: 4 });
+          txt(ctx, '一个生物体内部的层次（初中已学）', 960, y + h + 96, { size: 34, bold: true, color: C.teal });
+          ctx.restore();
+        }
+        if (t > t6) {
+          const a = seg(t, t6, t6 + .8);
+          txt(ctx, '个体以上还有 4 层 →', 1440, 160, { size: 38, bold: true, color: C.orange, alpha: a });
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '个体之上', dur: s128Dur(S128_C3), caps: S128_C3,
+      ev: [[s128At(S128_C3, 2), 'ding', .6], [s128At(S128_C3, 6), 'ding', .6], [s128At(S128_C3, 9), 'ding', .6], [s128At(S128_C3, 10), 'whoosh', .6]],
+      draw(ctx, u, t) {
+        const T = i => s128At(S128_C3, i);
+        const tBio = T(10);
+        // 数鲫鱼：依次点亮
+        const cnt = Math.min(S128_N1, Math.floor(segL(t, .6, 3.6) * S128_N1 + 1e-9));
+        let scope = 'pop', k = 1;
+        if (t > T(3)) scope = 'com';
+        if (t > T(7)) scope = 'eco';
+        if (t > T(3) && t < T(5)) k = 0;
+        if (t >= T(5) && scope === 'com') k = seg(t, T(5), T(5) + .8);
+        const pa = 1 - seg(t, tBio, tBio + 1);
+        if (pa > 0) {
+          if (t < T(1)) {
+            // 数数阶段：只高亮已数过的
+            ctx.save(); ctx.globalAlpha *= pa;
+            s128Pond(ctx, S128_P, { t, scope: 'none', alpha: 1 });
+            let ci = 0;
+            S128_P.fish.forEach(f => {
+              if (f.sp !== 'crucian') return;
+              if (ci < cnt) { const x = f.x + Math.sin(t * .5 + f.ph) * 10; fshSide(ctx, x, f.y, f.L, { dir: f.dir, tail: Math.sin(t * 3 + f.ph), color: C.teal, hl: 'body' }); label(ctx, String(ci + 1), x, f.y - 46, { size: 26, color: C.orange, bold: true }); }
+              ci++;
+            });
+            ctx.restore();
+          } else {
+            s128Pond(ctx, S128_P, { t, scope, k, alpha: pa, micro: seg(t, T(4), T(4) + .8), abio: seg(t, T(7), T(7) + .8) });
+          }
+        }
+        // 右侧面板
+        const pan = 1 - seg(t, tBio - .3, tBio + .3);
+        if (t < T(3)) s128Panel(ctx, 5, [`鲫鱼 {${cnt} 条}`, '同一种生物', '全部个体'], { alpha: Math.min(pan, seg(t, .4, 1)) });
+        else if (t < T(7)) s128Panel(ctx, t > T(6) ? 6 : -1, [`鲫鱼 ${S128_N1} 条`, `鲤鱼 ${S128_N2} 条`, '荷 2 株、浮萍', '草履虫、细菌等', t > T(5) ? '{所有的种群}' : ''], { head: '还有谁？', alpha: pan });
+        else s128Panel(ctx, 7, ['{群落}', '＋', '阳光、空气', '水、泥土', '（非生物环境）'], { alpha: pan });
+        // 种群定义
+        if (t > T(1) && t < T(3)) {
+          const a = vis(t, T(1), T(3));
+          rect(ctx, 300, 820, 1200, 80, { fill: C.blueL, color: C.blue, w: 4, r: 14, alpha: a });
+          txt(ctx, '种群：一定空间内同种生物所有个体的集合', 900, 860, { size: 34, bold: true, color: C.blue, alpha: a });
+        }
+        // 生物圈
+        if (t > tBio) {
+          const a = seg(t, tBio, tBio + 1);
+          earth(ctx, 960, 470, 300, { axis: false, pole: false, spin: t * .15, alpha: a });
+          s128Panel(ctx, 8, ['地球上', '全部生物', '和它们的', '生活环境'], { alpha: a });
+          txt(ctx, '（示意）', 960, 820, { size: 28, color: C.sub, alpha: a });
+        }
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '九个层次', dur: s128Dur(S128_C4), caps: S128_C4,
+      ev: [[s128At(S128_C4, 1), 'tick'], [s128At(S128_C4, 2), 'tick'], [s128At(S128_C4, 5), 'ding', .6], [s128At(S128_C4, 6), 'ding', .6]],
+      draw(ctx, u, t) {
+        const T = i => s128At(S128_C4, i);
+        const ks = i => i < 5 ? stagger(t, T(1), i, .7, .5) : stagger(t, T(2), i - 5, .8, .5);
+        const hl = i => (t > T(5) && t < T(6) && i === 0) || (t > T(6) && i === 8);
+        s128Ladder(ctx, 250, 280, ks, { hl, t });
+        // 层层相依：嵌套括号
+        const t3 = T(3);
+        if (t > t3) {
+          for (let j = 0; j < 8; j++) {
+            const a = stagger(t, t3, j, .35, .4); if (a <= 0) continue;
+            const xL = s128TX(0) + 10, xR = s128TX(j + 1) + S128_TW - 10, yy = 570 + j * 30;
+            ctx.save(); ctx.globalAlpha *= a;
+            line(ctx, xL, yy, xR, yy, { color: C[S128_LV[j + 1].col], w: 4 });
+            line(ctx, xR, yy - 14, xR, yy, { color: C[S128_LV[j + 1].col], w: 4 });
+            ctx.restore();
+          }
+        }
+        if (t > T(4)) {
+          const a = seg(t, T(4), T(4) + .6);
+          rect(ctx, 360, 836, 1200, 70, { fill: C.grayL, color: null, r: 14, alpha: a });
+          txt(ctx, '每一层：特定的组成、结构和功能', 960, 871, { size: 36, bold: true, color: C.ink, alpha: a });
+        }
+        if (t > T(5)) {
+          const a = seg(t, T(5), T(5) + .5);
+          txt(ctx, '最基本', s128TX(0) + S128_TW / 2, 205, { size: 34, bold: true, color: C.red, alpha: a });
+        }
+        if (t > T(6)) {
+          const a = seg(t, T(6), T(6) + .5);
+          txt(ctx, '最大', s128TX(8) + S128_TW / 2, 205, { size: 34, bold: true, color: C.ink, alpha: a });
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '不同生物的层次', dur: s128Dur(S128_C5), caps: S128_C5,
+      ev: [[s128At(S128_C5, 1), 'pop'], [s128At(S128_C5, 2), 'pop'], [s128At(S128_C5, 4), 'pop'], [s128At(S128_C5, 7), 'ding', .6]],
+      draw(ctx, u, t) {
+        const T = i => s128At(S128_C5, i);
+        const k = r => segL(t, [T(1), T(2), T(4)][r], [T(1), T(2), T(4)][r] + 2.2);
+        const hlRow = t > T(7) ? -1 : t > T(4) ? 2 : t > T(2) ? 1 : t > T(1) ? 0 : -1;
+        s128Grid(ctx, ['fish', 'lotus', 'para'], 240, 180, k, { t, hlRow });
+        if (t > T(3) && t < T(4)) {
+          const a = vis(t, T(3), T(4));
+          const x = S128_GX0 + 3 * S128_GCW + S128_GCW / 2;
+          arrow(ctx, x - 90, 240 + 180 + 90, x + 90, 240 + 180 + 90, { color: C.pink, w: 5, head: 16, alpha: a });
+        }
+        // 草履虫：细胞 = 个体
+        if (t > T(5)) {
+          const a = seg(t, T(5), T(5) + .8), y = 240 + 2 * 180 + 170;
+          const x1 = S128_GX0 + S128_GCW / 2, x2 = S128_GX0 + 4 * S128_GCW + S128_GCW / 2;
+          ctx.save(); ctx.globalAlpha *= a;
+          line(ctx, x1, y - 14, x1, y + 12, { color: C.orange, w: 5 }); line(ctx, x2, y - 14, x2, y + 12, { color: C.orange, w: 5 });
+          line(ctx, x1, y + 12, x2, y + 12, { color: C.orange, w: 5 });
+          label(ctx, '同一个细胞', (x1 + x2) / 2, y + 14, { size: 30, color: C.orange, bold: true });
+          ctx.restore();
+        }
+        if (t > T(7)) {
+          const a = seg(t, T(7), T(7) + .6);
+          hlBox(ctx, S128_GX0 + 5 * S128_GCW + 2, 230, 4 * S128_GCW - 4, 3 * 180 + 16, { color: C.green, w: 6, alpha: a });
+        }
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '为什么细胞最基本', dur: s128Dur(S128_C6), caps: S128_C6,
+      ev: [[s128At(S128_C6, 2), 'thud', .5], [s128At(S128_C6, 5), 'bubble', .6], [s128At(S128_C6, 6), 'ding', .6]],
+      draw(ctx, u, t) {
+        const T = i => s128At(S128_C6, i);
+        note(ctx, '（示意）');
+        // 左：分子
+        const aL = seg(t, .4, 1.2);
+        ctx.save(); ctx.globalAlpha *= aL;
+        rect(ctx, 80, 120, 680, 700, { fill: '#FFFFFF', color: C.gray, w: 4, r: 20 });
+        txt(ctx, '分子、原子', 420, 180, { size: 40, bold: true, color: C.ink });
+        const beads = [];
+        for (let i = 0; i < 9; i++) beads.push([170 + i * 62, 380 + Math.sin(i * 1.1) * 70]);
+        poly(ctx, beads, { color: C.gray, w: 5 });
+        beads.forEach((p, i) => circle(ctx, p[0], p[1], 24, { fill: [C.blueL, C.orangeL, C.greenL][i % 3], color: [C.blue, C.orange, C.green][i % 3], w: 4 }));
+        txt(ctx, '蛋白质分子（示意）', 420, 520, { size: 30, color: C.sub });
+        rich(ctx, '有组成，有结构', 420, 600, { size: 34, color: C.ink, align: 'center' });
+        if (t > T(1)) {
+          const a = seg(t, T(1), T(1) + .6);
+          crossMark(ctx, 220, 680, 40, { alpha: a });
+          txt(ctx, '不能独立完成生命活动', 450, 680, { size: 32, bold: true, color: C.red, alpha: a });
+        }
+        if (t > T(2)) tag(ctx, '不是生命系统', 420, 770, { size: 36, color: C.red, alpha: seg(t, T(2), T(2) + .5) });
+        ctx.restore();
+        // 右：病毒与活细胞
+        if (t > T(3)) {
+          const aR = seg(t, T(3), T(3) + .8);
+          ctx.save(); ctx.globalAlpha *= aR;
+          rect(ctx, 820, 120, 1020, 700, { fill: '#FFFFFF', color: C.gray, w: 4, r: 20 });
+          txt(ctx, '病毒', 1330, 180, { size: 40, bold: true, color: C.ink });
+          // 活细胞（宿主）
+          const hx = 1500, hy = 520, hr = 210;
+          circle(ctx, hx, hy, hr, { fill: C.orangeL, color: C.orange, w: 5 });
+          circle(ctx, hx + 70, hy + 70, 50, { fill: C.purpleL, color: C.purple, w: 4 });
+          txt(ctx, '活细胞', hx, hy + hr + 40, { size: 30, bold: true, color: C.orange });
+          // 病毒：在外静止；T(5) 起进入并倍增 1→2→4→8
+          const enter = seg(t, T(5), T(5) + 1.2);
+          const vx = lerp(1000, hx - 80, enter), vy = lerp(400, hy - 60, enter);
+          const gen = t < T(5) + 1.2 ? 0 : Math.min(3, Math.floor((t - T(5) - 1.2) / 1.0) + 1);
+          const n = 2 ** gen;
+          if (gen === 0) cdgTmv(ctx, vx, vy, 120, { ang: -.3 });
+          else {
+            for (let i = 0; i < n; i++) {
+              const a = i * 2.39996, d = 30 + 22 * Math.sqrt(i);
+              cdgTmv(ctx, hx - 60 + Math.cos(a) * d * 1.3, hy - 50 + Math.sin(a) * d, 80, { ang: a, rna: false });
+            }
+          }
+          if (t > T(4) && t < T(5) + .2) {
+            const a = vis(t, T(4), T(5) + .2);
+            txt(ctx, '没有细胞结构', 1000, 300, { size: 30, bold: true, color: C.green, alpha: a });
+            txt(ctx, '在细胞外：不能繁殖', 1010, 480, { size: 30, color: C.ink, alpha: a });
+          }
+          if (gen > 0) { readout(ctx, '病毒数', String(n), 880, 700, { size: 32 }); txt(ctx, '在活细胞内：增殖', 1030, 560, { size: 30, bold: true, color: C.ink }); }
+          if (t > T(6)) tag(ctx, '不属于生命系统的结构层次', 1330, 250, { size: 32, color: C.red, alpha: seg(t, T(6), T(6) + .5) });
+          ctx.restore();
+        }
+        if (t > T(7)) {
+          const a = seg(t, T(7), T(7) + .6);
+          rect(ctx, 460, 836, 1000, 70, { fill: C.redL, color: C.red, w: 4, r: 14, alpha: a });
+          txt(ctx, '细胞：最基本的生命系统', 960, 871, { size: 38, bold: true, color: C.red, alpha: a });
+        }
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '判一判', dur: s128Dur(S128_C7), caps: S128_C7,
+      ev: [[s128At(S128_C7, 1), 'ding', .5], [s128At(S128_C7, 3), 'thud', .5], [s128At(S128_C7, 4), 'ding', .5], [s128At(S128_C7, 6), 'ding', .5]],
+      draw(ctx, u, t) {
+        const T = i => s128At(S128_C7, i);
+        const items = [
+          { q: '池塘里所有的鲫鱼', a: '种群', ok: true, t0: T(1), col: C.blue },
+          { q: `池塘里所有的鱼（${S128_N1}＋${S128_N2}＝${S128_NF} 条）`, a: '不是种群，也不是群落', ok: false, t0: T(2), ta: T(3), col: C.red },
+          { q: '一只草履虫', a: '细胞，也是个体', ok: true, t0: T(4), col: C.teal },
+          { q: '池塘里所有生物＋水、泥土等', a: '生态系统', ok: true, t0: T(5), ta: T(6), col: C.brown },
+        ];
+        txt(ctx, '这些属于哪个层次？', 960, 150, { size: 44, bold: true, color: C.ink, alpha: seg(t, .4, 1) });
+        items.forEach((it, i) => {
+          const a = seg(t, it.t0, it.t0 + .6); if (a <= 0) return;
+          const y = 230 + i * 150;
+          ctx.save(); ctx.globalAlpha *= a;
+          rect(ctx, 140, y, 1640, 120, { fill: '#FFFFFF', color: '#AEB5BF', w: 3, r: 16 });
+          txt(ctx, ['①', '②', '③', '④'][i], 200, y + 60, { size: 40, bold: true, color: C.ink });
+          txt(ctx, it.q, 250, y + 60, { size: 36, color: C.ink, align: 'left' });
+          const ta = it.ta || it.t0 + 1.2;
+          if (t > ta) {
+            const b = seg(t, ta, ta + .5);
+            ctx.save(); ctx.globalAlpha *= b;
+            if (it.ok) checkMark(ctx, 1250, y + 60, 44, { color: C.green }); else crossMark(ctx, 1250, y + 60, 44);
+            txt(ctx, it.a, 1300, y + 60, { size: 38, bold: true, color: it.col, align: 'left' });
+            ctx.restore();
+          }
+          ctx.restore();
+        });
+        if (t > T(7)) {
+          const a = seg(t, T(7), T(7) + .6);
+          rect(ctx, 360, 836, 1200, 70, { fill: C.grayL, color: null, r: 14, alpha: a });
+          txt(ctx, '一种 → 种群　多种 → 群落　＋环境 → 生态系统', 960, 871, { size: 34, bold: true, color: C.ink, alpha: a });
+        }
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: s128Dur(S128_C8), caps: S128_C8,
+      ev: [[s128At(S128_C8, 1), 'thud', .5], [s128At(S128_C8, 3), 'thud', .5], [s128At(S128_C8, 5), 'thud', .5]],
+      draw(ctx, u, t) {
+        const T = i => s128At(S128_C8, i);
+        const rows = [
+          { w: '植物体也有系统', r: '植物：细胞→组织→器官→个体', t0: T(1), t1: T(2) },
+          { w: '病毒是最基本的生命系统', r: '病毒无细胞结构，不属于生命系统', t0: T(3), t1: T(4) },
+          { w: '生态系统只包括生物', r: '生态系统＝群落＋非生物环境', t0: T(5), t1: T(6) },
+        ];
+        rows.forEach((rw, i) => {
+          const a = seg(t, rw.t0, rw.t0 + .6); if (a <= 0) return;
+          const y = 160 + i * 230;
+          ctx.save(); ctx.globalAlpha *= a;
+          rect(ctx, 120, y, 760, 170, { fill: C.redL, color: C.red, w: 4, r: 16 });
+          crossMark(ctx, 190, y + 85, 46);
+          txt(ctx, `「${rw.w}」`, 520, y + 85, { size: 36, bold: true, color: C.ink });
+          const b = seg(t, rw.t1, rw.t1 + .6);
+          if (b > 0) {
+            ctx.save(); ctx.globalAlpha *= b;
+            arrow(ctx, 900, y + 85, 990, y + 85, { color: C.gray, w: 5, head: 16 });
+            rect(ctx, 1010, y, 800, 170, { fill: C.greenL, color: C.green, w: 4, r: 16 });
+            checkMark(ctx, 1075, y + 85, 46, { color: C.green });
+            txt(ctx, rw.r, 1450, y + 85, { size: 34, bold: true, color: C.ink });
+            ctx.restore();
+          }
+          ctx.restore();
+        });
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: s128Dur(S128_C9), caps: S128_C9,
+      ev: [[.6, 'chime', .6], [s128At(S128_C9, 4), 'success', .6]],
+      draw(ctx, u, t) {
+        const T = i => s128At(S128_C9, i);
+        s128Ladder(ctx, 140, 260, i => stagger(t, .4, i, .2, .4), { hl: i => (t > T(1) && t < T(2)) && (i === 0 || i === 8), t });
+        const pts = [
+          [T(1), '细胞：最基本的生命系统；生物圈：最大'],
+          [T(2), '植物没有「系统」；单细胞生物：细胞＝个体'],
+          [T(3), '层层相依，各有特定的组成、结构和功能'],
+          [T(3) + 1.5, '病毒、分子、原子都不属于生命系统'],
+        ];
+        pts.forEach(([t0, s], i) => {
+          const a = seg(t, t0, t0 + .6); if (a <= 0) return;
+          circle(ctx, 360, 500 + i * 80, 12, { fill: C.blue, color: null, alpha: a });
+          txt(ctx, s, 400, 500 + i * 80, { size: 36, color: C.ink, align: 'left', alpha: a });
+        });
+        if (t > T(4)) txt(ctx, '下一集：细胞的多样性和统一性', 960, 860, { size: 36, bold: true, color: C.blue, alpha: seg(t, T(4), T(4) + .6) });
+      },
+    },
+  ],
+
+  sandbox: {
+    title: '圈一圈：这是哪个层次？', hint: '「圈池塘」模式选一个范围，看它属于哪个层次；「看生物」模式比较不同生物有哪些层次',
+    controls: [
+      { key: 'mode', label: '模式', type: 'select', options: [['pond', '圈池塘'], ['org', '看生物']], value: 'pond' },
+      { key: 'scope', label: '圈选的范围', type: 'select', options: [['one', '一条鲫鱼'], ['pop', '所有鲫鱼'], ['fish', '所有的鱼'], ['com', '所有生物'], ['eco', '所有生物＋环境']], value: 'pop', hidden: P => P.mode !== 'pond' },
+      { key: 'org', label: '生物', type: 'select', options: [['fish', '鲫鱼（动物）'], ['lotus', '荷（植物）'], ['para', '草履虫（单细胞）'], ['virus', '病毒']], value: 'lotus', hidden: P => P.mode !== 'org' },
+    ],
+    buttons: [
+      { label: '换一个池塘', action(P, S) { S.seed += 1; S.pond = s128PondGen(S.seed); return S; }, hidden: P => P.mode !== 'pond' },
+    ],
+    init(P) { return { seed: S128_SEED, pond: S128_P, t: 0 }; },
+    update(P, S, dt) { S.t += dt; },
+    draw(ctx, P, S) {
+      const t = S.t || 0;
+      if (P.mode === 'org') {
+        const d = S128_ORG[P.org] || S128_ORG.lotus;
+        if (P.org === 'fish') { // 层次图标是按鲫鱼画的，只给鲫鱼用
+          s128Ladder(ctx, 260, 280, () => 1, { has: d.has, t });
+          s128RowIcon(ctx, P.org, 960, 160, 150, t);
+        } else s128Grid(ctx, [P.org], 300, 200, () => 1, { t });
+        rect(ctx, 260, 640, 1400, 110, { fill: C.grayL, color: null, r: 16 });
+        txt(ctx, `${d.name}：${d.note}`, 960, 695, { size: 36, bold: true, color: P.org === 'virus' ? C.red : C.ink });
+        return;
+      }
+      const pd = S.pond || S128_P;
+      const sc = P.scope || 'pop';
+      s128Pond(ctx, pd, { t, scope: sc, k: 1, micro: sc === 'com' || sc === 'eco' ? 1 : 0, abio: sc === 'eco' ? 1 : 0 });
+      const n1 = pd.n1, n2 = pd.n2;
+      if (sc === 'one') s128Panel(ctx, 4, ['一条鲫鱼', '一个生物体']);
+      else if (sc === 'pop') s128Panel(ctx, 5, [`鲫鱼 {${n1} 条}`, '同一种生物', '全部个体']);
+      else if (sc === 'fish') s128Panel(ctx, -1, [`鲫鱼 ${n1} 条`, `鲤鱼 ${n2} 条`, `共 ${n1 + n2} 条，{2 种}`, '不止一种：不是种群', '缺荷、微生物等：', '也不是群落'], { head: '都不是' });
+      else if (sc === 'com') s128Panel(ctx, 6, [`鲫鱼 ${n1}、鲤鱼 ${n2}`, '荷、浮萍', '草履虫、细菌等', '{所有的种群}']);
+      else s128Panel(ctx, 7, ['{群落}', '＋', '阳光、空气', '水、泥土', '（非生物环境）']);
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

@@ -1,0 +1,686 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>发酵工程及其应用 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG100 发酵工程及其应用（高中生物学 · 选择性必修3）
+ * 结构：从小坛到大罐（引入）→ 发酵工程的基本环节 → 发酵罐：中心环节 → 条件为什么要控制（示意模型）与谷氨酸的例子
+ *       → 分离、提纯 → 在食品、医药、农牧业中的应用 → 考考你 → 常见错误 → 小结
+ * 只讲教材原理层面，不给具体工艺参数；温度、pH、溶解氧都用「偏低 / 适宜 / 偏高」等相对说法。
+ * 示意模型（相对单位，不是实测）：菌体 X、营养 S、产物 P（谷氨酸）、Q（谷氨酰胺等）、罐温偏离 T、pH 偏离、溶解氧 DO、杂菌 Y。
+ *   生长速率 = 0.18·f(T)·f(DO)·S/(S+0.1)·X·(1−X/3)，f(T)=exp(−(T/1.5)²)，f(DO)=DO/(DO+0.2)；
+ *   产物生成 = 0.09·X·f(T)·f(DO)·S/(S+0.1)，其中流向谷氨酸的比例 = 1/(1+exp(−(pH+0.5)/0.12))（pH 偏酸就转向谷氨酰胺等）；
+ *   代谢放热使 T 上升，冷却水把 T 拉回；产物使 pH 下降，自动调 pH 把它拉回；通气搅拌决定溶氧的补充速度；杂菌与目的菌争营养。 */
+
+/* ---------------- 示意模型 ---------------- */
+function swg100Step(s, p, dt) {
+  const Sf = s.S / (s.S + 0.1), fT = Math.exp(-((s.T / 1.5) ** 2)), fDO = s.DO / (s.DO + 0.2);
+  const g = 0.18 * fT * fDO * Sf * s.X * (1 - s.X / 3);
+  const gy = p.contam ? 0.3 * Sf * s.Y * (1 - (s.X + s.Y) / 3) : 0;
+  const rate = 0.09 * s.X * fT * fDO * Sf;
+  const fg = 1 / (1 + Math.exp(-(s.pH + 0.5) / 0.12));
+  const kla = 0.25 + 2.5 * p.aer, up = 0.5 * s.X * fT * Sf;
+  s.DO = clamp(s.DO + dt * (kla * (1 - s.DO) - up), 0, 1);
+  s.T += dt * (3 * (g + rate) - (p.cool ? 2 * s.T : 0.03 * s.T));
+  s.pH += dt * (-1.6 * rate - (p.ph ? 2 * (s.pH - 0.2) : 0));
+  s.X += dt * g; s.Y += dt * gy;
+  s.P += dt * rate * fg; s.Q += dt * rate * (1 - fg);
+  s.S = Math.max(0, s.S - dt * (g / 0.8 + rate * 1.2 + gy / 0.8));
+  s.t += dt;
+}
+const SWG100_T = 40;
+function swg100Init(p) { return { t: 0, X: 0.05, Y: p.contam ? 0.03 : 0, S: 1, P: 0, Q: 0, T: 0, pH: 0.2, DO: 1, fed: 0 }; }
+function swg100Run(p) {
+  const s = swg100Init(p), out = [];
+  for (let i = 0; i <= SWG100_T / 0.02; i++) {
+    if (i % 10 === 0) out.push({ ...s });
+    if (s.S < 0.15 && s.fed < 2) { s.S += 0.8; s.fed++; } // 营养快用完时补料（最多两次）
+    swg100Step(s, p, 0.02);
+  }
+  return out;
+}
+const SWG100_BASE = { aer: .7, cool: true, ph: true, contam: false };
+const SWG100_OK = swg100Run(SWG100_BASE);
+const SWG100_NOCOOL = swg100Run({ ...SWG100_BASE, cool: false });
+const SWG100_LOWAIR = swg100Run({ ...SWG100_BASE, aer: .05 });
+const SWG100_NOPH = swg100Run({ ...SWG100_BASE, ph: false });
+const SWG100_CONTAM = swg100Run({ ...SWG100_BASE, contam: true });
+const swg100At = (run, tt) => run[Math.round(clamp(tt, 0, SWG100_T) / 0.2)];
+const SWG100_FIN = r => r[r.length - 1];
+const swg100Pct = (a, b) => Math.round(a / b * 100);
+// 相对产量（以「条件都适宜」为 100）
+const SWG100_REL = {
+  nocool: swg100Pct(SWG100_FIN(SWG100_NOCOOL).P, SWG100_FIN(SWG100_OK).P),
+  lowair: swg100Pct(SWG100_FIN(SWG100_LOWAIR).P, SWG100_FIN(SWG100_OK).P),
+  contam: swg100Pct(SWG100_FIN(SWG100_CONTAM).P, SWG100_FIN(SWG100_OK).P),
+  noph: swg100Pct(SWG100_FIN(SWG100_NOPH).P, SWG100_FIN(SWG100_OK).P),
+};
+// 读数表位置：T、pH、DO → 0~1
+const swg100Tv = T => clamp(.5 + T / 4.5);
+const swg100PHv = pH => clamp(.5 + (pH - 0.2) / 2.4);   // 0.2（初始）落在中段「中性、弱碱性」
+const swg100DOv = DO => clamp(DO);
+const SWG100_PH_Z = [['酸性', C.orange], ['中性、弱碱性', C.green], ['偏碱', C.blue]];
+const SWG100_DO_Z = [['不足', C.red], ['较少', C.orange], ['充足', C.green]];
+
+/* 曲线图：box {x,y,w,h}（画图区），series [{run, key, color, dash, k(0~1 画出), name}] */
+function swg100Chart(ctx, box, series, o = {}) {
+  const { x, y, w, h } = box, ymax = o.ymax || 1, al = o.alpha == null ? 1 : o.alpha;
+  const X = tt => x + tt / SWG100_T * w, Y = v => y + h - v / ymax * h;
+  ctx.save(); ctx.globalAlpha *= al;
+  for (let i = 1; i <= 4; i++) line(ctx, x, Y(ymax * i / 4), x + w, Y(ymax * i / 4), { color: C.grid, w: 2 });
+  arrow(ctx, x, y + h, x + w + 40, y + h, { color: C.axis, w: 4, head: 16 });
+  arrow(ctx, x, y + h, x, y - 40, { color: C.axis, w: 4, head: 16 });
+  txt(ctx, o.xlabel || '发酵时间', x + w + 30, y + h + 40, { size: 28, align: 'right', color: C.sub });
+  txt(ctx, o.ylabel || '产物量（相对）', x + 14, y - 50, { size: 28, align: 'left', color: C.sub });
+  txt(ctx, '0', x - 14, y + h + 24, { size: 26, color: C.sub, align: 'right' });
+  series.forEach(sr => {
+    const k = sr.k == null ? 1 : sr.k; if (k <= 0) return;
+    const n = Math.max(2, Math.round(k * (sr.run.length - 1)) + 1);
+    const pts = sr.run.slice(0, n).map(s => [X(s.t), Y(s[sr.key])]);
+    poly(ctx, pts, { color: sr.color, w: 6, dash: sr.dash });
+    const e = pts[pts.length - 1];
+    if (sr.name && k >= 1) label(ctx, sr.name, e[0] + 14, e[1] + (sr.dy || 0), { size: 28, color: sr.color, bold: true, align: 'left' });
+  });
+  ctx.restore();
+  return { X, Y };
+}
+
+/* 流程方框 */
+const SWG100_STEPS = ['选育菌种', '扩大培养', '配制培养基', '灭菌', '接种', '发酵罐内发酵', '分离、提纯产物', '获得产品'];
+function swg100FlowPos(i) { return [270 + (i % 4) * 460, i < 4 ? 180 : 330]; }
+function swg100Flow(ctx, o = {}) {
+  const on = o.on || (() => 1), cur = o.cur == null ? -1 : o.cur, bw = 320, bh = 84;
+  SWG100_STEPS.forEach((s, i) => {
+    const a = on(i); if (a <= 0) return;
+    const [cx, cy] = swg100FlowPos(i), isC = i === cur, core = i === 5;
+    ctx.save(); ctx.globalAlpha *= a;
+    rect(ctx, cx - bw / 2, cy - bh / 2, bw, bh, { fill: isC ? (core ? C.orangeL : C.blueL) : '#FFFFFF', color: core ? C.orange : C.blue, w: isC ? 6 : 4, r: 14 });
+    txt(ctx, s, cx, cy, { size: 34, bold: true, color: core ? C.orange : C.blue });
+    if (i < 7 && i !== 3 && on(i + 1) > 0) {
+      const [nx] = swg100FlowPos(i + 1);
+      arrow(ctx, cx + bw / 2 + 8, cy, nx - bw / 2 - 8, cy, { color: C.gray, w: 4, alpha: on(i + 1) });
+    }
+    if (i === 3 && on(4) > 0) {
+      const [x4, y4] = swg100FlowPos(4);
+      ctx.save(); ctx.globalAlpha *= on(4);
+      poly(ctx, [[cx, cy + bh / 2 + 4], [cx, 255], [x4, 255]], { color: C.gray, w: 4 });
+      arrow(ctx, x4, 255, x4, y4 - bh / 2 - 6, { color: C.gray, w: 4 });
+      ctx.restore();
+    }
+    ctx.restore();
+  });
+}
+
+/* 一小撮菌体（示意） */
+function swg100Cells(ctx, cx, cy, rw, rh, n, o = {}) {
+  const r = rng(o.seed || 7);
+  for (let i = 0; i < 80; i++) {
+    const px = cx + (r() - .5) * 2 * rw, py = cy + (r() - .5) * 2 * rh, rot = r() * 3.14;
+    if (i >= n) continue;
+    fgeCell(ctx, o.kind || 'rod', px, py, { rot, s: o.s || 26, color: o.color, alpha: o.alpha });
+  }
+}
+
+const EPISODE = {
+  id: 'SWG100', title: '发酵工程及其应用', subtitle: '从选育菌种到获得产品',
+  subject: '生物学', stage: '高中', grade: '高二·选择性必修3', outline: 'SWG-22.4',
+  std: '《普通高中生物学课程标准（2017 年版 2025 年修订）》选择性必修 3 概念 3 发酵工程 · 3.2：发酵工程利用微生物的特定功能规模化生产对人类有用的产品——阐明发酵工程利用现代工程技术及微生物的特定功能，工业化生产人类所需产品；举例说明发酵工程在医药、食品及其他工业生产上有着重要的应用价值（按通行表述摘要，修订版原文措辞待核）',
+  music: { seed: 100 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '从小坛到大罐', dur: 23.6,
+      caps: [
+        [0.6, 4.6, '家里做泡菜、酿米酒，用的是小坛小瓶'],
+        [4.8, 9.2, '可味精、抗生素，要成吨成吨地生产'],
+        [9.4, 13.8, '光靠小坛子，产量和质量都难保证'],
+        [14.0, 18.6, '利用微生物的特定功能，加上现代工程技术'],
+        [18.8, 23.0, '规模化生产有用的产品：{发酵工程}'],
+      ],
+      ev: [[1.0, 'pop'], [5.0, 'whoosh', .5], [14.2, 'tick'], [19.0, 'chime']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const a0 = seg(t, .3, 1.2);
+        fermBottle(ctx, 300, 720, { w: 170, h: 300, level: .6, cap: 'loose', t, bubble: .5, alpha: a0 });
+        fermBottle(ctx, 520, 720, { w: 150, h: 260, level: .55, liquid: C.greenL, cap: 'closed', alpha: a0 });
+        txt(ctx, '家庭小规模发酵', 410, 780, { size: 32, bold: true, alpha: a0 });
+        if (t > 4.8) {
+          const a = seg(t, 4.8, 6.0);
+          arrow(ctx, 700, 560, 900, 560, { color: C.ink, w: 6, alpha: a });
+          fgeTank(ctx, 1260, 470, { w: 300, h: 380, t, cells: 26 * a, alpha: a });
+          tag(ctx, '味精', 1700, 330, { size: 32, color: C.orange, fill: C.orangeL, alpha: seg(t, 5.6, 6.4) });
+          tag(ctx, '抗生素', 1700, 420, { size: 32, color: C.purple, fill: C.purpleL, alpha: seg(t, 6.2, 7.0) });
+          txt(ctx, '工厂里的发酵罐', 1260, 820, { size: 32, bold: true, alpha: a });
+        }
+        if (t > 9.4 && t < 14.0) {
+          const a = vis(t, 9.4, 14.0);
+          bubble(ctx, '产量？质量？', 560, 300, 430, 470, { size: 32, alpha: a });
+        }
+        if (t > 14.0) {
+          const a1 = seg(t, 14.0, 14.8), a2 = seg(t, 15.4, 16.2), a3 = seg(t, 18.8, 19.6);
+          tag(ctx, '微生物的特定功能', 470, 200, { size: 32, color: C.green, fill: C.greenL, alpha: a1 });
+          tag(ctx, '现代工程技术', 470, 290, { size: 32, color: C.blue, fill: C.blueL, alpha: a2 });
+          if (a3 > 0) {
+            ctx.save(); ctx.globalAlpha *= a3;
+            rect(ctx, 760, 150, 220, 110, { fill: C.orangeL, color: C.orange, w: 5, r: 18 });
+            txt(ctx, '发酵工程', 870, 205, { size: 44, bold: true, color: C.orange });
+            ctx.restore();
+            arrow(ctx, 640, 245, 750, 205, { color: C.gray, w: 4, alpha: a3 });
+          }
+        }
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '基本环节', dur: 44,
+      caps: [
+        [0.6, 4.6, '发酵工程一般包括这样几个环节'],
+        [4.8, 9.4, '第一步，{选育菌种}：要性状优良的菌种'],
+        [9.6, 14.4, '可从自然界中筛选，也可诱变育种或基因工程育种'],
+        [14.6, 19.4, '菌种太少，先{扩大培养}，增加菌种数目'],
+        [19.6, 24.4, '再选原料{配制培养基}，配方要反复试验确定'],
+        [24.6, 29.4, '培养基和发酵设备，都要经过严格的{灭菌}'],
+        [29.6, 34.2, '一旦混进杂菌，产量可能大大下降'],
+        [34.4, 38.8, '然后{接种}，在发酵罐内发酵'],
+        [39.0, 43.6, '最后{分离、提纯}产物，获得产品'],
+      ],
+      ev: [[1.0, 'pop'], [4.9, 'tick'], [14.7, 'tick'], [19.7, 'tick'], [24.7, 'tick'], [29.8, 'thud', .5], [34.5, 'tick'], [39.1, 'ding']],
+      draw(ctx, u, t) {
+        const T0 = [1.0, 4.8, 14.6, 19.6, 24.6, 34.4, 35.4, 39.0];
+        const on = i => i === 0 ? seg(t, .6, 1.4) * (t < 4.8 ? .35 + .65 : 1) : seg(t, T0[i], T0[i] + .7);
+        const on0 = i => t < 4.8 ? seg(t, .8 + i * .35, 1.3 + i * .35) : on(i);
+        let cur = -1; T0.forEach((v, i) => { if (t >= v && t > 4.8) cur = i; });
+        if (cur === 6 && t > 35.4 && t < 39) cur = 5;
+        swg100Flow(ctx, { on: on0, cur });
+        const ph = t < 4.8 ? 0 : t < 14.6 ? 1 : t < 19.6 ? 2 : t < 24.6 ? 3 : t < 34.4 ? 4 : t < 39.0 ? 5 : 6;
+        const st = [0, 4.8, 14.6, 19.6, 24.6, 34.4, 39.0][ph], en = [4.8, 14.6, 19.6, 24.6, 34.4, 39.0, 44][ph];
+        const a = ph === 0 ? 0 : seg(t, st + .2, st + .9) * (1 - seg(t, en - .4, en));
+        if (a <= 0) return;
+        ctx.save(); ctx.globalAlpha *= a;
+        schematic(ctx);
+        if (ph === 1) {
+          // 一群菌中挑出性状优良的一个
+          const r = rng(1002);
+          for (let i = 0; i < 18; i++) {
+            const px = 300 + r() * 520, py = 520 + r() * 260, good = i === 7;
+            fgeCell(ctx, 'rod', px, py, { s: good ? 54 : 40, rot: r() * 3, color: good ? C.orange : C.gray, fill: good ? C.orangeL : C.grayL });
+            if (good && t > 6) circle(ctx, px, py, 46, { color: C.orange, w: 4, dash: [10, 8] });
+          }
+          txt(ctx, '性状优良的菌种', 560, 840, { size: 32, bold: true, color: C.orange });
+          const ways = [['从自然界中筛选', C.green, C.greenL], ['诱变育种', C.blue, C.blueL], ['基因工程育种', C.purple, C.purpleL]];
+          ways.forEach(([s, c, f], i) => tag(ctx, s, 1360, 540 + i * 110, { size: 34, color: c, fill: f, alpha: stagger(t, 9.8, i, .9, .6) }));
+          if (t > 9.8) arrow(ctx, 880, 650, 1110, 650, { color: C.gray, w: 4, alpha: seg(t, 9.8, 10.4) });
+        } else if (ph === 2) {
+          const k = segL(t, 15.2, 19.0);
+          flask(ctx, 380, 820, { w: 150, h: 170, level: .4, liquid: C.goldL });
+          swg100Cells(ctx, 380, 790, 30, 8, 3, { s: 20, seed: 11 });
+          flask(ctx, 800, 820, { w: 230, h: 260, level: .4, liquid: C.goldL });
+          swg100Cells(ctx, 800, 775, 60, 22, Math.round(3 + 12 * clamp(k * 2)), { s: 20, seed: 12 });
+          fgeTank(ctx, 1320, 610, { w: 200, h: 220, level: .75, t, cells: 6 + 30 * clamp(k * 2 - 1), air: .6, size: 26 });
+          txt(ctx, '种子罐', 1320, 856, { size: 30, bold: true });
+          arrow(ctx, 480, 740, 650, 740, { color: C.green, w: 5, alpha: seg(t, 15.4, 16.2) });
+          arrow(ctx, 950, 700, 1150, 700, { color: C.green, w: 5, alpha: seg(t, 16.8, 17.6) });
+          txt(ctx, '菌种数目增加', 1700, 560, { size: 34, bold: true, color: C.green, alpha: seg(t, 17.6, 18.4) });
+        } else if (ph === 3) {
+          beaker(ctx, 560, 840, { w: 280, h: 300, level: .6, liquid: C.goldL });
+          txt(ctx, '培养基', 560, 870, { size: 32, bold: true });
+          const parts = ['水', '碳源', '氮源', '无机盐', '……'];
+          parts.forEach((s, i) => tag(ctx, s, 960 + (i % 3) * 210, 560 + Math.floor(i / 3) * 100, { size: 32, color: C.gold, fill: C.goldL, alpha: stagger(t, 20.2, i, .3, .5) }));
+          txt(ctx, '配方要经过反复试验才能确定', 1170, 790, { size: 32, bold: true, color: C.sub, alpha: seg(t, 22.0, 22.8) });
+        } else if (ph === 4) {
+          beaker(ctx, 330, 840, { w: 200, h: 220, level: .6, liquid: C.goldL });
+          txt(ctx, '培养基', 330, 870, { size: 30, bold: true });
+          fgeTank(ctx, 700, 625, { w: 180, h: 200, level: .7, air: 0, cool: 0, stir: 0, size: 26 });
+          txt(ctx, '发酵设备', 700, 870, { size: 30, bold: true });
+          tag(ctx, '严格灭菌', 520, 480, { size: 34, color: C.red, fill: C.redL });
+          if (t > 29.6) {
+            const b = seg(t, 29.6, 30.6), x0 = 1080, yb = 800, H = 300;
+            line(ctx, x0 - 20, yb, x0 + 640, yb, { color: C.axis, w: 4, alpha: b });
+            const bars = [['无杂菌', 100, C.green], ['混进杂菌', SWG100_REL.contam, C.red]];
+            bars.forEach(([s, v, c], i) => {
+              const bh = H * v / 100 * seg(t, 30.0 + i * .6, 31.2 + i * .6), bx = x0 + 60 + i * 300;
+              rect(ctx, bx, yb - bh, 180, bh, { fill: i ? C.redL : C.greenL, color: c, w: 4, alpha: b });
+              txt(ctx, s, bx + 90, yb + 36, { size: 30, bold: true, color: c, alpha: b });
+              if (bh > 30) txt(ctx, String(v), bx + 90, yb - bh - 26, { size: 32, bold: true, color: c, alpha: b });
+            });
+            txt(ctx, '产物量（相对，示意模型）', x0 + 300, yb - H - 70, { size: 28, color: C.sub, alpha: b });
+          }
+        } else if (ph === 5) {
+          const k = segL(t, 35.6, 38.6);
+          fgeTank(ctx, 900, 630, { w: 220, h: 220, level: .75, t, cells: 2 + 34 * k, labels: ['inoc'], hl: 'inoc', size: 28 });
+          if (t < 36.4) {
+            const f = segL(t, 34.6, 36.2);
+            fgeCell(ctx, 'rod', 900 - 66, 380 + f * 70, { s: 30, alpha: 1 - f * .6 });
+          }
+          txt(ctx, '菌体在罐内大量繁殖、积累产物', 1450, 620, { size: 32, bold: true, color: C.orange, alpha: seg(t, 36, 36.8) });
+        } else if (ph === 6) {
+          fgeTank(ctx, 520, 610, { w: 200, h: 220, level: .7, t, cells: 36, size: 26 });
+          arrow(ctx, 520, 860, 820, 860, { color: C.gray, w: 5, alpha: seg(t, 39.6, 40.4) });
+          tag(ctx, '分离、提纯', 1000, 860, { size: 32, color: C.blue, fill: C.blueL, alpha: seg(t, 40.0, 40.8) });
+          arrow(ctx, 1150, 860, 1330, 860, { color: C.gray, w: 5, alpha: seg(t, 40.6, 41.4) });
+          rect(ctx, 1350, 790, 260, 140 - 10, { fill: C.greenL, color: C.green, w: 5, r: 16, alpha: seg(t, 41.2, 42) });
+          txt(ctx, '产品', 1480, 855, { size: 40, bold: true, color: C.green, alpha: seg(t, 41.2, 42) });
+        }
+        ctx.restore();
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '发酵罐：中心环节', dur: 40,
+      caps: [
+        [0.6, 4.8, '{发酵罐内发酵}是发酵工程的中心环节'],
+        [5.0, 9.4, '罐里装着培养液，从接种口加入菌种'],
+        [9.6, 14.0, '电动机带动搅拌器，让菌体和营养混匀'],
+        [14.2, 18.8, '从底部通入{无菌空气}，排气口排出废气'],
+        [19.0, 23.6, '夹层里的冷却水，带走代谢产生的热'],
+        [23.8, 28.4, '探头随时监测{温度}、{pH}和{溶解氧}'],
+        [28.6, 33.2, '从取样口取样，检测微生物数量和产物浓度'],
+        [33.4, 38.0, '从加料口及时添加必需的营养组分'],
+      ],
+      ev: [[1.0, 'pop'], [5.2, 'tick'], [9.8, 'tick'], [14.4, 'bubble', .5], [19.2, 'tick'], [24.0, 'ding', .6], [28.8, 'tick'], [33.6, 'tick']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const a0 = seg(t, .3, 1.2);
+        const LT = { inoc: 5.0, motor: 9.6, stir: 10.4, air: 14.2, exhaust: 15.6, jacket: 19.0, coolIn: 19.8, coolOut: 20.4, probe: 23.8, sample: 28.6, feed: 33.4 };
+        const labelA = {}; Object.keys(LT).forEach(k => { labelA[k] = seg(t, LT[k], LT[k] + .6); });
+        const segs = [[5.0, 9.6, 'inoc'], [9.6, 14.2, 'stir'], [14.2, 19.0, 'air'], [19.0, 23.8, 'jacket'], [23.8, 28.6, 'probe'], [28.6, 33.4, 'sample'], [33.4, 38.4, 'feed']];
+        const hs = segs.find(s => t >= s[0] && t < s[1]);
+        fgeTank(ctx, 740, 500, {
+          w: 380, h: 440, t, alpha: a0, cells: 30, labels: Object.keys(LT), labelA, hl: hs ? hs[2] : null,
+          stir: seg(t, 9.6, 10.6), air: seg(t, 14.2, 15.2), cool: seg(t, 19.0, 20.0),
+        });
+        if (t < 5) txt(ctx, '发酵罐（剖面示意）', 740, 870, { size: 30, color: C.sub, alpha: a0 });
+        // 右侧：要做的三件事
+        const items = [
+          ['随时检测', '微生物数量、产物浓度', C.blue, C.blueL, 28.6],
+          ['及时添加', '必需的营养组分', C.green, C.greenL, 33.4],
+          ['严格控制', '温度、pH、溶解氧', C.orange, C.orangeL, 23.8],
+        ];
+        items.forEach(([h, s, c, f, t0], i) => {
+          const a = seg(t, t0 + .3, t0 + 1); if (a <= 0) return;
+          const yy = [380, 560, 200][i];
+          ctx.save(); ctx.globalAlpha *= a;
+          rect(ctx, 1420, yy - 70, 440, 140, { fill: f, color: c, w: 4, r: 16 });
+          txt(ctx, h, 1640, yy - 28, { size: 36, bold: true, color: c });
+          txt(ctx, s, 1640, yy + 28, { size: 30 });
+          ctx.restore();
+        });
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '条件为什么要控制', dur: 44,
+      caps: [
+        [0.6, 4.8, '条件没控制好，会怎样？用模型看一看'],
+        [5.0, 9.6, '各项条件都适宜：菌体和产物稳步增加'],
+        [9.8, 14.4, '关掉冷却水：代谢产热，罐温越来越高'],
+        [14.6, 19.2, '温度偏离适宜范围，产物积累明显变慢'],
+        [19.4, 24.0, '通气不足：溶解氧不够，产物也上不去'],
+        [24.2, 28.8, '环境条件影响微生物的{生长繁殖}'],
+        [29.0, 33.6, '还会影响{代谢物的形成}'],
+        [33.8, 38.6, '谷氨酸棒状杆菌：中性和弱碱性下积累{谷氨酸}'],
+        [38.8, 43.6, '酸性条件下，易形成谷氨酰胺和 N-乙酰谷氨酰胺'],
+      ],
+      ev: [[1.0, 'pop'], [5.2, 'tick'], [9.9, 'whoosh', .4], [19.5, 'whoosh', .4], [24.4, 'ding'], [34.0, 'tick'], [39.0, 'tick']],
+      draw(ctx, u, t) {
+        if (t < 24.2) {
+          note(ctx, '（示意模型，相对值）');
+          const a = seg(t, .3, 1.2) * (1 - seg(t, 23.6, 24.2));
+          const box = { x: 150, y: 190, w: 820, h: 560 };
+          swg100Chart(ctx, box, [
+            { run: SWG100_OK, key: 'P', color: C.green, k: segL(t, 5.2, 9.0), name: '条件适宜' },
+            { run: SWG100_NOCOOL, key: 'P', color: C.orange, dash: DASHES[1], k: segL(t, 10.0, 14.0), name: '没开冷却水', dy: 8 },
+            { run: SWG100_LOWAIR, key: 'P', color: C.purple, dash: DASHES[2], k: segL(t, 19.6, 23.2), name: '通气不足', dy: -24 },
+          ], { alpha: a, ymax: 1 });
+          // 右侧小罐 + 读数
+          const mode = t < 9.8 ? 'ok' : t < 19.4 ? 'nocool' : 'lowair';
+          const run = { ok: SWG100_OK, nocool: SWG100_NOCOOL, lowair: SWG100_LOWAIR }[mode];
+          const kk = mode === 'ok' ? segL(t, 5.2, 9.0) : mode === 'nocool' ? segL(t, 10.0, 14.0) : segL(t, 19.6, 23.2);
+          const s = swg100At(run, kk * SWG100_T);
+          const b = a * (t < 5 ? seg(t, 1.5, 2.3) : 1);
+          fgeTank(ctx, 1480, 380, { w: 220, h: 240, t, alpha: b, cells: 4 + s.X * 18, cool: mode === 'nocool' ? 0 : 1, air: mode === 'lowair' ? .15 : .8, stir: 1, size: 26 });
+          fgeGauge(ctx, 1380, 720, 420, { name: '罐温', v: swg100Tv(s.T), alpha: b });
+          fgeGauge(ctx, 1380, 830, 420, { name: '溶解氧', v: swg100DOv(s.DO), zones: SWG100_DO_Z, alpha: b });
+          if (t > 14.6 && t < 19.4) label(ctx, `产物约为适宜时的 ${SWG100_REL.nocool}%`, 560, 140, { size: 30, bold: true, color: C.orange, alpha: vis(t, 14.6, 19.4) * a });
+          if (t > 21.0) label(ctx, `产物约为适宜时的 ${SWG100_REL.lowair}%`, 560, 140, { size: 30, bold: true, color: C.purple, alpha: seg(t, 21, 21.8) * a });
+        } else {
+          const a1 = seg(t, 24.4, 25.2);
+          rich(ctx, '环境条件  →  影响微生物的{生长繁殖}', 960, 150, { size: 40, alpha: a1, hl: C.blue });
+          rich(ctx, '还影响{代谢物的形成}', 1060, 230, { size: 40, alpha: seg(t, 29.2, 30), hl: C.orange });
+          if (t > 33.8) {
+            const b = seg(t, 33.8, 34.6);
+            fgeCell(ctx, 'rod', 400, 590, { s: 170, alpha: b });
+            txt(ctx, '谷氨酸棒状杆菌', 400, 690, { size: 34, bold: true, color: C.green, alpha: b });
+            txt(ctx, '（示意）', 400, 740, { size: 28, color: C.sub, alpha: b });
+            const c1 = seg(t, 34.6, 35.6);
+            arrow(ctx, 530, 560, 1000, 430, { color: C.green, w: 6, alpha: c1 });
+            label(ctx, '中性、弱碱性', 760, 450, { size: 32, bold: true, color: C.green, alpha: c1 });
+            ctx.save(); ctx.globalAlpha *= c1;
+            rect(ctx, 1020, 370, 560, 110, { fill: C.greenL, color: C.green, w: 5, r: 16 });
+            txt(ctx, '积累谷氨酸', 1300, 425, { size: 40, bold: true, color: C.green });
+            ctx.restore();
+          }
+          if (t > 38.8) {
+            const c2 = seg(t, 38.8, 39.8);
+            arrow(ctx, 530, 630, 1000, 750, { color: C.orange, w: 6, dash: DASHES[1], alpha: c2 });
+            label(ctx, '酸性', 760, 740, { size: 32, bold: true, color: C.orange, alpha: c2 });
+            ctx.save(); ctx.globalAlpha *= c2;
+            rect(ctx, 1020, 700, 760, 110, { fill: C.orangeL, color: C.orange, w: 5, r: 16 });
+            txt(ctx, '易形成谷氨酰胺和 N-乙酰谷氨酰胺', 1400, 755, { size: 34, bold: true, color: C.orange });
+            ctx.restore();
+          }
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '分离、提纯', dur: 25,
+      caps: [
+        [0.6, 4.8, '发酵结束，怎样得到产品？先看产品是什么'],
+        [5.0, 9.6, '产品是{微生物细胞本身}，如单细胞蛋白'],
+        [9.8, 14.4, '用过滤、沉淀等方法，将菌体分离和干燥'],
+        [14.6, 19.2, '产品是{代谢物}，如谷氨酸、青霉素'],
+        [19.4, 24.4, '根据产物的性质，采取适当的提取、分离和纯化措施'],
+      ],
+      ev: [[1.0, 'pop'], [5.2, 'tick'], [9.9, 'swish', .5], [14.8, 'tick'], [19.6, 'ding', .6]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const a0 = seg(t, .3, 1.1);
+        fgeTank(ctx, 960, 290, { w: 190, h: 190, level: .75, t, cells: 22, alpha: a0, size: 26 });
+        txt(ctx, '发酵液', 1190, 380, { size: 30, bold: true, align: 'left', alpha: a0 });
+        const br = (x, c, f, k, h1, h2, h3, cellK) => {
+          if (k <= 0) return;
+          arrow(ctx, 960, 500, x, 570, { color: c, w: 5, alpha: k });
+          ctx.save(); ctx.globalAlpha *= k;
+          rect(ctx, x - 300, 580, 600, 86, { fill: f, color: c, w: 4, r: 14 });
+          txt(ctx, h1, x, 623, { size: 34, bold: true, color: c });
+          ctx.restore();
+          const k2 = seg(t, cellK, cellK + .8);
+          if (k2 > 0) {
+            arrow(ctx, x, 680, x, 730, { color: C.gray, w: 4, alpha: k2 });
+            txt(ctx, h2, x, 765, { size: 32, alpha: k2 });
+            arrow(ctx, x, 800, x, 830, { color: C.gray, w: 4, alpha: k2 });
+            label(ctx, h3, x, 870, { size: 32, bold: true, color: c, alpha: k2, border: c });
+          }
+        };
+        br(520, C.green, C.greenL, seg(t, 5.0, 5.8), '产品是微生物细胞本身', '过滤、沉淀 → 分离、干燥', '例：单细胞蛋白', 9.8);
+        br(1400, C.purple, C.purpleL, seg(t, 14.6, 15.4), '产品是代谢物', '提取、分离、纯化（按产物性质）', '例：谷氨酸、青霉素', 19.4);
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '发酵工程的应用', dur: 44,
+      caps: [
+        [0.6, 4.8, '发酵工程的产品，早已走进生活'],
+        [5.0, 9.6, '{食品工业}：酱油等传统发酵产品可规模化生产'],
+        [9.8, 14.4, '柠檬酸、谷氨酸等食品添加剂，还有酶制剂'],
+        [14.6, 19.2, '{医药工业}：青霉菌发酵生产青霉素等抗生素'],
+        [19.4, 24.2, '转入乙肝病毒抗原基因的酵母菌，生产乙肝疫苗'],
+        [24.4, 29.0, '{农牧业}：根瘤菌肥、固氮菌肥等微生物肥料'],
+        [29.2, 33.8, '苏云金杆菌、白僵菌等制成微生物农药'],
+        [34.0, 38.6, '单细胞蛋白可以作为微生物饲料'],
+        [38.8, 43.4, '条件温和、原料丰富价廉、产物专一、污染小'],
+      ],
+      ev: [[1.0, 'pop'], [5.2, 'tick'], [14.8, 'tick'], [24.6, 'tick'], [39.0, 'chime']],
+      draw(ctx, u, t) {
+        const cols = [
+          { x: 80, name: '食品工业', c: C.orange, f: C.orangeL, t0: 5.0,
+            items: [['酱油（如黑曲霉）', 5.6], ['柠檬酸（黑曲霉）', 9.8], ['谷氨酸（谷氨酸棒状杆菌）', 10.6], ['酶制剂', 11.4]] },
+          { x: 700, name: '医药工业', c: C.purple, f: C.purpleL, t0: 14.6,
+            items: [['青霉素（青霉菌）', 15.2], ['其他抗生素', 16.2], ['乙肝疫苗（基因工程酵母菌）', 19.6]] },
+          { x: 1320, name: '农牧业', c: C.green, f: C.greenL, t0: 24.4,
+            items: [['根瘤菌肥、固氮菌肥', 25.0], ['微生物农药：', 29.4], ['　苏云金杆菌、白僵菌', 29.4], ['微生物饲料：单细胞蛋白', 34.2]] },
+        ];
+        cols.forEach((cl, ci) => {
+          const a = seg(t, ci === 0 ? .5 : cl.t0, (ci === 0 ? .5 : cl.t0) + .7); if (a <= 0) return;
+          const W = 520;
+          ctx.save(); ctx.globalAlpha *= a;
+          rect(ctx, cl.x, 120, W, 680, { fill: '#FFFFFF', color: cl.c, w: 4, r: 18 });
+          rect(ctx, cl.x, 120, W, 80, { fill: cl.f, color: cl.c, w: 4, r: 18 });
+          txt(ctx, cl.name, cl.x + W / 2, 160, { size: 38, bold: true, color: cl.c });
+          ctx.restore();
+          const ia = seg(t, cl.t0, cl.t0 + .8) * a;
+          if (ci === 0) {
+            fgiAspergillus(ctx, cl.x + 150, 470, { h: 130, k: 1, spore: 1, color: C.ink, alpha: ia });
+            fgeCell(ctx, 'rod', cl.x + 380, 360, { s: 80, alpha: seg(t, 10.6, 11.2) });
+            txt(ctx, '黑曲霉', cl.x + 150, 505, { size: 28, color: C.sub, alpha: ia });
+            txt(ctx, '谷氨酸棒状杆菌', cl.x + 380, 420, { size: 28, color: C.sub, alpha: seg(t, 10.6, 11.2) });
+          } else if (ci === 1) {
+            fgiPenicillium(ctx, cl.x + 150, 470, { h: 130, k: 1, spore: 1, alpha: ia });
+            txt(ctx, '青霉菌', cl.x + 150, 505, { size: 28, color: C.sub, alpha: ia });
+            fgiYeast(ctx, cl.x + 380, 340, 50, { bud: .6, alpha: seg(t, 19.6, 20.2) });
+            txt(ctx, '酵母菌', cl.x + 380, 420, { size: 28, color: C.sub, alpha: seg(t, 19.6, 20.2) });
+          } else {
+            fgeCell(ctx, 'rod', cl.x + 150, 340, { s: 70, color: C.brown, fill: C.brownL, alpha: ia });
+            txt(ctx, '根瘤菌', cl.x + 150, 400, { size: 28, color: C.sub, alpha: ia });
+            fgeCell(ctx, 'rod', cl.x + 380, 340, { s: 90, color: C.teal, fill: C.tealL, alpha: seg(t, 29.4, 30) });
+            txt(ctx, '苏云金杆菌', cl.x + 380, 400, { size: 28, color: C.sub, alpha: seg(t, 29.4, 30) });
+          }
+          cl.items.forEach(([s, t1], i) => {
+            const b = seg(t, t1, t1 + .6); if (b <= 0) return;
+            const yy = 575 + i * 56;
+            if (s[0] !== '　') dot(ctx, cl.x + 40, yy, 7, { color: cl.c, alpha: b });
+            txt(ctx, s.replace('　', ''), cl.x + (s[0] === '　' ? 90 : 60), yy, { size: 30, align: 'left', alpha: b });
+          });
+        });
+        if (t > 38.8) {
+          const a = seg(t, 38.8, 39.6);
+          const ws = ['生产条件温和', '原料丰富、价格低廉', '产物专一', '废弃物污染小、易处理'];
+          txt(ctx, '特点：', 90, 845, { size: 34, bold: true, align: 'left', alpha: a });
+          let xx = 210;
+          ws.forEach((s, i) => { const w = tag(ctx, s, xx, 845, { size: 30, align: 'left', color: C.blue, fill: C.blueL, alpha: stagger(t, 39.0, i, .5, .5) }); xx += w + 30; });
+        }
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '考考你', dur: 25,
+      caps: [
+        [0.6, 5.0, '考考你：发酵罐的温度一直在上升，为什么？'],
+        [5.2, 9.8, '微生物代谢会放出热量，要靠冷却水带走'],
+        [10.0, 14.6, '生产谷氨酸，产品里谷氨酰胺偏多'],
+        [14.8, 19.2, '应该先检查哪个条件？'],
+        [19.4, 24.4, 'pH 偏酸了，应调到中性或弱碱性'],
+      ],
+      ev: [[1.0, 'pop'], [5.4, 'ding'], [10.2, 'pop'], [19.6, 'ding']],
+      draw(ctx, u, t) {
+        note(ctx, '（示意模型）');
+        const a1 = seg(t, .4, 1.2);
+        ctx.save(); ctx.globalAlpha *= a1;
+        rect(ctx, 80, 110, 860, 780, { fill: '#FFFFFF', color: C.gray, w: 3, r: 18 });
+        txt(ctx, '问题 1：罐温为什么上升？', 510, 170, { size: 36, bold: true });
+        ctx.restore();
+        const s1 = swg100At(SWG100_NOCOOL, segL(t, .6, 5) * SWG100_T);
+        fgeTank(ctx, 360, 470, { w: 200, h: 230, t, cells: 4 + s1.X * 18, cool: t > 5.2 ? seg(t, 5.2, 6) : 0, alpha: a1, size: 26 });
+        fgeGauge(ctx, 560, 400, 320, { v: t > 5.2 ? lerp(swg100Tv(s1.T), .5, seg(t, 6, 8)) : swg100Tv(s1.T), alpha: a1, size: 26 });
+        txt(ctx, '罐温', 720, 330, { size: 30, bold: true, alpha: a1 });
+        if (t > 5.2) {
+          const b = seg(t, 5.2, 6);
+          txt(ctx, '代谢放热 → 罐温上升', 510, 740, { size: 32, bold: true, color: C.red, alpha: b });
+          txt(ctx, '对策：冷却水带走热量', 510, 810, { size: 32, bold: true, color: C.blue, alpha: seg(t, 6.6, 7.4) });
+        }
+        if (t > 10.0) {
+          const a2 = seg(t, 10.0, 10.8);
+          ctx.save(); ctx.globalAlpha *= a2;
+          rect(ctx, 980, 110, 860, 780, { fill: '#FFFFFF', color: C.gray, w: 3, r: 18 });
+          txt(ctx, '问题 2：谷氨酰胺为什么偏多？', 1410, 170, { size: 36, bold: true });
+          ctx.restore();
+          const f = SWG100_FIN(SWG100_NOPH), ok = SWG100_FIN(SWG100_OK), H = 300, yb = 600;
+          const bars = [['谷氨酸', f.P, C.green], ['谷氨酰胺等', f.Q, C.orange]];
+          line(ctx, 1060, yb, 1500, yb, { color: C.axis, w: 4, alpha: a2 });
+          bars.forEach(([s, v, c], i) => {
+            const bh = H * v / ok.P, bx = 1100 + i * 210;
+            rect(ctx, bx, yb - bh, 150, bh, { fill: i ? C.orangeL : C.greenL, color: c, w: 4, alpha: a2 });
+            txt(ctx, s, bx + 75, yb + 34, { size: 28, bold: true, color: c, alpha: a2 });
+          });
+          txt(ctx, '产品成分（相对）', 1280, 250, { size: 28, color: C.sub, alpha: a2 });
+          const pv = t > 19.4 ? lerp(swg100PHv(f.pH), swg100PHv(0.2), seg(t, 20.2, 22)) : swg100PHv(f.pH);
+          if (t > 14.8) {
+            const b = seg(t, 14.8, 15.6);
+            txt(ctx, 'pH', 1640, 300, { size: 32, bold: true, alpha: b });
+            fgeGauge(ctx, 1560, 420, 240, { zones: [['酸性', C.orange], ['中性 / 弱碱性', C.green]], v: pv > .5 ? .75 : .25, alpha: b, size: 24 });
+          }
+          if (t > 19.4) {
+            const b = seg(t, 19.4, 20.2);
+            txt(ctx, 'pH 偏酸 → 转向谷氨酰胺等', 1410, 740, { size: 32, bold: true, color: C.orange, alpha: b });
+            txt(ctx, '对策：调到中性或弱碱性', 1410, 810, { size: 32, bold: true, color: C.green, alpha: seg(t, 21, 21.8) });
+          }
+        }
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 29.6,
+      caps: [
+        [0.6, 4.8, '易错一：发酵工程的中心环节是选育菌种？'],
+        [5.0, 9.6, '不对，中心环节是{发酵罐内发酵}'],
+        [9.8, 14.4, '易错二：单细胞蛋白是从菌体中提取的蛋白质？'],
+        [14.6, 19.2, '不对，单细胞蛋白就是{微生物菌体本身}'],
+        [19.4, 24.0, '易错三：只有培养基需要灭菌？'],
+        [24.2, 29.0, '不对，培养基和发酵设备都要严格灭菌'],
+      ],
+      ev: [[1.0, 'pop'], [5.2, 'ding', .6], [10.0, 'pop'], [14.8, 'ding', .6], [19.6, 'pop'], [24.4, 'ding', .6]],
+      draw(ctx, u, t) {
+        const rows = [
+          ['中心环节是选育菌种', '中心环节是发酵罐内发酵', 0.6, 5.0],
+          ['单细胞蛋白是从菌体中提取的蛋白质', '单细胞蛋白就是微生物菌体本身', 9.8, 14.6],
+          ['只有培养基需要灭菌', '培养基和发酵设备都要严格灭菌', 19.4, 24.2],
+        ];
+        rows.forEach(([w, r, t0, t1], i) => {
+          const a = seg(t, t0, t0 + .7); if (a <= 0) return;
+          const y = 170 + i * 250;
+          ctx.save(); ctx.globalAlpha *= a;
+          rect(ctx, 120, y - 60, 1680, 210, { fill: '#FFFFFF', color: C.gray, w: 3, r: 16 });
+          ctx.restore();
+          crossMark(ctx, 190, y, 30, { alpha: a });
+          txt(ctx, w, 240, y, { size: 34, align: 'left', color: C.red, alpha: a });
+          const b = seg(t, t1, t1 + .7);
+          if (b > 0) {
+            if (b > .6) line(ctx, 240, y, 240 + txtW(ctx, w, 34), y, { color: C.red, w: 3, alpha: b });
+            checkMark(ctx, 190, y + 80, 30, { k: b });
+            txt(ctx, r, 240, y + 80, { size: 34, align: 'left', bold: true, color: C.green, alpha: b });
+          }
+        });
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 20,
+      caps: [
+        [0.6, 5.0, '选育菌种、扩大培养、配制培养基、灭菌'],
+        [5.2, 9.6, '接种、发酵罐内发酵、分离提纯，获得产品'],
+        [9.8, 14.4, '中心环节：严格控制温度、pH 和溶解氧'],
+        [14.6, 19.4, '发酵工程广泛用于食品、医药和农牧业'],
+      ],
+      ev: [[1.0, 'pop'], [5.4, 'tick'], [10.0, 'tick'], [14.8, 'chime']],
+      draw(ctx, u, t) {
+        swg100Flow(ctx, { on: i => i < 4 ? stagger(t, .8, i, .9, .5) : stagger(t, 5.4, i - 4, .9, .5), cur: t > 9.8 ? 5 : -1 });
+        if (t > 9.8) {
+          const a = seg(t, 9.8, 10.6);
+          fgeTank(ctx, 520, 640, { w: 200, h: 200, level: .75, t, cells: 24, alpha: a, size: 26 });
+          fgeGauge(ctx, 960, 540, 420, { name: '温度', v: .5, alpha: a });
+          fgeGauge(ctx, 960, 650, 420, { name: 'pH', v: .5, zones: SWG100_PH_Z, alpha: a });
+          fgeGauge(ctx, 960, 760, 420, { name: '溶解氧', v: .85, zones: SWG100_DO_Z, alpha: a });
+        }
+        if (t > 14.6) {
+          ['食品', '医药', '农牧业'].forEach((s, i) => tag(ctx, s, 1650, 540 + i * 110, { size: 34, color: [C.orange, C.purple, C.green][i], fill: [C.orangeL, C.purpleL, C.greenL][i], alpha: stagger(t, 14.8, i, .5, .5) }));
+        }
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: '发酵罐控制台（示意模型）', hint: '调通气搅拌，开关冷却水、自动调 pH，选是否严格灭菌，点「开始发酵」，看菌体和产物怎么变（相对值，不是实际工艺参数）',
+    controls: [
+      { key: 'aer', label: '通气与搅拌（弱→强）', min: 0, max: 1, step: 0.05, value: 0.7 },
+      { key: 'cool', label: '冷却水', type: 'toggle', value: true },
+      { key: 'ph', label: '自动调 pH', type: 'toggle', value: true },
+      { key: 'sterile', label: '严格灭菌（无杂菌）', type: 'toggle', value: true, reset: true },
+      { key: 'autoFeed', label: '营养快用完时自动补料', type: 'toggle', value: true },
+      { key: 'speed', label: '播放速度', min: 0.5, max: 4, step: 0.5, value: 2 },
+    ],
+    buttons: [
+      { label: '开始发酵', action(P, S) { S.play = true; return S; } },
+      { label: '暂停', action(P, S) { S.play = false; return S; } },
+      { label: '手动补料', action(P, S) { S.s.S += 0.8; return S; } },
+      { label: '重新开始', action(P, S) { return { s: swg100Init({ contam: !P.sterile }), hist: [], play: false }; } },
+      { label: '示例：跑完整个过程', action(P, S) { const s = swg100Init({ contam: !P.sterile }), hist = []; for (let i = 0; i <= SWG100_T / 0.02; i++) { if (i % 10 === 0) hist.push({ ...s }); if (P.autoFeed && s.S < 0.15 && s.fed < 2) { s.S += 0.8; s.fed++; } swg100Step(s, { aer: P.aer, cool: P.cool, ph: P.ph, contam: !P.sterile }, 0.02); } return { s, hist, play: false }; } },
+    ],
+    init(P) { return { s: swg100Init({ contam: !P.sterile }), hist: [], play: false }; },
+    update(P, S, dt) {
+      if (!S.play) return;
+      const p = { aer: P.aer, cool: P.cool, ph: P.ph, contam: !P.sterile };
+      const n = Math.round(Math.min(dt, .1) * P.speed / 0.02);
+      for (let i = 0; i < n && S.s.t < SWG100_T; i++) {
+        if (P.autoFeed && S.s.S < 0.15 && S.s.fed < 2) { S.s.S += 0.8; S.s.fed++; }
+        swg100Step(S.s, p, 0.02);
+        if (!S.hist.length || S.s.t - S.hist[S.hist.length - 1].t >= 0.2 - 1e-9) S.hist.push({ ...S.s });
+      }
+      if (S.s.t >= SWG100_T) S.play = false;
+    },
+    draw(ctx, P, S) {
+      const s = S.s, tt = s.t;
+      fgeTank(ctx, 400, 430, { w: 300, h: 360, t: tt * 2, cells: 3 + s.X * 20, bad: s.Y * 20, cool: P.cool ? 1 : 0, air: .1 + .9 * P.aer, stir: .2 + .8 * P.aer, size: 26 });
+      fgeGauge(ctx, 260, 800, 330, { name: '罐温', v: swg100Tv(s.T), size: 24 });
+      fgeGauge(ctx, 260, 900, 330, { name: 'pH', v: swg100PHv(s.pH), zones: SWG100_PH_Z, size: 24 });
+      fgeGauge(ctx, 720, 800, 200, { name: '溶氧', v: swg100DOv(s.DO), zones: SWG100_DO_Z.slice(0, 1).concat([SWG100_DO_Z[2]]), size: 24 });
+      const box = { x: 1010, y: 170, w: 740, h: 420 };
+      const hist = S.hist.length ? S.hist : [s];
+      const ser = [
+        { run: hist, key: 'X', color: C.blue, name: '菌体' },
+        { run: hist, key: 'P', color: C.green, dash: DASHES[1], name: '谷氨酸' },
+        { run: hist, key: 'Q', color: C.orange, dash: DASHES[2], name: '谷氨酰胺等', dy: 28 },
+      ];
+      if (!P.sterile) ser.push({ run: hist, key: 'Y', color: C.red, dash: DASHES[3], name: '杂菌' });
+      const ymax = Math.max(1.5, ...hist.map(h => Math.max(h.X, h.Y)));
+      swg100Chart(ctx, box, ser.map(z => ({ ...z, name: hist.length > 2 ? z.name : null })), { ymax, ylabel: '相对量' });
+      const tag2 = (sn, v) => `${sn}：${v.toFixed(2)}`;
+      txt(ctx, tag2('谷氨酸', s.P) + '    ' + tag2('谷氨酰胺等', s.Q) + '    ' + tag2('营养', s.S), 1010, 690, { size: 28, align: 'left' });
+      txt(ctx, `发酵进度 ${Math.round(tt / SWG100_T * 100)}%（条件都适宜时谷氨酸约 ${SWG100_FIN(SWG100_OK).P.toFixed(2)}）`, 1010, 740, { size: 26, align: 'left', color: C.sub });
+      const msgs = [];
+      if (!P.cool && s.T > .6) msgs.push(['没有冷却：代谢产热，罐温偏高', C.red]);
+      if (s.DO < .3) msgs.push(['溶解氧不足：加大通气与搅拌', C.red]);
+      if (!P.ph && s.pH < -0.3) msgs.push(['pH 偏酸：产物转向谷氨酰胺等', C.orange]);
+      if (!P.sterile) msgs.push(['有杂菌：与目的菌争夺营养', C.red]);
+      if (s.S < .05 && tt > 1) msgs.push(['营养耗尽：需要补料', C.orange]);
+      if (!msgs.length) msgs.push(['各项条件适宜', C.green]);
+      msgs.slice(0, 3).forEach(([m, c], i) => txt(ctx, m, 1010, 800 + i * 44, { size: 28, bold: true, color: c, align: 'left' }));
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

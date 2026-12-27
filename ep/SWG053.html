@@ -1,0 +1,736 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>探究环境因素对光合作用强度的影响 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG053 探究环境因素对光合作用强度的影响（高中生物学 · 必修 1 探究·实践）
+ * 方法：圆形小叶片上浮法。抽气使小叶片沉底 → 放入富含 CO₂ 的溶液（NaHCO₃ 溶液）→ 不同光照强度 → 记录同一时间内浮起的数目。
+ * 结构：问题引入 → 实验原理 → 实验步骤 → 三类变量 → 观察结果（模拟数据）→ 结论 → 常见错误 → 小结
+ * 数据（模拟，示意模型，见旁白稿「数字从哪来」）：
+ *   相对光照强度 I = (15 cm / d)²（台灯近似点光源）；CO₂ 因子 c：NaHCO₃ 溶液 1、清水 0.3；
+ *   O₂ 净产生速率 v = 1.25 · I/(I+0.5) · c/(c+0.25) − 0.08（减去呼吸作用消耗）；
+ *   每片小叶片浮起所需的 O₂ 量 θ = 2 × (0.7 + 0.6 r)，r 来自 rng(531/532/533)（种子未挑选）；
+ *   浮起时刻 = θ / v（v ≤ 0 时不浮起）。 */
+
+/* ---------- 预计算 ---------- */
+const S53_N = 10;                                   // 每组小叶片数
+const S53_RISE = .6;                                // 上浮过程占用的模拟时间（min）
+function S53_rate(d, co2) {
+  const I = Math.pow(15 / d, 2), c = co2 === 'water' ? .3 : 1;
+  return 1.25 * I / (I + .5) * c / (c + .25) - .08;
+}
+function S53_times(seed, v) {
+  const r = rng(seed);
+  return Array.from({ length: S53_N }, () => { const th = 2 * (.7 + .6 * r()); return v > 0 ? th / v : Infinity; });
+}
+const S53_cnt = (F, m) => F.filter(f => f <= m).length;
+const S53_G = [
+  { name: '强光组', short: '强光', d: 15, color: C.orange, dash: [], seed: 531 },
+  { name: '中光组', short: '中光', d: 30, color: C.blue, dash: [16, 10], seed: 532 },
+  { name: '弱光组', short: '弱光', d: 45, color: C.purple, dash: [4, 8], seed: 533 },
+].map(g => Object.assign(g, { F: S53_times(g.seed, S53_rate(g.d, 'nahco3')) }));
+const S53_AT8 = S53_G.map(g => S53_cnt(g.F, 8));                    // 第 8 min：[10, 5, 0]
+const S53_AT20 = S53_G.map(g => S53_cnt(g.F, 20));
+const S53_FIRST = S53_G.map(g => Math.min(...g.F));                  // 各组第一片浮起的时刻
+const S53_DISC = chemMix(C.greenL, C.green, .45);
+
+/* ---------- 本集小部件 ---------- */
+// 圆形小叶片（侧视为扁椭圆；top=true 时为俯视的圆）
+function S53_disc(ctx, x, y, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  ctx.translate(x, y); ctx.rotate(o.rot || 0);
+  const rx = o.r || 14, ry = o.top ? rx : rx * .42;
+  ctx.beginPath(); ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+  ctx.fillStyle = o.fill || S53_DISC; ctx.fill(); ctx.strokeStyle = C.green; ctx.lineWidth = 3; ctx.stroke();
+  if (o.top) line(ctx, 0, -rx * .7, 0, rx * .7, { color: C.green, w: 2 });
+  ctx.restore();
+}
+// 一片叶（网状脉，向上）；holes：[[dx,dy]…] 已打出的孔（相对叶柄基部）
+function S53_leaf(ctx, x, y, len, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  ctx.translate(x, y);
+  line(ctx, 0, 0, 0, -len * .18, { color: C.green, w: 6 });
+  const N = 40, L = [], R = [];
+  for (let i = 0; i <= N; i++) { const s = i / N, hw = len * .34 * Math.pow(Math.sin(Math.PI * s), .8) * (1.1 - .35 * s); L.push([-hw, -len * .18 - s * len]); R.push([hw, -len * .18 - s * len]); }
+  poly(ctx, [...L, ...R.reverse()], { close: true, fill: C.greenL, color: C.green, w: 4 });
+  line(ctx, 0, -len * .18, 0, -len * 1.14, { color: C.green, w: 6 });
+  for (let j = 1; j <= 5; j++) { const yy = -len * .18 - j * len / 6.2; line(ctx, 0, yy, -len * .22, yy - len * .12, { color: C.green, w: 3 }); line(ctx, 0, yy, len * .22, yy - len * .12, { color: C.green, w: 3 }); }
+  (o.holes || []).forEach(h => circle(ctx, h[0], h[1], o.hr || 20, { fill: C.bg, color: C.green, w: 3 }));
+  ctx.restore();
+}
+// 吊在上方的台灯（灯罩朝下）。x 中心，yb 灯罩下沿 y。opts: on（0~1）, toY（光照到的 y）, spread（光锥下沿半宽）, ceil（吊线上端 y）
+function S53_lamp(ctx, x, yb, o = {}) {
+  const on = o.on == null ? 1 : o.on, ceil = o.ceil == null ? 110 : o.ceil, s = o.s || 1;
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  if (on > .02 && o.toY != null) {
+    const sp = o.spread || 110;
+    poly(ctx, [[x - 46 * s, yb], [x + 46 * s, yb], [x + sp, o.toY], [x - sp, o.toY]], { close: true, fill: C.goldL, color: null, alpha: .75 * on });
+  }
+  line(ctx, x, ceil, x, yb - 52 * s, { color: C.ink, w: 4 });
+  poly(ctx, [[x - 20 * s, yb - 52 * s], [x + 20 * s, yb - 52 * s], [x + 52 * s, yb], [x - 52 * s, yb]], { close: true, fill: C.blueL, color: C.blue, w: 4 });
+  circle(ctx, x, yb, 16 * s, { a0: 0, a1: Math.PI, fill: on > .02 ? C.goldL : C.bg, color: C.gold, w: 3 });
+  ctx.restore();
+}
+// 烧杯 + 小叶片（m 为模拟时刻 min；F 为各片浮起时刻）
+function S53_beakerDiscs(ctx, x, yB, F, m, o = {}) {
+  const w = o.w || 240, h = o.h || 200;
+  const bk = beaker(ctx, x, yB, { w, h, level: o.level || .78, liquid: o.liquid || C.water, edge: C.waterEdge, alpha: o.alpha });
+  const n = F.length, inner = w - 44, r = o.r || 14;
+  bk.inside(ctx, () => {
+    for (let i = 0; i < n; i++) {
+      const row = i % 2, col = Math.floor(i / 2);
+      const xb = bk.x0 + 22 + (col + .5) * inner / Math.ceil(n / 2) + (row ? 8 : -8);
+      const yb = yB - 10 - row * 12;
+      const xs = bk.x0 + 22 + (i + .5) * inner / n;
+      const ys = bk.liquidY + 7;
+      let p = F[i] === Infinity ? 0 : clamp((m - (F[i] - S53_RISE)) / S53_RISE);
+      if (o.floatAll) p = 1;
+      if (o.floatSome && o.floatSome.includes(i)) p = 1;
+      const k = easeIO(p);
+      S53_disc(ctx, lerp(xb, xs, k), lerp(yb, ys, k), { r, rot: Math.sin(p * Math.PI) * .6 * (i % 2 ? 1 : -1), alpha: o.alpha });
+      if (p >= 1 && o.bubbles !== false) dot(ctx, lerp(xb, xs, 1) + 6, ys + 6, 3.5, { fill: C.bg, stroke: C.waterEdge, w: 2, alpha: o.alpha });
+    }
+  });
+  return bk;
+}
+// 一组装置：台灯 + 烧杯 + 小叶片 + 距离标注
+function S53_rig(ctx, x, yB, g, m, o = {}) {
+  const w = o.w || 240, h = o.h || 200, sc = o.scale || 6, d = o.d || g.d;
+  const top = yB - h, yb = top - d * sc;
+  const a = o.alpha == null ? 1 : o.alpha;
+  if (o.lamp !== false) S53_lamp(ctx, x, yb, { on: o.on == null ? 1 : o.on, toY: top - 4, spread: w * .5, ceil: o.ceil, s: o.ls || 1, alpha: a });
+  const bk = S53_beakerDiscs(ctx, x, yB, o.F || g.F, m, { w, h, alpha: a, floatAll: o.floatAll });
+  if (o.dist !== false && o.lamp !== false) {
+    const ax = x + w / 2 + 26;
+    arrow(ctx, ax, yb, ax, top, { color: C.sub, w: 3, head: 12, both: true, alpha: a });
+    txt(ctx, d + ' cm', ax + 10, (yb + top) / 2, { size: 28, color: C.sub, align: 'left', bold: true, alpha: a });
+  }
+  if (o.name !== false) txt(ctx, g.name, x, yB + 36, { size: 30, bold: true, color: g.color, alpha: a });
+  return { bk, top, yb };
+}
+// 浮起数—时间曲线
+function S53_chart(ctx, x, y, w, h, groups, mNow, o = {}) {
+  const A = axes({ x, y, w, h, xr: [0, 20], yr: [0, 10], xstep: 4, ystep: 2, xlabel: '', ylabel: '浮起的叶片数 / 片', numSize: 26 });
+  A.draw(ctx, { alpha: o.alpha });
+  txt(ctx, '时间 / min', x + w / 2, y + h + 64, { size: 28, color: C.sub, alpha: o.alpha });
+  const ends = [];
+  groups.forEach((g, gi) => {
+    const pts = []; let prev = 0;
+    pts.push([A.X(0), A.Y(0)]);
+    const F = (o.Fs ? o.Fs[gi] : g.F).slice().sort((p, q) => p - q);
+    F.forEach(f => { if (f <= Math.min(mNow, 20)) { pts.push([A.X(f), A.Y(prev)]); prev++; pts.push([A.X(f), A.Y(prev)]); } });
+    pts.push([A.X(Math.min(mNow, 20)), A.Y(prev)]);
+    poly(ctx, pts, { color: g.color, w: 5, dash: g.dash, alpha: o.alpha });
+    ends.push({ g, e: pts[pts.length - 1] });
+  });
+  if (o.endLabels !== false && mNow > .3) {
+    const L = ends.map(q => ({ g: q.g, x: q.e[0] + 12, y: q.e[1] - 22 })).sort((p, q) => p.y - q.y);
+    for (let i = 1; i < L.length; i++) if (L[i].y - L[i - 1].y < 36) L[i].y = L[i - 1].y + 36;
+    L.forEach(q => label(ctx, q.g.short, q.x, q.y, { size: 26, color: q.g.color, bold: true, align: 'left', alpha: o.alpha }));
+  }
+  return A;
+}
+// 叶片组织切面（示意）：上下表皮、栅栏组织、海绵组织；细胞间隙按 state 着色
+//   state：'air' 气体 | 'water' 水 | 'o2'（k：O₂ 充满程度 0~1）
+const S53_SPONGY = (() => { const r = rng(5301); const a = []; for (let i = 0; i < 9; i++) a.push([.06 + i * .112 + (r() - .5) * .03, .55 + (r() - .5) * .08, .045 + r() * .012]); for (let i = 0; i < 8; i++) a.push([.12 + i * .112 + (r() - .5) * .03, .74 + (r() - .5) * .06, .042 + r() * .012]); return a; })();
+function S53_tissue(ctx, x, y, w, h, o = {}) {
+  const st = o.state || 'air', k = o.k == null ? 1 : o.k;
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
+  const bg = st === 'air' ? C.bg : st === 'water' ? C.water : chemMix(C.water, C.bg, k);
+  rect(ctx, x, y, w, h, { fill: bg, color: null });
+  // 上表皮
+  const eh = h * .1;
+  for (let i = 0; i < 8; i++) rect(ctx, x + i * w / 8, y, w / 8, eh, { fill: C.bg, color: C.gray, w: 2 });
+  // 栅栏组织
+  for (let i = 0; i < 10; i++) {
+    const cx = x + (i + .5) * w / 10;
+    rect(ctx, cx - w / 24, y + eh + 4, w / 12, h * .3, { fill: C.greenL, color: C.green, w: 3, r: 12 });
+    for (let j = 0; j < 3; j++) dot(ctx, cx + (j % 2 ? 6 : -6), y + eh + 22 + j * h * .08, 4, { fill: C.green });
+  }
+  // 海绵组织
+  S53_SPONGY.forEach(([u, v, rr], i) => {
+    const cx = x + u * w, cy = y + v * h, R = rr * w;
+    circle(ctx, cx, cy, R, { fill: C.greenL, color: C.green, w: 3 });
+    dot(ctx, cx - R * .3, cy - R * .2, 4, { fill: C.green }); dot(ctx, cx + R * .35, cy + R * .15, 4, { fill: C.green });
+  });
+  // 下表皮
+  for (let i = 0; i < 8; i++) rect(ctx, x + i * w / 8, y + h - eh, w / 8, eh, { fill: C.bg, color: C.gray, w: 2 });
+  // O₂ 小泡
+  if (st === 'o2' && k > 0) {
+    const r = rng(5302);
+    for (let i = 0; i < 16; i++) {
+      const bx = x + (.08 + r() * .84) * w, by = y + (.5 + r() * .34) * h, ap = clamp(k * 1.6 - i / 16);
+      if (ap > 0) circle(ctx, bx, by, 6 + r() * 4, { fill: C.bg, color: C.blue, w: 2.5, alpha: ap });
+    }
+  }
+  ctx.restore();
+  rect(ctx, x, y, w, h, { color: C.gray, w: 3, alpha: o.alpha });
+}
+function S53_ok(ctx, x, y, s = 20, o = {}) { poly(ctx, [[x - s, y], [x - s * .3, y + s * .7], [x + s, y - s * .8]], { color: C.green, w: 6, alpha: o.alpha }); }
+function S53_no(ctx, x, y, s = 18, o = {}) { line(ctx, x - s, y - s, x + s, y + s, { color: C.red, w: 6, alpha: o.alpha }); line(ctx, x + s, y - s, x - s, y + s, { color: C.red, w: 6, alpha: o.alpha }); }
+// 注射器（水平，针嘴朝左，无针头）。x,y 为嘴端中心。pull：0~1 活塞被拉出的程度
+function S53_syringe(ctx, x, y, o = {}) {
+  const L = o.len || 520, Hh = o.h || 120, pull = o.pull || 0;
+  const bx0 = x + 50, bx1 = bx0 + L;
+  const px = lerp(bx0 + L * .55, bx0 + L * .8, pull);          // 活塞橡胶塞左端
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  rect(ctx, x, y - 14, 50, 28, { fill: C.water, color: C.ink, w: 4 });
+  rect(ctx, bx0, y - Hh / 2, L, Hh, { fill: C.bg, color: null });
+  rect(ctx, bx0 + 2, y - Hh / 2 + 2, px - bx0 - 2, Hh - 4, { fill: C.water, color: null });
+  for (let i = 1; i <= 9; i++) line(ctx, bx0 + i * L / 10, y - Hh / 2, bx0 + i * L / 10, y - Hh / 2 + 18, { color: C.gray, w: 2 });
+  rect(ctx, bx0, y - Hh / 2, L, Hh, { color: C.ink, w: 4 });
+  line(ctx, bx1, y - Hh / 2 - 26, bx1, y + Hh / 2 + 26, { color: C.ink, w: 6 });
+  rect(ctx, px, y - Hh / 2 + 3, 34, Hh - 6, { fill: C.gray, color: C.ink, w: 3 });
+  rect(ctx, px + 34, y - 10, bx1 - px + 60, 20, { fill: C.grayL, color: C.ink, w: 3 });
+  rect(ctx, px + 34 + bx1 - px + 60, y - 50, 22, 100, { fill: C.grayL, color: C.ink, w: 3 });
+  ctx.restore();
+  return { bx0, px, inner: [bx0 + 4, y - Hh / 2 + 4, px - bx0 - 8, Hh - 8], handle: [px + bx1 - px + 105, y] };
+}
+// 竖排步骤卡
+function S53_steps(ctx, x, y, w, rows, t, o = {}) {
+  card(ctx, x, y, w, 70 + rows.length * 62, { title: o.title || '实验步骤', titleFill: C.greenL, alpha: o.alpha });
+  let cur = -1; rows.forEach((s, i) => { if (t >= s[0]) cur = i; });
+  rows.forEach((s, i) => {
+    const a = seg(t, s[0], s[0] + .5) * (o.alpha == null ? 1 : o.alpha); if (a <= 0) return;
+    txt(ctx, s[1], x + 22, y + 96 + i * 62, { size: 29, align: 'left', bold: i === cur, color: i === cur ? C.green : C.ink, alpha: a });
+  });
+}
+
+/* ---------- 沙盒辅助 ---------- */
+function S53_sbGroups(P) {
+  const ds = [P.d1, P.d2, P.d3];
+  return S53_G.map((g, i) => Object.assign({}, g, { d: ds[i], name: '第 ' + (i + 1) + ' 组', short: (i + 1) + ' 组', F: S53_times(g.seed, S53_rate(ds[i], P.co2)) }));
+}
+
+const EPISODE = {
+  id: 'SWG053', title: '探究环境因素对光合作用强度的影响', subtitle: '探究·实践：圆形小叶片上浮法',
+  subject: '生物学', stage: '高中', grade: '高一·必修1', outline: 'SWG-E11',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）必修 1「分子与细胞」概念 2（2.2 细胞的功能绝大多数基于化学反应：光合作用）；教学提示所列学生实验：探究环境因素对光合作用强度的影响（按大纲文件摘要，原文措辞待核）',
+  music: { seed: 53 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '光越强，光合作用越强吗', dur: 22,
+      caps: [
+        [0.6, 4.4, '阴天时，大棚里会打开{补光灯}'],
+        [4.6, 8.6, '光照越强，光合作用就越强吗？'],
+        [8.8, 13.4, '{光合作用强度}：单位时间内制造糖类的数量'],
+        [13.6, 17.6, '也可以用单位时间内 O₂ 的释放量来衡量'],
+        [17.8, 21.6, '今天用{圆形小叶片上浮}，让 O₂ 看得见'],
+      ],
+      ev: [[1.0, 'pop'], [4.8, 'tick'], [9.0, 'pop'], [13.8, 'tick'], [18.0, 'chime']],
+      draw(ctx, u, t) {
+        // 左：大棚 + 补光灯（简笔）
+        const a0 = seg(t, .3, 1.1);
+        ctx.save(); ctx.globalAlpha *= a0;
+        poly(ctx, [[120, 700], [120, 420], [430, 270], [740, 420], [740, 700]], { close: true, fill: C.bg, color: C.gray, w: 5 });
+        for (let i = 1; i < 4; i++) line(ctx, 120 + i * 155, 700, 120 + i * 155, i === 2 ? 270 : 420 - (i === 1 ? 75 : 75), { color: C.grayL, w: 3 });
+        ground(ctx, 80, 700, 780, 700, { color: C.brown });
+        for (let i = 0; i < 5; i++) { const px = 190 + i * 118; line(ctx, px, 700, px, 600, { color: C.green, w: 5 }); S53_disc(ctx, px - 22, 630, { r: 24, rot: -.5 }); S53_disc(ctx, px + 22, 612, { r: 24, rot: .5 }); }
+        ctx.restore();
+        const lamp = seg(t, 1.2, 2.2);
+        [280, 580].forEach(lx => S53_lamp(ctx, lx, 470, { on: lamp, toY: 590, spread: 150, ceil: 360, s: .9, alpha: a0 }));
+        if (t > 1.2) tag(ctx, '补光灯', 430, 800, { size: 30, color: C.gold, alpha: seg(t, 1.2, 2) });
+        // 右：问题
+        if (t > 4.6) {
+          const a = seg(t, 4.6, 5.4);
+          txt(ctx, '光照越强', 1060, 230, { size: 40, bold: true, color: C.gold, alpha: a });
+          arrow(ctx, 1210, 230, 1330, 230, { color: C.gray, w: 5, alpha: a });
+          txt(ctx, '光合作用越强？', 1500, 230, { size: 40, bold: true, color: C.green, alpha: a });
+        }
+        if (t > 8.8) {
+          const a = seg(t, 8.8, 9.6);
+          card(ctx, 900, 320, 920, 320, { title: '光合作用强度', titleFill: C.greenL, alpha: a });
+          txt(ctx, '单位时间内制造糖类的数量', 1360, 430, { size: 34, bold: true, alpha: a });
+          if (t > 13.6) {
+            const b = seg(t, 13.6, 14.4);
+            txt(ctx, '也可以用：单位时间内', 1360, 520, { size: 30, color: C.sub, alpha: b });
+            txt(ctx, '原料消耗量、O₂ 释放量 等', 1360, 580, { size: 30, bold: true, color: C.blue, alpha: b });
+          }
+        }
+        if (t > 17.8) {
+          const a = seg(t, 17.8, 18.6);
+          for (let i = 0; i < 5; i++) S53_disc(ctx, 1020 + i * 50, 760 - (i % 2) * 12, { r: 20, top: true, alpha: a });
+          txt(ctx, '圆形小叶片', 1120, 830, { size: 28, color: C.sub, alpha: a });
+          title(ctx, '小叶片上浮法', 1560, 770, { size: 52, color: C.green, alpha: seg(t, 18.2, 19) });
+        }
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '实验原理', dur: 32,
+      caps: [
+        [0.6, 4.6, '叶片的细胞间隙里有气体，所以能浮在水面'],
+        [4.8, 9.0, '把气体抽掉，间隙充满水，叶片就{下沉}'],
+        [9.2, 13.2, '放到光下，叶肉细胞进行光合作用'],
+        [13.4, 17.4, '释放的 {O₂} 积累在细胞间隙'],
+        [17.6, 21.4, '浮力增大，叶片重新{上浮}'],
+        [21.6, 26.2, '光合作用越强，O₂ 产生越快，上浮越快'],
+        [26.4, 31.4, '溶液里加 {NaHCO₃}：为光合作用提供 CO₂'],
+      ],
+      ev: [[1.0, 'pop'], [5.0, 'thud', .5], [9.4, 'tick'], [13.6, 'bubble', .5], [17.8, 'pop'], [21.8, 'ding', .5], [26.6, 'tick']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const P = [
+          { x: 90, t0: .6, ttl: '① 叶片中有气体', st: 'air', bot: false, col: C.gray },
+          { x: 690, t0: 4.8, ttl: '② 抽气后：间隙充满水', st: 'water', bot: true, col: C.blue },
+          { x: 1290, t0: 9.2, ttl: '③ 光照后：O₂ 积累', st: 'o2', bot: null, col: C.green },
+        ];
+        P.forEach((p, i) => {
+          const a = seg(t, p.t0 - .3, p.t0 + .5); if (a <= 0) return;
+          card(ctx, p.x, 120, 540, 640, { title: p.ttl, titleFill: i === 2 ? C.greenL : i === 1 ? C.blueL : C.grayL, alpha: a });
+          const k = i === 2 ? seg(t, 13.4, 17.4) : 1;
+          S53_tissue(ctx, p.x + 40, 200, 460, 250, { state: p.st, k, alpha: a });
+          // 小烧杯里的一片小叶片
+          const yB = 720, bk = beaker(ctx, p.x + 200, yB, { w: 200, h: 180, level: .82, alpha: a });
+          let pos;                                         // 0 底 → 1 液面
+          if (i === 0) pos = 1; else if (i === 1) pos = 1 - seg(t, 5.4, 7.4); else pos = seg(t, 17.6, 20.4);
+          bk.inside(ctx, () => S53_disc(ctx, p.x + 200, lerp(yB - 12, bk.liquidY + 8, pos), { r: 26, alpha: a }));
+          const word = i === 0 ? '浮' : i === 1 ? (pos < .5 ? '沉' : '') : (pos > .5 ? '浮' : '沉');
+          if (word) tag(ctx, word, p.x + 420, 640, { size: 34, color: word === '浮' ? C.green : C.blue, alpha: a });
+        });
+        // 第 1 块：标出细胞间隙
+        if (t > 1.2 && t < 9.2) leaderLabel(ctx, '细胞间隙（气体）', 90 + 40 + 460 * .17, 200 + 250 * .64, 150, 495, { size: 26, color: C.gray, align: 'left', alpha: vis(t, 1.2, 9.2) });
+        if (t > 5 && t < 13.4) leaderLabel(ctx, '细胞间隙（水）', 690 + 40 + 460 * .17, 200 + 250 * .64, 750, 495, { size: 26, color: C.blue, align: 'left', alpha: vis(t, 5, 13.4) });
+        if (t > 13.4) leaderLabel(ctx, 'O₂ 小泡', 1290 + 40 + 460 * .5, 200 + 250 * .68, 1350, 495, { size: 30, bold: true, color: C.blue, alpha: seg(t, 13.6, 14.4) });
+        if (t > 21.6 && t < 26.4) {
+          const a = vis(t, 21.6, 26.4);
+          const items = [['光合作用越强', C.green], ['O₂ 产生越快', C.blue], ['上浮越快', C.orange]];
+          let x = 300; items.forEach((it, i) => {
+            const b = a * seg(t, 21.8 + i * .9, 22.4 + i * .9);
+            if (i > 0) arrow(ctx, x - 90, 850, x - 20, 850, { color: C.gray, w: 4, alpha: b });
+            tag(ctx, it[0], x, 850, { size: 32, color: it[1], align: 'left', alpha: b });
+            x += txtW(ctx, it[0], 32, true) + 36 + 120;
+          });
+        }
+        if (t > 26.4) {
+          const a = seg(t, 26.4, 27.2);
+          const fw = fml(ctx, '\\ce{NaHCO3}', 560, 850, { size: 44, color: C.teal, align: 'left', alpha: a }).w;
+          arrow(ctx, 560 + fw + 20, 850, 900, 850, { color: C.gray, w: 4, alpha: a });
+          txt(ctx, '提供 CO₂（光合作用的原料）', 920, 850, { size: 32, bold: true, align: 'left', alpha: a });
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '实验步骤', dur: 50,
+      caps: [
+        [0.6, 4.6, '① 用打孔器在绿叶上打出{圆形小叶片}'],
+        [4.8, 8.4, '避开大的叶脉，大小一致'],
+        [8.6, 12.8, '② 小叶片放进注射器，吸入清水'],
+        [13.0, 17.2, '排净空气，用手指堵住前端小孔'],
+        [17.4, 21.8, '缓慢拉动活塞，叶片内的{气体逸出}'],
+        [22.0, 25.8, '重复几次，小叶片全部沉到水底'],
+        [26.0, 30.0, '③ 沉底的小叶片放在黑暗处待用'],
+        [30.2, 34.8, '④ 三只烧杯，倒入等量的 {NaHCO₃ 溶液}'],
+        [35.0, 38.6, '每只烧杯各放入 10 片小叶片'],
+        [38.8, 43.2, '⑤ 台灯离烧杯近、中、远：强、中、弱光'],
+        [43.4, 49.4, '⑥ 记录{同一时间内}各组浮起的叶片数'],
+      ],
+      ev: [[1.4, 'click'], [2.4, 'click'], [3.4, 'click'], [8.8, 'pop'], [13.2, 'tick'], [17.6, 'swish', .4], [22.2, 'thud', .4], [26.2, 'pop'], [30.4, 'bubble', .4], [35.2, 'pop'], [39.0, 'tick'], [43.6, 'ding', .5]],
+      draw(ctx, u, t) {
+        const steps = [[0.6, '① 打出圆形小叶片'], [8.6, '② 注射器抽气'], [26.0, '③ 黑暗处待用'], [30.2, '④ 等量 NaHCO₃ 溶液'], [38.8, '⑤ 强、中、弱光照'], [43.4, '⑥ 记录浮起数']];
+        S53_steps(ctx, 1380, 140, 470, steps, t, { alpha: seg(t, .3, 1) });
+        // ① 打孔
+        if (t < 9) {
+          const a = vis(t, .3, 9);
+          const holes = [[-60, -150], [60, -150], [-70, -250], [70, -250], [-50, -340], [50, -340]];
+          const nh = Math.floor(clamp((t - 1.2) / 3.4) * holes.length + .001);
+          S53_leaf(ctx, 450, 820, 560, { holes: holes.slice(0, nh), hr: 22, alpha: a });
+          if (t > 1 && nh < holes.length) {
+            const h = holes[nh], kk = ((t - 1.2) / 3.4 * holes.length) % 1;
+            const px = 450 + h[0], py = 820 + h[1] - 40 * Math.abs(Math.sin(kk * Math.PI)) - 60;
+            rect(ctx, px - 24, py - 120, 48, 120, { fill: C.grayL, color: C.ink, w: 4, alpha: a });
+            rect(ctx, px - 40, py - 150, 80, 30, { fill: C.gray, color: C.ink, w: 3, alpha: a });
+          }
+          if (t > 1.2) leaderLabel(ctx, '打孔器', 450 + 60, 560, 700, 260, { size: 28, alpha: a * seg(t, 1.2, 2) * (nh < holes.length ? 1 : 0) });
+          // 打下的小叶片
+          for (let i = 0; i < nh; i++) S53_disc(ctx, 860 + (i % 3) * 64, 600 + Math.floor(i / 3) * 64, { r: 24, top: true, alpha: a });
+          if (nh > 0) txt(ctx, '圆形小叶片', 924, 730, { size: 28, color: C.sub, alpha: a });
+          if (t > 4.8) {
+            const b = vis(t, 4.8, 9);
+            leaderLabel(ctx, '避开大叶脉', 450, 820 - 300, 160, 420, { size: 30, bold: true, color: C.orange, alpha: b });
+            tag(ctx, '大小一致', 924, 800, { size: 30, color: C.orange, alpha: b });
+          }
+        }
+        // ② 注射器抽气
+        if (t > 8.6 && t < 26.4) {
+          const a = vis(t, 8.6, 26.4);
+          const fill = seg(t, 9.4, 11.6);
+          const pull = t < 17.4 ? 0 : (t < 22 ? seg(t, 17.6, 20.6) : Math.abs(Math.sin((t - 22) * 2.2)) * .7);
+          const sy = S53_syringe(ctx, 200, 420, { len: 600, h: 140, pull, alpha: a });
+          // 叶片：先浮在管内上方（含气体），抽气后沉到下方
+          const sink = seg(t, 21.4, 25.4);
+          ctx.save(); ctx.beginPath(); ctx.rect(...sy.inner); ctx.clip();
+          for (let i = 0; i < 6; i++) {
+            const dx = sy.bx0 + 50 + i * 52;
+            const yTop = 420 - 52 + (i % 2) * 8, yBot = 420 + 52 - (i % 2) * 8;
+            S53_disc(ctx, dx, lerp(yTop, yBot, sink), { r: 20, rot: (i % 2 ? .3 : -.3), alpha: a });
+            if (t > 17.6 && t < 24) {
+              const r = rng(70 + i);
+              for (let j = 0; j < 3; j++) {
+                const ph = ((t * .8 + r()) % 1);
+                circle(ctx, dx + (r() - .5) * 20, lerp(yTop, yBot, sink) - 8 - ph * 40, 4 + r() * 3, { fill: C.bg, color: C.blue, w: 2, alpha: a * (1 - ph) * vis(t, 17.6, 24) });
+              }
+            }
+          }
+          ctx.restore();
+          if (fill < 1) txt(ctx, '吸入清水', 300, 300, { size: 28, color: C.blue, alpha: a * vis(t, 9, 12.8) });
+          // 手指
+          if (t > 13) {
+            const b = a * seg(t, 13.2, 14);
+            rect(ctx, 150, 380, 70, 80, { fill: C.orangeL, color: C.orange, w: 4, r: 30, alpha: b });
+            leaderLabel(ctx, '手指堵住前端小孔', 185, 460, 260, 600, { size: 28, color: C.orange, bold: true, alpha: b });
+          }
+          if (t > 17.4) {
+            const b = a * seg(t, 17.4, 18.2);
+            arrow(ctx, 980, 300, 1200, 300, { color: C.gray, w: 5, alpha: b });
+            txt(ctx, '缓慢拉动活塞', 1090, 260, { size: 28, bold: true, alpha: b });
+            leaderLabel(ctx, '叶片内的气体逸出', 330, 360, 520, 220, { size: 28, color: C.blue, bold: true, alpha: b * vis(t, 17.6, 24) });
+          }
+          if (t > 22) {
+            const b = a * seg(t, 22, 22.8);
+            tag(ctx, '可重复几次', 1100, 560, { size: 30, color: C.teal, alpha: b });
+            tag(ctx, '叶片全部沉底', 500, 620, { size: 30, color: C.blue, alpha: a * seg(t, 24, 24.8) });
+          }
+        }
+        // ③ 黑暗处
+        if (t > 26 && t < 30.4) {
+          const a = vis(t, 26, 30.4);
+          rect(ctx, 300, 260, 700, 540, { fill: chemMix(C.bg, C.ink, .6), color: C.ink, w: 4, r: 18, alpha: a });
+          S53_beakerDiscs(ctx, 650, 740, Array(S53_N).fill(Infinity), 0, { w: 300, h: 260, alpha: a });
+          tag(ctx, '黑暗处 · 清水中待用', 650, 220, { size: 32, color: C.ink, alpha: a });
+          txt(ctx, '避免提前进行光合作用', 650, 860, { size: 28, color: C.sub, alpha: a });
+        }
+        // ④⑤⑥ 三组装置
+        if (t > 30.2) {
+          const a = seg(t, 30.2, 31);
+          const on = seg(t, 39, 40.2);
+          const m = 9 * segL(t, 44, 49.2);
+          S53_G.forEach((g, i) => {
+            S53_rig(ctx, 220 + i * 340, 780, g, on > 0 ? m : 0, { w: 220, h: 190, lamp: t > 38.8, on, dist: t > 39.6, name: t > 38.8, alpha: a, F: t > 35 ? g.F : [] });
+          });
+          if (t > 30.4 && t < 38.8) tag(ctx, '等量 NaHCO₃ 溶液', 560, 470, { size: 30, color: C.teal, alpha: vis(t, 30.4, 38.8) });
+          if (t > 35) tag(ctx, '各 10 片', 560, 540, { size: 30, color: C.green, alpha: vis(t, 35, 38.8) });
+          if (t > 43.4) {
+            const b = seg(t, 43.4, 44.2);
+            readout(ctx, '计时', fmtFixed(m, 1) + ' min', 1100, 160, { size: 30, alpha: b, minW: 230 });
+            S53_G.forEach((g, i) => txt(ctx, '浮起 ' + S53_cnt(g.F, m) + ' 片', 220 + i * 340, 860, { size: 28, bold: true, color: g.color, alpha: b }));
+          }
+        }
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '三类变量', dur: 36,
+      caps: [
+        [0.6, 4.6, '这个实验里，哪些量在变？'],
+        [4.8, 9.0, '{自变量}：人为改变的量——光照强度'],
+        [9.2, 13.4, '通过改变台灯与烧杯的距离来实现'],
+        [13.6, 18.0, '{因变量}：随之变化的量——光合作用强度'],
+        [18.2, 22.6, '用同一时间内浮起的叶片数来反映'],
+        [22.8, 27.2, '{无关变量}：叶片数量、大小，溶液的量，温度……'],
+        [27.4, 31.4, '无关变量要{相同且适宜}'],
+        [31.6, 35.4, '结果的差异，才只来自光照强度'],
+      ],
+      ev: [[1.0, 'pop'], [5.0, 'pop'], [13.8, 'pop'], [23.0, 'pop'], [27.6, 'ding', .5]],
+      draw(ctx, u, t) {
+        const cards = [
+          { x: 90, t0: 4.8, ttl: '自变量', def: '人为改变的变量', col: C.blue, fillL: C.blueL },
+          { x: 690, t0: 13.6, ttl: '因变量', def: '随自变量变化的变量', col: C.orange, fillL: C.orangeL },
+          { x: 1290, t0: 22.8, ttl: '无关变量', def: '其他可能影响结果的因素', col: C.gray, fillL: C.grayL },
+        ];
+        cards.forEach((c, i) => {
+          const a = seg(t, c.t0 - .2, c.t0 + .6); if (a <= 0) return;
+          card(ctx, c.x, 130, 540, 700, { title: c.ttl, titleFill: c.fillL, alpha: a });
+          txt(ctx, c.def, c.x + 270, 230, { size: 30, color: c.col, bold: true, alpha: a });
+        });
+        // 自变量：台灯上下移动
+        if (t > 4.8) {
+          const a = seg(t, 4.6, 5.4);
+          const d = t < 9.2 ? 30 : 30 + 15 * Math.sin((t - 9.2) * 1.4);
+          const g = S53_G[1];
+          S53_rig(ctx, 340, 740, g, 0, { w: 200, h: 170, scale: 5, d: Math.round(d), name: false, alpha: a, F: Array(S53_N).fill(Infinity), ceil: 280 });
+          tag(ctx, '光照强度', 360, 790, { size: 32, color: C.blue, alpha: a });
+          if (t > 9.2) txt(ctx, '← 台灯距离', 520, 300, { size: 28, color: C.sub, alpha: seg(t, 9.2, 10), align: 'left' });
+        }
+        // 因变量：浮起数
+        if (t > 13.6) {
+          const a = seg(t, 13.4, 14.2);
+          const m = 8 * segL(t, 18.2, 21.4);
+          S53_beakerDiscs(ctx, 900, 640, S53_G[1].F, m, { w: 260, h: 240, alpha: a });
+          tag(ctx, '光合作用强度', 960, 300, { size: 32, color: C.orange, alpha: a });
+          if (t > 18.2) {
+            const b = seg(t, 18.2, 19);
+            txt(ctx, '↑ 用它反映', 960, 352, { size: 26, color: C.sub, alpha: b });
+            readout(ctx, '8 min 内浮起', S53_cnt(S53_G[1].F, m) + ' 片', 760, 730, { size: 30, alpha: b, vcolor: C.orange, minW: 400 });
+          }
+        }
+        // 无关变量
+        if (t > 22.8) {
+          const list = ['叶片的数量、大小、来源', '溶液的种类、浓度、体积', '温度', '观察计时的长短', '抽气的程度'];
+          list.forEach((s, i) => txt(ctx, '· ' + s, 1330, 310 + i * 70, { size: 30, align: 'left', alpha: seg(t, 23 + i * .5, 23.6 + i * .5) }));
+          if (t > 27.4) {
+            const a = seg(t, 27.4, 28.2);
+            tag(ctx, '相同且适宜', 1560, 720, { size: 36, color: C.green, alpha: a });
+          }
+        }
+        if (t > 31.6) {
+          const a = seg(t, 31.6, 32.4);
+          hlBox(ctx, 80, 120, 560, 720, { color: C.blue, alpha: a });
+          label(ctx, '只让这一个量不同', 360, 880, { size: 30, bold: true, color: C.blue, alpha: a });
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '观察结果', dur: 40,
+      caps: [
+        [0.6, 2.6, '开灯，开始计时'],
+        [2.8, 6.6, '强光组的小叶片最先浮起'],
+        [6.8, 11.0, '中光组随后陆续浮起'],
+        [11.2, 17.0, '弱光组最慢：15 min 后才陆续浮起'],
+        [17.2, 21.4, '看第 8 min：{10 片、5 片、0 片}'],
+        [21.6, 26.0, '光越强，曲线越早上升，浮起得越多'],
+        [26.2, 30.6, '上浮所需的时间，也能反映光合作用强度'],
+        [30.8, 35.4, '这里是模拟数据；真实实验要重复几次'],
+        [35.6, 39.4, '取平均值，结论更可靠'],
+      ],
+      ev: [[0.8, 'click'], [3.0, 'pop'], [7.0, 'pop'], [14.0, 'pop'], [17.4, 'ding', .6], [21.8, 'tick'], [31.0, 'tick']],
+      draw(ctx, u, t) {
+        note(ctx, '（模拟数据，示意）');
+        const m = 20 * segL(t, .8, 17.8);
+        S53_G.forEach((g, i) => S53_rig(ctx, 210 + i * 320, 780, g, m, { w: 220, h: 190, ceil: 165 }));
+        S53_G.forEach((g, i) => txt(ctx, '浮起 ' + S53_cnt(g.F, m) + ' 片', 210 + i * 320, 862, { size: 28, bold: true, color: g.color }));
+        readout(ctx, '计时', fmtFixed(m, 1) + ' min', 40, 112, { size: 30, minW: 230 });
+        const A = S53_chart(ctx, 1150, 200, 600, 520, S53_G, m);
+        if (t > 17.2) {
+          const a = seg(t, 17.2, 18);
+          line(ctx, A.X(8), A.Y(0), A.X(8), A.Y(10.4), { color: C.red, w: 3, dash: [10, 8], alpha: a });
+          label(ctx, '8 min', A.X(8), A.Y(10.4) - 24, { size: 26, color: C.red, bold: true, alpha: a });
+          S53_G.forEach((g, i) => dot(ctx, A.X(8), A.Y(S53_AT8[i]), 9, { fill: g.color, alpha: a }));
+        }
+        if (t > 26.2 && t < 30.8) {
+          const a = vis(t, 26.2, 30.8);
+          S53_G.slice(0, 2).forEach((g, i) => { const f = g.F.slice().sort((p, q) => p - q)[4]; line(ctx, A.X(f), A.Y(5), A.X(f), A.Y(0), { color: g.color, w: 3, dash: [6, 6], alpha: a }); });
+          line(ctx, A.X(0), A.Y(5), A.X(12), A.Y(5), { color: C.gray, w: 3, dash: [6, 6], alpha: a });
+          label(ctx, '浮起一半', A.X(12) + 10, A.Y(5), { size: 26, color: C.sub, align: 'left', alpha: a });
+        }
+        if (t > 30.8) tag(ctx, '重复实验 · 取平均值', 1450, 860, { size: 30, color: C.teal, alpha: seg(t, 30.8, 31.6) });
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '得出结论', dur: 22,
+      caps: [
+        [0.6, 5.6, '结论：{在一定范围内}，光照越强，光合作用越强'],
+        [5.8, 10.2, '光太弱时，O₂ 产生得慢，叶片迟迟浮不起来'],
+        [10.4, 14.6, '把自变量换成 CO₂ 浓度或温度'],
+        [14.8, 21.4, '用同一套装置，也能探究它们的影响'],
+      ],
+      ev: [[1.0, 'ding', .6], [6.0, 'tick'], [10.6, 'pop'], [15.0, 'pop']],
+      draw(ctx, u, t) {
+        note(ctx, '（模拟数据）');
+        // 柱状图：8 min 浮起数（弱 → 强）
+        const X0 = 180, Y0 = 720, BW = 130, GAP = 200, SC = 44;
+        const a = seg(t, .3, 1);
+        line(ctx, X0 - 40, Y0, X0 + 3 * GAP + 20, Y0, { color: C.axis, w: 3.5, alpha: a });
+        txt(ctx, '8 min 内浮起的叶片数 / 片', X0 + 280, 190, { size: 30, bold: true, alpha: a });
+        [2, 1, 0].forEach((gi, j) => {
+          const g = S53_G[gi], v = S53_AT8[gi], k = seg(t, .6 + j * .4, 1.6 + j * .4);
+          const x = X0 + j * GAP;
+          if (v > 0) rect(ctx, x, Y0 - v * SC * k, BW, v * SC * k, { fill: bioLight(g.color), color: g.color, w: 4 });
+          txt(ctx, String(v), x + BW / 2, Y0 - v * SC * k - 30, { size: 34, bold: true, color: g.color, font: 'math', alpha: k });
+          txt(ctx, g.short, x + BW / 2, Y0 + 40, { size: 30, bold: true, color: g.color, alpha: a });
+          txt(ctx, g.d + ' cm', x + BW / 2, Y0 + 84, { size: 26, color: C.sub, alpha: a });
+        });
+        arrow(ctx, X0, 850, X0 + 2 * GAP + BW, 850, { color: C.gold, w: 5, alpha: a });
+        txt(ctx, '光照增强', X0 + 2 * GAP + BW + 20, 850, { size: 28, bold: true, color: C.gold, align: 'left', alpha: a });
+        // 右：结论卡
+        if (t > .6) {
+          const b = seg(t, .6, 1.4);
+          card(ctx, 900, 150, 940, 300, { title: '结论', titleFill: C.greenL, alpha: b });
+          rich(ctx, '{在一定范围内}，光照越强，', 1370, 260, { size: 38, bold: true, hl: C.orange, align: 'center', alpha: b });
+          txt(ctx, '光合作用越强', 1370, 330, { size: 38, bold: true, color: C.green, alpha: b });
+          if (t > 5.8) txt(ctx, '光太弱：O₂ 产生慢，迟迟浮不起来', 1370, 400, { size: 28, color: C.sub, alpha: seg(t, 5.8, 6.6) });
+        }
+        if (t > 10.4) {
+          const b = seg(t, 10.4, 11.2);
+          txt(ctx, '换一个自变量：', 920, 540, { size: 30, bold: true, align: 'left', alpha: b });
+          tag(ctx, '光照强度', 1080, 620, { size: 30, color: C.gold, alpha: b });
+          tag(ctx, 'CO₂ 浓度', 1370, 620, { size: 30, color: C.teal, alpha: seg(t, 10.8, 11.6) });
+          tag(ctx, '温度', 1620, 620, { size: 30, color: C.red, alpha: seg(t, 11.4, 12.2) });
+          if (t > 14.8) {
+            const c = seg(t, 14.8, 15.6);
+            txt(ctx, '例：不同浓度的 NaHCO₃ 溶液 → CO₂ 浓度不同', 1370, 720, { size: 28, color: C.sub, alpha: c });
+            txt(ctx, '其余条件相同且适宜', 1370, 780, { size: 28, color: C.sub, alpha: c });
+          }
+        }
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 32,
+      caps: [
+        [0.6, 4.6, '这几种做法，会让结果不可靠'],
+        [4.8, 9.2, '① 抽气不充分：一开始就有叶片浮着'],
+        [9.4, 13.8, '② 台灯太近，水温升高：温度也变了'],
+        [14.0, 18.0, '可换用冷光源，或在中间隔一层水'],
+        [18.2, 22.6, '③ 各组叶片数、溶液量不一样'],
+        [22.8, 27.0, '④ 叶片事先照了光：提前产生了 O₂'],
+        [27.2, 31.4, '问题都出在：没有控制好{无关变量}'],
+      ],
+      ev: [[1.0, 'pop'], [5.0, 'thud', .5], [9.6, 'thud', .5], [14.2, 'tick'], [18.4, 'thud', .5], [23.0, 'thud', .5], [27.4, 'ding', .5]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const boxes = [[90, 110], [990, 110], [90, 500], [990, 500]];
+        const t0s = [4.8, 9.4, 18.2, 22.8];
+        const ttl = ['① 抽气不充分', '② 台灯太近、水温升高', '③ 各组条件不一致', '④ 叶片事先照了光'];
+        const why = ['计时前已有叶片浮起', '温度成了第二个自变量', '叶片数、溶液量不同', '计时前已积累了 O₂'];
+        boxes.forEach((b, i) => {
+          const a = seg(t, t0s[i] - .2, t0s[i] + .6); if (a <= 0) return;
+          card(ctx, b[0], b[1], 840, 360, { title: ttl[i], titleFill: C.redL, alpha: a });
+          S53_no(ctx, b[0] + 800, b[1] + 28, 14, { alpha: a });
+          txt(ctx, why[i], b[0] + 640, b[1] + 100, { size: 30, bold: true, color: C.red, alpha: a });
+          const cx = b[0] + 190, yB = b[1] + 330;
+          if (i === 0) {
+            S53_beakerDiscs(ctx, cx, yB, Array(S53_N).fill(Infinity), 0, { w: 220, h: 170, alpha: a, floatSome: [1, 4, 7] });
+            readout(ctx, '计时', '0.0 min', b[0] + 450, b[1] + 230, { size: 28, alpha: a, minW: 220 });
+          }
+          if (i === 1) {
+            S53_lamp(ctx, cx, yB - 170 - 20, { on: 1, toY: yB - 174, spread: 110, ceil: b[1] + 70, s: .8, alpha: a });
+            S53_beakerDiscs(ctx, cx, yB, Array(S53_N).fill(Infinity), 0, { w: 220, h: 170, alpha: a });
+            const T = lerp(25, 34, seg(t, 10, 13.6));
+            thermometer(ctx, b[0] + 430, b[1] + 320, { value: T, min: 20, max: 40, h: 150, major: 10, minor: 2, alpha: a });
+            txt(ctx, Math.round(T) + ' ℃', b[0] + 500, b[1] + 300, { size: 30, bold: true, color: C.red, align: 'left', alpha: a });
+            if (t > 14) {
+              const c = seg(t, 14, 14.8);
+              tag(ctx, '冷光源', b[0] + 700, b[1] + 200, { size: 28, color: C.green, alpha: c });
+              tag(ctx, '隔一层水', b[0] + 700, b[1] + 280, { size: 28, color: C.green, alpha: c });
+            }
+          }
+          if (i === 2) {
+            S53_beakerDiscs(ctx, cx - 50, yB, Array(10).fill(Infinity), 0, { w: 180, h: 170, alpha: a });
+            S53_beakerDiscs(ctx, cx + 200, yB, Array(6).fill(Infinity), 0, { w: 180, h: 170, level: .45, alpha: a });
+            txt(ctx, '10 片', cx - 50, b[1] + 120, { size: 28, color: C.sub, alpha: a });
+            txt(ctx, '6 片', cx + 200, b[1] + 120, { size: 28, color: C.sub, alpha: a });
+          }
+          if (i === 3) {
+            circle(ctx, cx - 80, b[1] + 130, 34, { fill: C.goldL, color: C.gold, w: 4, alpha: a });
+            for (let j = 0; j < 8; j++) { const an = j * Math.PI / 4; line(ctx, cx - 80 + Math.cos(an) * 44, b[1] + 130 + Math.sin(an) * 44, cx - 80 + Math.cos(an) * 60, b[1] + 130 + Math.sin(an) * 60, { color: C.gold, w: 4, alpha: a }); }
+            for (let j = 0; j < 4; j++) S53_disc(ctx, cx + 20 + j * 54, b[1] + 250, { r: 22, top: true, alpha: a });
+            for (let j = 0; j < 4; j++) circle(ctx, cx + 34 + j * 54, b[1] + 230, 6, { fill: C.bg, color: C.blue, w: 2.5, alpha: a });
+            txt(ctx, '叶片放在光下', cx + 100, b[1] + 310, { size: 26, color: C.sub, alpha: a });
+          }
+        });
+        if (t > 27.2) {
+          const a = seg(t, 27.2, 28);
+          label(ctx, '控制好无关变量：相同且适宜', 960, 890, { size: 32, bold: true, color: C.green, border: C.green, alpha: a });
+        }
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 22,
+      caps: [
+        [0.6, 4.4, '原理：O₂ 充满细胞间隙，叶片上浮'],
+        [4.6, 8.8, '步骤：打孔、抽气、沉底、分组光照、计数'],
+        [9.0, 13.0, '自变量光照强度，因变量光合作用强度'],
+        [13.2, 16.8, '无关变量相同且适宜'],
+        [17.0, 21.4, '在一定范围内，光照越强，光合作用越强'],
+      ],
+      ev: [[1.0, 'pop'], [4.8, 'tick'], [9.2, 'tick'], [13.4, 'tick'], [17.2, 'success', .6]],
+      draw(ctx, u, t) {
+        const rows = [
+          [0.6, '原理', 'O₂ 充满细胞间隙 → 叶片上浮', C.blue],
+          [4.6, '步骤', '打孔 → 抽气 → 沉底 → 分组光照 → 计数', C.brown],
+          [9.0, '变量', '自变量：光照强度；因变量：光合作用强度', C.orange],
+          [13.2, '控制', '无关变量相同且适宜', C.gray],
+          [17.0, '结论', '一定范围内，光照越强，光合作用越强', C.green],
+        ];
+        card(ctx, 90, 130, 1180, 720, { title: '探究光照强度对光合作用强度的影响', titleFill: C.greenL, alpha: seg(t, .2, .8) });
+        rows.forEach((r, i) => {
+          const a = seg(t, r[0], r[0] + .6); if (a <= 0) return;
+          tag(ctx, r[1], 200, 260 + i * 120, { size: 32, color: r[3], alpha: a });
+          txt(ctx, r[2], 290, 260 + i * 120, { size: 32, align: 'left', alpha: a });
+        });
+        const a = seg(t, .4, 1.2);
+        S53_chart(ctx, 1380, 260, 420, 400, S53_G, 20, { alpha: a });
+        note(ctx, '（模拟数据）');
+      },
+    },
+  ],
+
+  /* ---------- 沙盒：三组装置，各自调台灯距离 ---------- */
+  sandbox: {
+    title: '台灯距离与小叶片上浮', hint: '拖动三组的台灯距离、换溶液，再点「开始计时」；数据由示意模型生成（每组 10 片）',
+    controls: [
+      { key: 'd1', label: '第 1 组台灯距离（cm）', min: 10, max: 60, step: 5, value: 15, reset: true },
+      { key: 'd2', label: '第 2 组台灯距离（cm）', min: 10, max: 60, step: 5, value: 30, reset: true },
+      { key: 'd3', label: '第 3 组台灯距离（cm）', min: 10, max: 60, step: 5, value: 45, reset: true },
+      { key: 'co2', label: '烧杯中的溶液', type: 'select', options: [['nahco3', 'NaHCO₃ 溶液'], ['water', '清水（CO₂ 少）']], value: 'nahco3', reset: true },
+      { key: 'speed', label: '播放速度（模拟分钟/秒）', min: .5, max: 4, step: .5, value: 1.5 },
+    ],
+    buttons: [
+      { label: '开始计时', action(P, S) { S.run = true; return S; } },
+      { label: '暂停', action(P, S) { S.run = false; return S; } },
+      { label: '重新开始', action(P, S) { return { m: 0, run: false }; } },
+      { label: '直接看 20 min', action(P, S) { S.m = 20; S.run = false; return S; } },
+    ],
+    init(P) { return { m: 0, run: false }; },
+    update(P, S, dt) {
+      if (S.run) { S.m += Math.min(dt, .1) * P.speed; if (S.m >= 20) { S.m = 20; S.run = false; } }
+      return S;
+    },
+    draw(ctx, P, S) {
+      note(ctx, '（示意模型）');
+      const G = S53_sbGroups(P);
+      G.forEach((g, i) => {
+        const x = 200 + i * 330;
+        S53_rig(ctx, x, 760, g, S.m, { w: 220, h: 190, scale: 5, ceil: 150 });
+        txt(ctx, '浮起 ' + S53_cnt(g.F, S.m) + ' 片', x, 846, { size: 28, bold: true, color: g.color });
+        txt(ctx, '相对光照 ' + fmtFixed(Math.pow(15 / g.d, 2), 2), x, 890, { size: 26, color: C.sub });
+      });
+      readout(ctx, '计时', fmtFixed(S.m, 1) + ' min', 40, 110, { size: 30, minW: 230 });
+      S53_chart(ctx, 1220, 210, 520, 470, G, S.m, { Fs: G.map(g => g.F) });
+      txt(ctx, P.co2 === 'water' ? '清水：CO₂ 不足，各组都浮得慢' : 'NaHCO₃ 溶液：提供 CO₂', 1480, 840, { size: 28, bold: true, color: P.co2 === 'water' ? C.red : C.teal });
+      txt(ctx, S.m >= 20 ? '计时结束' : S.run ? '计时中……' : (S.m > 0 ? '已暂停' : '点「开始计时」'), 1480, 890, { size: 28, color: C.sub });
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

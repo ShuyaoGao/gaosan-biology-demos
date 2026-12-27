@@ -1,0 +1,673 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>生态系统的信息传递 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG097 生态系统的信息传递（高中生物学 · 选择性必修 2）
+ * 结构：问题引入 → 三类信息（物理、化学、行为） → 信息传递的过程 → 信息传递的作用（三条）
+ *       → 在农业生产中的应用（黑光灯、性引诱剂，算例真算） → 常见错误 → 小结
+ * 回声算例：距离 1.7 m、声速 340 m/s → 往返 3.4 m，用时 0.01 s。
+ * 性引诱剂算例（假设数值）：雌、雄各 500；诱走 90% 雄蛾 → 剩 50；每只雄蛾最多与 2 只雌蛾交尾 → 最多 100 只雌蛾交尾（20%）；
+ * 每只交尾的雌蛾留下 4 只下一代成虫 → 不处理 2000、处理后 400。沙盒用 90-SWG097.js 的多代模型（示意参数）。 */
+
+/* ================= 原创数字（预计算并自检） ================= */
+const S97_D = 1.7, S97_V = 340, S97_S = 2 * S97_D, S97_T = S97_S / S97_V;              // 3.4 m，0.01 s
+const S97_F = 500, S97_M = 500, S97_CATCH = 0.9, S97_PER = 2, S97_KID = 4;
+const S97_MLEFT = Math.round(S97_M * (1 - S97_CATCH));                                // 50
+const S97_MATED = Math.min(S97_F, S97_MLEFT * S97_PER);                               // 100
+const S97_RATE = S97_MATED / S97_F;                                                   // 0.2
+const S97_NEXT0 = S97_F * S97_KID, S97_NEXT1 = S97_MATED * S97_KID;                   // 2000、400
+(function s97check() {
+  const eq = (a, b, m) => { if (Math.abs(a - b) > 1e-9) throw new Error('数字不一致：' + m); };
+  eq(S97_S, 3.4, '往返距离'); eq(Math.round(S97_T * 1e6), 10000, '回声时间'); eq(S97_MLEFT, 50, '剩余雄蛾');
+  eq(S97_MATED, 100, '交尾雌蛾'); eq(S97_RATE, 0.2, '交尾率'); eq(S97_NEXT0, 2000, '不处理'); eq(S97_NEXT1, 400, '处理后');
+})();
+
+/* ================= 本集小函数 ================= */
+// 夜晚的月牙（只表示「夜晚」）
+function s97Moon(ctx, x, y, r, a = 1) {
+  ctx.save(); ctx.globalAlpha *= a;
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.moveTo(x + r * .45 + r * .85, y - r * .2); ctx.arc(x + r * .45, y - r * .2, r * .85, 0, Math.PI * 2, true);
+  ctx.fillStyle = C.goldL; ctx.fill('evenodd'); ctx.clip('evenodd');
+  ctx.strokeStyle = C.gold; ctx.lineWidth = 6; ctx.stroke(); ctx.restore();
+}
+// 一只虫绕灯飞（螺旋靠近）。i 个体编号，k 0~1 靠近程度
+function s97Around(c, i, t, k) {
+  const r = rng(300 + i), a0 = r() * Math.PI * 2, w = (r() < .5 ? 1 : -1) * (1.6 + r()), R0 = 260 + r() * 160, R1 = 60 + r() * 40;
+  const a = a0 + t * w, R = lerp(R0, R1, k);
+  return [c[0] + Math.cos(a) * R, c[1] + Math.sin(a) * R * .7, a + (w > 0 ? Math.PI : 0)];
+}
+// 简笔母鸡（侧视几何示意）
+function s97Hen(ctx, x, y, s, a = 1) {
+  ctx.save(); ctx.globalAlpha *= a; ctx.lineJoin = 'round';
+  const k = s / 160;
+  poly(ctx, [[x - 70 * k, y - 30 * k], [x - 95 * k, y - 75 * k], [x - 55 * k, y - 55 * k]], { close: true, fill: C.brownL, color: C.brown, w: 3 });
+  ctx.beginPath(); ctx.ellipse(x, y - 30 * k, 72 * k, 50 * k, 0, 0, Math.PI * 2); ctx.fillStyle = C.brownL; ctx.fill(); ctx.strokeStyle = C.brown; ctx.lineWidth = 4; ctx.stroke();
+  ctx.beginPath(); ctx.arc(x + 62 * k, y - 82 * k, 26 * k, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  poly(ctx, [[x + 50 * k, y - 106 * k], [x + 58 * k, y - 122 * k], [x + 66 * k, y - 108 * k], [x + 76 * k, y - 120 * k], [x + 80 * k, y - 102 * k]], { close: true, fill: C.red, color: C.red, w: 2 });
+  poly(ctx, [[x + 86 * k, y - 88 * k], [x + 104 * k, y - 80 * k], [x + 86 * k, y - 74 * k]], { close: true, fill: C.gold, color: C.gold, w: 2 });
+  dot(ctx, x + 70 * k, y - 88 * k, 4, { color: C.ink });
+  line(ctx, x - 10 * k, y + 18 * k, x - 14 * k, y + 50 * k, { color: C.gold, w: 4 }); line(ctx, x + 18 * k, y + 18 * k, x + 22 * k, y + 50 * k, { color: C.gold, w: 4 });
+  ctx.restore();
+}
+function s97Egg(ctx, x, y, a = 1) { ctx.save(); ctx.globalAlpha *= a; ctx.beginPath(); ctx.ellipse(x, y, 20, 26, 0, 0, Math.PI * 2); ctx.fillStyle = '#FFFFFF'; ctx.fill(); ctx.strokeStyle = C.brown; ctx.lineWidth = 3; ctx.stroke(); ctx.restore(); }
+// 简笔开花植物：k 0 花蕾 ~ 1 开放
+function s97Bloom(ctx, x, y, h, k, a = 1) {
+  ctx.save(); ctx.globalAlpha *= a;
+  line(ctx, x, y, x, y - h, { color: C.green, w: 6 });
+  [[-1, .35], [1, .55]].forEach(([sd, f]) => { ctx.beginPath(); ctx.ellipse(x + sd * 34, y - h * f, 34, 14, sd * -.5, 0, Math.PI * 2); ctx.fillStyle = C.greenL; ctx.fill(); ctx.strokeStyle = C.green; ctx.lineWidth = 3; ctx.stroke(); });
+  const top = [x, y - h - 10];
+  if (k < .05) { ctx.beginPath(); ctx.ellipse(top[0], top[1], 14, 24, 0, 0, Math.PI * 2); ctx.fillStyle = C.greenL; ctx.fill(); ctx.strokeStyle = C.green; ctx.lineWidth = 3; ctx.stroke(); }
+  else {
+    const R = lerp(16, 46, k);
+    for (let i = 0; i < 6; i++) { const an = i / 6 * Math.PI * 2; ctx.beginPath(); ctx.ellipse(top[0] + Math.cos(an) * R * .7, top[1] + Math.sin(an) * R * .7, R * .55, R * .32, an, 0, Math.PI * 2); ctx.fillStyle = C.pinkL; ctx.fill(); ctx.strokeStyle = C.pink; ctx.lineWidth = 3; ctx.stroke(); }
+    circle(ctx, top[0], top[1], R * .32, { fill: C.goldL, color: C.gold, w: 3 });
+  }
+  ctx.restore();
+}
+// 蜜蜂「8」字舞的位置：每圈 4 秒，前半圈直线摆尾，后半圈交替向左右绕回
+const S97_DANCE = { A: [1180, 640], ang: deg(35), L: 260, per: 4 };
+function s97DancePos(t) {
+  const { A, ang, L, per } = S97_DANCE, d = [Math.sin(ang), -Math.cos(ang)], nrm = [Math.cos(ang), Math.sin(ang)];
+  const cyc = Math.floor(t / per), u = (t % per) / per;
+  if (u < .5) {
+    const f = u / .5, wig = 10 * Math.sin(f * Math.PI * 14);
+    return [A[0] + d[0] * L * f + nrm[0] * wig, A[1] + d[1] * L * f + nrm[1] * wig, ang, true];
+  }
+  const f = (u - .5) / .5, side = cyc % 2 ? 1 : -1, M = [A[0] + d[0] * L / 2, A[1] + d[1] * L / 2];
+  const th = Math.PI * f; // 从 B 绕半圈回到 A
+  const p = [M[0] + d[0] * L / 2 * Math.cos(th) + side * nrm[0] * L / 2 * Math.sin(th), M[1] + d[1] * L / 2 * Math.cos(th) + side * nrm[1] * L / 2 * Math.sin(th)];
+  const tg = [-d[0] * Math.sin(th) + side * nrm[0] * Math.cos(th), -d[1] * Math.sin(th) + side * nrm[1] * Math.cos(th)];
+  return [p[0], p[1], Math.atan2(tg[0], -tg[1]), false];
+}
+// 蜂巢的六边形格（背景）
+function s97Comb(ctx, x0, y0, cols, rows, r, a = 1) {
+  ctx.save(); ctx.globalAlpha *= a;
+  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+    const cx = x0 + i * r * 1.5, cy = y0 + j * r * Math.sqrt(3) + (i % 2 ? r * Math.sqrt(3) / 2 : 0);
+    poly(ctx, regularPoly(cx, cy, r, 6, 0), { close: true, fill: C.goldL, color: C.gold, w: 2 });
+  }
+  ctx.restore();
+}
+// 顶部三类信息 / 三个作用的切换标签
+function s97Tabs(ctx, names, cur, a = 1, cols = [C.orange, C.pink, C.green]) {
+  names.forEach((s, i) => {
+    const x = 480 + i * 480, on = i === cur;
+    ctx.save(); ctx.globalAlpha *= a * (on ? 1 : .45);
+    tag(ctx, s, x, 120, { color: cols[i], size: on ? 34 : 30 });
+    ctx.restore();
+  });
+}
+// 雌、雄蛾的点图标（沙盒与算例用）：雌 = 橙色圆，雄 = 蓝色三角（形状 + 颜色）
+function s97Fem(ctx, x, y, r, o = {}) { circle(ctx, x, y, r, { fill: o.hollow ? '#FFFFFF' : C.orangeL, color: C.orange, w: 3, alpha: o.alpha }); if (o.mark) dot(ctx, x, y, r * .45, { color: C.orange, alpha: o.alpha }); }
+function s97Mal(ctx, x, y, r, o = {}) { poly(ctx, [[x, y - r * 1.1], [x + r, y + r * .75], [x - r, y + r * .75]], { close: true, fill: C.blueL, color: C.blue, w: 3, alpha: o.alpha }); }
+
+/* 算例格点：每个图标代表 10 只 */
+const S97_ICON = 10, S97_NF = S97_F / S97_ICON, S97_NM = S97_M / S97_ICON;             // 各 50 个图标
+const S97_NML = S97_MLEFT / S97_ICON, S97_NMATED = S97_MATED / S97_ICON;               // 5 个、10 个
+const s97Cell = (i, x0, y0) => [x0 + (i % 10) * 52, y0 + Math.floor(i / 10) * 52];
+// 被诱走的雄蛾图标：按 rng 挑出 45 个（剩 5 个）
+const S97_GONE = (() => { const r = rng(97), idx = [...Array(S97_NM).keys()]; for (let i = idx.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [idx[i], idx[j]] = [idx[j], idx[i]]; } return new Set(idx.slice(0, S97_NM - S97_NML)); })();
+
+/* 沙盒 */
+const S97_EQ = swg97PestEq();
+function s97SbInit(P) { return { gen: 0, hist: [Math.round(S97_EQ)], runs: [swg97PestGen(S97_EQ, P.mode, P.n)] }; }
+
+const EPISODE = {
+  id: 'SWG097', title: '生态系统的信息传递', subtitle: '物理、化学、行为信息及其应用',
+  subject: '生物学', stage: '高中', grade: '高二·选择性必修2', outline: 'SWG-20.4',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）·选择性必修 2「生物与环境」：举例说出生态系统中物理、化学和行为信息的传递对生命活动的正常进行、生物种群的繁衍和种间关系的调节起着重要作用',
+  music: { seed: 97 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 22,
+      caps: [
+        [0.6, 4.4, '夏夜，田边一盏紫光灯下聚满了虫子'],
+        [4.6, 9.0, '果园里挂着纸盒，粘住的几乎全是{雄蛾}'],
+        [9.2, 13.0, '虫子为什么会自己“找上门”？'],
+        [13.2, 17.0, '因为它们接收到了某种{信息}'],
+        [17.2, 21.4, '今天学习：{生态系统的信息传递}'],
+      ],
+      ev: [[0.8, 'pop'], [4.8, 'pop'], [13.4, 'ding'], [17.4, 'chime']],
+      draw(ctx, u, t) {
+        note(ctx, '（示意）');
+        const a0 = seg(t, .3, 1.2);
+        // 左：夜晚田边的黑光灯
+        line(ctx, 100, 840, 860, 840, { color: C.brown, w: 4, alpha: a0 });
+        s97Moon(ctx, 170, 190, 46, a0);
+        txt(ctx, '夜晚', 250, 190, { size: 30, color: C.sub, align: 'left', alpha: a0 });
+        const L = swg97BlackLight(ctx, 500, 840, { h: 340, on: a0, t, alpha: a0 });
+        const kIn = seg(t, .6, 6);
+        for (let i = 0; i < 14; i++) {
+          const p = s97Around(L.lamp, i, t * .8, kIn);
+          swg97Moth(ctx, p[0], p[1], 56, { sex: i % 2 ? 'm' : 'f', rot: p[2], flap: .5 + .5 * Math.sin(t * 18 + i), alpha: a0 });
+        }
+        // 右：果园里的诱捕器
+        const a1 = seg(t, 4.6, 5.6);
+        if (a1 > 0) {
+          ctx.save(); ctx.globalAlpha *= a1;
+          line(ctx, 1000, 840, 1840, 840, { color: C.brown, w: 4 });
+          organism(ctx, 'tree', 1130, 640, 340);
+          line(ctx, 1080, 300, 1500, 300, { color: C.brown, w: 8 });
+          const T = swg97DeltaTrap(ctx, 1400, 300, 250, { stuck: Math.floor(lerp(0, 6, segL(t, 6, 12))), seed: 3 });
+          swg97Plume(ctx, T.lure[0] + 20, T.lure[1], { len: 420, spread: 90, t, n: 46, k: seg(t, 4.8, 7) });
+          for (let i = 0; i < 3; i++) {
+            const f = ((t - 5 + i * 1.6) % 5) / 5;
+            if (t < 5 + i * 1.6) continue;
+            const x = lerp(1860, T.mouthR[0] + 20, f), y = T.lure[1] + 30 * Math.sin(f * 9 + i) + (i - 1) * 50 * (1 - f);
+            swg97Moth(ctx, x, y, 60, { sex: 'm', rot: -Math.PI / 2, flap: .5 + .5 * Math.sin(t * 20 + i), alpha: Math.min(1, (1 - f) * 5) });
+          }
+          if (t > 6.5) label(ctx, '粘住的都是雄蛾', 1400, 520, { size: 30, color: C.blue, bold: true, alpha: seg(t, 6.5, 7.3) });
+          ctx.restore();
+        }
+        if (t > 9.2 && t < 17.2) txt(ctx, '？', 960, 480, { size: 110, bold: true, color: C.orange, alpha: vis(t, 9.2, 17.2) });
+        if (t > 17.2) {
+          const a = seg(t, 17.2, 18.2);
+          rect(ctx, 560, 96, 800, 110, { fill: '#FFFFFF', color: C.blue, w: 4, r: 18, alpha: a });
+          title(ctx, '生态系统的信息传递', 960, 152, { size: 60, alpha: a, color: C.blue });
+        }
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '信息的种类', dur: 62,
+      caps: [
+        [0.6, 4.6, '自然界的光、声、温度、湿度、磁场等'],
+        [4.8, 9.0, '通过物理过程传递，叫{物理信息}'],
+        [9.2, 13.8, '光照、温度可来自{非生物环境}'],
+        [14.0, 19.6, '蝙蝠发出的超声波，来自{生物}本身'],
+        [20.4, 24.6, '生物在生命活动中产生一些化学物质'],
+        [24.8, 28.8, '能传递信息的，叫{化学信息}'],
+        [29.0, 33.4, '雌蛾释放{性外激素}，雄蛾用触角感受'],
+        [33.6, 38.0, '植物的生物碱、有机酸等也属于此类'],
+        [38.6, 42.6, '动物的{特殊行为}也能传递信息'],
+        [42.8, 47.0, '蜜蜂跳“舞”，向同伴传递蜜源方位'],
+        [47.2, 51.0, '这叫{行为信息}'],
+        [51.6, 56.2, '分类看载体：物理过程、化学物质'],
+        [56.4, 61.2, '还是动物的特殊行为'],
+      ],
+      ev: [[0.8, 'pop'], [20.6, 'pop'], [38.8, 'pop'], [51.8, 'ding']],
+      draw(ctx, u, t) {
+        const part = t < 20.2 ? 0 : t < 38.4 ? 1 : t < 51.4 ? 2 : 3;
+        if (part < 3) s97Tabs(ctx, ['物理信息', '化学信息', '行为信息'], part, seg(t, .3, 1));
+        const cols = [C.orange, C.pink, C.green];
+        const defs = [
+          ['光、声、温度、湿度、', '磁场等', '通过物理过程传递'],
+          ['生物在生命活动中', '产生的、能传递信息的', '化学物质'],
+          ['动物的特殊行为', '对同种或异种生物', '传递某种信息'],
+        ];
+        if (part < 3) {
+          const t0 = [0, 20.2, 38.4][part], t1 = [20.2, 38.4, 51.4][part], a = vis(t, t0 + .2, t1);
+          ctx.save(); ctx.globalAlpha *= a;
+          card(ctx, 100, 220, 640, 300, { title: ['物理信息', '化学信息', '行为信息'][part], titleFill: bioLight(cols[part]) });
+          lines(ctx, defs[part], 140, 330, { size: 36, align: 'left', lh: 56 });
+          ctx.restore();
+          note(ctx, '（示意）');
+        }
+        if (part === 0) {
+          const a = vis(t, 9.2, 20.2);
+          if (a > 0) {
+            ctx.save(); ctx.globalAlpha *= a;
+            sun(ctx, 960, 330, 60);
+            arrow(ctx, 960, 420, 960, 600, { color: C.orange, w: 5 });
+            label(ctx, '光照、温度', 1060, 510, { size: 30, color: C.orange, bold: true, align: 'left' });
+            s97Bloom(ctx, 960, 820, 140, 1);
+            txt(ctx, '来自非生物环境', 960, 870, { size: 30, bold: true, color: C.sub });
+            ctx.restore();
+          }
+          const b = vis(t, 14, 20.2);
+          if (b > 0) {
+            ctx.save(); ctx.globalAlpha *= b;
+            mamBat(ctx, 1360, 500, 260, { flap: Math.sin(t * 6) * .6 });
+            swg97Waves(ctx, 1460, 490, { r0: 30, r1: 300, t, ang: 0, span: .9 });
+            swg97Moth(ctx, 1790, 490, 80, { sex: 'f', rot: -Math.PI / 2 });
+            label(ctx, '超声波', 1590, 380, { size: 30, color: C.teal, bold: true });
+            txt(ctx, '来自生物', 1500, 870, { size: 30, bold: true, color: C.sub });
+            ctx.restore();
+          }
+          if (t > 4.8 && t < 20.2) { const k = vis(t, 4.8, 20.2); hlBox(ctx, 122, 410, 330, 64, { color: C.orange, alpha: k }); }
+        } else if (part === 1) {
+          const a = vis(t, 20.4, 38.4);
+          ctx.save(); ctx.globalAlpha *= a;
+          const fx = 960, fy = 560, mx = lerp(1760, 1560, seg(t, 31, 37));
+          swg97Moth(ctx, fx, fy, 200, { sex: 'f', rot: -Math.PI / 2 });
+          swg97Plume(ctx, fx + 50, fy, { len: 700, spread: 120, t, k: seg(t, 25, 29), n: 80 });
+          const M = swg97Moth(ctx, mx, fy, 200, { sex: 'm', rot: -Math.PI / 2, flap: .5 + .5 * Math.sin(t * 16) });
+          label(ctx, '雌蛾', fx, fy + 150, { size: 32, bold: true, color: C.orange });
+          label(ctx, '雄蛾', mx, fy + 150, { size: 32, bold: true, color: C.blue });
+          if (t > 29) {
+            const k = seg(t, 29, 30);
+            leaderLabel(ctx, '羽状触角', M.head[0] - 60, fy - 40, mx - 120, 330, { size: 30, alpha: k, align: 'right' });
+            label(ctx, '性外激素（示意）', 1300, 400, { size: 30, color: C.pink, bold: true, alpha: k });
+          }
+          ctx.restore();
+          if (t > 33.6) {
+            const k = vis(t, 33.6, 38.4);
+            card(ctx, 100, 600, 640, 200, { alpha: k });
+            lines(ctx, ['植物的生物碱、有机酸等', '代谢产物也属于化学信息'], 140, 665, { size: 32, align: 'left', lh: 50, alpha: k });
+          }
+        } else if (part === 2) {
+          const a = vis(t, 38.6, 51.4);
+          ctx.save(); ctx.globalAlpha *= a;
+          s97Comb(ctx, 900, 230, 13, 8, 42, .9);
+          const { A, ang, L } = S97_DANCE, d = [Math.sin(ang), -Math.cos(ang)];
+          // 摆尾段方向（虚线）
+          arrow(ctx, A[0], A[1], A[0] + d[0] * (L + 60), A[1] + d[1] * (L + 60), { color: C.green, w: 4, dash: [14, 10] });
+          line(ctx, A[0], A[1], A[0], A[1] - L - 60, { color: C.gray, w: 3, dash: [6, 8] });
+          angleMark(ctx, A, [A[0], A[1] - 100], [A[0] + d[0] * 100, A[1] + d[1] * 100], { r: 70, color: C.green });
+          const p = s97DancePos(Math.max(0, t - 40));
+          swg97Bee(ctx, p[0], p[1], 110, { rot: p[2], flap: p[3] ? .5 + .5 * Math.sin(t * 30) : .2 });
+          ctx.restore();
+          if (t > 42.8) {
+            const k = vis(t, 42.8, 51.4);
+            label(ctx, '摆尾直线的方向', 1500, 800, { size: 30, color: C.green, bold: true, alpha: k });
+            label(ctx, '与蜜源方位有关', 1500, 850, { size: 30, color: C.green, bold: true, alpha: k });
+          }
+        } else {
+          const a = seg(t, 51.6, 52.6);
+          const rows = [['类型', '载体', '例子'], ['物理信息', '光、声、温度、湿度、磁场', '光照；蝙蝠的超声波'], ['化学信息', '化学物质', '性外激素；生物碱'], ['行为信息', '动物的特殊行为', '蜜蜂跳“舞”']];
+          table(ctx, 260, 220, rows, { colW: [260, 500, 640], rowH: 110, size: 36, head: true, k: a * 4 });
+          if (t > 51.8) { const k = seg(t, 51.8, 52.8); hlBox(ctx, 520, 220, 500, 440, { color: C.purple, alpha: k }); }
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '信息传递的过程', dur: 26,
+      caps: [
+        [0.6, 4.2, '信息是怎样传过去的？'],
+        [4.4, 8.6, '要有{信息源}、{信道}和{信息受体}'],
+        [8.8, 12.8, '释放性外激素的雌蛾是信息源'],
+        [13.0, 17.2, '气味分子随空气飘散，空气是信道'],
+        [17.4, 21.4, '雄蛾用触角接收气味，是信息受体'],
+        [21.6, 25.4, '收到信息，雄蛾才逆风找过去'],
+      ],
+      ev: [[4.6, 'pop'], [9, 'tick'], [13.2, 'tick'], [17.6, 'tick'], [21.8, 'ding']],
+      draw(ctx, u, t) {
+        note(ctx, '（示意）');
+        const k = lerp(0, 3, seg(t, 4.4, 7.6));
+        const names = [t > 8.8 ? '雌蛾' : '', t > 13 ? '空气' : '', t > 17.4 ? '雄蛾（触角）' : ''];
+        const R = swg97InfoChain(ctx, 960, 300, { k, names, w: 330, gap: 130 });
+        const hl = t > 17.4 ? 2 : t > 13 ? 1 : t > 8.8 ? 0 : -1;
+        if (hl >= 0) hlBox(ctx, R.cx[hl] - 180, 220, 360, 160, { color: [C.orange, C.teal, C.blue][hl], w: 6 });
+        const a = seg(t, 8.8, 9.8);
+        if (a > 0) {
+          ctx.save(); ctx.globalAlpha *= a;
+          const fy = 680, fx = R.cx[0], mx = lerp(R.cx[2], R.cx[2] - 220, seg(t, 21.8, 25));
+          swg97Moth(ctx, fx, fy, 180, { sex: 'f', rot: -Math.PI / 2 });
+          swg97Plume(ctx, fx + 45, fy, { len: R.cx[2] - fx - 120, spread: 110, t, k: seg(t, 13, 16), n: 80 });
+          const M = swg97Moth(ctx, mx, fy, 180, { sex: 'm', rot: -Math.PI / 2, flap: t > 21.8 ? .5 + .5 * Math.sin(t * 16) : 0 });
+          if (t > 17.4) hlBox(ctx, M.head[0] - 60, fy - 80, 90, 160, { color: C.blue, w: 5, alpha: seg(t, 17.4, 18.2) });
+          if (t > 13) { arrow(ctx, 1500, 850, 1100, 850, { color: C.gray, w: 4, alpha: seg(t, 13, 14) }); label(ctx, '风向', 1300, 820, { size: 28, color: C.sub, alpha: seg(t, 13, 14) }); }
+          ctx.restore();
+        }
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '信息传递的作用', dur: 62,
+      caps: [
+        [0.6, 4.6, '蝙蝠在夜间飞行捕食，靠{回声定位}'],
+        [4.8, 8.8, '它发出超声波，遇到飞蛾反射回来'],
+        [9.0, 13.2, '飞蛾在 1.7 米外，声音往返共 3.4 米'],
+        [13.4, 17.6, '声速取 340 m/s，回声 {0.01 s} 后到达'],
+        [17.8, 21.8, '{生命活动的正常进行}离不开信息'],
+        [22.4, 26.6, '雌雄蛾靠性外激素找到对方、交尾'],
+        [26.8, 31.0, '有些植物要接受一定的光照才开花'],
+        [31.2, 35.6, '{生物种群的繁衍}，离不开信息传递'],
+        [36.2, 40.4, '狼循着兔的气味和足迹去追捕'],
+        [40.6, 44.6, '兔看到或闻到狼，就迅速逃避'],
+        [44.8, 48.8, '信息在两者之间{双向}传递'],
+        [49.0, 53.2, '信息能够{调节生物的种间关系}'],
+        [53.4, 58.0, '进而维持生态系统的平衡与稳定'],
+      ],
+      ev: [[1, 'pop'], [13.6, 'ding'], [22.6, 'pop'], [36.4, 'pop'], [49.2, 'ding']],
+      draw(ctx, u, t) {
+        const part = t < 22.2 ? 0 : t < 36 ? 1 : 2;
+        s97Tabs(ctx, ['① 生命活动正常进行', '② 种群的繁衍', '③ 调节种间关系'], part, 1, [C.teal, C.pink, C.green]);
+        note(ctx, '（示意，未按比例）');
+        if (part === 0) {
+          const a = vis(t, .3, 22.2);
+          ctx.save(); ctx.globalAlpha *= a;
+          const bx = 330, by = 450, mx = 920;
+          mamBat(ctx, bx, by, 300, { flap: Math.sin(t * 6) * .6 });
+          if (t > 4.8) swg97Waves(ctx, bx + 110, by - 10, { r0: 30, r1: mx - bx - 150, t, ang: 0, span: .8, n: 3 });
+          if (t > 6) swg97Waves(ctx, mx - 50, by, { r0: 20, r1: mx - bx - 150, t: t + .8, ang: Math.PI, span: .7, n: 3, dash: [12, 8], color: C.purple });
+          swg97Moth(ctx, mx, by, 110, { sex: 'f', rot: -Math.PI / 2, flap: .5 + .5 * Math.sin(t * 18) });
+          if (t > 4.8) { label(ctx, '发出的超声波', 560, 300, { size: 28, color: C.teal, bold: true, alpha: seg(t, 4.8, 5.6) }); }
+          if (t > 6) { label(ctx, '回声', 700, 610, { size: 28, color: C.purple, bold: true, alpha: seg(t, 6, 6.8) }); }
+          if (t > 9) {
+            const k = seg(t, 9, 10);
+            arrow(ctx, bx + 40, 720, mx, 720, { both: true, color: C.ink, w: 4, alpha: k });
+            label(ctx, '1.7 米', (bx + 40 + mx) / 2, 720, { size: 32, bold: true, alpha: k });
+          }
+          ctx.restore();
+          const X = 1110;
+          if (t > 9) fml(ctx, '{s}={2\\times1.7\\,\\rm{m}}={3.4\\,\\rm{m}}', X, 330, { size: 48, show: lerp(0, 5, seg(t, 9.4, 12)), alpha: a });
+          if (t > 13.4) fml(ctx, '{t}={\\frac{s}{v}}={\\frac{3.4\\,\\rm{m}}{340\\,\\rm{m/s}}}={0.01\\,\\rm{s}}', X, 470, { size: 48, show: lerp(0, 7, seg(t, 13.6, 16.4)), alpha: a });
+          if (t > 13.4) txt(ctx, '（声速取 340 m/s）', X, 590, { size: 28, color: C.sub, align: 'left', alpha: a * seg(t, 13.6, 14.4) });
+          if (t > 17.8) { const k = seg(t, 17.8, 18.6); tag(ctx, '靠这份信息，才能在黑暗中捕食', 1400, 700, { color: C.teal, size: 32, alpha: k * a }); }
+        } else if (part === 1) {
+          const a = vis(t, 22.3, 36);
+          ctx.save(); ctx.globalAlpha *= a;
+          // 左：雌雄蛾相遇
+          const meet = seg(t, 23, 26.4);
+          swg97Moth(ctx, 330, 520, 160, { sex: 'f', rot: -Math.PI / 2 });
+          swg97Plume(ctx, 370, 520, { len: 420, spread: 80, t, n: 50 });
+          swg97Moth(ctx, lerp(800, 520, meet), 520, 160, { sex: 'm', rot: -Math.PI / 2, flap: meet < 1 ? .5 + .5 * Math.sin(t * 16) : 0 });
+          label(ctx, '雌', 330, 650, { size: 30, bold: true, color: C.orange }); label(ctx, '雄', lerp(800, 520, meet), 650, { size: 30, bold: true, color: C.blue });
+          txt(ctx, '化学信息', 560, 760, { size: 34, bold: true, color: C.pink });
+          ctx.restore();
+          // 右：光照与开花
+          const b = vis(t, 26.8, 36);
+          if (b > 0) {
+            ctx.save(); ctx.globalAlpha *= b;
+            sun(ctx, 1200, 280, 54);
+            const kk = seg(t, 27.4, 30.4);
+            for (let i = 0; i < 3; i++) arrow(ctx, 1240 + i * 50, 360 + i * 10, 1340 + i * 40, 520 + i * 10, { color: C.orange, w: 4, alpha: .8 });
+            s97Bloom(ctx, 1480, 820, 200, kk);
+            label(ctx, '光照（物理信息）', 1580, 330, { size: 30, bold: true, color: C.orange });
+            txt(ctx, kk < 1 ? '花蕾' : '开花', 1480, 870, { size: 30, bold: true, color: C.sub });
+            ctx.restore();
+          }
+        } else {
+          const a = vis(t, 36.1, 62);
+          ctx.save(); ctx.globalAlpha *= a;
+          const run = seg(t, 41, 47, easeIO);
+          const wx = lerp(460, 640, run), rx = lerp(1200, 1460, run);
+          line(ctx, 160, 700, 1760, 700, { color: C.brown, w: 4 });
+          organism(ctx, 'wolf', wx, 610, 230, { dir: 1, t });
+          organism(ctx, 'rabbit', rx, 640, 150, { dir: 1, t });
+          label(ctx, '狼', wx, 760, { size: 32, bold: true }); label(ctx, '兔', rx, 760, { size: 32, bold: true });
+          // 兔 → 狼：气味、足迹
+          if (t > 36.4) {
+            const k = seg(t, 36.4, 37.4);
+            curveArrow(ctx, [rx - 90, 540], [(wx + rx) / 2, 400], [wx + 120, 520], { color: C.pink, w: 5, alpha: k });
+            label(ctx, '气味、足迹', (wx + rx) / 2, 420, { size: 30, color: C.pink, bold: true, alpha: k });
+          }
+          if (t > 40.6) {
+            const k = seg(t, 40.6, 41.6);
+            curveArrow(ctx, [wx + 120, 680], [(wx + rx) / 2, 820], [rx - 80, 680], { color: C.green, w: 5, alpha: k, dash: [14, 10] });
+            label(ctx, '身影、气味', (wx + rx) / 2, 800, { size: 30, color: C.green, bold: true, alpha: k });
+          }
+          if (t > 44.8) tag(ctx, '双向传递', 960, 240, { color: C.purple, size: 36, alpha: seg(t, 44.8, 45.6) });
+          ctx.restore();
+          if (t > 49) {
+            const k = seg(t, 49, 50);
+            card(ctx, 520, 160, 880, 120, { alpha: k });
+            txt(ctx, '调节种间关系 → 维持生态系统的平衡与稳定', 960, 220, { size: 34, bold: true, color: C.green, alpha: k * (t > 53.4 ? 1 : .999) });
+          }
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '在农业生产中的应用', dur: 76,
+      caps: [
+        [0.6, 4.4, '农业上怎样利用信息传递？'],
+        [4.6, 8.6, '一是提高农产品或畜产品的{产量}'],
+        [8.8, 13.4, '如适当延长光照，可提高鸡的产蛋率'],
+        [13.8, 17.8, '二是对{有害动物}进行控制'],
+        [18.0, 22.4, '许多夜出害虫有{趋光性}，会飞向灯光'],
+        [22.6, 27.2, '黑光灯把它们诱到水盆里，用的是{物理信息}'],
+        [27.6, 32.0, '{性引诱剂}：人工合成的性外激素类似物'],
+        [32.2, 36.8, '放进诱捕器，诱杀雄虫，用的是{化学信息}'],
+        [37.2, 41.2, '设田里雌、雄蛾各 {500} 只'],
+        [41.4, 45.6, '诱走 90% 的雄蛾，只剩 {50} 只'],
+        [45.8, 50.2, '设每只雄蛾最多与 2 只雌蛾交尾'],
+        [50.4, 54.8, '最多 100 只雌蛾能交尾，仅占 {20%}'],
+        [55.0, 59.6, '每只交尾的雌蛾留下 4 只成虫（假设）'],
+        [59.8, 64.2, '下一代从 2000 只降到 {400} 只'],
+        [64.4, 69.4, '性别比例失调 → 出生率下降 → 密度下降'],
+        [69.6, 75.2, '这属于{生物防治}，能减少农药污染'],
+      ],
+      ev: [[4.8, 'pop'], [14, 'pop'], [22.8, 'tick'], [27.8, 'pop'], [41.6, 'whoosh', .6], [50.6, 'ding'], [60, 'ding'], [69.8, 'success']],
+      draw(ctx, u, t) {
+        if (t < 13.6) {
+          const a = vis(t, .3, 13.6);
+          ctx.save(); ctx.globalAlpha *= a;
+          card(ctx, 100, 200, 640, 220, { title: '应用一', titleFill: C.goldL });
+          lines(ctx, ['提高农产品、', '畜产品的产量'], 140, 310, { size: 38, align: 'left', lh: 56 });
+          const b = seg(t, 8.8, 9.8);
+          if (b > 0) {
+            ctx.save(); ctx.globalAlpha *= b;
+            rect(ctx, 960, 260, 760, 560, { fill: C.grayL, color: C.gray, w: 4, r: 10 });
+            line(ctx, 1340, 260, 1340, 330, { color: C.gray, w: 3 });
+            bulbReal(ctx, 1340, 330, { on: 1, r: 40 });
+            s97Hen(ctx, 1180, 700, 200);
+            const ne = Math.floor(lerp(0, 4, segL(t, 10, 13)));
+            for (let i = 0; i < ne; i++) s97Egg(ctx, 1420 + i * 56, 760);
+            label(ctx, '延长光照（物理信息）', 1340, 470, { size: 30, color: C.orange, bold: true });
+            ctx.restore();
+          }
+          ctx.restore();
+          note(ctx, '（示意）');
+        } else if (t < 27.4) {
+          const a = vis(t, 13.7, 27.4);
+          ctx.save(); ctx.globalAlpha *= a;
+          card(ctx, 100, 200, 640, 220, { title: '应用二', titleFill: C.redL });
+          lines(ctx, ['对有害动物进行控制', '① 黑光灯诱捕'], 140, 310, { size: 38, align: 'left', lh: 56 });
+          line(ctx, 900, 860, 1800, 860, { color: C.brown, w: 4 });
+          const L = swg97BlackLight(ctx, 1360, 860, { h: 360, on: 1, t });
+          const fall = segL(t, 22.6, 27);
+          for (let i = 0; i < 12; i++) {
+            const p = s97Around(L.lamp, i, t * .8, seg(t, 18, 22));
+            const fi = clamp(fall * 1.6 - i * .05);
+            const q = lerp2([p[0], p[1]], [L.basin[0] - 90 + (i % 6) * 36, L.basin[1] + 4], easeIO(fi));
+            swg97Moth(ctx, q[0], q[1], 50, { sex: i % 2 ? 'm' : 'f', rot: fi > .9 ? 0 : p[2], flap: fi > .9 ? 1 : .5 + .5 * Math.sin(t * 18 + i), alpha: 1 });
+          }
+          if (t > 18) label(ctx, '趋光性', 1050, 420, { size: 32, bold: true, color: C.purple, alpha: seg(t, 18, 19) });
+          if (t > 22.6) tag(ctx, '物理信息（光）', 420, 560, { color: C.orange, size: 34, alpha: seg(t, 22.6, 23.4) });
+          ctx.restore();
+          note(ctx, '（示意）');
+        } else if (t < 37) {
+          const a = vis(t, 27.5, 37);
+          ctx.save(); ctx.globalAlpha *= a;
+          card(ctx, 100, 200, 640, 220, { title: '应用二', titleFill: C.redL });
+          lines(ctx, ['对有害动物进行控制', '② 性引诱剂诱捕'], 140, 310, { size: 38, align: 'left', lh: 56 });
+          line(ctx, 900, 300, 1500, 300, { color: C.brown, w: 8 });
+          const T = swg97DeltaTrap(ctx, 1120, 300, 300, { stuck: Math.floor(lerp(0, 7, segL(t, 33, 36.6))), seed: 5 });
+          swg97Plume(ctx, T.lure[0] + 20, T.lure[1], { len: 560, spread: 100, t, n: 60, k: seg(t, 28, 31) });
+          leaderLabel(ctx, '诱芯（含性引诱剂）', T.lure[0] - 12, T.lure[1], 860, 620, { size: 30, align: 'right' });
+          for (let i = 0; i < 4; i++) {
+            const st = 31.4 + i * 1.2; if (t < st) continue;
+            const f = clamp((t - st) / 2.4);
+            const x = lerp(1800, T.mouthR[0] + 10, f), y = T.lure[1] + 40 * Math.sin(f * 10 + i) + (i - 1.5) * 60 * (1 - f);
+            swg97Moth(ctx, x, y, 66, { sex: 'm', rot: -Math.PI / 2, flap: .5 + .5 * Math.sin(t * 20 + i), alpha: f < 1 ? 1 : 0 });
+          }
+          if (t > 32.2) { tag(ctx, '化学信息', 420, 560, { color: C.pink, size: 34, alpha: seg(t, 32.2, 33) }); label(ctx, '只诱来雄蛾', 1120, 560, { size: 30, bold: true, color: C.blue, alpha: seg(t, 33, 33.8) }); }
+          ctx.restore();
+          note(ctx, '（示意）');
+        } else {
+          // 算例
+          const a = seg(t, 37.2, 38);
+          ctx.save(); ctx.globalAlpha *= a;
+          txt(ctx, '雌蛾', 380, 150, { size: 32, bold: true, color: C.orange });
+          txt(ctx, '雄蛾', 1000, 150, { size: 32, bold: true, color: C.blue });
+          const mated = t > 50.4;
+          for (let i = 0; i < S97_NF; i++) { const p = s97Cell(i, 150, 220); s97Fem(ctx, p[0], p[1], 18, { mark: mated && i < S97_NMATED, hollow: mated && i >= S97_NMATED }); }
+          const gone = seg(t, 41.6, 43.6);
+          let kept = 0;
+          for (let i = 0; i < S97_NM; i++) {
+            const p = s97Cell(i, 770, 220), g = S97_GONE.has(i);
+            if (g) { if (gone < 1) s97Mal(ctx, lerp(p[0], 1720, gone * .3), lerp(p[1], 280, gone * .3), 18, { alpha: 1 - gone }); }
+            else { const q = lerp2(p, [770 + kept * 52, 520], seg(t, 44, 45)); s97Mal(ctx, q[0], q[1], 18); kept++; }
+          }
+          swg97DeltaTrap(ctx, 1720, 160, 200, { stuck: Math.floor(lerp(0, 5, gone)), seed: 9 });
+          txt(ctx, '每个图标代表 10 只', 150, 480, { size: 28, color: C.sub, align: 'left' });
+          // 每只剩下的雄蛾连 2 只雌蛾
+          if (t > 45.8 && t < 59.8) {
+            const k = seg(t, 46, 49) * vis(t, 45.8, 59.8);
+            for (let j = 0; j < S97_NML; j++) for (let s = 0; s < S97_PER; s++) {
+              const i = j * S97_PER + s, p = s97Cell(i, 150, 220), q = [770 + j * 52, 520];
+              line(ctx, q[0], q[1] - 20, lerp(q[0], p[0] + 20, k), lerp(q[1] - 20, p[1] + 10, k), { color: C.purple, w: 3, alpha: .8 });
+            }
+          }
+          ctx.restore();
+          // 右下：数字
+          const X = 1040;
+          if (t > 37.4) fml(ctx, '500\\,\\text{只}\\,+\\,500\\,\\text{只}', X + 420, 700, { size: 40, align: 'center', alpha: seg(t, 37.4, 38.4) * (t < 59.8 ? 1 : 0) });
+          if (t > 50.4 && t < 59.8) {
+            const k = seg(t, 50.4, 51.4);
+            fml(ctx, '\\frac{50\\times2}{500}=20\\%', X + 420, 800, { size: 44, align: 'center', alpha: k, color: C.purple });
+          }
+          if (t > 59.8) {
+            const k = seg(t, 59.8, 60.8);
+            barChart(ctx, 1160, 520, 640, 300, [S97_NEXT0, S97_NEXT1], { labels: ['不处理', '用性引诱剂'], labelSize: 28, colors: [C.gray, C.blue], max: 2200, k, valueLabels: true, unit: '只', barW: 160, ystep: 500 });
+            txt(ctx, '下一代成虫数量（假设）', 1480, 455, { size: 30, bold: true, alpha: k });
+          }
+          if (t > 64.4) {
+            const k = seg(t, 64.4, 65.4);
+            rect(ctx, 120, 760, 840, 110, { fill: '#FFFFFF', color: C.red, w: 4, r: 14, alpha: k });
+            txt(ctx, '性别比例失调 → 出生率↓ → 种群密度↓', 540, 815, { size: 34, bold: true, color: C.red, alpha: k });
+          }
+          if (t > 69.6) { const k = seg(t, 69.6, 70.4); tag(ctx, '生物防治', 540, 700, { color: C.green, size: 36, alpha: k }); }
+          note(ctx, '（数值为假设）');
+        }
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 30,
+      caps: [
+        [0.6, 4.8, '错误一：黑光灯诱虫利用了化学信息？'],
+        [5.0, 9.4, '不对，灯光是{物理信息}'],
+        [9.8, 14.0, '错误二：性引诱剂直接毒死所有害虫？'],
+        [14.2, 19.0, '它主要诱杀雄虫，靠降低{出生率}起效'],
+        [19.4, 23.8, '错误三：信息只能来自生物？'],
+        [24.0, 29.4, '光照、温度也可来自{非生物环境}'],
+      ],
+      ev: [[0.8, 'pop'], [5.2, 'tick'], [10, 'pop'], [14.4, 'tick'], [19.6, 'pop'], [24.2, 'tick']],
+      draw(ctx, u, t) {
+        const items = [
+          ['黑光灯诱虫 → 化学信息', '光 → 物理信息', 0.6, 5.0],
+          ['性引诱剂 → 直接毒死所有害虫', '诱杀雄虫 → 出生率下降', 9.8, 14.2],
+          ['信息只能来自生物', '也可来自非生物环境', 19.4, 24.0],
+        ];
+        items.forEach((it, i) => {
+          const y = 230 + i * 220, a = seg(t, it[2], it[2] + .8);
+          if (a <= 0) return;
+          ctx.save(); ctx.globalAlpha *= a;
+          tag(ctx, '错误' + '一二三'[i], 200, y, { color: C.red, size: 30 });
+          rect(ctx, 300, y - 60, 720, 120, { fill: C.redL, color: C.red, w: 3, r: 14 });
+          txt(ctx, it[0], 660, y, { size: 34, bold: true });
+          crossMark(ctx, 980, y, 30);
+          ctx.restore();
+          const b = seg(t, it[3], it[3] + .8);
+          if (b > 0) {
+            ctx.save(); ctx.globalAlpha *= b;
+            arrow(ctx, 1040, y, 1110, y, { color: C.ink, w: 4 });
+            rect(ctx, 1130, y - 60, 640, 120, { fill: C.greenL, color: C.green, w: 3, r: 14 });
+            txt(ctx, it[1], 1430, y, { size: 34, bold: true, color: C.green });
+            checkMark(ctx, 1730, y, 30);
+            ctx.restore();
+          }
+        });
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 20,
+      caps: [
+        [0.6, 4.6, '信息分为物理、化学、行为三类'],
+        [4.8, 9.2, '生命活动、种群繁衍、种间关系都离不开它'],
+        [9.4, 13.6, '农业上能提高产量，也能控制害虫'],
+        [13.8, 19.4, '能量单向流动，物质循环，信息往往{双向}'],
+      ],
+      ev: [[0.8, 'chime'], [14, 'ding']],
+      draw(ctx, u, t) {
+        title(ctx, '生态系统的信息传递', 960, 140, { size: 60, alpha: seg(t, .3, 1), color: C.blue });
+        const items = [['物理信息 · 化学信息 · 行为信息', C.orange], ['生命活动正常进行 · 种群繁衍 · 调节种间关系', C.teal], ['提高产量 · 控制有害动物（黑光灯、性引诱剂）', C.green]];
+        items.forEach((it, i) => {
+          const a = seg(t, [0.6, 4.8, 9.4][i], [1.4, 5.6, 10.2][i]);
+          if (a <= 0) return;
+          const y = 260 + i * 96;
+          circle(ctx, 330, y, 26, { fill: it[1], color: null, alpha: a });
+          txt(ctx, String(i + 1), 330, y + 1, { size: 30, bold: true, color: '#FFFFFF', alpha: a });
+          txt(ctx, it[0], 380, y, { size: 38, align: 'left', bold: true, alpha: a });
+        });
+        if (t > 13.8) {
+          const k = seg(t, 13.8, 14.8);
+          table(ctx, 360, 560, [['能量流动', '物质循环', '信息传递'], ['单向、逐级递减', '循环、全球性', '往往是双向的']], { colW: [400, 400, 400], rowH: 100, size: 36, head: true, k: k * 2, hlCol: t > 15.4 ? 2 : null });
+        }
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: '诱捕害虫：种群数量怎么变', hint: '选方法、调诱捕器（灯）个数，点「下一代」。模型参数为示意：性引诱剂只诱雄虫，黑光灯雌雄都诱',
+    controls: [
+      { key: 'mode', label: '方法', type: 'select', options: [['none', '不处理'], ['sex', '性引诱剂诱捕器'], ['light', '黑光灯']], value: 'sex' },
+      { key: 'n', label: '诱捕器（灯）个数', min: 0, max: 30, step: 1, value: 20, hidden: P => P.mode === 'none' },
+    ],
+    buttons: [
+      { label: '下一代', action(P, S) { if (S.gen >= 12) return S; const r = swg97PestGen(S.hist[S.hist.length - 1], P.mode, P.n); S.runs.push(r); S.hist.push(Math.round(r.next)); S.gen++; return S; } },
+      { label: '连走 5 代', action(P, S) { for (let i = 0; i < 5 && S.gen < 12; i++) { const r = swg97PestGen(S.hist[S.hist.length - 1], P.mode, P.n); S.runs.push(r); S.hist.push(Math.round(r.next)); S.gen++; } return S; } },
+      { label: '重新开始', action(P, S) { return s97SbInit(P); } },
+    ],
+    init(P) { return s97SbInit(P); },
+    draw(ctx, P, S) {
+      const N = S.hist[S.hist.length - 1], r = swg97PestGen(N, P.mode, P.n);
+      // 左：这一代的雌、雄（每个图标 = 20 只）
+      card(ctx, 60, 110, 760, 720, { title: `第 ${S.gen} 代：成虫约 ${Math.round(N)} 只` });
+      const per = 20, nf = Math.round(r.F / per), nm = Math.round(r.M / per), nfc = Math.round(r.caughtF / per), nmc = Math.round(r.caughtM / per);
+      const nfm = Math.round(r.B / per);
+      for (let i = 0; i < Math.min(nf, 30); i++) { const x = 110 + (i % 10) * 40, y = 220 + Math.floor(i / 10) * 44; const caught = i >= nf - nfc; s97Fem(ctx, x, y, 14, { alpha: caught ? .25 : 1, mark: !caught && i < nfm, hollow: !caught && i >= nfm }); }
+      for (let i = 0; i < Math.min(nm, 30); i++) { const x = 110 + (i % 10) * 40, y = 400 + Math.floor(i / 10) * 44; const caught = i >= nm - nmc; s97Mal(ctx, x, y, 14, { alpha: caught ? .25 : 1 }); }
+      txt(ctx, '雌', 540, 264, { size: 30, bold: true, color: C.orange, align: 'left' });
+      txt(ctx, '雄', 540, 444, { size: 30, bold: true, color: C.blue, align: 'left' });
+      txt(ctx, '图标淡 = 被诱捕；圆内有点 = 已交尾', 100, 560, { size: 26, color: C.sub, align: 'left' });
+      txt(ctx, '每个图标约 20 只', 100, 600, { size: 26, color: C.sub, align: 'left' });
+      const pc = v => Math.round(v * 100) + '%';
+      lines(ctx, [`雄虫被诱捕：${pc(r.pm)}　雌虫被诱捕：${pc(r.pf)}`, `剩余雌虫的交尾率：${pc(r.m)}`, `下一代成虫约：${Math.round(r.next)} 只`], 100, 660, { size: 30, align: 'left', lh: 50 });
+      // 右：各代数量
+      const ax = axes({ x: 900, y: 140, w: 940, h: 600, xr: [0, 12], yr: [0, 1200], xstep: 2, ystep: 200, xlabel: '代', ylabel: '成虫数量 / 只', numSize: 26 });
+      ax.draw(ctx);
+      const pts = S.hist.map((v, i) => [ax.X(i), ax.Y(Math.min(v, 1200))]);
+      if (pts.length > 1) poly(ctx, pts, { color: C.blue, w: 5 });
+      pts.forEach(p => dot(ctx, p[0], p[1], 8, { color: C.blue }));
+      line(ctx, ax.X(0), ax.Y(S97_EQ), ax.X(12), ax.Y(S97_EQ), { color: C.gray, w: 3, dash: [10, 8] });
+      label(ctx, '不处理时稳定在此', ax.X(9.4), ax.Y(S97_EQ) - 30, { size: 26, color: C.sub });
+      if (P.mode === 'light') tag(ctx, '注意：黑光灯也会诱杀多种益虫', 1370, 860, { color: C.orange, size: 28 });
+      if (P.mode === 'sex') tag(ctx, '只诱雄虫：性别比例失调 → 出生率下降', 1370, 860, { color: C.blue, size: 28 });
+      if (S.gen >= 12) txt(ctx, '已到 12 代，请点「重新开始」', 1370, 920, { size: 28, color: C.red });
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

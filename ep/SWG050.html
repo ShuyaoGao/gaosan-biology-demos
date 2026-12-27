@@ -1,0 +1,611 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>胚胎工程 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG050 胚胎工程（高中生物学 · 选择性必修 3《生物技术与工程》）
+ * 结构：问题引入（优良奶牛一年约 1 头）→ 受精（获能、MⅡ 期、透明带反应、卵细胞膜反应、雌雄原核）
+ *       → 卵裂与桑葚胚（真算：设总体积不变，每个细胞的体积 1/n、直径 n^(−1/3)）
+ *       → 囊胚（内细胞团、滋养层、囊胚腔、孵化）与原肠胚（外胚层、内胚层、原肠腔）
+ *       → 体外受精 → 胚胎移植（供体、受体、同期发情、意义；假设数字的算例）
+ *       → 胚胎分割（对囊胚的内细胞团均等分割；切线两侧的内细胞团细胞真数）→ 常见错误 → 小结
+ * 胚胎、卵子、精子、牛都用图库 90-SWG050.js 的几何示意。只讲教材原理层面，不给操作参数。 */
+
+/* ---------- 预计算 ---------- */
+// 卵裂：设胚胎总体积不变，n 个细胞时每个细胞体积 1/n，直径为原来的 n^(−1/3)
+const SW50_CLV = [1, 2, 4, 8, 16, 32].map(n => ({ n, d: Math.cbrt(1 / n) }));
+// 胚胎分割：竖直切（正好穿过内细胞团中线）与水平切（从内细胞团下方切过）
+const SW50_CUT_OK = embrCutCount('blast', 90, 0), SW50_CUT_BAD = embrCutCount('blast', 0, 0.05);
+// 胚胎移植算例（假设数字）
+const SW50_EX = { per: 6, times: 3, rate: 0.5 };
+SW50_EX.n = SW50_EX.per * SW50_EX.times * SW50_EX.rate;   // 9
+// 第 2 段：其余精子停在透明带外的方向（弧度）
+const SW50_OTHERS = [2.55, 3.75, 4.15];
+
+/* ---------- 共用小部件 ---------- */
+function sw50Cross(ctx, x, y, s, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  line(ctx, x - s, y - s, x + s, y + s, { color: C.red, w: 7 }); line(ctx, x - s, y + s, x + s, y - s, { color: C.red, w: 7 });
+  ctx.restore();
+}
+function sw50Check(ctx, x, y, s, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  poly(ctx, [[x - s, y], [x - s * 0.3, y + s * 0.7], [x + s, y - s * 0.8]], { color: C.green, w: 8 });
+  ctx.restore();
+}
+/** 流程框：圆角矩形 + 居中文字。o: color, fill, dash, size, alpha */
+function sw50Box(ctx, s, x, y, w, h, o = {}) {
+  const col = o.color || C.blue;
+  rect(ctx, x, y, w, h, { fill: o.fill || bioLight(col), color: col, w: 4, r: 14, dash: o.dash, alpha: o.alpha });
+  txt(ctx, s, x + w / 2, y + h / 2, { size: o.size || 30, bold: true, color: col === C.gray ? C.sub : C.ink, alpha: o.alpha });
+}
+/** 右侧要点清单的一行：圆形序号 + 文字。 */
+function sw50Item(ctx, i, s, x, y, o = {}) {
+  const col = o.color || C.blue;
+  circle(ctx, x + 22, y, 22, { fill: col, color: null, alpha: o.alpha });
+  txt(ctx, String(i), x + 22, y + 1, { size: 26, bold: true, color: '#FFFFFF', alpha: o.alpha });
+  rich(ctx, s, x + 58, y, { size: o.size || 30, align: 'left', color: C.ink, hl: col, alpha: o.alpha });
+}
+
+const EPISODE = {
+  id: 'SWG050', title: '胚胎工程', subtitle: '早期胚胎发育 · 体外受精 · 胚胎移植 · 胚胎分割',
+  subject: '生物学', stage: '高中', grade: '高二·选择性必修3', outline: 'SWG-23.6',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）选择性必修 3 概念 4.3：简述胚胎形成经过了受精及早期发育等过程；简述胚胎工程包括体外受精、胚胎移植和胚胎分割等技术（逐字原文待核）',
+  music: { seed: 50 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '优良奶牛能多生吗', dur: 20,
+      caps: [
+        [0.6, 4.4, '一头产奶多的优良奶牛，人人都想要'],
+        [4.6, 8.6, '可它自然繁殖，一年一般只生 {1 头}小牛'],
+        [8.8, 13.0, '怎样让优良母牛留下更多后代？'],
+        [13.2, 16.9, '答案藏在{早期胚胎}里'],
+        [17.1, 19.6, '今天学：{胚胎工程}'],
+      ],
+      ev: [[1.0, 'pop'], [5.0, 'tick'], [9.0, 'whoosh', .5], [17.2, 'chime']],
+      draw(ctx, u, t) {
+        const a0 = seg(t, .3, 1.4);
+        embrCow(ctx, 640, 640, 1.25, { kind: 'holstein', alpha: a0 });
+        if (t > 1.2) tag(ctx, '优良奶牛：产奶多', 640, 260, { size: 32, color: C.blue, alpha: seg(t, 1.2, 2) });
+        if (t > 4.6) {
+          const a = seg(t, 4.6, 5.6);
+          embrCow(ctx, 1060, 640, 0.55, { kind: 'holstein', calf: true, alpha: a });
+          label(ctx, '自然繁殖：约 1 头 / 年', 1060, 760, { size: 32, bold: true, color: C.ink, alpha: a });
+        }
+        if (t > 8.8) {
+          const a = seg(t, 8.8, 9.8);
+          [0, 1, 2].forEach(i => { const ai = a * seg(t, 9.2 + i * .4, 10 + i * .4); embrCow(ctx, 1320 + i * 170, 640, 0.42, { kind: 'holstein', calf: true, alpha: ai * 0.45 }); });
+          txt(ctx, '？', 1500, 420, { size: 96, bold: true, color: C.orange, alpha: a });
+        }
+        if (t > 13.2) {
+          const a = seg(t, 13.2, 14.2);
+          ctx.save(); ctx.globalAlpha *= a;
+          rect(ctx, 1240, 170, 520, 140, { fill: '#FFFFFF', color: C.purple, w: 4, r: 16 });
+          ctx.restore();
+          embrEmbryo(ctx, 1330, 240, 46, 'blast', { alpha: a });
+          txt(ctx, '早期胚胎（示意）', 1570, 240, { size: 30, bold: true, color: C.purple, alpha: a });
+        }
+        if (t > 17.1) title(ctx, '胚胎工程', 960, 160, { size: 72, color: C.purple, alpha: seg(t, 17.1, 18) });
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '受精', dur: 38,
+      caps: [
+        [0.6, 4.6, '起点：精子和卵子结合成{受精卵}'],
+        [4.8, 9.0, '刚排出的精子要先{获能}，才能受精'],
+        [9.2, 13.4, '卵子要发育到 {MⅡ 期}，才具备受精能力'],
+        [13.6, 17.8, '精子触及卵细胞膜时，{透明带}迅速反应'],
+        [18.0, 22.2, '精子入卵后，{卵细胞膜}也立即反应'],
+        [22.4, 26.4, '两道"关卡"，阻止其他精子再进入'],
+        [26.6, 31.4, '精子形成{雄原核}，卵子形成{雌原核}'],
+        [31.6, 37.2, '两个原核融合，形成含两个染色体组的{受精卵}'],
+      ],
+      ev: [[1.0, 'whoosh', .5], [5.2, 'tick'], [9.6, 'tick'], [13.8, 'zap', .5], [18.2, 'zap', .5], [32.6, 'ding']],
+      draw(ctx, u, t) {
+        const O = [760, 500], R = 160;
+        const zonaHl = Math.max(pulse(t, 13.7, 16.6, 1.5) * 0.9, 0) * (t > 13.6 && t < 17 ? 1 : 0);
+        const memHl = (t > 18 && t < 21.6) ? pulse(t, 18.1, 21.4, 1.5) * 0.8 : 0;
+        const mg = seg(t, 31.8, 33.8);
+        const maleK = seg(t, 26.6, 28.2);
+        embrOocyte(ctx, O[0], O[1], R, {
+          alpha: seg(t, .3, 1.2), zonaHl, memHl, pb2: seg(t, 26.8, 27.8),
+          nucleus: t < 26.6 ? 'mii' : 'female', male: t > 26.6 ? [-0.32, 0.05] : null, merge: mg,
+        });
+        // 雌、雄原核的标注
+        if (t > 26.8 && t < 31.8) {
+          const a = Math.min(seg(t, 26.8, 27.6), 1 - seg(t, 31.2, 31.8));
+          leaderLabel(ctx, '雄原核', O[0] - 0.32 * R, O[1] + 0.05 * R + 30, O[0] - 0.9 * R, O[1] + 1.75 * R, { size: 28, bold: true, color: C.blue, alpha: a * maleK });
+          leaderLabel(ctx, '雌原核', O[0] + 0.3 * R, O[1] - 0.25 * R + 26, O[0] + 0.9 * R, O[1] + 1.75 * R, { size: 28, bold: true, color: C.red, alpha: a });
+        }
+        if (t > 33) { const a = seg(t, 33, 34); leaderLabel(ctx, '受精卵（示意）', O[0], O[1] + 0.24 * R, O[0] + 0.6 * R, O[1] + 1.8 * R, { size: 30, bold: true, color: C.purple, alpha: a }); }
+        // 结构标注
+        if (t > 1.4 && t < 26.6) {
+          const a = Math.min(seg(t, 1.4, 2.4), 1 - seg(t, 26, 26.6));
+          leaderLabel(ctx, '透明带', O[0] + Math.cos(-2.4) * R * 1.2, O[1] + Math.sin(-2.4) * R * 1.2, O[0] - 1.6 * R, O[1] - 1.85 * R, { size: 28, bold: true, alpha: a, color: zonaHl > .2 ? C.orange : C.ink });
+          leaderLabel(ctx, '放射冠', O[0] + Math.cos(-1.25) * R * 1.43, O[1] + Math.sin(-1.25) * R * 1.43, O[0] + 0.3 * R, O[1] - 2.05 * R, { size: 28, bold: true, alpha: a });
+          leaderLabel(ctx, '第一极体', O[0] + 0.7 * R, O[1] - 0.85 * R, O[0] + 1.6 * R, O[1] - 1.35 * R, { size: 28, bold: true, alpha: a });
+          leaderLabel(ctx, '卵细胞膜', O[0] + Math.cos(0.5) * R, O[1] + Math.sin(0.5) * R, O[0] + 1.6 * R, O[1] + 1.0 * R, { size: 28, bold: true, alpha: a, color: memHl > .2 ? C.orange : C.ink });
+        }
+        if (t > 9.2 && t < 26.6) {
+          const a = Math.min(seg(t, 9.2, 10), 1 - seg(t, 26, 26.6));
+          leaderLabel(ctx, 'MⅡ 期的染色体', O[0] + 0.35 * R, O[1] - 0.5 * R + 14, O[0] + 1.6 * R, O[1] - 0.45 * R, { size: 28, bold: true, alpha: a, color: C.red });
+        }
+        // 精子：获胜的那一个（从左侧来）
+        const wa = Math.PI + 0.12, wr = t < 9.2 ? lerp(3.6, 2.35, seg(t, .8, 5)) : t < 13.6 ? lerp(2.35, 1.0, seg(t, 9.4, 13.4)) : lerp(1.0, 0.5, seg(t, 18, 20));
+        const tailA = 1 - seg(t, 20.5, 22);
+        if (t < 26.6 && tailA > 0) {
+          const hp = [O[0] + Math.cos(wa) * R * wr, O[1] + Math.sin(wa) * R * wr];
+          if (t < 20.5) embrSperm(ctx, hp[0], hp[1], wa + Math.PI, 150, { t, alpha: seg(t, .6, 1.4) });
+          else circle(ctx, hp[0], hp[1], 0.12 * R * (1 + seg(t, 20.5, 26) * 0.5), { fill: '#FFFFFF', color: C.blue, w: 4, alpha: 1 });
+        }
+        if (t > 20.5 && t < 26.8) { const hp = [O[0] + Math.cos(wa) * R * 0.5, O[1] + Math.sin(wa) * R * 0.5]; circle(ctx, lerp(hp[0], O[0] - 0.32 * R, seg(t, 22.5, 26.6)), lerp(hp[1], O[1] + 0.05 * R, seg(t, 22.5, 26.6)), 0.12 * R * (1 + seg(t, 20.5, 26.6) * 0.55), { fill: '#FFFFFF', color: C.blue, w: 4 }); }
+        if (t > 4.8 && t < 13.6) { const a = Math.min(seg(t, 4.8, 5.6), 1 - seg(t, 13, 13.6)); const hp = [O[0] + Math.cos(wa) * R * wr, O[1] + Math.sin(wa) * R * wr]; tag(ctx, '已获能', hp[0] - 200, hp[1] + 70, { size: 26, color: C.blue, alpha: a }); }
+        // 其余精子：停在透明带外
+        SW50_OTHERS.forEach((ang, i) => {
+          const r = t < 13.6 ? lerp(3.6, 2.4, seg(t, 1 + i * .3, 5.4)) : lerp(2.4, 1.32, seg(t, 13.6 + i * .25, 15.4 + i * .25));
+          const hp = [O[0] + Math.cos(ang) * R * r, O[1] + Math.sin(ang) * R * r];
+          embrSperm(ctx, hp[0], hp[1], ang + Math.PI, 130, { t: t + i, alpha: seg(t, .8, 1.6) * (1 - seg(t, 31, 32)) });
+          if (t > 15.8 + i * .2) sw50Cross(ctx, hp[0] + Math.cos(ang) * 40, hp[1] + Math.sin(ang) * 40, 14, { alpha: seg(t, 15.8 + i * .2, 16.4 + i * .2) * (1 - seg(t, 31, 32)) });
+        });
+        // 右侧要点
+        const LX = 1250, items = [
+          [4.8, '精子：先{获能}', C.blue], [9.2, '卵子：到 {MⅡ 期}', C.red], [13.6, '第 1 道关卡：{透明带反应}', C.orange],
+          [18.0, '第 2 道关卡：{卵细胞膜反应}', C.orange], [26.6, '雄原核 + 雌原核 → {受精卵}', C.purple]];
+        items.forEach(([t0, s, col], i) => { if (t > t0) sw50Item(ctx, i + 1, s, LX, 200 + i * 120, { color: col, alpha: seg(t, t0, t0 + .8), size: 30 }); });
+        if (t > 22.4) { const a = seg(t, 22.4, 23.2); rect(ctx, LX - 10, 410, 610, 230, { color: C.orange, w: 4, r: 14, dash: [12, 8], alpha: a }); txt(ctx, '防止多精入卵', LX + 300, 610, { size: 28, bold: true, color: C.orange, alpha: a }); }
+        if (t > .5) note(ctx, '（示意）');
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '卵裂与桑葚胚', dur: 36,
+      caps: [
+        [0.6, 5.0, '受精卵在{透明带}内开始分裂，叫{卵裂}'],
+        [5.2, 9.6, '分裂方式是有丝分裂，细胞数目不断增加'],
+        [9.8, 14.2, '但胚胎总体积并不增加，或略有缩小'],
+        [14.4, 18.2, '所以每个细胞越分越小'],
+        [18.4, 23.2, '算一算：分到 8 个，直径只剩{一半}'],
+        [23.4, 28.0, '细胞数目达到 {32 个}左右，叫{桑葚胚}'],
+        [28.2, 34.4, '在此之前，每个细胞都有发育成完整胚胎的潜能'],
+      ],
+      ev: [[2.0, 'pop'], [5.5, 'pop'], [8.0, 'pop'], [11, 'pop'], [18.6, 'tick'], [23.6, 'ding']],
+      draw(ctx, u, t) {
+        const X = 470, Y = 470, R = 210;
+        const st = t < 2 ? 'zygote' : t < 5.5 ? 2 : t < 8 ? 4 : t < 11 ? 8 : t < 23.6 ? 16 : 'morula';
+        embrEmbryo(ctx, X, Y, R, st, { alpha: seg(t, .3, 1.2), pronuclei: false });
+        const nm = { zygote: '受精卵', 2: '2 细胞', 4: '4 细胞', 8: '8 细胞', 16: '16 细胞', morula: '桑葚胚（约 32 个细胞）' }[st];
+        txt(ctx, nm, X, Y + R * 1.18 + 52, { size: 34, bold: true, color: st === 'morula' ? C.purple : C.ink, alpha: seg(t, .3, 1.2) });
+        if (t > 0.8 && t < 14) leaderLabel(ctx, '透明带', X + Math.cos(-0.8) * R * 1.12, Y + Math.sin(-0.8) * R * 1.12, X + 1.45 * R, Y - 1.05 * R, { size: 28, bold: true, alpha: Math.min(seg(t, .8, 1.6), 1 - seg(t, 13.4, 14)) });
+        if (t > 9.8 && t < 14.4) { const a = vis(t, 9.8, 14.4); circle(ctx, X, Y, R * 1.18 + 14, { color: C.orange, w: 4, dash: [14, 10], alpha: a }); label(ctx, '外圈大小基本不变', X, Y - R * 1.18 - 40, { size: 30, bold: true, color: C.orange, alpha: a }); }
+        // 右侧：真算表
+        if (t > 14.4) {
+          const a = seg(t, 14.4, 15.2);
+          txt(ctx, '设胚胎总体积不变', 1340, 160, { size: 32, bold: true, color: C.sub, alpha: a });
+          const rows = [['细胞数', '每个细胞的体积', '每个细胞的直径']];
+          SW50_CLV.forEach(c => rows.push([String(c.n), c.n === 1 ? '1' : { f: '\\frac{1}{' + c.n + '}' }, c.n === 1 ? '1' : '约 ' + c.d.toFixed(2)]));
+          const k = t < 18.4 ? seg(t, 14.6, 17.8) * 4 / 7 : t < 23.4 ? 5 / 7 : 5 / 7 + seg(t, 23.4, 24.6) * 2 / 7;
+          table(ctx, 980, 200, rows, { colW: [180, 280, 280], rowH: 74, size: 30, k, hlRow: t > 18.4 && t < 23.4 ? 4 : t > 23.4 ? 6 : undefined });
+          if (t > 18.6 && t < 23.4) {
+            const b = vis(t, 18.6, 23.4);
+            fml(ctx, '\\frac{1}{2}\\times\\frac{1}{2}\\times\\frac{1}{2}=\\frac{1}{8}', 1340, 790, { size: 48, align: 'center', alpha: b });
+            txt(ctx, '直径变为一半，体积就变为八分之一', 1340, 866, { size: 28, color: C.sub, alpha: b });
+          }
+        }
+        if (t > 28.2) { const a = seg(t, 28.2, 29); label(ctx, '桑葚胚之前：全能细胞', 1340, 790, { size: 34, bold: true, color: C.purple, alpha: a }); }
+        note(ctx, '（示意）');
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '囊胚与原肠胚', dur: 36,
+      caps: [
+        [0.6, 4.8, '细胞开始{分化}，胚胎内出现空腔：{囊胚}'],
+        [5.0, 8.8, '聚集在一端的细胞团叫{内细胞团}'],
+        [9.0, 12.8, '将来发育成{胎儿的各种组织}'],
+        [13.0, 16.8, '沿透明带内壁的一层细胞叫{滋养层}'],
+        [17.0, 20.8, '将来发育成{胎膜和胎盘}'],
+        [21.0, 26.4, '囊胚扩大，透明带破裂，胚胎伸展出来：{孵化}'],
+        [26.6, 31.2, '内细胞团表层形成{外胚层}，下方形成{内胚层}'],
+        [31.4, 35.4, '内胚层围成{原肠腔}，这时叫{原肠胚}'],
+      ],
+      ev: [[1.0, 'pop'], [5.2, 'tick'], [13.2, 'tick'], [21.4, 'swish', .5], [26.8, 'pop'], [31.6, 'ding']],
+      draw(ctx, u, t) {
+        const X = 470, Y = 450, R = 200;
+        const hatch = seg(t, 21.4, 25.6), st = t < 21 ? 'blast' : 'hatch';
+        const labs = [];
+        if (t > 5) labs.push('icm'); if (t > 13) labs.push('tro'); if (t > 1.6) labs.push('cav');
+        const hl = t > 5 && t < 12.8 ? 'icm' : t > 13 && t < 20.8 ? 'tro' : null;
+        const lA = 1 - seg(t, 21, 21.6);
+        embrEmbryo(ctx, X, Y, R, st, { hatch, hl, labels: lA > 0 ? labs : [], labelK: lA, size: 30, alpha: seg(t, .3, 1.2),
+          at: { icm: [X + 1.5 * R, Y - 0.95 * R], tro: [X - 1.2 * R, Y + 1.25 * R], cav: [X + 1.5 * R, Y + 0.45 * R] } });
+        if (t > 9 && lA > 0) txt(ctx, '→ 胎儿的各种组织', X + 1.5 * R + 8, Y - 0.95 * R + 42, { size: 28, bold: true, color: C.purple, align: 'left', alpha: seg(t, 9, 9.8) * lA });
+        if (t > 17 && lA > 0) txt(ctx, '→ 胎膜和胎盘', X - 1.2 * R - 8, Y + 1.25 * R + 42, { size: 28, bold: true, color: C.teal, align: 'right', alpha: seg(t, 17, 17.8) * lA });
+        txt(ctx, t < 21 ? '囊胚' : '孵化', X, Y + R * 1.18 + 70 + 0.42 * R * hatch, { size: 34, bold: true, alpha: seg(t, .3, 1.2) });
+        if (t > 22.4 && t < 26.6) { const a = vis(t, 22.4, 26.6); leaderLabel(ctx, '透明带破裂', X + Math.cos(1.95) * R * 1.12, Y + Math.sin(1.95) * R * 1.12, X - 1.4 * R, Y + 1.1 * R, { size: 28, bold: true, color: C.orange, alpha: a }); }
+        // 原肠胚
+        if (t > 26.6) {
+          const a = seg(t, 26.6, 27.6), GX = 1430, GY = 450, GR = 190;
+          arrow(ctx, 960, 300, 1170, 300, { color: C.sub, w: 5, head: 20, alpha: a });
+          txt(ctx, '继续发育', 1065, 260, { size: 28, color: C.sub, alpha: a });
+          const gl = ['ecto']; if (t > 28.4) gl.push('endo'); if (t > 31.4) gl.push('gut');
+          embrEmbryo(ctx, GX, GY, GR, 'gast', { alpha: a, labels: gl, size: 30, hl: t > 31.4 ? 'gut' : null,
+            at: { ecto: [GX + 1.45 * GR, GY - 1.05 * GR], endo: [GX - 1.25 * GR, GY + 1.15 * GR], gut: [GX + 1.45 * GR, GY + 0.75 * GR] } });
+          txt(ctx, '原肠胚', GX, GY + GR * 1.06 + 70, { size: 34, bold: true, color: t > 31.4 ? C.orange : C.ink, alpha: a });
+        }
+        note(ctx, '（示意）');
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '体外受精', dur: 31,
+      caps: [
+        [0.6, 5.4, '胚胎工程：对生殖细胞、早期胚胎进行操作'],
+        [5.6, 10.2, '再把胚胎移植到雌性动物体内生产后代'],
+        [10.4, 13.6, '第一项技术：{体外受精}'],
+        [13.8, 18.6, '采集卵母细胞，在体外培养到 {MⅡ 期}'],
+        [18.8, 23.0, '采集精子，在体外进行{获能}处理'],
+        [23.2, 28.0, '二者在体外受精，再培养成早期胚胎'],
+        [28.2, 30.4, '然后交给{胚胎移植}'],
+      ],
+      ev: [[1.0, 'pop'], [10.6, 'chime'], [14, 'tick'], [19, 'tick'], [23.4, 'ding']],
+      draw(ctx, u, t) {
+        // 定义条
+        const a0 = seg(t, .4, 1.2);
+        rect(ctx, 160, 110, 1600, 150, { fill: C.purpleL, color: C.purple, w: 4, r: 18, alpha: a0 });
+        rich(ctx, '{胚胎工程}：对生殖细胞、受精卵或早期胚胎进行显微操作和处理，', 200, 160, { size: 32, align: 'left', hl: C.purple, alpha: a0 });
+        rich(ctx, '再将获得的胚胎{移植到雌性动物体内}生产后代', 200, 214, { size: 32, align: 'left', hl: C.purple, alpha: seg(t, 5.6, 6.4) });
+        if (t < 10.4) return;
+        const a1 = seg(t, 10.4, 11.2);
+        txt(ctx, '体外受精（示意）', 960, 330, { size: 40, bold: true, color: C.blue, alpha: a1 });
+        // 卵母细胞一路
+        const ka = seg(t, 13.8, 15);
+        if (ka > 0) {
+          embrOocyte(ctx, 230, 470, 46, { alpha: ka, corona: 0, nucleus: 'mii' });
+          txt(ctx, '采集卵母细胞', 230, 570, { size: 28, bold: true, alpha: ka });
+          arrow(ctx, 320, 470, 410, 470, { color: C.sub, w: 5, head: 18, alpha: seg(t, 15, 15.8) });
+          sw50Box(ctx, '培养到 MⅡ 期', 420, 425, 300, 90, { color: C.red, alpha: seg(t, 15.4, 16.2) });
+        }
+        const kb = seg(t, 18.8, 20);
+        if (kb > 0) {
+          embrSperm(ctx, 290, 720, 0, 130, { t, alpha: kb });
+          txt(ctx, '采集精子', 230, 790, { size: 28, bold: true, alpha: kb });
+          arrow(ctx, 320, 720, 410, 720, { color: C.sub, w: 5, head: 18, alpha: seg(t, 20, 20.8) });
+          sw50Box(ctx, '获能处理', 420, 675, 300, 90, { color: C.blue, alpha: seg(t, 20.4, 21.2) });
+        }
+        const kc = seg(t, 23.2, 24.2);
+        if (kc > 0) {
+          arrow(ctx, 730, 470, 830, 570, { color: C.sub, w: 5, head: 18, alpha: kc });
+          arrow(ctx, 730, 720, 830, 620, { color: C.sub, w: 5, head: 18, alpha: kc });
+          sw50Box(ctx, '体外受精', 840, 550, 240, 90, { color: C.purple, alpha: kc });
+          const kd = seg(t, 25, 26);
+          arrow(ctx, 1090, 595, 1190, 595, { color: C.sub, w: 5, head: 18, alpha: kd });
+          embrEmbryo(ctx, 1280, 595, 64, 8, { alpha: kd });
+          txt(ctx, '早期胚胎培养', 1280, 715, { size: 28, bold: true, alpha: kd });
+        }
+        const ke = seg(t, 28.2, 29);
+        if (ke > 0) {
+          arrow(ctx, 1370, 595, 1460, 595, { color: C.sub, w: 5, head: 18, alpha: ke });
+          sw50Box(ctx, '胚胎移植', 1470, 550, 260, 90, { color: C.green, dash: [12, 8], alpha: ke });
+        }
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '胚胎移植', dur: 48,
+      caps: [
+        [0.6, 5.6, '把胚胎移植到同种的、生理状态相同的雌性动物体内'],
+        [5.8, 10.2, '提供胚胎的叫{供体}，接受胚胎的叫{受体}'],
+        [10.4, 15.4, '供体遗传性状优良；受体健康、有繁殖能力'],
+        [15.6, 19.6, '供、受体要先做{同期发情}处理'],
+        [19.8, 24.4, '受体对移入的胚胎基本不发生免疫排斥'],
+        [24.6, 29.8, '小牛的遗传特性来自供体胚胎，不受受体影响'],
+        [30.0, 34.8, '意义：充分发挥{雌性优良个体}的繁殖潜力'],
+        [35.0, 39.4, '算一算（假设数字）：每次得 6 枚可用胚胎'],
+        [39.6, 43.0, '一年做 3 次，移植后一半成功妊娠'],
+        [43.2, 47.6, '6 × 3 × 0.5 = {9} 头，远多于自然的 1 头'],
+      ],
+      ev: [[1.0, 'whoosh', .5], [6.0, 'tick'], [15.8, 'tick'], [24.8, 'pop'], [30.2, 'chime'], [43.4, 'ding']],
+      draw(ctx, u, t) {
+        const D = [330, 560], RC = [[1040, 560], [1540, 560]];
+        const a0 = seg(t, .3, 1.2);
+        embrCow(ctx, D[0], D[1], 0.95, { kind: 'holstein', alpha: a0, hl: t > 5.8 && t < 15.4 });
+        RC.forEach(p => embrCow(ctx, p[0], p[1], 0.8, { kind: 'local', alpha: a0, hl: t > 7.8 && t < 15.4 }));
+        if (t > 5.8) {
+          const a = seg(t, 5.8, 6.6);
+          txt(ctx, '供体', D[0], D[1] + 40, { size: 32, bold: true, color: C.blue, alpha: a });
+          RC.forEach(p => txt(ctx, '受体', p[0], p[1] + 40, { size: 32, bold: true, color: C.brown, alpha: seg(t, 7.8, 8.6) }));
+        }
+        if (t > 10.4 && t < 30) {
+          const a = vis(t, 10.4, 30);
+          txt(ctx, '遗传性状优良', D[0], D[1] + 84, { size: 28, color: C.sub, alpha: a });
+          RC.forEach(p => txt(ctx, '健康、有繁殖能力', p[0], p[1] + 84, { size: 28, color: C.sub, alpha: a }));
+        }
+        // 胚胎从供体移到受体
+        const mv = seg(t, 1.2, 4.8);
+        if (t > 1 && t < 30) {
+          RC.forEach((p, i) => {
+            const k = clamp(mv * 1.3 - i * 0.3), s = [D[0] + 30, D[1] - 160], e = [p[0] - 10, p[1] - 150], c = [(s[0] + e[0]) / 2, 170];
+            const q = [(1 - k) * (1 - k) * s[0] + 2 * k * (1 - k) * c[0] + k * k * e[0], (1 - k) * (1 - k) * s[1] + 2 * k * (1 - k) * c[1] + k * k * e[1]];
+            if (k > 0) curveArrow(ctx, s, c, e, { color: C.purple, w: 4, dash: [12, 8], alpha: seg(t, 1, 2) * (1 - seg(t, 29, 30)) * 0.8 });
+            if (k > 0) embrEmbryo(ctx, q[0], q[1], 26, 'blast', { alpha: (1 - seg(t, 24.6, 25.6)) });
+          });
+          txt(ctx, '早期胚胎', 790, 210, { size: 28, bold: true, color: C.purple, alpha: seg(t, 2, 3) * (1 - seg(t, 29, 30)) });
+        }
+        // 同期发情
+        if (t > 15.6 && t < 30) {
+          const a = vis(t, 15.6, 30);
+          tag(ctx, '同期发情', D[0], 300, { size: 28, color: C.orange, alpha: a });
+          RC.forEach(p => tag(ctx, '同期发情', p[0], 330, { size: 28, color: C.orange, alpha: a }));
+        }
+        if (t > 19.8 && t < 24.6) label(ctx, '基本不发生免疫排斥', 1290, 760, { size: 30, bold: true, color: C.green, alpha: vis(t, 19.8, 24.6) });
+        // 小牛：黑白花
+        if (t > 24.6) {
+          const a = seg(t, 24.6, 25.6) * (1 - seg(t, 34.6, 35.2));
+          RC.forEach(p => embrCow(ctx, p[0] + 10, p[1] + 260, 0.42, { kind: 'holstein', calf: true, alpha: a }));
+          label(ctx, '小牛像供体，不像受体', 1290, 880, { size: 30, bold: true, color: C.blue, alpha: a * seg(t, 25.6, 26.4) });
+        }
+        if (t > 30 && t < 35.2) { const a = vis(t, 30, 35.2); label(ctx, '一头优良母牛 → 许多头后代', 640, 840, { size: 34, bold: true, color: C.purple, alpha: a }); }
+        // 算例
+        if (t > 35) {
+          const a = seg(t, 35, 35.8);
+          ctx.save(); ctx.globalAlpha *= a; dim(ctx, 0.88); ctx.restore();
+          rect(ctx, 460, 180, 1000, 640, { fill: '#FFFFFF', color: C.purple, w: 4, r: 18, alpha: a });
+          txt(ctx, '算一算（假设数字，仅作示例）', 960, 240, { size: 36, bold: true, color: C.purple, alpha: a });
+          rich(ctx, '每次冲卵得到可用胚胎：{6} 枚', 540, 330, { size: 32, align: 'left', hl: C.blue, alpha: seg(t, 35.4, 36.2) });
+          rich(ctx, '一年处理次数：{3} 次', 540, 400, { size: 32, align: 'left', hl: C.blue, alpha: seg(t, 39.6, 40.4) });
+          rich(ctx, '移植后成功妊娠的比例：{50%}', 540, 470, { size: 32, align: 'left', hl: C.blue, alpha: seg(t, 40.6, 41.4) });
+          const sh = clamp((t - 43.2) / 0.5) * 7;
+          if (t > 43.2) fml(ctx, '6\\times3\\times0.5=' + SW50_EX.n, 960, 580, { size: 56, align: 'center', show: sh });
+          if (t > 45) {
+            const b = seg(t, 45, 45.8);
+            txt(ctx, '胚胎移植：约 ' + SW50_EX.n + ' 头 / 年', 960, 680, { size: 34, bold: true, color: C.green, alpha: b });
+            txt(ctx, '自然繁殖：约 1 头 / 年', 960, 750, { size: 30, color: C.sub, alpha: b });
+          }
+        }
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '胚胎分割', dur: 34,
+      caps: [
+        [0.6, 4.4, '还能更多吗？试试{胚胎分割}'],
+        [4.6, 9.4, '用机械方法把早期胚胎切成 2 等份、4 等份……'],
+        [9.6, 13.8, '移植后可得到{同卵双胎}或多胎'],
+        [14.0, 18.6, '选发育良好、形态正常的{桑葚胚或囊胚}'],
+        [18.8, 23.2, '分割囊胚时，要将{内细胞团}均等分割'],
+        [23.4, 28.2, '否则会影响分割后胚胎的恢复和进一步发育'],
+        [28.4, 33.4, '后代遗传物质相同，属于{无性繁殖}'],
+      ],
+      ev: [[1.0, 'pop'], [5.0, 'swish', .6], [9.8, 'pop'], [19, 'tick'], [23.6, 'thud', .5], [28.6, 'chime']],
+      draw(ctx, u, t) {
+        const X = 470, Y = 430, R = 180;
+        const gap = 120 * seg(t, 6.2, 8.6), a0 = seg(t, .3, 1.2);
+        if (t < 6.2) embrEmbryo(ctx, X, Y, R, 'blast', { alpha: a0, cut: t > 4.8 ? { ang: 90, off: 0 } : null });
+        else embrSplit(ctx, X, Y, R, 'blast', { ang: 90, off: 0, gap });
+        txt(ctx, '囊胚（示意）', X, Y + R * 1.25 + 40, { size: 30, bold: true, alpha: a0 });
+        // 两头一样的小牛
+        if (t > 9.6 && t < 18.8) {
+          const a = vis(t, 9.6, 18.8);
+          arrow(ctx, 800, 430, 960, 430, { color: C.sub, w: 5, head: 20, alpha: a });
+          txt(ctx, '分别移植', 880, 390, { size: 28, color: C.sub, alpha: a });
+          embrCow(ctx, 1180, 560, 0.62, { kind: 'holstein', calf: true, alpha: a });
+          embrCow(ctx, 1560, 560, 0.62, { kind: 'holstein', calf: true, alpha: a });
+          label(ctx, '同卵双胎', 1370, 680, { size: 34, bold: true, color: C.purple, alpha: a });
+        }
+        if (t > 14 && t < 18.8) {
+          const a = vis(t, 14, 18.8);
+          tag(ctx, '桑葚胚', 1180, 200, { size: 30, color: C.purple, alpha: a });
+          tag(ctx, '囊胚', 1560, 200, { size: 30, color: C.purple, alpha: a });
+          txt(ctx, '发育良好、形态正常', 1370, 280, { size: 30, bold: true, alpha: a });
+        }
+        // 对比：均等 vs 切偏
+        if (t > 18.8) {
+          const a = seg(t, 18.8, 19.6);
+          const ok = SW50_CUT_OK.icm, bad = SW50_CUT_BAD.icm;
+          label(ctx, '内细胞团：' + ok[0] + ' 个 | ' + ok[1] + ' 个', X, 820, { size: 32, bold: true, color: C.green, alpha: a });
+          sw50Check(ctx, X + 230, 760, 22, { alpha: a });
+          const b = seg(t, 23.4, 24.2);
+          if (b > 0) {
+            const BX = 1400;
+            embrSplit(ctx, BX, Y, R, 'blast', { ang: 0, off: 0.05, gap: 120 * seg(t, 24, 25.6), alpha: b });
+            txt(ctx, '切偏了（示意）', BX, Y + R * 1.25 + 40, { size: 30, bold: true, color: C.red, alpha: b });
+            label(ctx, '内细胞团：' + bad[1] + ' 个 | ' + bad[0] + ' 个', BX, 820, { size: 32, bold: true, color: C.red, alpha: b });
+            sw50Cross(ctx, BX + 240, 760, 18, { alpha: b });
+          }
+        }
+        if (t > 28.4) { const a = seg(t, 28.4, 29.2); label(ctx, '来自同一胚胎 → 遗传物质相同 → 无性繁殖（克隆）', 960, 120, { size: 32, bold: true, color: C.purple, alpha: a }); }
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 26,
+      caps: [
+        [0.6, 4.6, '易错一：卵裂时胚胎越长越大'],
+        [4.8, 8.6, '其实细胞数增加，总体积不增加或略缩小'],
+        [8.8, 12.8, '易错二：小牛长得像代孕的受体母牛'],
+        [13.0, 17.0, '其实遗传特性由{供体胚胎}决定'],
+        [17.2, 21.0, '易错三：胚胎分割份数越多越好'],
+        [21.2, 25.4, '其实份数越多，难度越大，成功率越低'],
+      ],
+      ev: [[1.0, 'thud', .5], [5.0, 'ding', .6], [9.0, 'thud', .5], [13.2, 'ding', .6], [17.4, 'thud', .5], [21.4, 'ding', .6]],
+      draw(ctx, u, t) {
+        const rows = [
+          [0.6, 4.8, '卵裂时胚胎越长越大', '细胞数增加，总体积不增加或略缩小'],
+          [8.8, 13.0, '小牛像代孕的受体母牛', '遗传特性由供体胚胎决定'],
+          [17.2, 21.2, '胚胎分割份数越多越好', '份数越多，难度越大，成功率越低'],
+        ];
+        rows.forEach(([t0, t1, bad, good], i) => {
+          const y = 190 + i * 240;
+          if (t < t0) return;
+          const a = seg(t, t0, t0 + .7), cur = t < (rows[i + 1] ? rows[i + 1][0] : 99);
+          rect(ctx, 120, y, 760, 150, { fill: C.redL, color: C.red, w: cur ? 5 : 3, r: 16, alpha: a });
+          sw50Cross(ctx, 190, y + 75, 22, { alpha: a });
+          txt(ctx, bad, 250, y + 75, { size: 34, bold: true, align: 'left', alpha: a });
+          if (t > t1) {
+            const b = seg(t, t1, t1 + .7);
+            arrow(ctx, 900, y + 75, 990, y + 75, { color: C.sub, w: 5, head: 18, alpha: b });
+            rect(ctx, 1010, y, 790, 150, { fill: C.greenL, color: C.green, w: cur ? 5 : 3, r: 16, alpha: b });
+            sw50Check(ctx, 1075, y + 75, 22, { alpha: b });
+            txt(ctx, good, 1130, y + 75, { size: 32, bold: true, align: 'left', alpha: b });
+          }
+        });
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 18,
+      caps: [
+        [0.6, 5.0, '早期胚胎：受精卵→卵裂→桑葚胚→囊胚→原肠胚'],
+        [5.2, 9.6, '囊胚：内细胞团→胎儿，滋养层→胎膜和胎盘'],
+        [9.8, 13.8, '技术：体外受精、胚胎移植、胚胎分割'],
+        [14.0, 17.4, '让优良母牛留下更多{优良后代}'],
+      ],
+      ev: [[1.0, 'pop'], [5.4, 'tick'], [10, 'pop'], [14.2, 'success']],
+      draw(ctx, u, t) {
+        const names = ['受精卵', '卵裂', '桑葚胚', '囊胚', '原肠胚'], bw = 250, gap = 90, x0 = (W - (5 * bw + 4 * gap)) / 2, y = 170;
+        names.forEach((s, i) => {
+          const a = seg(t, 0.8 + i * .8, 1.4 + i * .8); if (a <= 0) return;
+          const x = x0 + i * (bw + gap);
+          sw50Box(ctx, s, x, y, bw, 100, { color: i === 3 ? C.purple : C.blue, size: 36, alpha: a });
+          if (i > 0) arrow(ctx, x - gap + 10, y + 50, x - 10, y + 50, { color: C.sub, w: 5, head: 18, alpha: a });
+        });
+        const bx = x0 + 3 * (bw + gap) + bw / 2;
+        if (t > 5.2) {
+          const a = seg(t, 5.2, 6);
+          embrEmbryo(ctx, bx - 300, 430, 90, 'blast', { alpha: a, hl: 'icm' });
+          rich(ctx, '{内细胞团} → 胎儿的各种组织', bx - 160, 400, { size: 32, align: 'left', hl: C.purple, alpha: a });
+          rich(ctx, '{滋养层} → 胎膜和胎盘', bx - 160, 465, { size: 32, align: 'left', hl: C.teal, alpha: seg(t, 6.6, 7.4) });
+        }
+        const techs = [['体外受精', '获能 · MⅡ 期 · 受精', C.red], ['胚胎移植', '供体优良 · 同期发情', C.green], ['胚胎分割', '内细胞团均等分割', C.orange]];
+        techs.forEach(([s, d, col], i) => {
+          const a = seg(t, 9.8 + i * .9, 10.6 + i * .9); if (a <= 0) return;
+          const x = 230 + i * 520;
+          sw50Box(ctx, s, x, 600, 420, 90, { color: col, size: 36, alpha: a });
+          txt(ctx, d, x + 210, 740, { size: 30, color: C.ink, alpha: a });
+        });
+        if (t > 14) title(ctx, '让优良母牛留下更多{优良后代}', 960, 850, { size: 48, hl: C.purple, alpha: seg(t, 14, 14.8) });
+      },
+    },
+  ],
+
+  /* ------------------------------------------------------------ 沙盒 */
+  sandbox: {
+    title: '早期胚胎与胚胎分割（示意模型）', hint: '「发育过程」：拖动阶段滑块看早期胚胎怎样变化；「胚胎分割」：调切线角度和位置，点「切开 / 合上」，数一数两半各分到几个内细胞团细胞',
+    controls: [
+      { key: 'mode', label: '模式', type: 'select', options: [['dev', '发育过程'], ['split', '胚胎分割']], value: 'dev', reset: true },
+      { key: 'stage', label: '发育阶段', min: 0, max: 8, step: 1, value: 0, hidden: P => P.mode !== 'dev' },
+      { key: 'lab', label: '显示结构名称', type: 'toggle', value: true, hidden: P => P.mode !== 'dev' },
+      { key: 'st', label: '分割对象', type: 'select', options: [['blast', '囊胚'], ['morula', '桑葚胚']], value: 'blast', hidden: P => P.mode !== 'split', reset: true },
+      { key: 'ang', label: '切线角度（°）', min: 0, max: 180, step: 5, value: 90, hidden: P => P.mode !== 'split' },
+      { key: 'off', label: '切线偏离中心', min: -0.6, max: 0.6, step: 0.05, value: 0, hidden: P => P.mode !== 'split' },
+    ],
+    buttons: [
+      { label: '切开 / 合上', hidden: P => P.mode !== 'split', action(P, S) { S.open = !S.open; return S; } },
+      { label: '下一阶段', hidden: P => P.mode !== 'dev', action(P, S) { P.stage = (P.stage + 1) % 9; return S; } },
+    ],
+    init(P) { return { open: false, g: 0 }; },
+    update(P, S, dt) { const target = S.open ? 1 : 0; S.g += clamp(target - S.g, -dt * 2, dt * 2); return S; },
+    draw(ctx, P, S) {
+      if (P.mode === 'dev') {
+        const ST = ['zygote', 2, 4, 8, 16, 'morula', 'blast', 'hatch', 'gast'];
+        const NM = ['受精卵', '卵裂期：2 细胞', '卵裂期：4 细胞', '卵裂期：8 细胞', '卵裂期：16 细胞', '桑葚胚', '囊胚', '孵化', '原肠胚'];
+        const DS = [
+          ['受精卵：两个原核已融合', '在透明带内开始卵裂'],
+          ['有丝分裂，细胞数目增加', '胚胎总体积不增加或略缩小'], ['细胞越分越小', ''], ['细胞越分越小', ''], ['细胞越分越小', ''],
+          ['细胞数目约 32 个，形似桑葚', '此前每个细胞都有发育成完整胚胎的潜能'],
+          ['细胞开始分化，出现囊胚腔', '内细胞团 → 胎儿的各种组织；滋养层 → 胎膜和胎盘'],
+          ['囊胚扩大，透明带破裂', '胚胎从中伸展出来'],
+          ['内细胞团表层 → 外胚层，下方 → 内胚层', '内胚层围成原肠腔'],
+        ];
+        const i = Math.round(clamp(P.stage, 0, 8)), st = ST[i];
+        const labs = P.lab ? (i >= 6 && i <= 7 ? ['icm', 'tro', 'cav'] : i === 8 ? ['ecto', 'endo', 'gut'] : ['zona']) : [];
+        const X = 620, Y = 460, R = 220;
+        embrEmbryo(ctx, X, Y, R, st, { hatch: 1, labels: labs, size: 30, merge: 1, pronuclei: true,
+          at: { icm: [X + 1.5 * R, Y - 0.95 * R], tro: [X - 1.45 * R, Y + 1.0 * R], cav: [X + 1.5 * R, Y + 0.45 * R], zona: [X + 1.4 * R, Y - 1.1 * R],
+            ecto: [X + 1.45 * R, Y - 1.05 * R], endo: [X - 1.3 * R, Y + 1.1 * R], gut: [X + 1.45 * R, Y + 0.75 * R] } });
+        // 进度条
+        const bx = 160, bw = 1600, by = 860;
+        line(ctx, bx, by, bx + bw, by, { color: C.grid, w: 6 });
+        for (let j = 0; j < 9; j++) { const x = bx + j * bw / 8; circle(ctx, x, by, j === i ? 16 : 10, { fill: j === i ? C.purple : '#FFFFFF', color: j <= i ? C.purple : C.gray, w: 4 }); }
+        [['受精卵', 0], ['卵裂', 2.5], ['桑葚胚', 5], ['囊胚', 6], ['孵化', 7], ['原肠胚', 8]].forEach(([s, j]) => txt(ctx, s, bx + j * bw / 8, by - 40, { size: 26, color: C.sub }));
+        // 右侧说明
+        card(ctx, 1220, 130, 620, 520, {});
+        txt(ctx, NM[i], 1530, 190, { size: 40, bold: true, color: C.purple });
+        if (i <= 5) {
+          const n = [1, 2, 4, 8, 16, 32][i];
+          txt(ctx, (i === 5 ? '细胞数约 ' : '细胞数 ') + n, 1260, 270, { size: 32, align: 'left' });
+          txt(ctx, '每个细胞直径约为受精卵的 ' + Math.cbrt(1 / n).toFixed(2), 1260, 330, { size: 28, align: 'left', color: C.sub });
+          txt(ctx, '（设总体积不变）', 1260, 375, { size: 26, align: 'left', color: C.sub });
+        }
+        txt(ctx, DS[i][0], 1260, i <= 5 ? 450 : 290, { size: 28, align: 'left', maxW: 560 });
+        if (DS[i][1]) txt(ctx, DS[i][1], 1260, i <= 5 ? 510 : 350, { size: 26, align: 'left', color: C.sub, maxW: 560 });
+        note(ctx, '（示意）');
+        return;
+      }
+      // 胚胎分割
+      const X = 700, Y = 470, R = 250, st = P.st;
+      const cut = embrCutCount(st, P.ang, P.off);
+      if (S.g < 0.02) embrEmbryo(ctx, X, Y, R, st, { cut: { ang: P.ang, off: P.off } });
+      else embrSplit(ctx, X, Y, R, st, { ang: P.ang, off: P.off, gap: 140 * S.g });
+      card(ctx, 1240, 130, 600, 640, {});
+      txt(ctx, st === 'blast' ? '分割囊胚' : '分割桑葚胚', 1540, 190, { size: 40, bold: true, color: C.purple });
+      txt(ctx, '两半分别用浅紫 / 浅蓝表示', 1540, 245, { size: 26, color: C.sub });
+      let ok, msg, a, b, nm;
+      if (st === 'blast') { [a, b] = cut.icm; nm = '内细胞团细胞'; } else { [a, b] = cut.cells; nm = '细胞'; }
+      txt(ctx, nm + '（浅紫一侧）：' + a + ' 个', 1280, 330, { size: 30, align: 'left' });
+      txt(ctx, nm + '（浅蓝一侧）：' + b + ' 个', 1280, 390, { size: 30, align: 'left' });
+      if (st === 'blast') txt(ctx, '滋养层细胞：' + cut.tro[0] + ' 个 | ' + cut.tro[1] + ' 个', 1280, 450, { size: 28, align: 'left', color: C.sub });
+      const diff = Math.abs(a - b), tot = a + b;
+      if (st === 'blast') {
+        if (Math.min(a, b) === 0) { ok = false; msg = ['有一半没有内细胞团', '它不能发育成胎儿']; }
+        else if (diff <= 2) { ok = true; msg = ['内细胞团基本均等分割', '两半都可能继续发育']; }
+        else { ok = false; msg = ['内细胞团分得不均等', '影响胚胎的恢复和进一步发育']; }
+      } else {
+        if (diff <= Math.max(2, tot * 0.15)) { ok = true; msg = ['两半细胞数基本相等', '']; } else { ok = false; msg = ['两半细胞数相差较多', '要尽量均等分割']; }
+      }
+      if (ok) sw50Check(ctx, 1300, 560, 24); else sw50Cross(ctx, 1300, 560, 20);
+      txt(ctx, msg[0], 1350, 560, { size: 32, bold: true, align: 'left', color: ok ? C.green : C.red });
+      if (msg[1]) txt(ctx, msg[1], 1350, 620, { size: 28, align: 'left', color: C.ink });
+      txt(ctx, '切线角度 ' + P.ang + '°，偏离中心 ' + fmt(P.off, 2) + ' R', 1540, 720, { size: 26, color: C.sub });
+      txt(ctx, '橙色虚线为切线；「切开」后两半沿切线分开', 700, 860, { size: 28, color: C.sub });
+      note(ctx, '（示意）');
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

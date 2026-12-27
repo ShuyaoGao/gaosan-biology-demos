@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>体液免疫 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG026 体液免疫（高中生物学 · 选择性必修 1《稳态与调节》）
+ * 结构：问题引入 → 认识角色 → B 细胞活化的两个信号 → 增殖分化与抗体 → 过程图（规范表述）
+ *       → 二次免疫（抗体浓度曲线，示意模型） → 常见错误 → 小结
+ * 术语按人教版 2019 版选择性必修 1 第 4 章第 2 节：抗原呈递细胞（树突状细胞、巨噬细胞、B 细胞）摄取、处理和呈递抗原；
+ * 病原体与 B 细胞接触为第一个信号；辅助性 T 细胞表面的特定分子发生变化并与 B 细胞结合为第二个信号；
+ * 辅助性 T 细胞分泌细胞因子，促进 B 细胞的分裂、分化；浆细胞分泌抗体；记忆 B 细胞。
+ * 细胞都是原创几何示意（engine/kit/90-SWG026.js 的 immCell 等）；曲线来自 immResponseRun 的示意模型。 */
+
+/* ---------- 预计算 ---------- */
+const SWG26_D2 = 50, SWG26_T = 90;
+const SWG26_RUN = immResponseRun([{ t: 0 }, { t: SWG26_D2 }], SWG26_T);
+const SWG26_P1 = SWG26_RUN.peaks[0], SWG26_P2 = SWG26_RUN.peaks[1];
+const SWG26_RATIO = SWG26_P2.A / SWG26_P1.A;
+const swg26F = (x, n = 0) => x.toFixed(n);
+// 沙盒：按参数缓存模型
+const SWG26_SB_T = 120;
+const SWG26_SB_REF = immResponseRun([{ t: 0 }, { t: 50 }], SWG26_SB_T);
+const SWG26_SB_MAX = Math.max(...SWG26_SB_REF.peaks.map(p => p.A)) * 1.15;
+const swg26Cache = {};
+function swg26SbRun(P) {
+  const key = [P.d2, P.help, P.mem ? 1 : 0].join('|');
+  if (!swg26Cache[key]) swg26Cache[key] = immResponseRun([{ t: 0 }, { t: +P.d2 }], SWG26_SB_T, { help: P.help / 100, mem: P.mem ? IMM_RESP_DEF.mem : 0 });
+  return swg26Cache[key];
+}
+
+/* ---------- 本集小部件 ---------- */
+function swg26Ok(ctx, x, y, s = 24, o = {}) { poly(ctx, [[x - s, y], [x - s * .3, y + s * .7], [x + s, y - s * .8]], { color: o.color || C.green, w: 7, alpha: o.alpha }); }
+function swg26No(ctx, x, y, s = 20, o = {}) { const c = o.color || C.red; line(ctx, x - s, y - s, x + s, y + s, { color: c, w: 7, alpha: o.alpha }); line(ctx, x + s, y - s, x - s, y + s, { color: c, w: 7, alpha: o.alpha }); }
+// 流程框
+function swg26Box(ctx, s, x, y, w, o = {}) {
+  const h = o.h || 76, a = o.alpha == null ? 1 : o.alpha; if (a <= 0) return;
+  ctx.save(); ctx.globalAlpha *= a;
+  rect(ctx, x - w / 2, y - h / 2, w, h, { fill: o.fill || '#FFFFFF', color: o.color || C.gray, w: o.bw || 4, r: 14 });
+  ctx.restore();
+  txt(ctx, s, x, y, { size: o.size || 30, bold: true, color: o.tcolor || o.color || C.ink, alpha: a });
+}
+// 带圆圈的序号
+function swg26Num(ctx, n, x, y, o = {}) {
+  const c = o.color || C.red, r = o.r || 24;
+  circle(ctx, x, y, r, { fill: '#FFFFFF', color: c, w: 4, alpha: o.alpha });
+  txt(ctx, String(n), x, y + 1, { size: r * 1.25, bold: true, color: c, alpha: o.alpha });
+}
+
+const EPISODE = {
+  id: 'SWG026', title: '体液免疫', subtitle: 'B 细胞活化的两个信号与二次免疫',
+  subject: '生物学', stage: '高中', grade: '高二·选择性必修1', outline: 'SWG-16.2',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）选择性必修 1「稳态与调节」1.5 免疫调节：阐明特异性免疫是通过体液免疫和细胞免疫两种方式，针对特定病原体发生的免疫应答（按通行表述摘要，原文措辞待核）',
+  music: { seed: 26 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 20,
+      caps: [
+        [0.6, 4.6, '某种病毒第一次侵入人体，人往往会生病'],
+        [4.8, 9.0, '痊愈后再遇到它，往往不再发病或症状很轻'],
+        [9.2, 13.8, '体液中的病原体，是怎样被清除的？'],
+        [14.0, 19.2, '今天学习特异性免疫中的{体液免疫}'],
+      ],
+      ev: [[1.0, 'pop'], [5.0, 'pop'], [9.4, 'ding', .6], [14.2, 'chime']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const a1 = seg(t, .4, 1.2), a2 = seg(t, 4.8, 5.6);
+        card(ctx, 140, 130, 760, 600, { title: '第一次感染', titleFill: C.redL, alpha: a1 });
+        person(ctx, 330, 670, { h: 360, pose: 'think', color: C.blue, t, alpha: a1 });
+        [[620, 330], [760, 430], [600, 560], [780, 610]].forEach(([x, y], i) => immPathogen(ctx, x + Math.sin(t * 1.3 + i) * 8, y, 34, { rot: t * .4 + i, alpha: a1 * seg(t, .6 + i * .3, 1.2 + i * .3) }));
+        card(ctx, 1020, 130, 760, 600, { title: '再次遇到同一种病毒', titleFill: C.greenL, alpha: a2 });
+        person(ctx, 1210, 670, { h: 360, pose: 'wave', color: C.blue, t, alpha: a2 });
+        [[1530, 380], [1640, 560]].forEach(([x, y], i) => {
+          const g = immPathogen(ctx, x, y, 34, { rot: .3 + i, alpha: a2 });
+          g.tips.forEach((p, j) => { if (j % 2 === 0) immAntibody(ctx, p[0] + Math.cos(p[2]) * 30, p[1] + Math.sin(p[2]) * 30, 22, p[2] + Math.PI, { alpha: a2 * seg(t, 6, 7) }); });
+        });
+        if (t > 6) tag(ctx, '被抗体结合（示意）', 1590, 680, { color: C.purple, size: 26, alpha: seg(t, 6, 7) });
+        if (t > 9.2 && t < 14) bubble(ctx, '谁来清除它们？', 960, 800, 960, 760, { size: 34, alpha: vis(t, 9.2, 14) });
+        if (t > 14) title(ctx, '体液免疫', 960, 820, { size: 64, color: C.purple, alpha: seg(t, 14, 15) });
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '认识角色', dur: 30,
+      caps: [
+        [0.6, 4.8, '能引发免疫反应的物质叫{抗原}'],
+        [5.0, 9.6, '病原体表面的蛋白质等物质，可以作为抗原'],
+        [9.8, 14.4, '{B 细胞}表面的受体，能识别特定的抗原'],
+        [14.6, 19.6, '{抗原呈递细胞}：树突状细胞、巨噬细胞和 B 细胞'],
+        [19.8, 24.4, '它们能摄取、处理和呈递抗原'],
+        [24.6, 29.4, '还有一位关键角色：{辅助性 T 细胞}'],
+      ],
+      ev: [[1.0, 'pop'], [10.0, 'pop'], [14.8, 'pop'], [24.8, 'pop']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const Y = 470;
+        const aP = seg(t, .4, 1.2);
+        const g = immPathogen(ctx, 250, Y, 70, { rot: .2, alpha: aP, label: '病原体' });
+        if (t > 0.6) {
+          const p = g.tips[7], a = seg(t, .8, 1.6);
+          leaderLabel(ctx, '抗原', p[0], p[1], 330, 230, { size: 32, bold: true, color: C.red, alpha: a });
+          if (t > 5) hlBox(ctx, p[0] - 28, p[1] - 28, 56, 56, { color: C.orange, w: 4, alpha: vis(t, 5, 9.6) });
+        }
+        // B 细胞
+        const aB = seg(t, 9.8, 10.6);
+        immCell(ctx, 'B', 650, Y, 82, { alpha: aB, label: true, size: 30, hl: t > 9.8 && t < 14.4 ? vis(t, 9.8, 14.4) : 0 });
+        if (t > 10.4) leaderLabel(ctx, '受体', 650 + Math.cos(-Math.PI * 3 / 8) * 105, Y + Math.sin(-Math.PI * 3 / 8) * 105, 760, 280, { size: 28, alpha: seg(t, 10.6, 11.4) });
+        // 树突状细胞、巨噬细胞
+        const aA = seg(t, 14.6, 15.4);
+        immCell(ctx, 'dc', 1030, Y, 84, { alpha: aA, label: true, size: 30, rot: .3 });
+        immCell(ctx, 'mac', 1390, Y, 84, { alpha: seg(t, 15, 15.8), label: true, size: 30 });
+        if (t > 14.6) {
+          const a = seg(t, 15.6, 16.4);
+          ctx.save(); ctx.globalAlpha *= a;
+          poly(ctx, [[560, 300], [560, 270], [1480, 270], [1480, 300]], { color: C.orange, w: 4 });
+          ctx.restore();
+          tag(ctx, '抗原呈递细胞', 1020, 225, { color: C.orange, size: 32, alpha: a });
+        }
+        if (t > 19.8) {
+          const a = seg(t, 19.8, 20.6);
+          ['摄取', '处理', '呈递'].forEach((s, i) => {
+            const ai = a * seg(t, 19.8 + i * .7, 20.5 + i * .7);
+            swg26Box(ctx, s, 820 + i * 220, 720, 160, { color: C.orange, h: 64, alpha: ai });
+            if (i) arrow(ctx, 820 + (i - 1) * 220 + 84, 720, 820 + i * 220 - 84, 720, { color: C.orange, w: 4, head: 16, alpha: ai });
+          });
+        }
+        // 辅助性 T 细胞
+        immCell(ctx, 'Th', 1730, Y, 82, { alpha: seg(t, 24.6, 25.4), label: true, size: 30, hl: t > 24.6 ? vis(t, 24.6, 29.6) : 0 });
+        if (t > 24.6) txt(ctx, '（属于 T 细胞）', 1730, Y + 175, { size: 26, color: C.sub, alpha: seg(t, 25.4, 26) });
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '两个信号', dur: 50,
+      caps: [
+        [0.6, 4.8, '一些病原体可以直接和 B 细胞接触'],
+        [5.0, 9.8, '这为激活 B 细胞提供了{第一个信号}'],
+        [10.0, 14.8, '另一些病原体被{抗原呈递细胞}摄取'],
+        [15.0, 19.8, '抗原经处理后，呈递在细胞表面'],
+        [20.0, 24.6, '再传递给{辅助性 T 细胞}'],
+        [24.8, 30.0, '辅助性 T 细胞表面的特定分子发生变化'],
+        [30.2, 35.2, '并与 B 细胞结合，这是{第二个信号}'],
+        [35.4, 40.4, '辅助性 T 细胞开始分裂、分化'],
+        [40.6, 45.4, '并分泌{细胞因子}，作用于 B 细胞'],
+        [45.6, 49.6, 'B 细胞受到{两个信号}的刺激后被活化'],
+      ],
+      ev: [[3.0, 'click'], [5.2, 'ding', .5], [12.0, 'pop'], [21.6, 'click'], [25.0, 'tick'], [31.4, 'click'], [32.0, 'ding', .5], [40.8, 'bubble', .5], [45.8, 'success', .6]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const Y = 500, bx = 1300, br = 92;
+        // B 细胞
+        const bAct = seg(t, 45.6, 46.8);
+        immCell(ctx, 'B', bx, Y, br, { label: true, size: 30, act: bAct, alpha: seg(t, .3, 1) });
+        // 病原体①：从上方落到 B 细胞顶部
+        const p1y = lerp(150, Y - br - 72, seg(t, .8, 3.2));
+        immPathogen(ctx, bx, p1y, 40, { rot: Math.PI / 2 + Math.PI / 8, alpha: seg(t, .5, 1.1) });
+        if (t > 5) {
+          const a = seg(t, 5, 5.8);
+          swg26Num(ctx, 1, bx + 140, Y - br - 70, { alpha: a });
+          txt(ctx, '第一个信号：与 B 细胞接触', bx + 175, Y - br - 70, { size: 30, bold: true, color: C.red, align: 'left', alpha: a });
+        }
+        // 抗原呈递细胞（树突状细胞）
+        const dcx = lerp(300, 465, seg(t, 20, 21.6));
+        const eaten = seg(t, 12, 13);
+        immCell(ctx, 'dc', dcx, Y, 88, { label: true, size: 30, rot: .35, eat: t > 12.6 && t < 15.6 ? 2 : 0, present: t > 15.4 ? [0] : [], alpha: seg(t, 9.8, 10.6) });
+        if (t > 10 && eaten < 1) {
+          const px = lerp(160, dcx - 10, seg(t, 10, 12.6)), py = lerp(180, Y - 20, seg(t, 10, 12.6));
+          immPathogen(ctx, px, py, lerp(36, 18, seg(t, 11.6, 12.8)), { rot: t, alpha: 1 - seg(t, 12.4, 13) });
+        }
+        if (t > 15) {
+          const a = seg(t, 15.4, 16.2);
+          leaderLabel(ctx, '呈递的抗原', dcx + 110, Y - 12, dcx + 60, 290, { size: 28, color: C.red, bold: true, alpha: a * (1 - seg(t, 19.6, 20)) });
+        }
+        if (t > 10 && t < 15) tag(ctx, '摄取', 300, 300, { color: C.orange, size: 28, alpha: vis(t, 10.4, 15) });
+        // 辅助性 T 细胞
+        const thx = lerp(780, 1300 - br - 84 - 28, seg(t, 30.2, 31.6));
+        const surf = seg(t, 24.8, 25.8);
+        immCell(ctx, 'Th', thx, Y, 84, { label: true, size: 30, surf, surfAng: 0, act: seg(t, 22, 23) * .6, alpha: seg(t, 9.8, 10.6) });
+        if (t > 24.8 && t < 30.2) leaderLabel(ctx, '特定分子发生变化', thx + 100, Y, thx + 60, 300, { size: 28, color: C.orange, bold: true, alpha: vis(t, 25.2, 30.2) });
+        if (t > 20 && t < 30) {
+          const a = vis(t, 21.6, 25);
+          tag(ctx, '呈递给辅助性 T 细胞', 620, 760, { color: C.orange, size: 28, alpha: a });
+        }
+        if (t > 31.6) {
+          const a = seg(t, 31.8, 32.6);
+          swg26Num(ctx, 2, bx - 70, Y + br + 180, { alpha: a });
+          txt(ctx, '第二个信号：辅助性 T 细胞与 B 细胞结合', bx - 35, Y + br + 180, { size: 30, bold: true, color: C.green, align: 'left', alpha: a, maxW: 640 });
+        }
+        // 辅助性 T 细胞分裂、分化
+        if (t > 35.4) {
+          [[640, 790], [770, 820], [900, 790]].forEach(([x, y], i) => immCell(ctx, 'Th', x, y, 44, { letter: false, rec: false, alpha: seg(t, 35.8 + i * .5, 36.6 + i * .5) }));
+          txt(ctx, '分裂、分化', 770, 720, { size: 28, bold: true, color: C.green, alpha: seg(t, 35.6, 36.4) });
+          arrow(ctx, thx - 40, Y + 110, 740, 690, { color: C.green, w: 4, head: 16, alpha: seg(t, 35.4, 36) });
+        }
+        // 细胞因子
+        if (t > 40.6) {
+          immCytokines(ctx, thx + 10, Y - 150, bx - 30, Y - 120, { t, n: 6, alpha: seg(t, 40.6, 41.4) });
+          tag(ctx, '细胞因子', (thx + bx) / 2 - 130, Y - 200, { color: C.green, size: 28, alpha: seg(t, 40.8, 41.6) });
+        }
+        if (t > 45.6) hlBox(ctx, bx - 150, Y - 150, 300, 300, { color: C.orange, w: 5, alpha: seg(t, 45.6, 46.4) });
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '浆细胞与抗体', dur: 46,
+      caps: [
+        [0.6, 5.0, 'B 细胞开始分裂、分化，细胞因子起促进作用'],
+        [5.2, 9.8, '大部分分化为{浆细胞}'],
+        [10.0, 14.4, '小部分分化为{记忆 B 细胞}'],
+        [14.6, 19.4, '浆细胞产生和分泌大量{抗体}'],
+        [19.6, 24.4, '抗体随体液在全身循环，与这种病原体结合'],
+        [24.6, 30.0, '结合后可抑制病原体的增殖或对人体细胞的黏附'],
+        [30.2, 35.0, '多数情况下，抗体与病原体结合后形成沉淀等'],
+        [35.2, 40.0, '进而被其他免疫细胞{吞噬消化}'],
+        [40.2, 45.4, '记忆 B 细胞则能存活几年甚至几十年'],
+      ],
+      ev: [[1.4, 'pop'], [5.4, 'pop'], [10.2, 'pop'], [14.8, 'bubble', .5], [20.0, 'click'], [30.4, 'thud', .5], [35.6, 'swish', .5], [40.4, 'chime', .6]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        // 活化的 B 细胞 → 克隆
+        immCell(ctx, 'B', 190, 500, 70, { act: 1, alpha: seg(t, .3, 1), label: '活化的 B 细胞', size: 26 });
+        const clone = [[420, 400], [530, 400], [420, 600], [530, 600]];
+        clone.forEach(([x, y], i) => immCell(ctx, 'B', x, y, 42, { letter: false, alpha: seg(t, 1 + i * .5, 1.6 + i * .5) }));
+        if (t > 1) arrow(ctx, 275, 500, 360, 500, { color: C.blue, w: 5, alpha: seg(t, 1, 1.6) });
+        if (t > 1) immCytokines(ctx, 240, 300, 470, 340, { t, n: 5, r: 8, alpha: seg(t, 1.4, 2) * (1 - seg(t, 9, 10)) });
+        if (t > 1.4) txt(ctx, '细胞因子促进', 300, 260, { size: 26, color: C.green, bold: true, alpha: seg(t, 1.6, 2.2) * (1 - seg(t, 9, 10)) });
+        // 浆细胞 ×3、记忆 B 细胞 ×1
+        const PL = [[790, 250], [790, 430], [790, 610]];
+        PL.forEach(([x, y], i) => immCell(ctx, 'plasma', x, y, 62, { alpha: seg(t, 5.4 + i * .4, 6 + i * .4) }));
+        if (t > 5.2) {
+          arrow(ctx, 590, 470, 700, 330, { color: C.purple, w: 5, alpha: seg(t, 5.2, 5.8) });
+          tag(ctx, '浆细胞（大部分）', 790, 140, { color: C.purple, size: 28, alpha: seg(t, 5.6, 6.2) });
+        }
+        const mAlpha = seg(t, 10.2, 10.8);
+        immCell(ctx, 'memB', 790, 800, 50, { alpha: mAlpha, hl: t > 40.2 ? seg(t, 40.2, 41) : 0 });
+        if (t > 10) {
+          arrow(ctx, 590, 640, 720, 770, { color: C.blue, w: 5, alpha: mAlpha });
+          txt(ctx, '记忆 B 细胞（小部分）', 870, 800, { size: 28, bold: true, color: C.blue, align: 'left', alpha: mAlpha });
+        }
+        if (t > 40.2) txt(ctx, '可存活几年甚至几十年', 870, 850, { size: 28, color: C.blue, align: 'left', alpha: seg(t, 40.6, 41.4) });
+        // 右侧：体液中的病原体与抗体
+        const pathos = [[1300, 300], [1560, 250], [1760, 420], [1420, 560], [1660, 640]];
+        const clump = seg(t, 30.4, 33), eat = seg(t, 36, 38.6);
+        const cc = [1560, 470];
+        const pa = seg(t, 14, 15) * (1 - seg(t, 37.4, 38.6));
+        if (t > 14) rect(ctx, 1170, 150, 700, 620, { color: C.gray, w: 3, dash: [12, 10], r: 20, alpha: seg(t, 14, 15) });
+        if (t > 14) txt(ctx, '体液中', 1220, 190, { size: 28, color: C.sub, bold: true, align: 'left', alpha: seg(t, 14, 15) });
+        pathos.forEach(([x0, y0], i) => {
+          const ang = i * 1.3;
+          const tx = cc[0] + Math.cos(ang) * 70, ty = cc[1] + Math.sin(ang) * 60;
+          const x = lerp(x0, tx, clump) + (clump < 1 ? Math.sin(t * 1.1 + i) * 10 * (1 - clump) : 0);
+          const y = lerp(y0, ty, clump);
+          const g = immPathogen(ctx, x, y, 30, { rot: i + .2, alpha: pa });
+          const bound = seg(t, 20 + i * .5, 21 + i * .5);
+          if (bound > 0) g.tips.forEach((p, j) => { if ((j + i) % 3 === 0) immAntibody(ctx, p[0] + Math.cos(p[2]) * 26, p[1] + Math.sin(p[2]) * 26, 20, p[2] + Math.PI, { alpha: bound * pa }); });
+        });
+        // 飞向右侧的抗体
+        if (t > 14.6 && t < 30) {
+          for (let i = 0; i < 9; i++) {
+            const q = ((t - 14.6) * .35 + i / 9) % 1, row = i % 3;
+            const x = lerp(870, 1160, q), y = PL[row][1] + Math.sin(q * 6 + i) * 30;
+            immAntibody(ctx, x, y, 18, -Math.PI / 2 + q * 3 + i, { alpha: Math.min(1, q * 5, (1 - q) * 5) * seg(t, 14.6, 15.4) * (1 - seg(t, 29, 30)) });
+          }
+          tag(ctx, '抗体', 1010, 520, { color: C.purple, size: 30, alpha: seg(t, 15, 15.8) * (1 - seg(t, 29, 30)) });
+        }
+        if (t > 24.6 && t < 30.2) {
+          const a = vis(t, 24.6, 30.2);
+          tag(ctx, '抑制增殖', 1400, 830, { color: C.purple, size: 28, alpha: a });
+          tag(ctx, '抑制对人体细胞的黏附', 1660, 830, { color: C.purple, size: 28, alpha: a });
+        }
+        if (t > 30.2 && t < 36) tag(ctx, '形成沉淀等', cc[0], 830, { color: C.purple, size: 28, alpha: vis(t, 31, 36) });
+        // 巨噬细胞吞噬
+        if (t > 35.2) {
+          const mx = lerp(1800, cc[0] + 20, seg(t, 35.2, 37.2)), my = lerp(700, cc[1] + 30, seg(t, 35.2, 37.2));
+          immCell(ctx, 'mac', mx, my, lerp(70, 130, eat), { alpha: seg(t, 35.2, 35.8) * (1 - seg(t, 44, 45.4)), eat: eat > .9 ? 3 : 0, rot: t * .3 });
+          tag(ctx, '吞噬消化', cc[0], 830, { color: C.brown, size: 28, alpha: seg(t, 36.2, 37) * (1 - seg(t, 44, 45.4)) });
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '过程图', dur: 30,
+      caps: [
+        [0.6, 4.6, '把体液免疫的过程整理成一张图'],
+        [4.8, 9.4, '病原体与 B 细胞接触：{第一个信号}'],
+        [9.6, 14.6, '抗原经呈递细胞处理，交给辅助性 T 细胞'],
+        [14.8, 19.6, '辅助性 T 细胞与 B 细胞结合：{第二个信号}'],
+        [19.8, 24.4, 'B 细胞增殖分化为浆细胞和记忆 B 细胞'],
+        [24.6, 29.4, '浆细胞分泌抗体，抗体与病原体特异性结合'],
+      ],
+      ev: [[0.8, 'pop'], [5.0, 'tick'], [9.8, 'tick'], [15.0, 'tick'], [20.0, 'tick'], [24.8, 'tick']],
+      draw(ctx, u, t) {
+        const a0 = seg(t, .4, 1.2), a1 = seg(t, 4.8, 5.6), a2 = seg(t, 9.6, 10.4), a3 = seg(t, 14.8, 15.6), a4 = seg(t, 19.8, 20.6), a5 = seg(t, 24.6, 25.4);
+        const P = [230, 640], APC = [560, 340], TH = [1000, 340], B = [1000, 640], PL = [1420, 500], MB = [1420, 790], AB = [1740, 500], OUT = [1700, 650];
+        swg26Box(ctx, '病原体', P[0], P[1], 200, { color: C.red, alpha: a0 });
+        swg26Box(ctx, 'B 细胞', B[0], B[1], 220, { color: C.blue, alpha: a0 });
+        // ①
+        arrow(ctx, P[0] + 104, P[1], B[0] - 114, B[1], { color: C.red, w: 5, alpha: a1 });
+        swg26Num(ctx, 1, 560, P[1] - 46, { alpha: a1 });
+        txt(ctx, '接触', 620, P[1] - 46, { size: 28, bold: true, color: C.red, align: 'left', alpha: a1 });
+        // 抗原呈递细胞 → 辅助性 T 细胞
+        arrow(ctx, P[0] + 30, P[1] - 42, APC[0] - 90, APC[1] + 42, { color: C.orange, w: 5, alpha: a2 });
+        label(ctx, '摄取、处理', 310, 470, { size: 28, color: C.orange, bold: true, alpha: a2 });
+        swg26Box(ctx, '抗原呈递细胞', APC[0], APC[1], 260, { color: C.orange, alpha: a2 });
+        arrow(ctx, APC[0] + 134, APC[1], TH[0] - 154, TH[1], { color: C.orange, w: 5, alpha: a2 });
+        txt(ctx, '呈递', 768, APC[1] - 34, { size: 28, bold: true, color: C.orange, alpha: a2 });
+        swg26Box(ctx, '辅助性 T 细胞', TH[0], TH[1], 290, { color: C.green, alpha: a2 });
+        // ②
+        arrow(ctx, TH[0] + 40, TH[1] + 40, B[0] + 40, B[1] - 40, { color: C.green, w: 5, alpha: a3 });
+        swg26Num(ctx, 2, TH[0] + 84, 445, { color: C.green, alpha: a3 });
+        txt(ctx, '表面分子变化', TH[0] + 120, 425, { size: 28, bold: true, color: C.green, align: 'left', alpha: a3 });
+        txt(ctx, '与 B 细胞结合', TH[0] + 120, 465, { size: 28, bold: true, color: C.green, align: 'left', alpha: a3 });
+        arrow(ctx, TH[0] - 40, TH[1] + 40, B[0] - 40, B[1] - 40, { color: C.green, w: 4, dash: [12, 8], alpha: a3 });
+        txt(ctx, '细胞因子（促进）', TH[0] - 64, 490, { size: 28, bold: true, color: C.green, align: 'right', alpha: a3 });
+        // 增殖分化
+        arrow(ctx, B[0] + 114, B[1] - 20, PL[0] - 114, PL[1] + 10, { color: C.purple, w: 5, alpha: a4 });
+        arrow(ctx, B[0] + 114, B[1] + 20, MB[0] - 144, MB[1] - 10, { color: C.blue, w: 5, alpha: a4 });
+        txt(ctx, '增殖、分化', 1265, 645, { size: 28, bold: true, color: C.ink, alpha: a4 });
+        swg26Box(ctx, '浆细胞', PL[0], PL[1], 200, { color: C.purple, alpha: a4 });
+        swg26Box(ctx, '记忆 B 细胞', MB[0], MB[1], 260, { color: C.blue, alpha: a4 });
+        // 抗体
+        arrow(ctx, PL[0] + 102, PL[1], AB[0] - 82, AB[1], { color: C.purple, w: 5, alpha: a5 });
+        txt(ctx, '分泌', 1585, PL[1] - 36, { size: 28, bold: true, color: C.purple, alpha: a5 });
+        swg26Box(ctx, '抗体', AB[0], AB[1], 150, { color: C.purple, alpha: a5 });
+        arrow(ctx, AB[0], AB[1] + 40, OUT[0] + 40, OUT[1] - 36, { color: C.purple, w: 4, alpha: a5 });
+        swg26Box(ctx, '与病原体结合', OUT[0], OUT[1] + 6, 240, { color: C.purple, h: 64, size: 28, alpha: a5 });
+        if (t > 4.8 && t < 9.6) hlBox(ctx, P[0] - 120, P[1] - 90, B[0] - P[0] + 250, 140, { color: C.orange, alpha: vis(t, 4.8, 9.6) });
+        if (t > 14.8 && t < 19.8) hlBox(ctx, TH[0] - 165, TH[1] - 52, 350, B[1] - TH[1] + 104, { color: C.orange, alpha: vis(t, 14.8, 19.8) });
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '二次免疫', dur: 48,
+      caps: [
+        [0.6, 5.0, '再次接触同种抗原时，会发生什么？'],
+        [5.2, 9.6, '先看{初次免疫}：抗体要过几天才明显增加'],
+        [9.8, 14.4, '峰值不高，随后逐渐下降'],
+        [14.6, 19.4, '第 50 天，再次接触同一种抗原'],
+        [19.6, 24.6, '{记忆 B 细胞}迅速增殖分化'],
+        [24.8, 29.4, '分化出的浆细胞快速产生大量抗体'],
+        [29.6, 34.6, '二次免疫：反应{更快}，抗体浓度{更高}'],
+        [34.8, 40.0, '因此再次感染时，往往不发病或症状较轻'],
+        [40.2, 47.2, '注意：这是{示意模型}，具体天数因抗原而异'],
+      ],
+      ev: [[0.8, 'pop'], [5.4, 'whoosh', .4], [14.8, 'thud', .5], [19.8, 'pop'], [25.0, 'whoosh', .4], [29.8, 'ding', .6]],
+      draw(ctx, u, t) {
+        note(ctx, '（示意模型）');
+        const tm = t < 5.2 ? 0 : t < 14.6 ? lerp(0, 45, seg(t, 5.2, 14.2, k => k)) : t < 19.6 ? lerp(45, SWG26_D2, seg(t, 14.6, 16)) : lerp(SWG26_D2, SWG26_T, seg(t, 19.6, 29.4, k => k));
+        const marks = [{ t: 0, s: '初次接触抗原' }];
+        if (t > 14.6) marks.push({ t: SWG26_D2, s: '再次接触同种抗原' });
+        const CH = immAbChart(ctx, SWG26_RUN, tm, 200, 200, 1000, 560, { T: SWG26_T, marks, cursor: t > 5.2 && t < 30, alpha: seg(t, .3, 1.1) });
+        // 初次峰值标注
+        if (t > 9.8) {
+          const a = seg(t, 9.8, 10.6), x = CH.X(SWG26_P1.tPeak), y = CH.Y(SWG26_P1.A);
+          label(ctx, '初次免疫', x + 20, y - 40, { size: 28, color: C.purple, bold: true, alpha: a });
+        }
+        if (t > 29.6) {
+          const a = seg(t, 29.6, 30.4), x = CH.X(SWG26_P2.tPeak), y = CH.Y(SWG26_P2.A);
+          label(ctx, '二次免疫', x + 70, y + 40, { size: 28, color: C.purple, bold: true, align: 'left', alpha: a });
+        }
+        // 右侧：记忆 B 细胞 → 浆细胞
+        const X0 = 1340;
+        if (t > 19.6) {
+          const a = seg(t, 19.6, 20.4) * (1 - seg(t, 29, 29.6));
+          immCell(ctx, 'memB', X0 + 60, 300, 56, { alpha: a, label: '记忆 B 细胞', size: 28 });
+          arrow(ctx, X0 + 140, 300, X0 + 240, 300, { color: C.blue, w: 5, alpha: a });
+          [[X0 + 300, 230], [X0 + 410, 230], [X0 + 300, 370], [X0 + 410, 370]].forEach(([x, y], i) => immCell(ctx, i === 3 ? 'memB' : 'plasma', x, y, 40, { alpha: a * seg(t, 21 + i * .4, 21.6 + i * .4), letter: false }));
+          if (t > 24.8) for (let i = 0; i < 6; i++) {
+            const q = ((t - 24.8) * .4 + i / 6) % 1;
+            immAntibody(ctx, lerp(X0 + 300, X0 + 480, q), lerp(560, 640, (i % 3) / 2) + Math.sin(q * 5 + i) * 18, 18, q * 3 + i, { alpha: a * Math.min(1, q * 5, (1 - q) * 5) });
+          }
+          if (t > 24.8) tag(ctx, '大量抗体', X0 + 260, 600, { color: C.purple, size: 28, alpha: a * seg(t, 24.8, 25.6) });
+        }
+        // 对比表
+        if (t > 29.6) {
+          const a = seg(t, 29.6, 30.4);
+          card(ctx, 1320, 190, 540, 470, { title: '对比（示意模型）', titleFill: C.purpleL, alpha: a });
+          const rows = [['', '初次', '再次'],
+            ['明显增加', '约 ' + swg26F(SWG26_P1.lag) + ' 天', '约 ' + swg26F(SWG26_P2.lag) + ' 天'],
+            ['达到峰值', '约 ' + swg26F(SWG26_P1.tPeak - SWG26_P1.t0) + ' 天', '约 ' + swg26F(SWG26_P2.tPeak - SWG26_P2.t0) + ' 天'],
+            ['峰值', '1', '约 ' + swg26F(SWG26_RATIO) + ' 倍']];
+          rows.forEach((r, i) => r.forEach((s, j) => {
+            const x = 1320 + [110, 300, 450][j], y = 300 + i * 82;
+            txt(ctx, s, x, y, { size: 30, bold: i === 0 || j === 0, color: j === 2 && i > 0 ? C.purple : C.ink, alpha: a * seg(t, 30 + i * .5, 30.6 + i * .5) });
+          }));
+          line(ctx, 1340, 341, 1840, 341, { color: C.gray, w: 2, alpha: a });
+          txt(ctx, '（从接触抗原算起）', 1590, 620, { size: 26, color: C.sub, alpha: a });
+        }
+        if (t > 34.8) {
+          const a = seg(t, 34.8, 35.6);
+          tag(ctx, '更快', 1510, 730, { color: C.red, size: 34, alpha: a });
+          tag(ctx, '更强', 1680, 730, { color: C.red, size: 34, alpha: a });
+        }
+        if (t > 40.2) txt(ctx, '纵轴为相对值；天数、倍数只说明趋势，不是实测数据', 700, 870, { size: 28, color: C.sub, alpha: seg(t, 40.4, 41.2) });
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 32,
+      caps: [
+        [0.6, 5.0, '误区一：浆细胞能识别抗原'],
+        [5.2, 10.0, '浆细胞{不能识别}抗原，它的任务是分泌抗体'],
+        [10.2, 14.8, '误区二：抗体能直接把病原体「吃掉」'],
+        [15.0, 20.4, '抗体与之结合后，由其他免疫细胞吞噬消化'],
+        [20.6, 25.4, '误区三：记忆 B 细胞直接产生抗体'],
+        [25.6, 31.4, '记忆 B 细胞先增殖分化为浆细胞，再由浆细胞产生抗体'],
+      ],
+      ev: [[0.8, 'zap', .4], [5.4, 'ding', .5], [10.4, 'zap', .4], [15.2, 'ding', .5], [20.8, 'zap', .4], [25.8, 'ding', .5]],
+      draw(ctx, u, t) {
+        const R = [
+          [0.6, 5.2, '浆细胞能识别抗原', '浆细胞不能识别抗原，只分泌抗体', 'plasma'],
+          [10.2, 15.0, '抗体直接把病原体「吃掉」', '抗体结合病原体，再由其他免疫细胞吞噬消化', 'ab'],
+          [20.6, 25.6, '记忆 B 细胞直接产生抗体', '记忆 B 细胞 → 增殖分化为浆细胞 → 抗体', 'memB'],
+        ];
+        R.forEach(([t0, t1, bad, good, ic], i) => {
+          const y = 230 + i * 230, a = seg(t, t0, t0 + .7), b = seg(t, t1, t1 + .7);
+          if (a <= 0) return;
+          if (ic === 'plasma') immCell(ctx, 'plasma', 210, y + 40, 56, { alpha: a });
+          else if (ic === 'memB') immCell(ctx, 'memB', 210, y + 40, 52, { alpha: a });
+          else { immPathogen(ctx, 190, y + 40, 32, { alpha: a }); immAntibody(ctx, 268, y + 40, 26, Math.PI, { alpha: a }); }
+          swg26No(ctx, 380, y, 20, { alpha: a });
+          txt(ctx, bad, 430, y, { size: 34, bold: true, color: C.red, align: 'left', alpha: a });
+          if (a > .5) line(ctx, 430, y, 430 + txtW(ctx, bad, 34, true) * seg(t, t1, t1 + .8), y, { color: C.red, w: 4, alpha: a });
+          swg26Ok(ctx, 380, y + 80, 22, { alpha: b });
+          txt(ctx, good, 430, y + 80, { size: 34, bold: true, color: C.green, align: 'left', alpha: b });
+        });
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 22,
+      caps: [
+        [0.6, 5.0, 'B 细胞活化需要{两个信号}，细胞因子起促进作用'],
+        [5.2, 9.8, '第一个：病原体与 B 细胞接触'],
+        [10.0, 14.8, '第二个：辅助性 T 细胞与 B 细胞结合'],
+        [15.0, 21.4, '浆细胞分泌抗体；记忆 B 细胞使二次免疫更快更强'],
+      ],
+      ev: [[0.8, 'chime']],
+      draw(ctx, u, t) {
+        title(ctx, '体液免疫', 960, 140, { size: 60, color: C.purple, alpha: seg(t, .3, 1) });
+        const rows = [
+          [0.6, '活化', C.orange, 'B 细胞受两个信号刺激后分裂、分化；细胞因子促进'],
+          [5.2, '信号一', C.red, '病原体与 B 细胞接触'],
+          [10.0, '信号二', C.green, '抗原呈递细胞 → 辅助性 T 细胞，其表面分子变化并与 B 细胞结合'],
+          [15.0, '浆细胞', C.purple, '分泌抗体，抗体与病原体特异性结合'],
+          [15.6, '记忆 B', C.blue, '再次接触同种抗原时迅速增殖分化：更快、更强'],
+        ];
+        rows.forEach(([t0, k, c, s], i) => {
+          const a = seg(t, t0, t0 + .7); if (a <= 0) return;
+          tag(ctx, k, 250, 280 + i * 115, { color: c, size: 32, alpha: a });
+          txt(ctx, s, 370, 280 + i * 115, { size: 34, align: 'left', alpha: a, maxW: 1450 });
+        });
+      },
+    },
+  ],
+
+  sandbox: {
+    title: '初次免疫与二次免疫（示意模型）', hint: '改变再次接触抗原的时间、辅助性 T 细胞的功能，或去掉记忆 B 细胞，看抗体浓度曲线怎么变',
+    controls: [
+      { key: 'd2', label: '再次接触抗原（第几天）', min: 20, max: 80, step: 5, value: 50 },
+      { key: 'help', label: '辅助性 T 细胞功能（%）', min: 0, max: 100, step: 10, value: 100 },
+      { key: 'mem', label: '初次免疫形成记忆 B 细胞', type: 'toggle', value: true },
+      { key: 'ag', label: '同时画出抗原量（虚线）', type: 'toggle', value: false },
+    ],
+    init(P) { return {}; },
+    draw(ctx, P, S) {
+      note(ctx, '（示意模型）');
+      const run = swg26SbRun(P);
+      immAbChart(ctx, run, SWG26_SB_T, 150, 200, 1000, 600, { T: SWG26_SB_T, max: SWG26_SB_MAX, ag: P.ag, marks: [{ t: 0, s: '初次接触' }, { t: +P.d2, s: '再次接触', row: 1 }] });
+      if (P.ag) { line(ctx, 900, 160, 960, 160, { color: C.red, w: 4, dash: [14, 10] }); txt(ctx, '抗原量', 972, 160, { size: 26, color: C.red, align: 'left' }); line(ctx, 1080, 160, 1140, 160, { color: C.purple, w: 6 }); txt(ctx, '抗体', 1152, 160, { size: 26, color: C.purple, align: 'left' }); }
+      const X = 1340;
+      card(ctx, X, 150, 540, 700, { title: '读数（示意模型）', titleFill: C.purpleL });
+      const ref = SWG26_SB_REF.peaks[0].A;
+      const pk = run.peaks;
+      const weak = pk[0].A < ref * .1 && pk[1].A < ref * .1;
+      if (P.help === 0 || weak) {
+        lines(ctx, ['B 细胞得不到第二个信号', '（或信号太弱），', '不能活化，', '几乎不产生抗体'], X + 270, 330, { size: 32, lh: 60, color: C.red, bold: true });
+        txt(ctx, '体液免疫几乎丧失', X + 270, 640, { size: 30, bold: true, color: C.ink });
+        return;
+      }
+      const rows = [['', '初次', '再次'],
+        ['明显增加', pk[0].lag != null ? '约 ' + swg26F(pk[0].lag) + ' 天' : '—', pk[1].lag != null ? '约 ' + swg26F(pk[1].lag) + ' 天' : '—'],
+        ['达到峰值', '约 ' + swg26F(pk[0].tPeak - pk[0].t0) + ' 天', '约 ' + swg26F(pk[1].tPeak - pk[1].t0) + ' 天'],
+        ['峰值', '1', '约 ' + swg26F(pk[1].A / Math.max(pk[0].A, 1e-9), 1) + ' 倍']];
+      rows.forEach((r, i) => r.forEach((s, j) => txt(ctx, s, X + [110, 300, 450][j], 260 + i * 76, { size: 28, bold: i === 0 || j === 0, color: j === 2 && i > 0 ? C.purple : C.ink })));
+      line(ctx, X + 20, 298, X + 520, 298, { color: C.gray, w: 2 });
+      txt(ctx, '（从各自接触抗原算起；', X + 270, 570, { size: 26, color: C.sub });
+      txt(ctx, '「明显增加」= 达到正常初次峰值的 10%）', X + 270, 606, { size: 24, color: C.sub, maxW: 500 });
+      const msg = !P.mem ? '没有记忆 B 细胞：再次接触时和初次差不多' : pk[1].A > pk[0].A * 1.5 ? '记忆 B 细胞迅速增殖分化：更快、更强' : '再次接触时仍有抗体，抗原很快被清除';
+      lines(ctx, msg.split('：'), X + 270, 690, { size: 28, lh: 44, bold: true, color: !P.mem ? C.red : C.blue });
+      if (P.help < 100) txt(ctx, '辅助性 T 细胞功能下降，抗体都减少', X + 270, 800, { size: 26, color: C.orange, bold: true });
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

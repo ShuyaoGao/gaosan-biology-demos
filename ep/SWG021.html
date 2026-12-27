@@ -1,0 +1,751 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>噬菌体侵染细菌的实验 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG021 噬菌体侵染细菌的实验（高中生物学 · 必修 2《遗传与进化》）
+ * 结构：问题引入 → 认识 T2 噬菌体 → 侵染过程 → 怎样标记 → 实验过程（侵染、保温、搅拌、离心、检测）
+ *       → 结果与结论 → 误差分析（保温过短/过长、搅拌不充分）→ 常见错误 → 小结
+ * 数字：上清液 / 沉淀物中放射性的百分数由 kit 的 phgModel 真算（N=1000 个噬菌体，rng 种子 21，第一次就用的，未挑选）。
+ *       模型参数（平均 3 min 完成吸附注入、约 22 min 后细菌裂解、搅拌使 92% 吸附外壳脱落）只为示意，片中标明。
+ * 画法：噬菌体、大肠杆菌都是原创几何示意；蛋白质外壳橙色描边，DNA 蓝色线；
+ *       ³⁵S 记号为红色「火花」、³²P 记号为紫色「火花」（形状 + 颜色 + 文字三重区分）。 */
+
+/* ---------- 预计算 ---------- */
+const P21_STIR = 0.92, P21_T = 10;
+const P21_S = phgModel({ T: P21_T, stir: P21_STIR, group: 'S' });
+const P21_P = phgModel({ T: P21_T, stir: P21_STIR, group: 'P' });
+const P21_SLOW = phgModel({ T: P21_T, stir: 0.5, group: 'S' });   // 搅拌不充分
+const p21pc = x => Math.round(x * 100) + '%';
+const P21_TS = []; for (let T = 0; T <= 40; T += 0.5) P21_TS.push(T);
+const P21_CP = P21_TS.map(T => [T, phgModel({ T, stir: P21_STIR, group: 'P' }).sup * 100]);
+const P21_CS = P21_TS.map(T => [T, phgModel({ T, stir: P21_STIR, group: 'S' }).sup * 100]);
+const P21_RS = C.red, P21_RP = C.purple;   // ³⁵S 记号红色，³²P 记号紫色
+
+/* ---------- 本集小部件 ---------- */
+// 一排步骤胶囊：cur 为当前步（之前的为已完成）；vertical 时竖排
+function p21Chips(ctx, names, x0, y0, d, cur, o = {}) {
+  const w = o.w || 150, h = o.h || 58, al = o.alpha == null ? 1 : o.alpha, sz = o.size || 28;
+  names.forEach((s, i) => {
+    const x = o.vertical ? x0 : x0 + i * d, y = o.vertical ? y0 + i * d : y0;
+    const st = i < cur ? 0 : i === cur ? 1 : 2;
+    rect(ctx, x - w / 2, y - h / 2, w, h, { r: h / 2, fill: st === 1 ? C.blueL : '#FFFFFF', color: st === 1 ? C.blue : st === 0 ? C.gray : C.grid, w: st === 1 ? 5 : 3, alpha: al });
+    txt(ctx, s, x, y + 1, { size: sz, bold: st === 1, color: st === 1 ? C.blue : st === 0 ? C.ink : C.mute, alpha: al });
+    if (i < names.length - 1) {
+      if (o.vertical) arrow(ctx, x, y + h / 2 + 6, x, y + d - h / 2 - 6, { color: C.gray, w: 3, head: 14, alpha: al });
+      else arrow(ctx, x + w / 2 + 6, y, x + d - w / 2 - 6, y, { color: C.gray, w: 3, head: 14, alpha: al });
+    }
+  });
+}
+// 培养基卡片（含 ³⁵S / ³²P），撒几个火花记号
+function p21Medium(ctx, x, y, w, h, iso, col, o = {}) {
+  const al = o.alpha == null ? 1 : o.alpha;
+  rect(ctx, x, y, w, h, { r: 18, fill: C.goldL, color: C.gold, w: 4, alpha: al });
+  txt(ctx, '含 ' + iso + ' 的培养基', x + w / 2, y + h * 0.38, { size: 30, bold: true, alpha: al });
+  [0.2, 0.4, 0.6, 0.8].forEach((f, i) => phgRadMark(ctx, x + w * f, y + h * 0.75 + (i % 2 ? 6 : -6), 9, { color: col, alpha: al }));
+}
+// 大肠杆菌里撒火花记号（表示被标记）
+function p21MarkedEcoli(ctx, x, y, w, h, col, o = {}) {
+  phgEcoli(ctx, x, y, w, h, { alpha: o.alpha, nucleoid: true });
+  [[-0.32, -0.12], [-0.1, 0.18], [0.14, -0.16], [0.34, 0.1]].forEach(p => phgRadMark(ctx, x + p[0] * w, y + p[1] * h, 9, { color: col, alpha: o.alpha }));
+}
+function p21Mark(ctx, ok, x, y, s, al) { hxLabMark(ctx, ok, x, y, s, { alpha: al, w: 10 }); }
+// 噬菌体在细菌表面的吸附点：b 为细菌 {x,y,rot,w,h}，side −1 上侧 / 1 下侧，dx 沿长轴偏移
+function p21Attach(b, side, dx) {
+  const c = Math.cos(b.rot), s = Math.sin(b.rot), ly = side * (b.h / 2 + 1);
+  return { p: [b.x + dx * c - ly * s, b.y + dx * s + ly * c], ang: b.rot + side * Math.PI / 2 };
+}
+
+/* ---------- 第 3 段：侵染过程 ---------- */
+const P21_CELL = { x: 1100, y: 600, w: 1000, h: 380 };
+const P21_SPOTS = [[790, 560], [940, 690], [1090, 545], [1250, 690], [1400, 560], [1490, 670]];
+
+/* ---------- 第 5 段：实验过程（离心管里的颗粒） ---------- */
+const P21_TUBE = { x: 700, y: 170, w: 320, h: 680 };
+const P21_BAC = (() => {
+  const r = rng(5), a = [];
+  const xs = [600, 700, 800], ys = [330, 470, 610];
+  const pel = [[700, 806], [665, 776], [735, 776], [640, 746], [700, 746], [760, 746], [630, 716], [700, 716], [770, 716]];
+  for (let i = 0; i < 9; i++) {
+    const gx = xs[i % 3] + r.range(-22, 22), gy = ys[Math.floor(i / 3)] + r.range(-25, 25);
+    a.push({ x: gx, y: gy, rot: r.range(-0.5, 0.5), w: 80, h: 34, px: pel[i][0], py: pel[i][1], prot: r.range(-0.25, 0.25), ph: r() * 6.28 });
+  }
+  return a;
+})();
+const P21_PHG = (() => {
+  const r = rng(8), a = [];
+  for (let j = 0; j < 16; j++) {
+    const host = j < 14 ? j % 9 : -1, side = j < 9 ? -1 : 1, dx = j < 9 ? -10 : 14;
+    a.push({ host, side, dx, fx: r.range(580, 820), fy: r.range(290, 640), fa: r.range(-1.2, 1.2) - Math.PI / 2,
+      gx: r.range(585, 815), gy: r.range(285, 560), ga: r.range(-2, 2), stay: j === 4 });
+  }
+  return a;
+})();
+// 第 5 段 t 时刻细菌 i 的位置
+function p21BacAt(i, t) {
+  const b = P21_BAC[i];
+  const jig = t > 9.6 && t < 14.4 ? 6 * Math.sin(t * 9 + b.ph) : 1.5 * Math.sin(t * 1.3 + b.ph);
+  const k = seg(t, 14.8 + i * 0.12, 17.4 + i * 0.12);
+  return { x: lerp(b.x + jig, b.px, k), y: lerp(b.y + jig * 0.6, b.py, k), rot: lerp(b.rot, b.prot, k), w: b.w, h: b.h };
+}
+
+const EPISODE = {
+  id: 'SWG021', title: '噬菌体侵染细菌的实验', subtitle: '同位素标记：DNA 是遗传物质',
+  subject: '生物学', stage: '高中', grade: '高一·必修2', outline: 'SWG-9.2',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）必修 2 概念 3.1：亲代传递给子代的遗传信息主要编码在 DNA 分子上（3.1.1 概述多数生物的基因是 DNA 分子的功能片段，有些病毒的基因在 RNA 分子上）',
+  music: { seed: 21 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 22,
+      caps: [
+        [0.6, 4.6, '遗传物质是蛋白质，还是 DNA？'],
+        [4.8, 9.4, '肺炎链球菌的转化实验已指向 {DNA}'],
+        [9.6, 14.2, '但提纯的 DNA 里总混有少量蛋白质'],
+        [14.4, 18.8, '能不能让 DNA 和蛋白质{彻底分开}？'],
+        [19.0, 21.6, '1952 年，赫尔希和蔡斯做到了'],
+      ],
+      ev: [[0.8, 'pop'], [4.9, 'tick'], [14.5, 'whoosh', .6], [19.2, 'chime']],
+      draw(ctx, u, t) {
+        const a0 = seg(t, .4, 1.2);
+        const ta = 1 - seg(t, 18.8, 19.6);
+        ctx.save(); ctx.globalAlpha *= ta;
+        // 两张候选卡片
+        rect(ctx, 360, 200, 420, 150, { r: 20, fill: C.orangeL, color: C.orange, w: 5, alpha: a0 });
+        txt(ctx, '蛋白质', 570, 275, { size: 56, bold: true, color: C.orange, alpha: a0 });
+        rect(ctx, 1140, 200, 420, 150, { r: 20, fill: C.blueL, color: C.blue, w: 5, alpha: a0 });
+        txt(ctx, 'DNA', 1350, 275, { size: 56, bold: true, color: C.blue, alpha: a0 });
+        txt(ctx, '？', 960, 275, { size: 90, bold: true, color: C.sub, alpha: a0 });
+        if (t > 4.8) { const a = seg(t, 4.8, 5.6); tag(ctx, '转化实验：指向 DNA', 1350, 410, { color: C.blue, size: 30, alpha: a }); }
+        // 提纯的 DNA：试管里混着少量蛋白质
+        if (t > 9.6) {
+          const a = seg(t, 9.6, 10.6) * (1 - seg(t, 14.4, 15.2));
+          const tb = testTube(ctx, 960, 470, { len: 340, w: 110, level: .7, liquid: C.water, alpha: a });
+          const r = rng(12);
+          for (let i = 0; i < 26; i++) {
+            const x = 960 + r.range(-38, 38), y = r.range(620, 770);
+            if (i % 9 === 4) dot(ctx, x, y, 9, { fill: C.orange, alpha: a }); else phgDnaCoil(ctx, x, y, 12, 8, { w: 3, alpha: a, ph: i });
+          }
+          leaderLabel(ctx, '少量蛋白质', 990, 700, 1150, 700, { size: 30, alpha: seg(t, 11, 11.8) * a, color: C.orange });
+          txt(ctx, '提纯的 DNA', 960, 870, { size: 30, bold: true, alpha: a });
+        }
+        // 彻底分开
+        if (t > 14.4) {
+          const k = seg(t, 15, 17.5), a = seg(t, 14.4, 15.2);
+          circle(ctx, lerp(900, 640, k), 640, 46, { fill: C.orangeL, color: C.orange, w: 5, alpha: a });
+          txt(ctx, '蛋白质', lerp(900, 640, k), 720, { size: 30, color: C.orange, bold: true, alpha: a });
+          phgDnaCoil(ctx, lerp(1020, 1280, k), 640, 46, 36, { w: 5, alpha: a });
+          txt(ctx, 'DNA', lerp(1020, 1280, k), 720, { size: 30, color: C.blue, bold: true, alpha: a });
+          if (k > .3) { arrow(ctx, 880, 560, 680, 560, { color: C.gray, w: 4, alpha: k }); arrow(ctx, 1040, 560, 1240, 560, { color: C.gray, w: 4, alpha: k }); }
+        }
+        ctx.restore();
+        if (t > 19) {
+          const a = seg(t, 19, 20);
+          title(ctx, '噬菌体侵染细菌的实验', 960, 420, { size: 72, alpha: a });
+          txt(ctx, '1952 年 · 赫尔希、蔡斯', 960, 540, { size: 40, color: C.sub, alpha: a });
+        }
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '认识 T2 噬菌体', dur: 32,
+      caps: [
+        [0.6, 4.4, '实验材料是 {T2 噬菌体}，一种病毒'],
+        [4.6, 9.0, '它专门寄生在{大肠杆菌}体内'],
+        [9.2, 13.4, '头部和尾部的外壳都由{蛋白质}构成'],
+        [13.6, 17.4, '头部里面装着 {DNA}'],
+        [17.6, 22.2, '分析元素：{硫}（S）仅存在于蛋白质中'],
+        [22.4, 27.0, '{磷}（P）几乎都存在于 DNA 中'],
+        [27.2, 31.4, 'C、H、O、N 两者都有，不能用来区分'],
+      ],
+      ev: [[0.8, 'pop'], [9.4, 'tick'], [13.8, 'tick'], [17.8, 'ding', .6], [22.6, 'ding', .6]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const X = 470, Y = 800, s = 600;
+        phgPhage(ctx, X, Y, s, { alpha: seg(t, .4, 1.4), dna: seg(t, 13.6, 14.8), w: 6 });
+        if (t > .8) txt(ctx, 'T2 噬菌体', 230, 150, { size: 40, bold: true, alpha: seg(t, .8, 1.6) });
+        // 蛋白质外壳
+        if (t > 9.2) {
+          const a = seg(t, 9.2, 10);
+          leaderLabel(ctx, '头部', X + 120, Y - 0.72 * s, 760, Y - 0.72 * s, { size: 30, alpha: a });
+          leaderLabel(ctx, '尾部', X + 33, Y - 0.2 * s, 760, Y - 0.2 * s, { size: 30, alpha: a });
+          leaderLabel(ctx, '蛋白质外壳', X + 120, Y - 0.86 * s, 760, Y - 0.92 * s, { size: 30, alpha: seg(t, 10, 10.8), color: C.orange, bold: true });
+          if (t < 13.6) hlBox(ctx, X - 140, Y - s - 14, 280, s + 32, { color: C.orange, w: 4 + 3 * pulse(t, 10.4, 13.4, 1) });
+        }
+        if (t > 13.6) leaderLabel(ctx, 'DNA', X - 40, Y - 0.715 * s, 230, Y - 0.715 * s, { size: 34, alpha: seg(t, 14.2, 15), color: C.blue, bold: true });
+        // 大肠杆菌（寄生）
+        if (t > 4.6) {
+          const a = seg(t, 4.6, 5.6);
+          phgEcoli(ctx, 1380, 270, 380, 130, { alpha: a });
+          [1290, 1430].forEach((x, i) => phgPhage(ctx, x, 204, 76, { attached: true, alpha: seg(t, 5.6 + i * .4, 6.4 + i * .4), w: 3 }));
+          txt(ctx, '大肠杆菌', 1380, 375, { size: 30, bold: true, color: C.green, alpha: a });
+          txt(ctx, '噬菌体只能在活细胞里增殖', 1380, 425, { size: 28, color: C.sub, alpha: seg(t, 6.2, 7) });
+        }
+        // 元素组成
+        if (t > 17.6) {
+          const x0 = 1010, y0 = 520, bw = 78, gap = 96;
+          const rows = [['蛋白质', ['C', 'H', 'O', 'N', 'S'], C.orange, C.orangeL, 17.6], ['DNA', ['C', 'H', 'O', 'N', 'P'], C.blue, C.blueL, 22.4]];
+          rows.forEach(([nm, els, col, fil, t0], r) => {
+            const a = seg(t, t0, t0 + .8); if (a <= 0) return;
+            const y = y0 + r * 120;
+            txt(ctx, nm, x0 + 80, y, { size: 36, bold: true, color: col, alpha: a });
+            els.forEach((e, i) => {
+              const key = i === 4;
+              const x = x0 + 200 + i * gap;
+              rect(ctx, x - bw / 2, y - bw / 2, bw, bw, { r: 10, fill: key ? fil : C.grayL, color: key ? col : C.gray, w: key ? 5 : 3, alpha: a });
+              txt(ctx, e, x, y + 2, { size: 40, bold: key, color: key ? col : C.ink, font: 'math', alpha: a });
+            });
+          });
+          if (t > 19.4) txt(ctx, 'DNA 几乎不含 S', 1640, y0 + 2, { size: 26, color: C.sub, align: 'left', alpha: seg(t, 19.4, 20.2) });
+          if (t > 24.2) txt(ctx, '蛋白质含 P 极少', 1640, y0 + 122, { size: 26, color: C.sub, align: 'left', alpha: seg(t, 24.2, 25) });
+          if (t > 27.2) {
+            const a = seg(t, 27.2, 28);
+            hlBox(ctx, x0 + 200 - 52, y0 - 56, 3 * gap + 104, 232, { color: C.gray, w: 4, alpha: a });
+            txt(ctx, '两者都有', x0 + 200 + 1.5 * gap, y0 + 220, { size: 30, bold: true, color: C.sub, alpha: a });
+            hlBox(ctx, x0 + 200 + 4 * gap - 52, y0 - 56, 104, 232, { color: C.red, w: 5, alpha: seg(t, 28.6, 29.4) });
+            txt(ctx, '可区分', x0 + 200 + 4 * gap, y0 + 220, { size: 30, bold: true, color: C.red, alpha: seg(t, 28.6, 29.4) });
+          }
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '侵染过程', dur: 31,
+      caps: [
+        [0.6, 4.6, '先看噬菌体怎样侵染大肠杆菌'],
+        [4.8, 8.8, '①{吸附}：尾部附着在细菌表面'],
+        [9.0, 13.4, '②{注入}：DNA 进入细菌，外壳留在外面'],
+        [13.6, 18.4, '③{合成}：利用细菌的物质合成 DNA 和蛋白质'],
+        [18.6, 22.6, '④{组装}：装配成许多子代噬菌体'],
+        [22.8, 27.0, '⑤{释放}：细菌裂解，子代被释放出来'],
+        [27.2, 30.6, '外壳在外、DNA 在内：天然分开了'],
+      ],
+      ev: [[6.6, 'click'], [9.4, 'swish', .5], [18.8, 'pop'], [23.2, 'pop'], [27.4, 'ding']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const steps = ['① 吸附', '② 注入', '③ 合成', '④ 组装', '⑤ 释放'];
+        const cur = t < 4.8 ? -1 : t < 9 ? 0 : t < 13.6 ? 1 : t < 18.6 ? 2 : t < 22.8 ? 3 : t < 27.2 ? 4 : 5;
+        p21Chips(ctx, steps, 210, 260, 120, cur, { vertical: true, w: 200, alpha: seg(t, .4, 1.2) });
+        const B = P21_CELL, top = B.y - B.h / 2;
+        const lys = seg(t, 22.8, 24.6);
+        phgEcoli(ctx, B.x, B.y, B.w, B.h, { nucleoid: false, lysis: lys, lw: 6, alpha: seg(t, .2, 1) });
+        // 亲代噬菌体：吸附 → 注入
+        const ka = seg(t, 4.9, 7.2);
+        const tip = lerp2([1260, 330], [B.x, top + 2], ka);
+        const inj = seg(t, 9.4, 12.4);
+        const drift = seg(t, 23.4, 27) * 40;
+        phgPhage(ctx, tip[0], tip[1] - drift, 230, { attached: ka >= 1, dna: 1 - inj, w: 5, ang: -Math.PI / 2 - (1 - ka) * 0.5, alpha: seg(t, .6, 1.4) });
+        // 注入的 DNA
+        if (t > 9.4 && t < 13.8) {
+          const k = seg(t, 9.6, 12.6);
+          line(ctx, B.x, top, B.x, lerp(top, 520, k), { color: C.blue, w: 5, alpha: 1 - seg(t, 12.6, 13.6) });
+          phgDnaCoil(ctx, B.x, 560, 70, 46, { k: seg(t, 10.8, 13.2), w: 5 });
+        }
+        // 合成：DNA 与蛋白质部件
+        const r = rng(3);
+        P21_SPOTS.forEach((sp, i) => {
+          const ph = r() * 6;
+          const kd = seg(t, 13.8 + i * .35, 15 + i * .35), kp = seg(t, 15.6 + i * .35, 16.8 + i * .35);
+          const kAsm = seg(t, 18.8 + i * .3, 20.2 + i * .3);
+          if (t > 13.6 && kAsm < 1) {
+            ctx.save(); ctx.globalAlpha *= 1 - kAsm;
+            phgDnaCoil(ctx, sp[0], sp[1], 26, 22, { k: kd, w: 4, ph });
+            if (kp > 0) {
+              const hx = sp[0] - 52, hy = sp[1] - 8;
+              poly(ctx, [[hx, hy - 30], [hx + 18, hy - 18], [hx + 18, hy + 14], [hx, hy + 26], [hx - 18, hy + 14], [hx - 18, hy - 18]], { close: true, fill: '#FFFFFF', color: C.orange, w: 4, alpha: kp });
+              rect(ctx, sp[0] + 40, sp[1] - 24, 14, 50, { fill: '#FFFFFF', color: C.orange, w: 4, alpha: kp });
+            }
+            ctx.restore();
+          }
+          if (kAsm > 0) {
+            // 组装好的子代噬菌体，释放时向外散开
+            const d = [sp[0] - B.x, sp[1] - B.y], L = Math.hypot(d[0], d[1]) || 1;
+            const kr = easeOut(segL(t, 23.4 + i * .1, 26.6 + i * .1));
+            const px = clamp(sp[0] + d[0] / L * 280 * kr, 160, 1780), py = clamp(sp[1] + 40 + d[1] / L * 220 * kr, 200, 870);
+            phgPhage(ctx, px, py, 110, { w: 3.5, alpha: kAsm, ang: -Math.PI / 2 + (d[0] / L) * 0.4 * kr });
+          }
+        });
+        if (t > 23.4 && t < 27.2) txt(ctx, '子代噬菌体', 1640, 300, { size: 30, bold: true, alpha: vis(t, 23.8, 27.2) });
+        if (t > 27.2) {
+          dim(ctx, .8);
+          const a = seg(t, 27.4, 28.2);
+          card(ctx, 520, 300, 420, 420, { alpha: a, title: '蛋白质外壳', titleFill: C.orangeL });
+          phgPhage(ctx, 730, 615, 240, { dna: 0, w: 5, alpha: a });
+          txt(ctx, '留在细菌外', 730, 685, { size: 32, bold: true, color: C.orange, alpha: a });
+          card(ctx, 1000, 300, 420, 420, { alpha: a, title: 'DNA', titleFill: C.blueL });
+          phgEcoli(ctx, 1210, 520, 320, 130, { nucleoid: false, alpha: a });
+          phgDnaCoil(ctx, 1210, 520, 50, 34, { w: 5, alpha: a });
+          txt(ctx, '进入细菌内', 1210, 680, { size: 32, bold: true, color: C.blue, alpha: a });
+        }
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '怎样标记', dur: 30,
+      caps: [
+        [0.6, 4.8, '用放射性同位素分别标记两种成分'],
+        [5.0, 9.4, '甲组：用 {³⁵S} 标记蛋白质外壳'],
+        [9.6, 13.8, '乙组：用 {³²P} 标记 DNA'],
+        [14.0, 18.6, '噬菌体不能用培养基直接培养'],
+        [18.8, 23.8, '先用含 ³⁵S 或 ³²P 的培养基培养大肠杆菌'],
+        [24.0, 29.4, '再用这些细菌培养噬菌体，得到标记的噬菌体'],
+      ],
+      ev: [[5.2, 'pop'], [9.8, 'pop'], [14.4, 'thud', .5], [19, 'tick'], [24.2, 'ding', .6]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        if (t < 14) {
+          const ao = 1 - seg(t, 13.2, 14);
+          ctx.save(); ctx.globalAlpha *= ao;
+          if (t < 5) txt(ctx, '放射性同位素标记法', 960, 480, { size: 56, bold: true, color: C.sub, alpha: vis(t, .6, 5) });
+          const a1 = seg(t, 5, 6), a2 = seg(t, 9.6, 10.6);
+          if (a1 > 0) {
+            tag(ctx, '甲组', 620, 220, { color: P21_RS, size: 34, alpha: a1 });
+            phgPhage(ctx, 620, 760, 460, { coat: 'label', w: 5, alpha: a1 });
+            txt(ctx, '³⁵S 标记蛋白质外壳', 620, 880, { size: 34, bold: true, color: P21_RS, alpha: a1 });
+          }
+          if (a2 > 0) {
+            tag(ctx, '乙组', 1300, 220, { color: P21_RP, size: 34, alpha: a2 });
+            phgPhage(ctx, 1300, 760, 460, { dnaLabel: true, w: 5, alpha: a2 });
+            txt(ctx, '³²P 标记 DNA', 1300, 880, { size: 34, bold: true, color: P21_RP, alpha: a2 });
+          }
+          if (t > 6) { phgRadMark(ctx, 1640, 300, 14, { color: P21_RS, alpha: a1 }); txt(ctx, '含 ³⁵S', 1670, 300, { size: 28, align: 'left', alpha: a1 }); }
+          if (t > 10.6) { phgRadMark(ctx, 1640, 360, 14, { color: P21_RP, alpha: a2 }); txt(ctx, '含 ³²P', 1670, 360, { size: 28, align: 'left', alpha: a2 }); }
+          ctx.restore();
+          return;
+        }
+        // 错误做法：直接用培养基培养噬菌体
+        if (t < 18.8) {
+          const a = vis(t, 14, 18.8);
+          p21Medium(ctx, 300, 380, 400, 140, '³⁵S', P21_RS, { alpha: a });
+          arrow(ctx, 730, 450, 1080, 450, { color: C.gray, w: 5, alpha: a });
+          phgPhage(ctx, 1250, 560, 240, { w: 4, alpha: a });
+          p21Mark(ctx, false, 905, 450, 44, a);
+          txt(ctx, '病毒不能独立生活，只能在活细胞里增殖', 960, 700, { size: 34, bold: true, color: C.red, alpha: seg(t, 15.4, 16.2) * a });
+          return;
+        }
+        // 正确做法：两行流程
+        const rows = [['甲', '³⁵S', P21_RS, 330, 'coat'], ['乙', '³²P', P21_RP, 680, 'dna']];
+        rows.forEach(([g, iso, col, y], r) => {
+          const a = seg(t, 18.9 + r * .5, 19.8 + r * .5);
+          tag(ctx, g, 110, y, { color: col, size: 34, alpha: a });
+          p21Medium(ctx, 170, y - 70, 360, 140, iso, col, { alpha: a });
+          const a2 = seg(t, 20.4 + r * .5, 21.4 + r * .5);
+          arrow(ctx, 550, y, 650, y, { color: C.gray, w: 4, alpha: a2 });
+          txt(ctx, '培养', 600, y - 32, { size: 26, color: C.sub, alpha: a2 });
+          p21MarkedEcoli(ctx, 820, y, 280, 104, col, { alpha: a2 });
+          txt(ctx, '被标记的大肠杆菌', 820, y + 84, { size: 28, color: C.green, bold: true, alpha: a2 });
+          const a3 = seg(t, 24.2 + r * .5, 25.2 + r * .5);
+          arrow(ctx, 985, y, 1170, y, { color: C.gray, w: 4, alpha: a3 });
+          txt(ctx, '加入 T2 噬菌体', 1078, y - 34, { size: 26, color: C.sub, alpha: a3 });
+          const a4 = seg(t, 25.4 + r * .5, 26.4 + r * .5);
+          phgPhage(ctx, 1310, y + 120, 250, { coat: r === 0 ? 'label' : 'plain', dnaLabel: r === 1, w: 4, alpha: a4 });
+          txt(ctx, iso + ' 标记的噬菌体', 1420, y + 10, { size: 30, bold: true, color: col, align: 'left', alpha: a4 });
+          txt(ctx, r === 0 ? '（蛋白质外壳带 ³⁵S）' : '（DNA 带 ³²P）', 1420, y + 56, { size: 26, color: C.sub, align: 'left', alpha: a4 });
+        });
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '实验过程', dur: 35,
+      caps: [
+        [0.6, 5.0, '用标记的噬菌体侵染{未标记}的大肠杆菌'],
+        [5.2, 9.4, '短时间{保温}，让噬菌体完成侵染'],
+        [9.6, 14.2, '{搅拌}：使吸附在细菌上的噬菌体与细菌分离'],
+        [14.4, 19.4, '{离心}：上清液中是较轻的噬菌体颗粒'],
+        [19.6, 24.2, '沉淀物中是被侵染的大肠杆菌'],
+        [24.4, 29.0, '最后检测上清液和沉淀物的{放射性}'],
+        [29.2, 34.4, '甲、乙两组操作完全相同，只是标记不同'],
+      ],
+      ev: [[0.8, 'pop'], [6.8, 'click'], [9.8, 'swish', .6], [14.6, 'whoosh', .6], [24.6, 'tick'], [29.4, 'ding', .5]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const cur = t < 5.2 ? 0 : t < 9.6 ? 1 : t < 14.4 ? 2 : t < 24.4 ? 3 : 4;
+        p21Chips(ctx, ['侵染', '保温', '搅拌', '离心', '检测'], 520, 115, 200, cur, { w: 140, alpha: seg(t, .3, 1) });
+        const T = P21_TUBE, centri = t > 14.4;
+        const geo = phgCentTube(ctx, T.x, T.y, { w: T.w, h: T.h, level: .1, pellet: seg(t, 16.8, 18.6), labels: t > 18, size: 30,
+          inside(c) {
+            P21_BAC.forEach((b, i) => {
+              const B = p21BacAt(i, t);
+              phgEcoli(c, B.x, B.y, B.w, B.h, { rot: B.rot, nucleoid: false, lw: 3 });
+              if (t > 8.4) phgDnaCoil(c, B.x, B.y, 16, 7, { k: seg(t, 8.4, 9.4), w: 3, ph: i });
+            });
+            P21_PHG.forEach((p, j) => {
+              const a = seg(t, .6 + j * .12, 1.6 + j * .12);
+              let pos = [p.fx, p.fy], ang = p.fa, dna = 1, att = false;
+              if (p.host >= 0) {
+                const B = p21BacAt(p.host, t), at = p21Attach(B, p.side, p.dx);
+                const ka = seg(t, 5.4 + j * .1, 7.4 + j * .1);
+                pos = lerp2(pos, at.p, ka); ang = lerp(ang, at.ang, ka); att = ka >= 1;
+                dna = 1 - seg(t, 7.8, 9.0);
+                if (!p.stay) {
+                  const kd = seg(t, 10.2 + j * .15, 11.8 + j * .15);
+                  if (kd > 0) { pos = lerp2(pos, [p.gx, p.gy], kd); ang = ang + p.ga * kd; att = false; }
+                }
+              } else pos = [p.fx + 3 * Math.sin(t + j), p.fy];
+              phgPhage(c, pos[0], pos[1], 46, { ang, dna, attached: att, w: 2.5, alpha: a });
+            });
+          } });
+        // 搅拌与离心的示意箭头
+        if (t > 9.6 && t < 14.4) {
+          const a = vis(t, 9.6, 14.4), ph = t * 3;
+          arcArrow(ctx, T.x, 470, 190, ph, ph + 2.2, { color: C.teal, w: 5, alpha: a });
+          arcArrow(ctx, T.x, 470, 190, ph + Math.PI, ph + Math.PI + 2.2, { color: C.teal, w: 5, alpha: a });
+        }
+        if (t > 14.4 && t < 18) {
+          const a = vis(t, 14.4, 18);
+          arrow(ctx, T.x - 200, 300, T.x - 200, 700, { color: C.teal, w: 6, alpha: a });
+          txt(ctx, '离心', T.x - 250, 500, { size: 32, bold: true, color: C.teal, align: 'right', alpha: a });
+        }
+        // 右侧说明卡
+        const X = 1130, Wd = 690;
+        const panels = [
+          [0.4, 5.2, '侵染', ['标记的噬菌体', '+ 未标记的大肠杆菌']],
+          [5.2, 9.6, '保温（时间较短）', ['噬菌体吸附在细菌表面', '把 DNA 注入细菌']],
+          [9.6, 14.4, '搅拌', ['使吸附在细菌上的', '噬菌体与细菌分离']],
+          [14.4, 24.4, '离心', ['上清液：较轻的噬菌体颗粒', '沉淀物：被侵染的大肠杆菌']],
+          [24.4, 35, '检测放射性', []],
+        ];
+        panels.forEach(([a0, a1, ti, ls]) => {
+          if (t < a0 || t > a1) return;
+          const a = vis(t, a0, a1 >= 35 ? 1e9 : a1);
+          card(ctx, X, 230, Wd, 250, { title: ti, titleFill: C.blueL, alpha: a });
+          ls.forEach((s, i) => txt(ctx, s, X + 34, 340 + i * 60, { size: 34, align: 'left', alpha: a }));
+        });
+        if (t > 24.4) {
+          const a = seg(t, 24.6, 25.4);
+          readout(ctx, '上清液', '？', X + 40, 340, { alpha: a });
+          readout(ctx, '沉淀物', '？', X + 360, 340, { alpha: a });
+        }
+        if (t > 29.2) {
+          const a = seg(t, 29.2, 30);
+          card(ctx, X, 540, Wd, 300, { alpha: a });
+          phgPhage(ctx, X + 140, 800, 200, { coat: 'label', w: 3.5, alpha: a });
+          tag(ctx, '甲组 ³⁵S', X + 140, 580, { color: P21_RS, size: 28, alpha: a });
+          phgPhage(ctx, X + 540, 800, 200, { dnaLabel: true, w: 3.5, alpha: a });
+          tag(ctx, '乙组 ³²P', X + 540, 580, { color: P21_RP, size: 28, alpha: a });
+          txt(ctx, '操作相同', X + 345, 700, { size: 32, bold: true, color: C.sub, alpha: a });
+        }
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '结果与结论', dur: 37,
+      caps: [
+        [0.6, 4.8, '甲组（³⁵S）：{上清液}放射性很高'],
+        [5.0, 9.0, '沉淀物放射性很低'],
+        [9.2, 13.6, '乙组（³²P）：{沉淀物}放射性很高'],
+        [13.8, 17.8, '上清液放射性很低'],
+        [18.0, 22.8, '子代噬菌体中检测到 ³²P，没有检测到 ³⁵S'],
+        [23.0, 27.8, '说明进入细菌的是 DNA，外壳留在外面'],
+        [28.0, 32.6, '子代的性状是通过亲代的 {DNA} 遗传的'],
+        [32.8, 36.4, '{DNA 才是噬菌体的遗传物质}'],
+      ],
+      ev: [[0.8, 'tick'], [9.4, 'tick'], [18.2, 'pop'], [33, 'success']],
+      draw(ctx, u, t) {
+        note(ctx, '百分数：简化模型模拟（示意）');
+        const tubes = [[300, '甲组 ³⁵S', P21_RS, P21_S, 0.6, 5.0], [760, '乙组 ³²P', P21_RP, P21_P, 9.2, 13.8]];
+        tubes.forEach(([x, nm, col, R, t0, t1]) => {
+          const a = seg(t, t0 - .4, t0 + .4); if (a <= 0) return;
+          const ns = t > (R === P21_S ? t0 : t1) ? Math.round(20 * R.sup) : 0;
+          const np = t > (R === P21_S ? t1 : t0) ? Math.round(20 * R.pel) : 0;
+          phgCentTube(ctx, x, 190, { w: 150, h: 480, level: .12, pellet: .8, labels: true, size: 28, supRad: ns, pelRad: np, radColor: col, seed: x, alpha: a });
+          txt(ctx, nm, x, 730, { size: 34, bold: true, color: col, alpha: a });
+        });
+        // 结果表
+        const show = (t0) => t > t0;
+        const rows = [['组别', '上清液', '沉淀物', '子代噬菌体'],
+          ['甲组 ³⁵S', show(.6) ? '很高 ' + p21pc(P21_S.sup) : '', show(5) ? '很低 ' + p21pc(P21_S.pel) : '', show(18) ? '无 ³⁵S' : ''],
+          ['乙组 ³²P', show(13.8) ? '很低 ' + p21pc(P21_P.sup) : '', show(9.2) ? '很高 ' + p21pc(P21_P.pel) : '', show(19.4) ? '有 ³²P' : '']];
+        table(ctx, 1010, 190, rows, { colW: [190, 190, 190, 210], rowH: 76, size: 30, k: seg(t, .3, 1.3) });
+        if (t > .6 && t < 9) hlBox(ctx, 1200, 266, 190, 76, { color: P21_RS, w: 5, alpha: vis(t, .6, 9) });
+        if (t > 9.2 && t < 18) hlBox(ctx, 1390, 342, 190, 76, { color: P21_RP, w: 5, alpha: vis(t, 9.2, 18) });
+        if (t > 18 && t < 23) hlBox(ctx, 1580, 266, 210, 152, { color: C.blue, w: 5, alpha: vis(t, 18, 23) });
+        // 结论
+        if (t > 23) {
+          const a = seg(t, 23, 23.8);
+          card(ctx, 1010, 490, 780, 370, { title: '分析与结论', titleFill: C.greenL, alpha: a });
+          phgEcoli(ctx, 1170, 700, 220, 90, { nucleoid: false, alpha: a });
+          phgDnaCoil(ctx, 1170, 700, 34, 22, { w: 4, alpha: a });
+          phgPhage(ctx, 1170, 657, 110, { dna: 0, attached: true, w: 3, alpha: a });
+          txt(ctx, 'DNA 进入细菌', 1320, 610, { size: 32, bold: true, color: C.blue, align: 'left', alpha: a });
+          txt(ctx, '蛋白质外壳留在外面', 1320, 665, { size: 32, bold: true, color: C.orange, align: 'left', alpha: a });
+          if (t > 28) txt(ctx, '子代性状由亲代 DNA 决定', 1320, 730, { size: 30, align: 'left', alpha: seg(t, 28, 28.8) });
+          if (t > 32.8) {
+            const a2 = seg(t, 32.8, 33.6);
+            rect(ctx, 1060, 770, 680, 70, { r: 14, fill: C.blueL, color: C.blue, w: 5, alpha: a2 });
+            txt(ctx, 'DNA 才是噬菌体的遗传物质', 1400, 806, { size: 38, bold: true, color: C.blue, alpha: a2 });
+          }
+        }
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '误差分析', dur: 48,
+      caps: [
+        [0.6, 5.0, '实际做时，乙组上清液也有一点放射性'],
+        [5.2, 9.4, '原因一：保温时间{过短}'],
+        [9.6, 14.4, '部分噬菌体还没把 DNA 注入细菌'],
+        [14.6, 19.6, '离心后，它们留在上清液里'],
+        [19.8, 23.8, '原因二：保温时间{过长}'],
+        [24.0, 28.8, '细菌裂解，子代噬菌体被释放出来'],
+        [29.0, 33.4, '离心后也分布在上清液里'],
+        [33.6, 38.6, '甲组沉淀物有放射性：多因{搅拌不充分}'],
+        [38.8, 43.4, '外壳仍吸附在细菌上，随细菌沉下去'],
+        [43.6, 47.6, '保温时间长短，对甲组影响不大'],
+      ],
+      ev: [[0.8, 'pop'], [5.4, 'tick'], [20, 'tick'], [24.4, 'pop'], [33.8, 'pop'], [43.8, 'ding', .5]],
+      draw(ctx, u, t) {
+        note(ctx, '简化模型（示意）');
+        if (t < 33.6) {
+          const ao = 1 - seg(t, 33, 33.6);
+          ctx.save(); ctx.globalAlpha *= ao;
+          const A = axes({ x: 220, y: 230, w: 740, h: 480, xr: [0, 40], yr: [0, 100], xstep: 5, ystep: 20, xlabel: '', ylabel: '', origin: false, numSize: 26, xnumEvery: 2 });
+          // 过短 / 过长 区域
+          if (t > 5.2) { const a = seg(t, 5.2, 6); rect(ctx, A.X(0), A.y, A.X(4) - A.X(0), A.h, { fill: C.orangeL, color: null, alpha: a }); txt(ctx, '过短', A.X(2), A.y + A.h - 30, { size: 28, bold: true, color: C.orange, alpha: a }); }
+          if (t > 19.8) { const a = seg(t, 19.8, 20.6); rect(ctx, A.X(20), A.y, A.X(40) - A.X(20), A.h, { fill: C.orangeL, color: null, alpha: a }); txt(ctx, '过长', A.X(30), A.y + A.h - 30, { size: 28, bold: true, color: C.orange, alpha: a }); }
+          A.draw(ctx, { k: seg(t, .3, 1.2) });
+          txt(ctx, '乙组（³²P）上清液的放射性 / %', 220, 180, { size: 28, bold: true, color: P21_RP, align: 'left', alpha: seg(t, .6, 1.4) });
+          txt(ctx, '保温时间 / min', A.x + A.w / 2, A.y + A.h + 76, { size: 28, color: C.ink, alpha: seg(t, .6, 1.4) });
+          const k = seg(t, 1, 4.6);
+          if (k > 0) {
+            const n = Math.max(2, Math.round(P21_CP.length * k));
+            poly(ctx, P21_CP.slice(0, n).map(p => A.P(p)), { color: P21_RP, w: 6 });
+          }
+          if (t > 3) {
+            const a = seg(t, 3, 3.8), p = A.P([P21_T, P21_P.sup * 100]);
+            dot(ctx, p[0], p[1], 10, { fill: C.green, alpha: a });
+            label(ctx, '适宜：' + p21pc(P21_P.sup), p[0] + 10, p[1] - 44, { size: 26, color: C.green, bold: true, alpha: a });
+          }
+          // 右侧示意
+          const RX = 1430;
+          if (t > 5.2 && t < 19.8) {
+            const a = vis(t, 5.2, 19.8);
+            card(ctx, 1080, 200, 700, 640, { title: '保温过短', titleFill: C.orangeL, alpha: a });
+            phgEcoli(ctx, RX, 560, 380, 150, { nucleoid: false, alpha: a });
+            phgPhage(ctx, RX - 60, 485, 140, { attached: true, dna: 0, w: 3.5, alpha: a });
+            phgDnaCoil(ctx, RX - 60, 570, 30, 22, { w: 4, alpha: a });
+            phgRadMark(ctx, RX - 60, 570, 12, { color: P21_RP, alpha: a });
+            phgPhage(ctx, RX + 170, 450, 140, { dnaLabel: true, w: 3.5, ang: -Math.PI / 2 + 0.4, alpha: seg(t, 9.6, 10.4) * a });
+            if (t > 9.6) leaderLabel(ctx, '还没注入 DNA', RX + 200, 360, RX + 120, 290, { size: 28, color: P21_RP, bold: true, alpha: seg(t, 10, 10.8) * a });
+            if (t > 14.6) { const a2 = seg(t, 14.6, 15.4) * a; arrow(ctx, RX + 220, 330, RX + 300, 330, { color: C.gray, w: 4, alpha: a2 }); txt(ctx, '上清液', RX + 310, 380, { size: 28, bold: true, alpha: a2, align: 'center' }); }
+            txt(ctx, '³²P 进入上清液', RX, 760, { size: 32, bold: true, color: P21_RP, alpha: seg(t, 15, 15.8) * a });
+          }
+          if (t > 19.8) {
+            const a = seg(t, 19.8, 20.6);
+            card(ctx, 1080, 200, 700, 640, { title: '保温过长', titleFill: C.orangeL, alpha: a });
+            const ly = seg(t, 24.2, 25.6);
+            phgEcoli(ctx, RX, 560, 380, 150, { nucleoid: false, lysis: ly, alpha: a });
+            const pts = [[-170, -10], [-80, 50], [10, -20], [100, 50], [170, -10]];
+            pts.forEach((d, i) => {
+              const kr = easeOut(segL(t, 24.8 + i * .1, 27.4 + i * .1));
+              const L = Math.hypot(d[0], d[1] + 1) || 1;
+              const px = RX + d[0] + d[0] / L * 90 * kr, py = 600 + d[1] + (d[1] >= 0 ? 1 : -1) * 120 * kr;
+              phgPhage(ctx, px, py, 90, { w: 3, dnaLabel: i === 1 || i === 3, alpha: a * seg(t, 22.4, 23.6) });
+            });
+            txt(ctx, '子代噬菌体（部分含 ³²P）', RX, 300, { size: 28, color: C.sub, alpha: seg(t, 25.6, 26.4) * a });
+            txt(ctx, '³²P 进入上清液', RX, 790, { size: 32, bold: true, color: P21_RP, alpha: seg(t, 29, 29.8) * a });
+          }
+          ctx.restore();
+          return;
+        }
+        // 第二部分：甲组与搅拌
+        const a = seg(t, 33.6, 34.4);
+        tag(ctx, '甲组（³⁵S 标记蛋白质）', 520, 150, { color: P21_RS, size: 30, alpha: a });
+        [[330, '搅拌充分', P21_S], [710, '搅拌不充分', P21_SLOW]].forEach(([x, nm, R], i) => {
+          const ai = seg(t, 33.8 + i * 1.2, 34.6 + i * 1.2);
+          phgCentTube(ctx, x, 220, { w: 150, h: 470, level: .12, pellet: .8, labels: i === 1, size: 26, supRad: Math.round(20 * R.sup), pelRad: Math.round(20 * R.pel), radColor: P21_RS, seed: 40 + i, alpha: ai });
+          txt(ctx, nm, x, 740, { size: 32, bold: true, color: i ? C.red : C.ink, alpha: ai });
+          txt(ctx, '沉淀物 ' + p21pc(R.pel), x, 795, { size: 30, color: C.sub, alpha: ai });
+        });
+        // 示意：外壳仍吸附
+        const RX = 1430;
+        card(ctx, 1080, 200, 700, 300, { alpha: seg(t, 38.8, 39.6) });
+        if (t > 38.8) {
+          const a2 = seg(t, 38.8, 39.6);
+          phgEcoli(ctx, RX - 120, 400, 300, 110, { nucleoid: false, alpha: a2 });
+          phgPhage(ctx, RX - 160, 344, 110, { coat: 'label', attached: true, dna: 0, w: 3, alpha: a2 });
+          phgPhage(ctx, RX - 60, 344, 110, { coat: 'label', attached: true, dna: 0, w: 3, alpha: a2 });
+          arrow(ctx, RX + 70, 330, RX + 70, 460, { color: C.gray, w: 5, alpha: a2 });
+          txt(ctx, '随细菌', RX + 100, 370, { size: 28, align: 'left', alpha: a2 });
+          txt(ctx, '进入沉淀物', RX + 100, 420, { size: 28, align: 'left', alpha: a2 });
+        }
+        if (t > 43.6) {
+          const a3 = seg(t, 43.6, 44.4);
+          const A = axes({ x: 1150, y: 580, w: 560, h: 220, xr: [0, 40], yr: [0, 100], xstep: 10, ystep: 50, xlabel: '', ylabel: '', origin: false, numSize: 24 });
+          A.draw(ctx, { alpha: a3 });
+          poly(ctx, P21_CS.map(p => A.P(p)), { color: P21_RS, w: 5, alpha: a3 });
+          txt(ctx, '甲组上清液放射性 / %', 1150, 550, { size: 26, bold: true, color: P21_RS, align: 'left', alpha: a3 });
+          txt(ctx, '保温时间 / min', 1430, 868, { size: 26, alpha: a3 });
+        }
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 30,
+      caps: [
+        [0.6, 5.0, '错误一：用含 ³⁵S 的培养基直接培养噬菌体'],
+        [5.2, 9.6, '病毒只能在活细胞里增殖，要先标记细菌'],
+        [9.8, 14.4, '错误二：同一批噬菌体同时标记 S 和 P'],
+        [14.6, 19.4, '检测的是放射性，分不清来自哪种元素'],
+        [19.6, 24.2, '错误三：说本实验证明了蛋白质不是遗传物质'],
+        [24.4, 29.4, '蛋白质没进入细菌，无法判断它的作用'],
+      ],
+      ev: [[0.8, 'pop'], [5.4, 'ding', .5], [10, 'pop'], [14.8, 'ding', .5], [19.8, 'pop'], [24.6, 'ding', .5]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        if (t < 9.8) {
+          const a = vis(t, 0, 9.8);
+          tag(ctx, '错误一', 170, 140, { color: C.red, size: 32, alpha: a });
+          p21Medium(ctx, 280, 340, 400, 140, '³⁵S', P21_RS, { alpha: a });
+          arrow(ctx, 710, 410, 1080, 410, { color: C.gray, w: 5, alpha: a });
+          phgPhage(ctx, 1240, 540, 240, { w: 4, alpha: a });
+          p21Mark(ctx, false, 895, 410, 44, seg(t, 1.6, 2.4) * a);
+          if (t > 5.2) {
+            const a2 = seg(t, 5.2, 6) * a;
+            p21Mark(ctx, true, 300, 720, 30, a2);
+            p21Chips(ctx, ['含 ³⁵S 的培养基', '大肠杆菌', '噬菌体'], 620, 720, 400, 9, { w: 300, size: 30, alpha: a2 });
+          }
+          return;
+        }
+        if (t < 19.6) {
+          const a = vis(t, 9.8, 19.6);
+          tag(ctx, '错误二', 170, 140, { color: C.red, size: 32, alpha: a });
+          phgPhage(ctx, 520, 680, 420, { coat: 'label', dnaLabel: true, w: 5, alpha: a });
+          p21Mark(ctx, false, 780, 300, 40, seg(t, 10.6, 11.4) * a);
+          card(ctx, 1000, 240, 760, 260, { title: '检测结果', alpha: seg(t, 14.6, 15.4) * a });
+          txt(ctx, '检测到放射性，但……', 1040, 350, { size: 34, align: 'left', alpha: seg(t, 14.8, 15.6) * a });
+          rich(ctx, '来自 {³⁵S} 还是 {³²P}？', 1040, 420, { size: 38, align: 'left', bold: true, hl: C.red, alpha: seg(t, 15.6, 16.4) * a });
+          if (t > 16.6) {
+            const a2 = seg(t, 16.6, 17.4) * a;
+            p21Mark(ctx, true, 1040, 640, 30, a2);
+            txt(ctx, '两组分开，分别标记，结果才能对比', 1100, 640, { size: 34, bold: true, align: 'left', alpha: a2 });
+          }
+          return;
+        }
+        const a = seg(t, 19.6, 20.4);
+        tag(ctx, '错误三', 170, 140, { color: C.red, size: 32, alpha: a });
+        rect(ctx, 460, 230, 1000, 110, { r: 18, fill: C.redL, color: C.red, w: 4, alpha: a });
+        txt(ctx, '「本实验证明了蛋白质不是遗传物质」', 960, 285, { size: 38, bold: true, alpha: a });
+        p21Mark(ctx, false, 1530, 285, 40, seg(t, 21, 21.8));
+        if (t > 24.4) {
+          const a2 = seg(t, 24.4, 25.2);
+          phgEcoli(ctx, 620, 640, 400, 150, { nucleoid: false, alpha: a2 });
+          phgDnaCoil(ctx, 620, 650, 50, 34, { w: 5, alpha: a2 });
+          phgPhage(ctx, 620, 564, 180, { coat: 'label', attached: true, dna: 0, w: 4, alpha: a2 });
+          leaderLabel(ctx, '外壳没有进入细菌', 680, 450, 900, 450, { size: 30, color: C.orange, bold: true, alpha: a2 });
+          p21Mark(ctx, true, 960, 640, 30, seg(t, 25.4, 26.2));
+          lines(ctx, ['只能说明 DNA 是遗传物质；', '蛋白质的作用，本实验无法判断'], 1010, 620, { size: 34, align: 'left', alpha: seg(t, 25.4, 26.2) });
+        }
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 20,
+      caps: [
+        [0.6, 4.8, '³⁵S 标记蛋白质，³²P 标记 DNA，分两组'],
+        [5.0, 9.4, '侵染 → 保温 → 搅拌 → 离心 → 检测'],
+        [9.6, 14.0, 'DNA 进入细菌，蛋白质外壳留在外面'],
+        [14.2, 19.2, '结论：{DNA 是噬菌体的遗传物质}'],
+      ],
+      ev: [[0.8, 'chime'], [14.4, 'success']],
+      draw(ctx, u, t) {
+        const a1 = seg(t, .4, 1.2);
+        phgPhage(ctx, 330, 440, 250, { coat: 'label', w: 4, alpha: a1 });
+        txt(ctx, '³⁵S → 蛋白质', 330, 500, { size: 32, bold: true, color: P21_RS, alpha: a1 });
+        phgPhage(ctx, 650, 440, 250, { dnaLabel: true, w: 4, alpha: a1 });
+        txt(ctx, '³²P → DNA', 650, 500, { size: 32, bold: true, color: P21_RP, alpha: a1 });
+        if (t > 5) p21Chips(ctx, ['侵染', '保温', '搅拌', '离心', '检测'], 960, 300, 190, 9, { w: 140, alpha: seg(t, 5, 6) });
+        if (t > 9.6) {
+          const a = seg(t, 9.6, 10.4);
+          rich(ctx, '{DNA} 进入细菌，{蛋白质外壳}留在外面', 1340, 450, { size: 38, bold: true, hl: C.blue, alpha: a });
+        }
+        if (t > 14.2) {
+          const a = seg(t, 14.2, 15);
+          rect(ctx, 460, 640, 1000, 140, { r: 22, fill: C.blueL, color: C.blue, w: 6, alpha: a });
+          txt(ctx, 'DNA 是噬菌体的遗传物质', 960, 712, { size: 56, bold: true, color: C.blue, alpha: a });
+        }
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: '噬菌体侵染实验：保温时间与搅拌', hint: '选组别，拖动保温时间和搅拌程度，看放射性在上清液和沉淀物中的分布（简化模型，示意）',
+    controls: [
+      { key: 'g', label: '组别', type: 'select', options: [['S', '甲组：³⁵S 标记蛋白质'], ['P', '乙组：³²P 标记 DNA']], value: 'S' },
+      { key: 'T', label: '保温时间', min: 0, max: 40, step: 1, value: 10, unit: ' min', fmt: v => String(Math.round(v)) },
+      { key: 'stir', label: '搅拌充分程度', min: 0, max: 100, step: 5, value: 90, unit: '%', fmt: v => String(Math.round(v)), hidden: P => String(P.g) === 'P' },
+    ],
+    init() { return { key: '', curve: null }; },
+    draw(ctx, P, S) {
+      const g = String(P.g) === 'P' ? 'P' : 'S', stir = P.stir / 100, col = g === 'S' ? P21_RS : P21_RP;
+      const R = phgModel({ T: P.T, stir, group: g });
+      const key = g + '|' + P.stir;
+      if (S.key !== key) { S.key = key; S.curve = P21_TS.map(T => [T, phgModel({ T, stir, group: g }).sup * 100]); }
+      note(ctx, '简化模型（示意）');
+      // 离心管
+      phgCentTube(ctx, 300, 170, { w: 190, h: 600, level: .1, pellet: .5, labels: true, size: 28, supRad: Math.round(30 * R.sup), pelRad: Math.round(30 * R.pel), radColor: col, seed: 7 });
+      txt(ctx, g === 'S' ? '甲组 ³⁵S' : '乙组 ³²P', 300, 830, { size: 34, bold: true, color: col });
+      // 两根柱
+      const bx = [710, 900], vals = [R.sup, R.pel], nm = ['上清液', '沉淀物'], y0 = 720, hh = 440;
+      line(ctx, 630, y0, 975, y0, { color: C.axis, w: 3 });
+      vals.forEach((v, i) => {
+        const h = hh * v;
+        rect(ctx, bx[i] - 55, y0 - h, 110, h, { fill: bioLight(col), color: col, w: 4 });
+        txt(ctx, p21pc(v), bx[i], y0 - h - 30, { size: 34, bold: true, color: col });
+        txt(ctx, nm[i], bx[i], y0 + 36, { size: 30 });
+      });
+      txt(ctx, '放射性占比', 805, 210, { size: 30, bold: true });
+      // 曲线：上清液放射性 — 保温时间
+      const A = axes({ x: 1110, y: 220, w: 660, h: 400, xr: [0, 40], yr: [0, 100], xstep: 5, ystep: 20, xlabel: '', ylabel: '', origin: false, numSize: 24, xnumEvery: 2 });
+      A.draw(ctx);
+      poly(ctx, S.curve.map(p => A.P(p)), { color: col, w: 5 });
+      const p = A.P([P.T, R.sup * 100]);
+      line(ctx, p[0], A.y, p[0], A.y + A.h, { color: C.gray, w: 3, dash: [8, 6] });
+      dot(ctx, p[0], p[1], 11, { fill: col });
+      txt(ctx, '上清液放射性 / %', 1110, 180, { size: 28, bold: true, color: col, align: 'left' });
+      txt(ctx, '保温时间 / min', 1440, 690, { size: 26 });
+      // 说明
+      let msg;
+      if (g === 'P') msg = R.free / R.N > 0.08 ? '保温过短：部分噬菌体还没把 DNA 注入细菌' : R.lysed / R.N > 0.08 ? '保温过长：细菌裂解，子代噬菌体被释放' : '保温时间适宜：³²P 大多随细菌进入沉淀物';
+      else msg = stir < 0.8 ? '搅拌不充分：外壳仍吸附在细菌上，随细菌沉下' : '搅拌充分：³⁵S 外壳大多留在上清液';
+      txt(ctx, msg, 1440, 760, { size: 30, bold: true, color: C.ink });
+      txt(ctx, `1000 个噬菌体：未侵染 ${R.free}　已侵染 ${R.infected}　已裂解 ${R.lysed}`, 1440, 820, { size: 26, color: C.sub });
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

@@ -1,0 +1,658 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>生物多样性及其保护 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG133 生物多样性及其保护（高中生物学 · 选择性必修2 第4章第2节）
+ * 结构：问题引入（湿地的几种「用处」）→ 三个层次（回顾，一段带过）→ 直接价值 → 间接价值（山坡降雨示意模型）
+ *       → 潜在价值（野生稻 → 杂交水稻）→ 价值分类练习 → 多样性丧失的原因 → 保护措施的思路图 → 常见错误 → 小结
+ * 衔接：SWC096（初中：三个层次）、SWC097（初中：威胁与就地/易地保护、栖息地方格模型）、SWG099（全球性生态环境问题）。
+ *       本集不重复初中的大熊猫案例，侧重三类价值的辨析与保护措施的系统化。
+ * 模型：山坡降雨 swg133Slope（90-SWG133.js）为示意模型，下渗/径流比例不是实测数据。 */
+
+/* ================= 数据 ================= */
+const G133_VAL = {
+  d: { name: '直接价值', col: C.orange, def: ['食用、药用、工业原料等实用意义', '观赏、科研、文艺创作等非实用意义'] },
+  i: { name: '间接价值', col: C.green, def: ['调节生态系统的功能', '促进基因流动和协同进化'] },
+  p: { name: '潜在价值', col: C.purple, def: ['目前人类尚不太清楚的价值', '物种灭绝后就无法再发现'] },
+};
+const G133_VK = ['d', 'i', 'p'];
+// 价值分类例子（原创）：[文字, 类别, 理由]
+const G133_EX = [
+  ['水稻、小麦作为粮食', 'd', '食用：实用意义'],
+  ['红豆杉中提取紫杉醇治疗某些癌症', 'd', '药用：实用意义'],
+  ['用芦苇造纸', 'd', '工业原料：实用意义'],
+  ['用蚕丝织成丝绸', 'd', '工业原料：实用意义'],
+  ['到湿地公园观鸟', 'd', '旅游观赏：非实用意义'],
+  ['用果蝇做遗传学研究', 'd', '科学研究：非实用意义'],
+  ['以牡丹为题作画', 'd', '文学艺术创作：非实用意义'],
+  ['森林保持水土、涵养水源', 'i', '调节生态系统的功能'],
+  ['湿地蓄洪防旱、净化水质', 'i', '调节生态系统的功能'],
+  ['红树林抵御风浪、保护海岸', 'i', '调节生态系统的功能'],
+  ['蜜蜂为野生植物传粉', 'i', '促进基因流动，维持生态系统功能'],
+  ['一种苔藓的用途还没有发现', 'p', '尚不清楚的价值'],
+  ['野生植物里可能藏着未知的抗病基因', 'p', '尚不清楚的价值'],
+];
+// 第 6 段练习用的 6 个（G133_EX 下标）与出现时刻
+const G133_QUIZ = [[3, 4.7], [8, 8.9], [5, 13.1], [9, 21.7], [11, 25.9], [6, 30.1]];
+(function g133check() {
+  const n = { d: 0, i: 0, p: 0 };
+  G133_QUIZ.forEach(([k]) => n[G133_EX[k][1]]++);
+  if (n.d !== 3 || n.i !== 2 || n.p !== 1) throw new Error('练习题分类数变了，请核对槽位');
+})();
+// 保护措施的情境（原创）：[多行文字, 高亮的框]
+const G133_CASE = [
+  [['一片原始森林里，', '珍稀植物成片生长'], ['in']],
+  [['某植物的原生地', '将被水库淹没'], ['ex']],
+  [['某种鸟的栖息地严重破坏，', '野外仅剩几十只'], ['ex', 'bio']],
+  [['长期保存几万份', '农作物品种的遗传资源'], ['bio']],
+  [['保护区附近，', '偷猎时有发生'], ['law']],
+  [['保护一整片', '湿地生态系统'], ['in']],
+];
+const G133_CASE_ANS = ['就地保护：建立自然保护区', '易地保护：迁到植物园', '易地保护 + 生物技术：繁育中心、人工授精等', '生物技术：建立种子库', '加强立法、执法和宣传教育', '就地保护：建立湿地自然保护区'];
+const G133_SLOPE_F = swg133SlopeModel(.95), G133_SLOPE_B = swg133SlopeModel(0);
+const G133_HAB = swc97Habitat({ roads: 2, clear: .35 });
+
+/* ================= 本集小函数 ================= */
+// 红豆杉（示意）：树 + 红色假种皮小点
+function g133Yew(ctx, x, gy, h, a = 1) {
+  const T = k062Tree(ctx, x, gy, h, { alpha: a });
+  const r = rng(1331);
+  for (let i = 0; i < 7; i++) dot(ctx, T.crown[0] + (r() - .5) * T.R * 1.3, T.crown[1] + (r() - .4) * T.R * 1.1, 7, { color: C.red, alpha: a });
+}
+// 一叠纸
+function g133Paper(ctx, x, y, s, a = 1) {
+  for (let i = 2; i >= 0; i--) rect(ctx, x - s / 2 + i * 10, y - s * .6 - i * 10, s * .8, s, { fill: '#FFFFFF', color: C.gray, w: 3, r: 4, alpha: a });
+  for (let j = 1; j <= 4; j++) line(ctx, x - s / 2 + 14, y - s * .6 + j * s / 5.5, x + s * .3 - 14, y - s * .6 + j * s / 5.5, { color: C.grid, w: 3, alpha: a });
+}
+// 荷叶与水珠
+function g133Lotus(ctx, x, y, s, a = 1) {
+  ctx.save(); ctx.globalAlpha *= a;
+  ctx.beginPath(); ctx.ellipse(x, y, s * .5, s * .26, 0, 0, Math.PI * 2); ctx.fillStyle = C.greenL; ctx.fill(); ctx.strokeStyle = C.green; ctx.lineWidth = 4; ctx.stroke();
+  for (let i = 0; i < 6; i++) { const an = i * Math.PI / 3; line(ctx, x, y, x + Math.cos(an) * s * .45, y + Math.sin(an) * s * .23, { color: C.green, w: 2.5 }); }
+  [[-.18, -.05, .07], [.15, .02, .05], [.02, -.12, .04]].forEach(([dx, dy, r]) => circle(ctx, x + dx * s, y + dy * s, r * s, { fill: C.water, color: C.blue, w: 3 }));
+  line(ctx, x, y + s * .26, x, y + s * .6, { color: C.green, w: 5 });
+  ctx.restore();
+}
+// 放大镜
+function g133Lens(ctx, x, y, r, a = 1) {
+  circle(ctx, x, y, r, { color: C.ink, w: 6, alpha: a });
+  line(ctx, x + r * .72, y + r * .72, x + r * 1.45, y + r * 1.45, { color: C.ink, w: 12, alpha: a });
+}
+// 价值分类的三个箱子；返回各箱的中心 x
+const G133_BX = [360, 960, 1560], G133_BW = 540;
+function g133Bins(ctx, y, h, a = 1, o = {}) {
+  G133_VK.forEach((k, i) => {
+    const V = G133_VAL[k], x = G133_BX[i] - G133_BW / 2;
+    const aa = a * (o.dimOther && o.dimOther !== k ? .35 : 1);
+    rect(ctx, x, y, G133_BW, h, { fill: '#FFFFFF', color: V.col, w: 4, r: 16, alpha: aa });
+    tag(ctx, V.name, G133_BX[i], y + 44, { color: V.col, size: 34, alpha: aa });
+    if (o.def) V.def.forEach((s, j) => txt(ctx, s, G133_BX[i], y + 112 + j * 44, { size: 28, color: C.sub, alpha: aa }));
+  });
+}
+// 保护措施思路图。o.k：各部分出现进度 {q, in, ex, bio, law, tip}；o.hl：高亮的框（数组），其余压淡
+const G133_BOX = {
+  in: [120, 300, 600, 330, C.green, '就地保护', ['在原地建立自然保护区、', '国家公园等']],
+  ex: [1200, 300, 600, 330, C.blue, '易地保护', ['迁出原地，在异地专门保护：', '植物园、动物园、', '濒危动植物繁育中心']],
+  bio: [1200, 680, 600, 200, C.purple, '生物技术保护', ['精子库、种子库、基因库', '人工授精、组织培养、胚胎移植']],
+  law: [120, 680, 960, 200, C.red, '贯穿始终', ['加强立法、执法和宣传教育', '依法打击乱捕滥猎、非法交易']],
+};
+function g133Flow(ctx, o = {}) {
+  const k = Object.assign({ q: 1, in: 1, ex: 1, bio: 1, law: 1, tip: 0 }, o.k || {}), t = o.t || 0;
+  const hl = o.hl || null, A = key => (hl && !hl.includes(key) ? .3 : 1);
+  // 问题框
+  if (k.q > 0) {
+    const a = k.q * (hl && !(hl.includes('in') || hl.includes('ex')) ? .3 : 1);
+    rect(ctx, 580, 133, 760, 84, { fill: C.grayL, color: C.ink, w: 4, r: 42, alpha: a });
+    txt(ctx, '原来的栖息地还适合它生存吗？', 960, 175, { size: 34, bold: true, alpha: a });
+  }
+  const drawBox = key => {
+    const [x, y, w, h, col, name, L] = G133_BOX[key];
+    const a = k[key] * A(key); if (k[key] <= 0) return;
+    rect(ctx, x, y, w, h, { fill: '#FFFFFF', color: col, w: hl && hl.includes(key) ? 7 : 4, r: 16, alpha: a });
+    txt(ctx, name, x + 30, y + 46, { size: 38, bold: true, color: col, align: 'left', alpha: a });
+    L.forEach((s, i) => txt(ctx, s, x + 30, y + 104 + i * 46, { size: 30, align: 'left', alpha: a }));
+    ctx.save(); ctx.globalAlpha *= a;
+    if (key === 'in') {
+      tag(ctx, '最有效', x + w - 100, y + 46, { color: C.green, size: 30 });
+      rect(ctx, x + 40, y + 205, w - 80, 108, { color: C.green, w: 4, dash: [14, 10], r: 14 });
+      for (let i = 0; i < 6; i++) k062Tree(ctx, x + 90 + i * 84, y + 300, 80 + (i % 2) * 14, { ph: i });
+    } else if (key === 'ex') {
+      tag(ctx, '补充', x + w - 90, y + 46, { color: C.blue, size: 30 });
+      const fx = x + 40, fy = y + 250, fw = w - 80;
+      for (let i = 0; i <= 12; i++) line(ctx, fx + fw * i / 12, fy, fx + fw * i / 12, fy + 56, { color: C.brown, w: 4 });
+      line(ctx, fx, fy + 12, fx + fw, fy + 12, { color: C.brown, w: 4 }); line(ctx, fx, fy + 56, fx + fw, fy + 56, { color: C.brown, w: 4 });
+    } else if (key === 'bio') {
+      swg133Dewar(ctx, x + w - 70, y + h - 18, 100, { temp: false, t, size: 24, label: '' });
+    }
+    ctx.restore();
+  };
+  // 分支箭头
+  if (k.in > 0) { const a = k.in * A('in'); arrow(ctx, 720, 205, 470, 292, { color: C.green, w: 5, alpha: a }); label(ctx, '适合', 560, 232, { size: 30, bold: true, color: C.green, alpha: a }); }
+  if (k.ex > 0) { const a = k.ex * A('ex'); arrow(ctx, 1200, 205, 1450, 292, { color: C.blue, w: 5, alpha: a }); label(ctx, '不适合', 1370, 232, { size: 30, bold: true, color: C.blue, alpha: a }); }
+  if (k.bio > 0) { const a = k.bio * A('bio'); arrow(ctx, 1500, 632, 1500, 676, { color: C.purple, w: 5, alpha: a, head: 18 }); label(ctx, '个体极少时', 1640, 654, { size: 28, bold: true, color: C.purple, alpha: a }); }
+  ['in', 'ex', 'bio', 'law'].forEach(drawBox);
+  if (k.tip > 0) {
+    rect(ctx, 742, 470, 436, 150, { fill: C.greenL, color: C.green, w: 4, r: 14, alpha: k.tip });
+    txt(ctx, '不是禁止开发利用', 960, 512, { size: 30, bold: true, color: C.ink, alpha: k.tip });
+    txt(ctx, '合理利用', 960, 572, { size: 38, bold: true, color: C.green, alpha: k.tip });
+  }
+}
+// 小结 / 误区卡片
+function g133Wrong(ctx, i, w, r, a, b) {
+  const y = 180 + i * 250;
+  card(ctx, 140, y - 50, 1640, 210, { alpha: a, color: '#AEB5BF' });
+  crossMark(ctx, 210, y + 10, 36, { alpha: a });
+  txt(ctx, '误区：' + w, 260, y + 10, { size: 36, bold: true, color: C.red, align: 'left', alpha: a });
+  if (b > 0) { checkMark(ctx, 210, y + 95, 36, { alpha: b }); txt(ctx, r, 260, y + 95, { size: 34, bold: true, color: C.green, align: 'left', alpha: b }); }
+}
+// 雨水去向条（示意）
+function g133RainBar(ctx, M, x, y, w, a = 1) {
+  const wi = w * M.infil;
+  rect(ctx, x, y, wi, 48, { fill: C.blueL, color: C.blue, w: 3, alpha: a });
+  rect(ctx, x + wi, y, w - wi, 48, { fill: C.brownL, color: C.brown, w: 3, alpha: a });
+  if (wi > 120) txt(ctx, '下渗', x + wi / 2, y + 24, { size: 28, bold: true, color: C.blue, alpha: a });
+  if (w - wi > 120) txt(ctx, '径流', x + wi + (w - wi) / 2, y + 24, { size: 28, bold: true, color: C.brown, alpha: a });
+}
+
+const EPISODE = {
+  id: 'SWG133', title: '生物多样性及其保护', subtitle: '三类价值与保护措施',
+  subject: '生物学', stage: '高中', grade: '高二·选择性必修2', outline: 'SWG-21.2',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）选择性必修 2 概念 2.4：概述生物多样性对维持生态系统的稳定性以及人类生存和发展的重要意义，并尝试提出人与环境和谐相处的合理化建议（要点概括，逐字原文与条目编号待核）',
+  music: { seed: 133 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 20,
+      caps: [
+        [0.5, 4.5, '湿地里，芦苇能造纸，鸟群引来游客'],
+        [4.7, 8.9, '湿地还能蓄洪水、净化水质'],
+        [9.1, 13.3, '还有一些生物，用处现在还不知道'],
+        [13.5, 17.3, '生物多样性到底有哪些{价值}？'],
+        [17.5, 19.6, '又该怎样{保护}？'],
+      ],
+      ev: [[0.7, 'pop', .4], [4.9, 'bubble', .4], [9.3, 'tick', .4], [13.7, 'whoosh', .4], [17.7, 'chime', .5]],
+      draw(ctx, u, t) {
+        note(ctx, '（示意）');
+        const a0 = seg(t, .3, 1);
+        ctx.save(); ctx.globalAlpha *= a0;
+        ctx.save(); roundRectPath(ctx, 100, 130, 1100, 720, 20); ctx.clip();
+        rect(ctx, 100, 560, 1100, 300, { fill: C.water, color: null });
+        ctx.beginPath(); ctx.moveTo(880, 560); ctx.quadraticCurveTo(940, 520, 1200, 515); ctx.lineTo(1200, 860); ctx.lineTo(960, 860); ctx.closePath();
+        ctx.fillStyle = C.greenL; ctx.fill(); ctx.strokeStyle = C.green; ctx.lineWidth = 4; ctx.stroke();
+        for (let i = 0; i < 8; i++) line(ctx, 130 + i * 90, 640 + (i % 3) * 50, 190 + i * 90, 640 + (i % 3) * 50, { color: C.waterEdge, w: 3 });
+        ctx.restore();
+        line(ctx, 100, 560, 900, 560, { color: C.waterEdge, w: 3 });
+        for (let i = 0; i < 6; i++) swc96Plant(ctx, 'reed', 170 + i * 85, 600 + (i % 2) * 20, 230 + (i % 3) * 30);
+        [[620, 300, 90, 1], [760, 240, 76, 1], [700, 400, 70, -1]].forEach(([x, y, s, d], i) => organism(ctx, 'bird', x + Math.sin(t * .8 + i) * 12, y + Math.cos(t + i) * 6, s, { dir: d }));
+        person(ctx, 1080, 535, { h: 190, pose: 'point', dir: -1, color: C.blue, t });
+        organism(ctx, 'grass', 960, 540, 60, { t });
+        rect(ctx, 100, 130, 1100, 720, { color: C.gray, w: 3, r: 20 });
+        ctx.restore();
+        const T = [['造纸原料', C.orange, .5, 380], ['观鸟、旅游', C.orange, 1.6, 490], ['蓄洪、净化水质', C.green, 4.7, 600], ['用处还不知道', C.purple, 9.1, 710]];
+        T.forEach(([s, c, t0, y]) => { if (t > t0) tag(ctx, s, 1500, y, { color: c, size: 34, alpha: seg(t, t0, t0 + .6) }); });
+        if (t > 4.7) arrow(ctx, 1320, 600, 1100, 640, { color: C.green, w: 4, alpha: seg(t, 4.7, 5.3) });
+        if (t > 9.1) arrow(ctx, 1340, 710, 1000, 560, { color: C.purple, w: 4, alpha: seg(t, 9.1, 9.7) });
+        if (t > 13.5) title(ctx, '有哪些价值？', 1500, 220, { size: 52, color: C.ink, alpha: seg(t, 13.5, 14.2) });
+        if (t > 17.5) title(ctx, '怎样保护？', 1500, 300, { size: 52, color: C.blue, alpha: seg(t, 17.5, 18.2) });
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '三个层次（回顾）', dur: 22,
+      caps: [
+        [0.5, 4.7, '先回顾：生物多样性包括三个层次'],
+        [4.9, 9.1, '{遗传多样性}：同种个体基因组成不同'],
+        [9.3, 13.5, '{物种多样性}：生物的种类丰富多样'],
+        [13.7, 17.9, '{生态系统多样性}：森林、草原、湿地……'],
+        [18.1, 21.6, '它们是长期{协同进化}的结果'],
+      ],
+      ev: [[0.7, 'pop', .4], [5.1, 'pop', .4], [9.5, 'pop', .4], [13.9, 'pop', .4], [18.3, 'ding', .5]],
+      draw(ctx, u, t) {
+        note(ctx, '（示意）');
+        const cols = [['遗传多样性', '（基因多样性）', C.blue, 4.9], ['物种多样性', '', C.orange, 9.3], ['生态系统多样性', '', C.green, 13.7]];
+        cols.forEach(([n, s, c, t0], i) => {
+          const x = 100 + i * 600, y = 150, a = seg(t, .5 + i * .3, 1.1 + i * .3) * (t > t0 || t < 4.9 ? 1 : .35);
+          card(ctx, x, y, 520, 650, { alpha: a, color: c, w: t > t0 && t < t0 + 4.4 ? 6 : 3 });
+          txt(ctx, n, x + 260, y + 52, { size: 38, bold: true, color: c, alpha: a });
+          if (s) txt(ctx, s, x + 260, y + 100, { size: 28, color: C.sub, alpha: a });
+          ctx.save(); ctx.globalAlpha *= a;
+          if (i === 0) {
+            const G = [[C.blue, C.gold, C.green, C.red, C.blue, C.purple, C.gold, C.green], [C.blue, C.gold, C.orange, C.red, C.blue, C.purple, C.teal, C.green], [C.pink, C.gold, C.green, C.red, C.brown, C.purple, C.gold, C.green]];
+            [3, 1, 4].forEach((f, j) => {
+              const cx = x + 100 + j * 160;
+              swc96Ladybug(ctx, cx, y + 260, 46, { form: f });
+              swc96GeneBar(ctx, cx - 64, y + 360, G[j], 16, 36, { hl: j ? G[0] : null });
+            });
+            txt(ctx, '同一物种的不同个体', x + 260, y + 470, { size: 30, alpha: 1 });
+            txt(ctx, '色条：基因组成（示意）', x + 260, y + 520, { size: 28, color: C.sub });
+          } else if (i === 1) {
+            ['tree', 'bird', 'fish', 'frog', 'insect', 'fungus'].forEach((kd, j) => {
+              const cx = x + 100 + (j % 3) * 160, cy = y + 250 + Math.floor(j / 3) * 220;
+              organism(ctx, kd, cx, cy, 110, { t });
+              txt(ctx, BIO_NAMES[kd], cx, cy + 92, { size: 28 });
+            });
+          } else {
+            ['forest', 'grass', 'wetland', 'ocean'].forEach((kd, j) => swc96Eco(ctx, kd, x + 30 + (j % 2) * 240, y + 140 + Math.floor(j / 2) * 250, 220, 165, { label: true, size: 28, t }));
+          }
+          ctx.restore();
+        });
+        if (t > 18.1) {
+          const b = seg(t, 18.1, 18.8);
+          rect(ctx, 460, 820, 1000, 76, { fill: C.goldL, color: C.gold, w: 4, r: 14, alpha: b });
+          txt(ctx, '协同进化 → 生物多样性', 960, 858, { size: 36, bold: true, color: C.ink, alpha: b });
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '直接价值', dur: 34,
+      caps: [
+        [0.5, 4.5, '第一类：{直接价值}'],
+        [4.7, 8.9, '一部分对人类有{实用意义}'],
+        [9.1, 13.3, '食用：水稻、小麦是主要的粮食作物'],
+        [13.5, 17.7, '药用：红豆杉中提取的紫杉醇可抗癌'],
+        [17.9, 22.1, '工业原料：芦苇、木材可以造纸'],
+        [22.3, 26.5, '还有{非实用意义}的：如旅游观赏'],
+        [26.7, 30.5, '以及科学研究和文学艺术创作'],
+        [30.7, 33.6, '这些都属于{直接价值}'],
+      ],
+      ev: [[0.7, 'pop', .4], [4.9, 'pop', .4], [9.3, 'tick', .4], [13.7, 'tick', .4], [18.1, 'tick', .4], [22.5, 'pop', .4], [26.9, 'tick', .4], [30.9, 'ding', .5]],
+      draw(ctx, u, t) {
+        note(ctx, '（示意）');
+        const a0 = seg(t, .3, 1);
+        title(ctx, '直接价值', 960, 118, { size: 56, color: C.orange, alpha: a0 });
+        const groups = [
+          [100, '实用意义', 4.7, [['食用', '水稻、小麦等粮食作物', 9.1], ['药用', '红豆杉中提取的紫杉醇', 13.5], ['工业原料', '芦苇、木材可用于造纸', 17.9]]],
+          [980, '非实用意义', 22.3, [['旅游观赏', '湿地观鸟、森林游览', 22.3], ['科学研究', '研究荷叶表面，研制自清洁材料', 26.7], ['文学艺术创作', '以竹为题吟诗作画', 27.9]]],
+        ];
+        groups.forEach(([x, name, t0, rows], gi) => {
+          if (t < t0) return;
+          const a = seg(t, t0, t0 + .6);
+          card(ctx, x, 170, 840, 650, { alpha: a, color: C.orange, w: 3 });
+          tag(ctx, name, x + 420, 220, { color: C.orange, size: 34, alpha: a });
+          rows.forEach(([h, s, t1], j) => {
+            if (t < t1) return;
+            const b = seg(t, t1, t1 + .6), y = 360 + j * 180, ix = x + 110;
+            ctx.save(); ctx.globalAlpha *= b;
+            if (gi === 0) {
+              if (j === 0) swc96Plant(ctx, 'crop', ix, y + 70, 140);
+              else if (j === 1) g133Yew(ctx, ix, y + 75, 150);
+              else { g133Paper(ctx, ix + 10, y + 60, 100); swc96Plant(ctx, 'reed', ix - 60, y + 75, 140); }
+            } else {
+              if (j === 0) { organism(ctx, 'bird', ix - 10, y - 20, 90, { t }); person(ctx, ix + 50, y + 75, { h: 120, pose: 'point', color: C.blue, dir: -1, t }); }
+              else if (j === 1) g133Lotus(ctx, ix, y, 140);
+              else { swc97Bamboo(ctx, ix - 30, y + 75, 160, { t }); swc97Bamboo(ctx, ix + 20, y + 75, 130, { t, ph: 2 }); }
+            }
+            ctx.restore();
+            txt(ctx, h, x + 230, y - 22, { size: 36, bold: true, color: C.orange, align: 'left', alpha: b });
+            txt(ctx, s, x + 230, y + 30, { size: 30, align: 'left', alpha: b });
+          });
+        });
+        if (t > 30.7) {
+          const b = seg(t, 30.7, 31.4);
+          hlBox(ctx, 86, 156, 1748, 678, { color: C.orange, w: 6, alpha: b });
+        }
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '间接价值', dur: 38,
+      caps: [
+        [0.5, 4.5, '第二类：{间接价值}'],
+        [4.7, 8.9, '主要体现在调节生态系统的功能'],
+        [9.1, 13.3, '看一场暴雨落在两面山坡上'],
+        [13.5, 17.7, '森林覆盖的坡：雨水多半渗入土壤'],
+        [17.9, 22.1, '光秃的坡：地表径流大，冲走泥沙'],
+        [22.3, 26.5, '森林保持水土，湿地蓄洪、净化水质'],
+        [26.7, 30.9, '植物固碳供氧，还能调节气候'],
+        [31.1, 35.3, '还能促进{基因流动}和{协同进化}'],
+        [35.5, 37.6, '间接价值{明显大于}直接价值'],
+      ],
+      ev: [[0.7, 'pop', .4], [9.3, 'whoosh', .4], [13.7, 'bubble', .4], [18.1, 'thud', .4], [22.5, 'pop', .4], [26.9, 'pop', .4], [31.3, 'pop', .4], [35.7, 'ding', .5]],
+      draw(ctx, u, t) {
+        const a0 = seg(t, .3, 1);
+        if (t < 22.3) {
+          note(ctx, '（示意模型，不是实测数据）');
+          const a = vis(t, .3, 22.3);
+          title(ctx, '间接价值：调节生态系统的功能', 960, 118, { size: 48, color: C.green, alpha: a * a0 });
+          if (t < 9.1) {
+            const b = a * seg(t, 4.7, 5.4);
+            ['保持水土', '蓄洪防旱', '净化水质', '调节气候'].forEach((s, i) => tag(ctx, s, 390 + i * 380, 450, { color: C.green, size: 40, alpha: b }));
+            return;
+          }
+          const b = a * seg(t, 9.1, 9.8);
+          tag(ctx, '森林覆盖', 510, 175, { color: C.green, size: 32, alpha: b });
+          tag(ctx, '光秃', 1410, 175, { color: C.brown, size: 32, alpha: b });
+          const show1 = t > 13.5, show2 = t > 17.9;
+          swg133Slope(ctx, 110, 210, 800, 450, { cover: .95, t, arrows: show1, alpha: b * (show2 && t < 21 ? .45 : 1) });
+          swg133Slope(ctx, 1010, 210, 800, 450, { cover: 0, t, arrows: show2, alpha: b * (show1 && !show2 ? .45 : 1) });
+          txt(ctx, '雨水去向（示意）', 960, 700, { size: 28, color: C.sub, alpha: b });
+          if (show1) g133RainBar(ctx, G133_SLOPE_F, 160, 740, 700, seg(t, 13.5, 14.2) * a);
+          if (show2) g133RainBar(ctx, G133_SLOPE_B, 1060, 740, 700, seg(t, 17.9, 18.6) * a);
+          return;
+        }
+        note(ctx, '（示意）');
+        title(ctx, '间接价值', 960, 118, { size: 56, color: C.green, alpha: seg(t, 22.3, 23) });
+        const P = [
+          [140, 190, '森林', ['保持水土、涵养水源', '防风固沙'], 22.3],
+          [990, 190, '湿地', ['蓄洪防旱、净化水质', '调节气候'], 23.6],
+          [140, 450, '绿色植物', ['光合作用固碳供氧', '调节气候'], 26.7],
+          [990, 450, '传粉、种间联系', ['促进基因流动', '和协同进化'], 31.1],
+        ];
+        P.forEach(([x, y, h, L, t0], i) => {
+          if (t < t0) return;
+          const a = seg(t, t0, t0 + .6);
+          card(ctx, x, y, 790, 230, { alpha: a, color: C.green, w: 3 });
+          ctx.save(); ctx.globalAlpha *= a;
+          if (i === 0) { k062Tree(ctx, x + 90, y + 200, 150); k062Tree(ctx, x + 170, y + 200, 120, { ph: 1 }); }
+          else if (i === 1) { rect(ctx, x + 30, y + 150, 200, 60, { fill: C.water, color: null, r: 8 }); swc96Plant(ctx, 'reed', x + 90, y + 190, 150); swc96Plant(ctx, 'reed', x + 170, y + 190, 130); }
+          else if (i === 2) leaf(ctx, x + 130, y + 210, { len: 170, angle: -Math.PI / 2 - .3 });
+          else { organism(ctx, 'insect', x + 100, y + 100, 90, { t }); g133Flower(ctx, x + 170, y + 170, 46); }
+          ctx.restore();
+          txt(ctx, h, x + 270, y + 58, { size: 36, bold: true, color: C.green, align: 'left', alpha: a });
+          L.forEach((s, j) => txt(ctx, s, x + 270, y + 120 + j * 48, { size: 30, align: 'left', alpha: a }));
+        });
+        if (t > 35.5) {
+          const b = seg(t, 35.5, 36.2);
+          rect(ctx, 460, 730, 1000, 110, { fill: C.greenL, color: C.green, w: 5, r: 16, alpha: b });
+          rich(ctx, '{间接价值}  明显大于  直接价值', 960, 785, { size: 44, bold: true, hl: C.green, alpha: b });
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '潜在价值', dur: 27,
+      caps: [
+        [0.5, 4.5, '第三类：{潜在价值}'],
+        [4.7, 8.9, '指目前人类尚不太清楚的价值'],
+        [9.1, 13.3, '野生稻，曾经看起来用处不大'],
+        [13.5, 17.7, '1970 年，人们发现一株雄性不育的野生稻'],
+        [17.9, 22.1, '它成了培育杂交水稻的关键材料'],
+        [22.3, 26.5, '物种一旦灭绝，这样的价值就永远消失'],
+      ],
+      ev: [[0.7, 'pop', .4], [9.3, 'tick', .4], [13.7, 'chime', .5], [18.1, 'success', .4], [22.5, 'thud', .5]],
+      draw(ctx, u, t) {
+        note(ctx, '（示意）');
+        const a0 = seg(t, .3, 1);
+        title(ctx, '潜在价值', 960, 118, { size: 56, color: C.purple, alpha: a0 });
+        if (t > 4.7 && t < 9.1) {
+          const b = vis(t, 4.7, 9.1);
+          rect(ctx, 460, 360, 1000, 200, { fill: C.purpleL, color: C.purple, w: 4, r: 18, alpha: b });
+          txt(ctx, '目前人类尚不太清楚的价值', 960, 460, { size: 44, bold: true, color: C.purple, alpha: b });
+        }
+        const gy = 620;
+        if (t > 9.1) {
+          const b = seg(t, 9.1, 9.8);
+          card(ctx, 110, 200, 520, 520, { alpha: b, color: C.purple, w: 3 });
+          ctx.save(); ctx.globalAlpha *= b;
+          swc96Plant(ctx, 'crop', 300, gy, 200); swc96Plant(ctx, 'crop', 450, gy, 170);
+          line(ctx, 150, gy, 590, gy, { color: C.brown, w: 4 });
+          ctx.restore();
+          txt(ctx, '野生稻', 370, 250, { size: 36, bold: true, color: C.purple, alpha: b });
+          txt(ctx, '看起来用处不大', 370, 670, { size: 30, color: C.sub, alpha: b });
+          if (t < 13.5) txt(ctx, '？', 540, 340, { size: 64, bold: true, color: C.purple, alpha: b });
+        }
+        if (t > 13.5) {
+          const b = seg(t, 13.5, 14.2);
+          arrow(ctx, 640, 460, 690, 460, { color: C.purple, w: 6, alpha: b });
+          card(ctx, 700, 200, 520, 520, { alpha: b, color: C.purple, w: 3 });
+          txt(ctx, '1970 年', 960, 250, { size: 36, bold: true, color: C.purple, font: 'math', alpha: b });
+          ctx.save(); ctx.globalAlpha *= b;
+          swc96Plant(ctx, 'crop', 930, gy, 190); g133Lens(ctx, 920, 470, 90);
+          line(ctx, 740, gy, 1180, gy, { color: C.brown, w: 4 });
+          ctx.restore();
+          txt(ctx, '发现雄性不育的野生稻', 960, 670, { size: 30, color: C.ink, alpha: b });
+        }
+        if (t > 17.9) {
+          const b = seg(t, 17.9, 18.6);
+          arrow(ctx, 1230, 460, 1280, 460, { color: C.orange, w: 6, alpha: b });
+          card(ctx, 1290, 200, 520, 520, { alpha: b, color: C.orange, w: 3 });
+          txt(ctx, '杂交水稻', 1550, 250, { size: 36, bold: true, color: C.orange, alpha: b });
+          ctx.save(); ctx.globalAlpha *= b;
+          for (let i = 0; i < 4; i++) swc96Plant(ctx, 'crop', 1370 + i * 120, gy, 170 + (i % 2) * 20);
+          line(ctx, 1320, gy, 1780, gy, { color: C.brown, w: 4 });
+          ctx.restore();
+          txt(ctx, '培育的关键材料', 1550, 670, { size: 30, color: C.ink, alpha: b });
+          rich(ctx, '{潜在价值}  →  被发现后成为  直接价值', 960, 790, { size: 36, bold: true, hl: C.purple, alpha: seg(t, 19, 19.7) * (t < 22.3 ? 1 : vis(t, 0, 22.9)) });
+        }
+        if (t > 22.3) {
+          const b = seg(t, 22.4, 23);
+          rect(ctx, 460, 740, 1000, 110, { fill: C.redL, color: C.red, w: 4, r: 16, alpha: b });
+          crossMark(ctx, 540, 795, 36, { alpha: b });
+          txt(ctx, '物种灭绝 → 潜在价值永远消失', 1000, 795, { size: 38, bold: true, color: C.red, alpha: b });
+        }
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '练一练：分一分', dur: 34,
+      caps: [
+        [0.5, 4.5, '练一练：下面各属于哪类价值？'],
+        [4.7, 8.7, '用蚕丝织成丝绸：{直接价值}'],
+        [8.9, 12.9, '湿地蓄洪防旱、净化水质：{间接价值}'],
+        [13.1, 17.1, '用果蝇做遗传学研究：{直接价值}'],
+        [17.3, 21.5, '科学研究是非实用意义的直接价值'],
+        [21.7, 25.7, '红树林抵御风浪、保护海岸：{间接价值}'],
+        [25.9, 29.9, '一种苔藓的用途还没发现：{潜在价值}'],
+        [30.1, 33.6, '以牡丹为题作画：{直接价值}'],
+      ],
+      ev: [[0.7, 'pop', .4], [6.6, 'swish', .4], [10.8, 'swish', .4], [15.0, 'swish', .4], [17.5, 'ding', .4], [23.6, 'swish', .4], [27.8, 'swish', .4], [32.0, 'swish', .4]],
+      draw(ctx, u, t) {
+        const a0 = seg(t, .3, 1);
+        g133Bins(ctx, 420, 440, a0);
+        const used = { d: 0, i: 0, p: 0 };
+        G133_QUIZ.forEach(([k, t0]) => {
+          const [s, v] = G133_EX[k], slot = used[v]++;
+          if (t < t0) return;
+          const bi = G133_VK.indexOf(v), V = G133_VAL[v];
+          const fly = easeIO(clamp((t - t0 - 1.1) / .8));
+          const x = lerp(960, G133_BX[bi], fly), y = lerp(250, 540 + slot * 92, fly);
+          const sz = lerp(38, 28, fly);
+          swg133Chip(ctx, s, x, y, { size: sz, color: fly > .99 ? V.col : C.ink, bar: fly > .99 ? V.col : null, w: fly > .99 ? 500 : null, bold: fly < .99, alpha: seg(t, t0, t0 + .4) });
+        });
+        if (t < 4.7) txt(ctx, '？', 960, 250, { size: 72, bold: true, color: C.sub, alpha: a0 });
+        if (t > 17.3 && t < 21.7) {
+          const b = vis(t, 17.3, 21.7);
+          label(ctx, '科学研究 → 直接价值（非实用意义）', 960, 320, { size: 34, bold: true, color: C.orange, border: C.orange, alpha: b });
+        }
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '多样性丧失的原因', dur: 26,
+      caps: [
+        [0.5, 4.7, '生物多样性为什么在丧失？'],
+        [4.9, 9.1, '主要原因之一：栖息地{丧失和碎片化}'],
+        [9.3, 13.5, '另一个主要原因：{掠夺式利用}'],
+        [13.7, 17.9, '还有环境污染、外来物种的盲目引入'],
+        [18.1, 22.3, '农业和林业品种的{单一化}也是原因'],
+        [22.5, 25.6, '这些大多与人类活动有关'],
+      ],
+      ev: [[0.7, 'pop', .4], [5.1, 'thud', .4], [9.5, 'thud', .4], [13.9, 'tick', .4], [18.3, 'tick', .4], [22.7, 'ding', .5]],
+      draw(ctx, u, t) {
+        note(ctx, '（示意）');
+        const a0 = seg(t, .3, 1);
+        title(ctx, '生物多样性丧失的原因', 960, 118, { size: 52, color: C.red, alpha: a0 });
+        const s = 34;
+        swc97HabDraw(ctx, G133_HAB, 110, 230, s, { alpha: a0 * (t > 4.9 && t < 9.3 ? 1 : .55), pandas: false, outline: t > 4.9 });
+        txt(ctx, '道路和农田把森林切成小块', 110 + 8 * s, 230 + 9 * s + 40, { size: 28, color: C.sub, alpha: a0 });
+        txt(ctx, `（示意：森林被分成 ${G133_HAB.nPatch} 块）`, 110 + 8 * s, 230 + 9 * s + 84, { size: 28, color: C.sub, alpha: a0 * seg(t, 4.9, 5.6) });
+        const R = [
+          ['栖息地的丧失和碎片化', '开垦、修路、砍伐', 4.9, true],
+          ['掠夺式利用', '过度采伐、滥捕乱猎', 9.3, true],
+          ['环境污染', '污水、农药、废气等', 13.7, false],
+          ['外来物种的盲目引入', '可能造成生物入侵', 14.9, false],
+          ['农业和林业品种的单一化', '大面积只种一个品种', 18.1, false],
+        ];
+        R.forEach(([h, sub, t0, main], i) => {
+          if (t < t0) return;
+          const a = seg(t, t0, t0 + .6), y = 190 + i * 140;
+          card(ctx, 760, y, 1060, 120, { alpha: a, color: main ? C.red : '#AEB5BF', w: main ? 5 : 3 });
+          txt(ctx, h, 790, y + 42, { size: 34, bold: true, color: main ? C.red : C.ink, align: 'left', alpha: a });
+          txt(ctx, sub, 790, y + 90, { size: 28, color: C.sub, align: 'left', alpha: a });
+          if (main) tag(ctx, '主要', 1740, y + 60, { color: C.red, size: 30, alpha: a });
+        });
+        if (t > 22.5) {
+          const b = seg(t, 22.5, 23.2);
+          tag(ctx, '大多与人类活动有关', 1290, 880, { color: C.purple, size: 32, alpha: b });
+        }
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '保护措施的思路', dur: 45,
+      caps: [
+        [0.5, 4.7, '保护措施，可以按一条思路来选'],
+        [4.9, 9.1, '先问：原来的栖息地还适合它生存吗？'],
+        [9.3, 13.5, '适合：{就地保护}，建自然保护区、国家公园'],
+        [13.7, 17.9, '就地保护是对生物多样性{最有效}的保护'],
+        [18.1, 22.3, '不适合：{易地保护}，迁出原地专门保护'],
+        [22.5, 26.7, '如植物园、动物园、濒危动植物繁育中心'],
+        [26.9, 31.1, '个体极少时，还要借助{生物技术}'],
+        [31.3, 35.5, '建精子库、种子库，用人工授精等技术'],
+        [35.7, 39.9, '贯穿始终：加强{立法、执法和宣传教育}'],
+        [40.1, 44.6, '保护不是禁止开发利用，而是{合理利用}'],
+      ],
+      ev: [[0.7, 'pop', .4], [5.1, 'tick', .4], [9.5, 'pop', .4], [13.9, 'ding', .4], [18.3, 'pop', .4], [27.1, 'pop', .4], [35.9, 'pop', .4], [40.3, 'success', .5]],
+      draw(ctx, u, t) {
+        note(ctx, '（示意）');
+        if (t < 4.9) { title(ctx, '怎样选择保护措施？', 960, 450, { size: 60, color: C.blue, alpha: vis(t, .3, 4.9) }); return; }
+        const k = { q: seg(t, 4.9, 5.5), in: seg(t, 9.3, 9.9), ex: seg(t, 18.1, 18.7), bio: seg(t, 26.9, 27.5), law: seg(t, 35.7, 36.3), tip: seg(t, 40.1, 40.7) };
+        const hl = t > 13.7 && t < 18.1 ? ['in'] : t > 31.3 && t < 35.7 ? ['bio'] : null;
+        g133Flow(ctx, { k, t, hl });
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 27,
+      caps: [
+        [0.5, 4.5, '误区一：看不见的间接价值比较小'],
+        [4.7, 8.9, '其实，间接价值明显大于直接价值'],
+        [9.1, 13.1, '误区二：科学研究属于间接价值'],
+        [13.3, 17.5, '科学研究是直接价值，属非实用意义'],
+        [17.7, 21.7, '误区三：潜在价值说不清，可以不管'],
+        [21.9, 26.5, '物种灭绝就无法挽回，同样要保护'],
+      ],
+      ev: [[0.7, 'thud', .4], [4.9, 'ding', .4], [9.3, 'thud', .4], [13.5, 'ding', .4], [17.9, 'thud', .4], [22.1, 'ding', .4]],
+      draw(ctx, u, t) {
+        const R = [
+          ['看不见的间接价值比较小', '间接价值明显大于直接价值', .5, 4.7],
+          ['科学研究价值属于间接价值', '科学研究属于直接价值（非实用意义）', 9.1, 13.3],
+          ['潜在价值说不清，可以不管', '物种灭绝无法挽回，潜在价值同样要保护', 17.7, 21.9],
+        ];
+        R.forEach(([w, r, t0, t1], i) => { if (t > t0) g133Wrong(ctx, i, w, r, seg(t, t0, t0 + .6), seg(t, t1, t1 + .6)); });
+      },
+    },
+    /* 10 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 21,
+      caps: [
+        [0.5, 4.7, '价值：直接价值、间接价值、潜在价值'],
+        [4.9, 9.1, '其中，间接价值明显大于直接价值'],
+        [9.3, 13.5, '丧失主因：栖息地丧失和碎片化、掠夺式利用'],
+        [13.7, 17.9, '保护：就地、易地、生物技术，加上法律'],
+        [18.1, 20.6, '合理利用，就是最好的保护'],
+      ],
+      ev: [[0.7, 'pop', .4], [5.1, 'pop', .4], [9.5, 'pop', .4], [13.9, 'pop', .4], [18.3, 'success', .5]],
+      draw(ctx, u, t) {
+        title(ctx, '小结', 960, 130, { size: 60, color: C.blue, alpha: seg(t, .3, 1) });
+        const L = [
+          ['三类价值', '直接价值、间接价值（明显更大）、潜在价值', C.green, .5],
+          ['丧失原因', '栖息地丧失和碎片化、掠夺式利用（主要）等', C.red, 9.3],
+          ['就地保护', '自然保护区、国家公园——最有效', C.green, 13.7],
+          ['易地保护', '植物园、动物园、濒危动植物繁育中心', C.blue, 14.6],
+          ['生物技术', '精子库、种子库；人工授精、胚胎移植等', C.purple, 15.5],
+          ['法律教育', '立法、执法和宣传教育', C.red, 16.4],
+        ];
+        L.forEach(([h, s, c, t0], i) => {
+          if (t < t0) return;
+          const a = seg(t, t0, t0 + .6), y = 240 + i * 100;
+          tag(ctx, h, 300, y, { color: c, size: 32, alpha: a });
+          txt(ctx, s, 460, y, { size: 32, align: 'left', alpha: a });
+        });
+        if (t > 18.1) title(ctx, '合理利用，就是最好的保护', 960, 860, { size: 48, color: C.green, alpha: seg(t, 18.1, 18.8) });
+      },
+    },
+  ],
+  sandbox: {
+    title: '价值分类与保护措施', hint: '「价值分类」：选一个例子，先让学生判断，再打开「显示答案」；「保护措施」：选一个情境，看思路图走哪条路',
+    controls: [
+      { key: 'mode', label: '模式', type: 'select', options: [['value', '价值分类'], ['protect', '保护措施']], value: 'value' },
+      { key: 'ex', label: '例子', type: 'select', options: G133_EX.map((e, i) => [String(i), e[0]]), value: '0', hidden: P => P.mode !== 'value' },
+      { key: 'cs', label: '情境', type: 'select', options: G133_CASE.map((e, i) => [String(i), e[0].join('')]), value: '0', hidden: P => P.mode !== 'protect' },
+      { key: 'ans', label: '显示答案', type: 'toggle', value: true },
+    ],
+    buttons: [
+      { label: '下一个例子', hidden: P => P.mode !== 'value', action(P, S) { P.ex = String((Number(P.ex) + 1) % G133_EX.length); P.ans = false; return S; } },
+      { label: '下一个情境', hidden: P => P.mode !== 'protect', action(P, S) { P.cs = String((Number(P.cs) + 1) % G133_CASE.length); P.ans = false; return S; } },
+    ],
+    init(P) { return {}; },
+    update(P, S, dt) { S.t = (S.t || 0) + dt; },
+    draw(ctx, P, S) {
+      const t = S.t || 0;
+      if (P.mode === 'protect') {
+        note(ctx, '（示意）');
+        const ci = Number(P.cs) || 0, [L, hl] = G133_CASE[ci];
+        g133Flow(ctx, { t, hl: P.ans ? hl : null });
+        rect(ctx, 742, 300, 436, 330, { fill: C.grayL, color: C.ink, w: 4, r: 16 });
+        txt(ctx, '情境', 960, 340, { size: 30, bold: true, color: C.sub });
+        L.forEach((s, i) => txt(ctx, s, 960, 400 + i * 46, { size: 30, bold: true, maxW: 410 }));
+        if (P.ans) {
+          const A = G133_CASE_ANS[ci], parts = A.length > 13 ? [A.slice(0, A.indexOf('：') + 1), A.slice(A.indexOf('：') + 1)] : [A];
+          parts.forEach((s, i) => txt(ctx, s, 960, 520 + i * 42 - (parts.length - 1) * 10, { size: 28, bold: true, color: C.green, maxW: 410 }));
+        } else txt(ctx, '先想一想？', 960, 540, { size: 30, color: C.sub });
+        return;
+      }
+      const ei = Number(P.ex) || 0, [s, v, why] = G133_EX[ei], V = G133_VAL[v], bi = G133_VK.indexOf(v);
+      txt(ctx, '这属于哪类价值？', 960, 130, { size: 34, color: C.sub, bold: true });
+      g133Bins(ctx, 400, 470, 1, { def: true, dimOther: P.ans ? v : null });
+      if (!P.ans) { swg133Chip(ctx, s, 960, 240, { size: 40, bold: true, color: C.ink }); return; }
+      swg133Chip(ctx, s, 960, 240, { size: 40, bold: true, color: V.col });
+      arrow(ctx, 960, 290, G133_BX[bi], 390, { color: V.col, w: 5 });
+      swg133Chip(ctx, ['理由：', why], G133_BX[bi], 740, { size: 28, color: V.col, w: 500, bar: V.col });
+    },
+  },
+};
+
+// 传粉用的小花（几何示意）
+function g133Flower(ctx, x, y, r) {
+  for (let i = 0; i < 5; i++) { const an = i * Math.PI * 2 / 5 - Math.PI / 2; circle(ctx, x + Math.cos(an) * r * .6, y + Math.sin(an) * r * .6, r * .45, { fill: C.pinkL, color: C.pink, w: 3 }); }
+  circle(ctx, x, y, r * .35, { fill: C.goldL, color: C.gold, w: 3 });
+  line(ctx, x, y + r, x, y + r * 2.2, { color: C.green, w: 4 });
+}
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>水和无机盐平衡的调节 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG039 水和无机盐平衡的调节（高中生物学 · 选择性必修 1《稳态与调节》第 3 章第 3 节）
+ * 结构：问题引入 → 水的来源去路与渗透压 → 渗透压升高时的调节（渴觉 + 抗利尿激素）→ 抗利尿激素作用于肾小管、集合管
+ *       → 饮水过多时 → 用模型算一算（饮水不足）→ 醛固酮（一句）→ 常见错误 → 小结
+ * 术语按人教版 2019 版选择性必修 1：细胞外液渗透压、下丘脑渗透压感受器、大脑皮层产生渴觉、
+ * 下丘脑分泌（合成）、垂体释放抗利尿激素、肾小管和集合管重吸收水、醛固酮（肾上腺皮质分泌，促进对 Na⁺ 的重吸收）。
+ * 画风、错误卡样式与 SWG010、SWG025 一致；肾单位复用 90-SWC015.js。
+ * 曲线来自 wsbRun（90-SWG039.js）的简单模型（相对量，正常 = 1）：只保证升降方向、先后关系与教材一致，数值仅作示意。 */
+
+/* ---------- 预计算（模型时间，单位任意） ---------- */
+const SWG39_LACK_F = t => (t >= 10 && t < 50 ? -.003 : 0) + (t >= 50 && t < 53 ? .012 : 0);
+const SWG39_LACK = wsbRun({ T: 110, drink: SWG39_LACK_F });
+const SWG39_LACK_NA = wsbRun({ T: 50, drink: SWG39_LACK_F, adh: false });
+const SWG39_DRINK = wsbRun({ T: 60, drink: t => (t >= 8 && t < 12 ? .025 : 0) });
+const swg39Ext = (run, k, sg) => run.frames.reduce((m, f) => (sg * f[k] > sg * m.v ? { v: f[k], t: f.t } : m), { v: sg > 0 ? -1e9 : 1e9, t: 0 });
+const SWG39_V = {
+  lackO: SWG39_LACK.at(50).O,         // ≈ 1.019
+  lackU: SWG39_LACK.at(50).U,         // ≈ 0.70
+  lackA: SWG39_LACK.at(50).A,         // ≈ 1.57
+  naO: SWG39_LACK_NA.at(50).O,        // ≈ 1.136（抗利尿激素不变）
+  drO: swg39Ext(SWG39_DRINK, 'O', -1), // ≈ 0.93
+  drA: swg39Ext(SWG39_DRINK, 'A', -1), // ≈ 0.12
+  drU: swg39Ext(SWG39_DRINK, 'U', 1),  // ≈ 3.0
+};
+function swg39Knots(t, K) {
+  if (t <= K[0][0]) return K[0][1];
+  for (let i = 1; i < K.length; i++) if (t <= K[i][0]) return lerp(K[i - 1][1], K[i][1], (t - K[i - 1][0]) / (K[i][0] - K[i - 1][0]));
+  return K[K.length - 1][1];
+}
+
+/* ---------- 本集小部件 ---------- */
+function swg39Ok(ctx, x, y, s = 26, o = {}) { poly(ctx, [[x - s, y], [x - s * 0.3, y + s * 0.7], [x + s, y - s * 0.8]], { color: o.color || C.green, w: o.w || 7, alpha: o.alpha }); }
+function swg39No(ctx, x, y, s = 22, o = {}) { const c = o.color || C.red; line(ctx, x - s, y - s, x + s, y + s, { color: c, w: o.w || 7, alpha: o.alpha }); line(ctx, x + s, y - s, x - s, y + s, { color: c, w: o.w || 7, alpha: o.alpha }); }
+// 尿量小量杯：level 0~1
+function swg39Cup(ctx, x, y, level, o = {}) {
+  const w = o.w || 120, h = o.h || 170;
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  const lv = clamp(level);
+  rect(ctx, x - w / 2 + 4, y - h * lv, w - 8, h * lv, { fill: o.dark ? C.goldL : '#FBF3DC', color: null });
+  poly(ctx, [[x - w / 2, y - h], [x - w / 2, y], [x + w / 2, y], [x + w / 2, y - h]], { color: C.gray, w: 5 });
+  for (let i = 1; i < 4; i++) line(ctx, x - w / 2, y - h * i / 4, x - w / 2 + 22, y - h * i / 4, { color: C.gray, w: 3 });
+  if (o.label) txt(ctx, o.label, x, y + 36, { size: 28, bold: true, color: C.blue });
+  ctx.restore();
+}
+// 本集调节通路（渗透压升高）的节点与箭头
+function swg39UpFlow(ctx, t, K, o = {}) {
+  const N = {
+    n0: { x: 640, y: 140, w: 470, s: '饮水不足、吃的食物过咸等', color: C.gray, k: K.n0 },
+    n1: { x: 640, y: 245, w: 380, s: '细胞外液渗透压{升高}', color: C.orange, k: K.n1, hl: o.hl === 'n1' },
+    n2: { x: 640, y: 350, w: 380, s: '下丘脑渗透压感受器', color: C.purple, k: K.n2, hl: o.hl === 'n2' },
+    c1: { x: 330, y: 480, w: 250, s: '大脑皮层', color: C.pink, k: K.c1, hl: o.hl === 'c' },
+    c2: { x: 330, y: 590, w: 250, s: '产生渴觉', color: C.pink, k: K.c2 },
+    c3: { x: 330, y: 700, w: 250, s: '主动饮水', color: C.pink, k: K.c3 },
+    r1: { x: 930, y: 470, w: 420, h: 100, lines: ['下丘脑分泌、垂体释放', '{抗利尿激素}增加'], color: C.purple, k: K.r1, hl: o.hl === 'r1' },
+    r2: { x: 930, y: 600, w: 420, h: 100, lines: ['肾小管、集合管', '重吸收水增加'], color: C.teal, k: K.r2, hl: o.hl === 'r2' },
+    r3: { x: 930, y: 725, w: 420, s: '尿量减少', color: C.blue, k: K.r3 },
+    n3: { x: 640, y: 830, w: 700, s: '细胞外液渗透压{降低}（恢复正常）', color: C.green, k: K.n3, hl: o.hl === 'n3' },
+  };
+  const E = [
+    { from: 'n0', to: 'n1', k: K.n1 }, { from: 'n1', to: 'n2', k: K.n2 },
+    { from: 'n2', to: 'c1', pts: [[330, 350]], k: K.c1 }, { from: 'c1', to: 'c2', k: K.c2 }, { from: 'c2', to: 'c3', k: K.c3 },
+    { from: 'n2', to: 'r1', pts: [[930, 350]], k: K.r1 }, { from: 'r1', to: 'r2', k: K.r2 }, { from: 'r2', to: 'r3', k: K.r3 },
+    { from: 'c3', to: 'n3', p0: [330, 742], p1: [330, 788], k: K.n3 }, { from: 'r3', to: 'n3', p0: [930, 767], p1: [930, 788], k: K.n3 },
+    { from: 'n3', to: 'n1', p0: [286, 830], pts: [[110, 830], [110, 245]], p1: [446, 245], k: K.fb, dash: [14, 10], color: C.red, badge: '−', badgeAt: [110, 540] },
+  ];
+  wsbBoxFlow(ctx, N, E, { alpha: o.alpha });
+}
+
+const EPISODE = {
+  id: 'SWG039', title: '水和无机盐平衡的调节', subtitle: '抗利尿激素与渴觉',
+  subject: '生物学', stage: '高中', grade: '高二·选择性必修1', outline: 'SWG-15.5',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）选择性必修 1「稳态与调节」：举例说明神经调节和体液调节共同维持机体的稳态，如体温调节、水盐平衡的调节等（按通行表述摘要，条目编号与原文措辞待核）',
+  music: { seed: 39 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 20,
+      caps: [
+        [0.6, 4.6, '天热时在外忙了一下午，顾不上喝水'],
+        [4.8, 8.8, '你会感到{口渴}，尿量也变少了'],
+        [9.0, 13.4, '身体是怎样「发现」缺水的？'],
+        [13.6, 19.2, '又是怎样少排水、多补水的？'],
+      ],
+      ev: [[1.0, 'pop'], [5.0, 'tick'], [7.0, 'tick'], [9.2, 'ding', .6], [13.8, 'chime']],
+      draw(ctx, u, t) {
+        const a1 = seg(t, .4, 1.2);
+        card(ctx, 120, 140, 620, 640, { title: '天热、一下午没喝水', titleFill: C.orangeL, alpha: a1 });
+        sun(ctx, 610, 300, 46, { rot: t * .2, alpha: a1 });
+        person(ctx, 400, 720, { h: 380, pose: 'walk', t, color: C.orange, alpha: a1 });
+        const a2 = seg(t, 4.8, 5.6), a3 = seg(t, 6.8, 7.6);
+        if (a2 > 0) {
+          card(ctx, 860, 160, 420, 300, { title: '口渴', titleFill: C.pinkL, alpha: a2 });
+          txt(ctx, '想喝水', 1070, 330, { size: 40, bold: true, color: C.pink, alpha: a2 });
+          txt(ctx, '（渴觉）', 1070, 390, { size: 30, color: C.sub, alpha: a2 });
+        }
+        if (a3 > 0) {
+          card(ctx, 1360, 160, 420, 520, { title: '尿量减少', titleFill: C.blueL, alpha: a3 });
+          swg39Cup(ctx, 1480, 600, .85, { label: '平时', alpha: a3 });
+          swg39Cup(ctx, 1660, 600, .35, { label: '缺水时', dark: true, alpha: a3 });
+          txt(ctx, '颜色较深', 1570, 650 + 30, { size: 26, color: C.sub, alpha: seg(t, 7.6, 8.4) });
+        }
+        if (t > 9 && t < 13.6) hlBox(ctx, 850, 150, 940, 540, { color: C.orange, w: 5, alpha: vis(t, 9, 13.6) });
+        if (t > 13.6) title(ctx, '水和无机盐平衡的调节', 960, 850, { size: 60, color: C.blue, alpha: seg(t, 13.6, 14.6) });
+        note(ctx, '（示意）');
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '水的平衡与渗透压', dur: 28,
+      caps: [
+        [0.6, 4.8, '人体的水，来自饮水、食物和代谢产生的水'],
+        [5.0, 9.4, '主要随尿液排出，也随汗液、呼气等排出'],
+        [9.6, 14.0, '来源和去路保持平衡，体内的水量才稳定'],
+        [14.2, 18.8, '细胞外液的渗透压，主要来自 {Na⁺} 和 {Cl⁻}'],
+        [19.0, 23.6, '溶质不变、水变少，微粒变密，渗透压{升高}'],
+        [23.8, 27.6, '吃得过咸，溶质变多，渗透压也会升高'],
+      ],
+      ev: [[0.8, 'pop'], [5.2, 'tick'], [9.8, 'ding', .5], [14.4, 'whoosh', .4], [19.2, 'tick'], [24.0, 'tick']],
+      draw(ctx, u, t) {
+        const fa = 1 - seg(t, 13.6, 14.2);
+        if (fa > 0) {
+          const N = {
+            body: { x: 960, y: 420, w: 300, h: 140, lines: ['体内的水'], color: C.blue, fill: C.blueL, size: 40, k: seg(t, .4, 1) },
+            s0: { x: 380, y: 260, w: 340, s: '饮水', color: C.teal, k: stagger(t, .6, 0, .7, .6) },
+            s1: { x: 380, y: 420, w: 340, s: '食物中的水', color: C.teal, k: stagger(t, .6, 1, .7, .6) },
+            s2: { x: 380, y: 580, w: 340, s: '代谢产生的水', color: C.teal, k: stagger(t, .6, 2, .7, .6) },
+            d0: { x: 1540, y: 230, w: 340, s: '尿液（主要）', color: C.purple, k: stagger(t, 5, 0, .5, .6), hl: t > 5 && t < 9.6 },
+            d1: { x: 1540, y: 350, w: 340, s: '汗液', color: C.purple, k: stagger(t, 5, 1, .5, .6) },
+            d2: { x: 1540, y: 470, w: 340, s: '呼气', color: C.purple, k: stagger(t, 5, 2, .5, .6) },
+            d3: { x: 1540, y: 590, w: 340, s: '粪便', color: C.purple, k: stagger(t, 5, 3, .5, .6) },
+          };
+          const E = ['s0', 's1', 's2'].map(s => ({ from: s, to: 'body', p1: [806, N[s].y * .25 + 420 * .75], k: N[s].k }))
+            .concat(['d0', 'd1', 'd2', 'd3'].map(d => ({ from: 'body', to: d, p0: [1114, N[d].y * .25 + 420 * .75], k: N[d].k })));
+          wsbBoxFlow(ctx, N, E, { alpha: fa });
+          txt(ctx, '来源', 380, 170, { size: 34, bold: true, color: C.teal, alpha: fa * seg(t, .6, 1.2) });
+          txt(ctx, '去路', 1540, 140, { size: 34, bold: true, color: C.purple, alpha: fa * seg(t, 5, 5.6) });
+          if (t > 9.6) {
+            const a = seg(t, 9.6, 10.4) * fa;
+            label(ctx, '来源 ＝ 去路 → 水量稳定', 960, 760, { size: 40, bold: true, color: C.green, border: C.green, alpha: a });
+          }
+        }
+        if (t > 14) {
+          schematic(ctx);
+          const a = seg(t, 14.2, 15);
+          const items = [
+            { x: 420, vol: 1, salt: 1, s: '正常', c: C.green, d: '渗透压正常', t0: 14.2 },
+            { x: 960, vol: .7, salt: 1, s: '水变少', c: C.orange, d: '渗透压升高', t0: 19.0 },
+            { x: 1500, vol: 1, salt: 1.4, s: '溶质变多', c: C.orange, d: '渗透压升高', t0: 23.8 },
+          ];
+          items.forEach(it => {
+            const b = seg(t, it.t0, it.t0 + .7); if (b <= 0) return;
+            const vol = it.t0 === 19.0 ? lerp(1, .7, seg(t, 19.6, 21.4)) : it.vol;
+            const salt = it.t0 === 23.8 ? lerp(1, 1.4, seg(t, 24.2, 25.4)) : it.salt;
+            wsbFluid(ctx, it.x, 720, { w: 320, h: 400, vol, salt, t, seed: 7, alpha: b });
+            txt(ctx, it.s, it.x, 770, { size: 32, bold: true, alpha: b });
+            const c = seg(t, it.t0 + (it.t0 === 14.2 ? 1 : 2.4), it.t0 + (it.t0 === 14.2 ? 1.6 : 3));
+            tag(ctx, it.d, it.x, 840, { color: it.c, size: 30, alpha: c });
+          });
+          // 图例
+          dot(ctx, 640, 130, 10, { fill: C.orange, alpha: a }); txt(ctx, 'Na⁺', 660, 130, { size: 28, bold: true, color: C.orange, align: 'left', alpha: a });
+          rect(ctx, 792, 122, 16, 16, { fill: C.green, color: null, alpha: a }); txt(ctx, 'Cl⁻', 820, 130, { size: 28, bold: true, color: C.green, align: 'left', alpha: a });
+          txt(ctx, '浅蓝 = 水（细胞外液）', 920, 130, { size: 28, color: C.sub, align: 'left', alpha: a });
+          txt(ctx, '渗透压：溶质微粒越多（越密），渗透压越高', 960, 196, { size: 30, bold: true, alpha: seg(t, 15, 15.8) });
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '渗透压升高时', dur: 52,
+      caps: [
+        [0.6, 4.6, '饮水不足，细胞外液渗透压升高'],
+        [4.8, 9.4, '{下丘脑}中的渗透压感受器受到刺激'],
+        [9.6, 14.2, '一方面，兴奋传到{大脑皮层}，产生渴觉'],
+        [14.4, 18.2, '于是人主动饮水，补充水分'],
+        [18.4, 23.2, '另一方面，下丘脑合成、分泌{抗利尿激素}'],
+        [23.4, 27.6, '它由{垂体}释放，进入血液'],
+        [27.8, 32.6, '随血液运输到肾，作用于肾小管和集合管'],
+        [32.8, 37.4, '促进它们{重吸收水}，尿量减少'],
+        [37.6, 42.2, '饮水增加、排尿减少，渗透压降回正常'],
+        [42.4, 47.0, '结果反过来影响调节过程，这是{负反馈}'],
+        [47.2, 51.6, '水盐平衡的调节中枢，就在下丘脑'],
+      ],
+      ev: [[0.8, 'pop'], [5.0, 'zap', .4], [9.8, 'tick'], [14.6, 'bubble', .5], [18.6, 'tick'], [23.6, 'bubble', .5], [28.0, 'whoosh', .4], [33.0, 'tick'], [37.8, 'ding', .6], [42.6, 'tick'], [47.4, 'chime', .6]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const K = {
+          n0: seg(t, .3, .9), n1: seg(t, .8, 1.4), n2: seg(t, 4.8, 5.4), c1: seg(t, 9.6, 10.2), c2: seg(t, 11, 11.6), c3: seg(t, 14.4, 15),
+          r1: seg(t, 18.4, 19), r2: seg(t, 27.8, 28.4), r3: seg(t, 32.8, 33.4), n3: seg(t, 37.6, 38.2), fb: seg(t, 42.4, 43.2),
+        };
+        const hl = t > 4.8 && t < 9.6 ? 'n2' : t > 9.6 && t < 18.4 ? 'c' : t > 18.4 && t < 27.8 ? 'r1' : t > 27.8 && t < 37.6 ? 'r2' : t > 37.6 && t < 42.4 ? 'n3' : t > 47.2 ? 'n2' : null;
+        swg39UpFlow(ctx, t, K, { hl });
+        if (t > 42.4) label(ctx, '负反馈', 110, 470, { size: 28, bold: true, color: C.red, border: C.red, alpha: seg(t, 42.6, 43.4) });
+        // 右：头部示意 + 肾
+        const ha = seg(t, 4.8, 5.6);
+        const hd = wsbHead(ctx, 1640, 470, .72, {
+          alpha: ha, t, size: 28,
+          hl: t > 4.8 && t < 9.6 ? 'hypo' : t > 9.6 && t < 18.4 ? 'cortex' : t > 23.4 && t < 27.8 ? 'pit' : t > 47.2 ? 'hypo' : null,
+          glow: { hypo: seg(t, 5.2, 6.4), cortex: seg(t, 10, 11.2) },
+          adh: seg(t, 19, 20) * (1 - .6 * seg(t, 38, 40)),
+        });
+        if (t > 9.6 && t < 18.4) {
+          const a = vis(t, 9.6, 18.4);
+          arrow(ctx, hd.hypo[0] + 10, hd.hypo[1] - 24, hd.hypo[0] + 50, hd.hypo[1] - 120, { color: C.pink, w: 5, head: 16, alpha: a });
+          label(ctx, '渴觉', 1760, 250, { size: 32, bold: true, color: C.pink, border: C.pink, alpha: seg(t, 11, 11.6) * a });
+        }
+        if (t > 23.4) {
+          const a = seg(t, 23.4, 24.2);
+          label(ctx, '抗利尿激素', 1500, 760, { size: 26, bold: true, color: C.purple, border: C.purple, alpha: a });
+          dot(ctx, 1398, 760, 9, { fill: C.purple, alpha: a });
+        }
+        if (t > 27.8) {
+          const a = seg(t, 27.8, 28.6);
+          arrow(ctx, hd.vessel[0], hd.vessel[1] + 4, 1690, 790, { color: C.red, w: 5, head: 16, alpha: a });
+          swcKidney(ctx, 1730, 840, { a: 34, b: 52, m: -1, alpha: a });
+          txt(ctx, '肾', 1800, 840, { size: 30, bold: true, alpha: a, align: 'left' });
+        }
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '作用于肾小管、集合管', dur: 30,
+      caps: [
+        [0.6, 4.8, '放大看肾：原尿流经肾小管和{集合管}'],
+        [5.0, 9.6, '抗利尿激素少时，水的重吸收较少，尿多而稀'],
+        [9.8, 14.4, '抗利尿激素多时，更多的水被重吸收回血液'],
+        [14.6, 19.0, '于是尿量减少，尿液变浓'],
+        [19.2, 24.0, '它的靶细胞：肾小管和集合管的细胞'],
+        [24.2, 29.4, '激素起作用后就失活，所以要源源不断地产生'],
+      ],
+      ev: [[0.8, 'pop'], [5.2, 'tick'], [9.8, 'bubble', .5], [14.8, 'tick'], [19.4, 'ding', .5], [24.4, 'tick']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const a0 = seg(t, .3, 1.1);
+        const g = swcNephronGeo(300, 330, { s: .56 });
+        swcNephron(ctx, g, { labels: ['glom', 'tub'], size: 26, hl: t > 19.2 && t < 24 ? 'tub' : null, alpha: a0 });
+        const D = g.anchors.out;
+        leaderLabel(ctx, '集合管', D[0], D[1], D[0] + 90, D[1] + 60, { size: 26, bold: true, color: C.gold, alpha: a0 });
+        if (t > .8) hlBox(ctx, g.T[Math.floor(g.T.length * .7)][0] - 30, g.P(0, -60)[1], D[0] - g.T[Math.floor(g.T.length * .7)][0] + 70, 400, { color: C.orange, w: 4, alpha: seg(t, .8, 1.6) });
+        txt(ctx, '肾单位与集合管（示意）', 560, 790, { size: 28, color: C.sub, alpha: a0 });
+        // 右：局部放大
+        const hi = seg(t, 9.8, 11.4), rate = lerp(.35, 2.8, hi);
+        const da = seg(t, .8, 1.6);
+        card(ctx, 1080, 120, 790, 760, { title: '局部放大', titleFill: C.goldL, alpha: da });
+        const W0 = wsbDuct(ctx, 1210, 220, 480, { rate, t, alpha: da, size: 26 });
+        // 抗利尿激素多少
+        const nA = Math.round(lerp(2, 9, hi));
+        for (let i = 0; i < nA; i++) dot(ctx, W0.capX + 70 + (i % 3) * 30, 260 + Math.floor(i / 3) * 34, 9, { fill: C.purple, alpha: da });
+        txt(ctx, '抗利尿激素', W0.capX + 100, 410, { size: 26, bold: true, color: C.purple, alpha: da });
+        txt(ctx, hi < .5 ? '少' : '多', W0.capX + 100, 455, { size: 34, bold: true, color: C.purple, alpha: da });
+        const lvl = lerp(.85, .32, seg(t, 14.6, 16.4));
+        swg39Cup(ctx, W0.capX + 180, 760, lvl, { w: 110, h: 150, dark: lvl < .5, alpha: seg(t, 5, 5.8) });
+        txt(ctx, '尿量', W0.capX + 180, 800, { size: 28, bold: true, color: C.blue, alpha: seg(t, 5, 5.8) });
+        if (t > 9.8 && t < 19.2) {
+          const a = vis(t, 9.8, 19.2);
+          label(ctx, '水 → 血液', 1340, 175, { size: 28, bold: true, color: C.blue, border: C.blue, alpha: a });
+        }
+        if (t > 24.2) label(ctx, '激素：作用后即失活', 560, 860, { size: 28, bold: true, color: C.purple, border: C.purple, alpha: seg(t, 24.2, 25) });
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '饮水过多时', dur: 26,
+      caps: [
+        [0.6, 4.6, '反过来，一次喝下大量的水'],
+        [4.8, 9.2, '细胞外液渗透压{降低}，对感受器的刺激减弱'],
+        [9.4, 13.8, '抗利尿激素的分泌、释放{减少}'],
+        [14.0, 18.4, '肾小管、集合管重吸收水减少'],
+        [18.6, 22.6, '尿量增加，渗透压回升到正常'],
+        [22.8, 25.6, '这时也不会产生渴觉'],
+      ],
+      ev: [[0.8, 'pop'], [5.0, 'tick'], [9.6, 'tick'], [14.2, 'tick'], [18.8, 'ding', .5], [23.0, 'tick']],
+      draw(ctx, u, t) {
+        note(ctx, '（示意：简化模型）');
+        const steps = [
+          [.6, '大量饮水', C.gray], [4.8, '细胞外液渗透压{降低}', C.orange], [6.6, '下丘脑渗透压感受器（刺激减弱）', C.purple],
+          [9.4, '抗利尿激素{减少}', C.purple], [14.0, '重吸收水{减少}', C.teal], [18.6, '尿量{增加}', C.blue], [20.4, '渗透压回升，恢复正常', C.green],
+        ];
+        steps.forEach(([t0, s, c], i) => {
+          const a = seg(t, t0, t0 + .6); if (a <= 0) return;
+          const y = 150 + i * 108;
+          if (i > 0) arrow(ctx, 380, y - 70, 380, y - 38, { color: C.gray, w: 4, head: 14, alpha: a });
+          rect(ctx, 80, y - 34, 600, 68, { fill: '#FFFFFF', color: c, w: 4, r: 12, alpha: a });
+          rich(ctx, s, 380, y, { size: 28, bold: true, hl: c, alpha: a });
+        });
+        if (t > 22.8) label(ctx, '不产生渴觉', 380, 880, { size: 28, bold: true, color: C.pink, border: C.pink, alpha: seg(t, 22.8, 23.6) });
+        const tm = swg39Knots(t, [[0, 0], [.6, 6], [4.6, 12], [9.2, 16], [18.4, 30], [22.6, 60]]);
+        const ca = seg(t, .4, 1.2), mk = [{ t: 8, t2: 12, fill: C.blueL }];
+        const X0 = 870, Wd = 920;
+        wsbPanel(ctx, SWG39_DRINK, 'O', tm, X0, 150, Wd, 190, { yMin: .9, yMax: 1.1, ystep: .1, marks: mk, cursor: t < 22.6, alpha: ca });
+        wsbPanel(ctx, SWG39_DRINK, 'A', tm, X0, 410, Wd, 190, { yMin: 0, yMax: 2, ystep: 1, marks: mk, cursor: t < 22.6, alpha: ca });
+        wsbPanel(ctx, SWG39_DRINK, 'U', tm, X0, 670, Wd, 190, { yMin: 0, yMax: 4, ystep: 2, marks: mk, cursor: t < 22.6, alpha: ca });
+        label(ctx, '饮水', X0 + Wd * 10 / 60, 108, { size: 26, bold: true, color: C.blue, alpha: ca });
+        const P1 = (k, v, y, h, lo, hi2, t0) => {
+          const a = seg(t, t0, t0 + .6); if (a <= 0) return;
+          const px = X0 + Wd * v.t / 60, py = y + h - (v.v - lo) / (hi2 - lo) * h;
+          label(ctx, '≈ ' + fmtFixed(v.v, 2), px + 90, py + (k === 'U' ? 20 : -6), { size: 26, bold: true, color: C[WSB_STYLE[k].color], border: C[WSB_STYLE[k].color], alpha: a });
+        };
+        P1('O', SWG39_V.drO, 150, 190, .9, 1.1, 5.4);
+        P1('A', SWG39_V.drA, 410, 190, 0, 2, 10.2);
+        P1('U', SWG39_V.drU, 670, 190, 0, 4, 19.0);
+        txt(ctx, '时间', X0 + Wd + 30, 900, { size: 26, color: C.sub, align: 'right', alpha: ca });
+        txt(ctx, '绿色虚线：正常水平 = 1', X0, 900, { size: 26, color: C.green, align: 'left', alpha: ca });
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '用模型算一算', dur: 39,
+      caps: [
+        [0.6, 4.8, '用一个简单模型，把这个过程算出来'],
+        [5.0, 9.8, '规则：渗透压 = 溶质 ÷ 水'],
+        [10.0, 14.4, '渗透压越高，抗利尿激素越多，尿量越少'],
+        [14.6, 19.0, '设从某时起饮水不足，每时段少喝一些'],
+        [19.2, 23.8, '渗透压刚一升高，抗利尿激素就明显增多'],
+        [24.0, 28.6, '尿量减到约 0.7 倍，渗透压只升到约 1.02'],
+        [28.8, 33.4, '若抗利尿激素不变（灰线），会升到约 1.14'],
+        [33.6, 38.4, '感到口渴、喝水后，各量又回到正常'],
+      ],
+      ev: [[0.8, 'pop'], [5.2, 'tick'], [10.2, 'tick'], [14.8, 'whoosh', .4], [19.4, 'tick'], [24.2, 'ding', .5], [29.0, 'pop'], [33.8, 'chime', .6]],
+      draw(ctx, u, t) {
+        note(ctx, '（示意：简化模型）');
+        const a0 = seg(t, .4, 1.2);
+        card(ctx, 60, 130, 690, 760, { title: '模型规则（相对量，正常 = 1）', titleFill: C.grayL, alpha: a0 });
+        tag(ctx, '拓展', 680, 158, { color: C.orange, size: 24, alpha: a0 });
+        const r1 = seg(t, 5, 5.8), r2 = seg(t, 10, 10.8), r3 = seg(t, 11.4, 12.2), r4 = seg(t, 14.6, 15.4);
+        if (r1 > 0) {
+          rect(ctx, 90, 220, 630, 110, { fill: C.grayL, color: null, r: 12, alpha: r1 });
+          txt(ctx, '渗透压 = 溶质 ÷ 水', 405, 258, { size: 32, bold: true, color: C.orange, alpha: r1 });
+          txt(ctx, '水 = 原有 + 摄入 − 尿量 − 其他失水', 405, 302, { size: 26, color: C.sub, alpha: r1 });
+        }
+        if (r2 > 0) {
+          rect(ctx, 90, 360, 10, 32, { fill: C.purple, color: null, alpha: r2 });
+          rich(ctx, '渗透压高 1%，抗利尿激素 {+30%}', 116, 376, { size: 28, align: 'left', hl: C.purple, alpha: r2 });
+        }
+        if (r3 > 0) {
+          rect(ctx, 90, 430, 10, 32, { fill: C.blue, color: null, alpha: r3 });
+          rich(ctx, '抗利尿激素越多，尿量{越少}', 116, 446, { size: 28, align: 'left', hl: C.blue, alpha: r3 });
+        }
+        if (r4 > 0) {
+          rect(ctx, 90, 510, 630, 120, { fill: '#FFFFFF', color: C.orange, w: 3, r: 12, dash: [10, 8], alpha: r4 });
+          txt(ctx, '饮水不足：摄入少了 15%', 405, 548, { size: 30, bold: true, color: C.orange, alpha: r4 });
+          txt(ctx, '（黄色时段；之后喝一杯水）', 405, 594, { size: 26, color: C.sub, alpha: r4 });
+        }
+        if (t > 24) {
+          const a = seg(t, 24, 24.8);
+          lines(ctx, ['抗利尿激素约 ' + fmtFixed(SWG39_V.lackA, 2) + ' 倍', '尿量约 ' + fmtFixed(SWG39_V.lackU, 2) + ' 倍', '渗透压约 ' + fmtFixed(SWG39_V.lackO, 3)], 116, 690, { size: 30, align: 'left', lh: 52, alpha: a });
+        }
+        // 右：三块曲线
+        const tm = swg39Knots(t, [[0, 0], [14.6, 10], [24, 45], [33.6, 50], [38.4, 110]]);
+        const mk = [{ t: 10, t2: 50, fill: C.goldL }, { t: 50, t2: 53, fill: C.blueL }];
+        const X0 = 880, Wd = 900;
+        const ghost = t > 28.8 ? { run: SWG39_LACK_NA, label: '抗利尿激素不变' } : null;
+        const cur = t > 14.6 && t < 38.4;
+        const CO = wsbPanel(ctx, SWG39_LACK, 'O', tm, X0, 150, Wd, 220, { T: 110, yMin: .95, yMax: 1.15, ystep: .05, marks: mk, ghost, cursor: cur, alpha: seg(t, .6, 1.4) });
+        wsbPanel(ctx, SWG39_LACK, 'A', tm, X0, 440, Wd, 170, { T: 110, yMin: 0, yMax: 2, ystep: 1, marks: mk, cursor: cur, alpha: seg(t, .6, 1.4) });
+        wsbPanel(ctx, SWG39_LACK, 'U', tm, X0, 680, Wd, 170, { T: 110, yMin: 0, yMax: 2, ystep: 1, marks: mk, cursor: cur, alpha: seg(t, .6, 1.4) });
+        txt(ctx, '时间', X0 + Wd + 30, 890, { size: 26, color: C.sub, align: 'right', alpha: seg(t, .6, 1.4) });
+        txt(ctx, '绿色虚线：正常水平 = 1', X0, 890, { size: 26, color: C.green, align: 'left', alpha: seg(t, .6, 1.4) });
+        if (t > 24) {
+          const a = seg(t, 24, 24.8);
+          label(ctx, '≈ ' + fmtFixed(SWG39_V.lackO, 2), CO.X(42), CO.Y(SWG39_V.lackO) + 40, { size: 28, bold: true, color: C.orange, border: C.orange, alpha: a });
+        }
+        if (t > 28.8) {
+          const a = seg(t, 28.8, 29.6);
+          label(ctx, '≈ ' + fmtFixed(SWG39_V.naO, 2), CO.X(50) + 60, CO.Y(SWG39_V.naO) + 10, { size: 28, bold: true, color: C.gray, border: C.gray, alpha: a });
+        }
+        if (t > 33.6) label(ctx, '喝水', CO.X(51.5), 128, { size: 26, bold: true, color: C.blue, alpha: seg(t, 33.6, 34.2) });
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '无机盐平衡：醛固酮', dur: 18,
+      caps: [
+        [0.6, 5.0, '无机盐也要平衡。当血钠含量降低时'],
+        [5.2, 9.8, '{肾上腺皮质}分泌的{醛固酮}增加'],
+        [10.0, 14.6, '促进肾小管和集合管对 Na⁺ 的重吸收'],
+        [14.8, 17.6, '维持血钠含量的平衡'],
+      ],
+      ev: [[0.8, 'pop'], [5.4, 'tick'], [10.2, 'tick'], [15.0, 'ding', .5]],
+      draw(ctx, u, t) {
+        const N = {
+          a: { x: 330, y: 400, w: 400, s: '血钠含量{降低}', color: C.orange, k: seg(t, .6, 1.2) },
+          b: { x: 960, y: 400, w: 440, h: 110, lines: ['{肾上腺皮质}', '分泌醛固酮增加'], color: C.brown, k: seg(t, 5.2, 5.8) },
+          c: { x: 1580, y: 400, w: 480, h: 110, lines: ['肾小管、集合管', '重吸收 {Na⁺} 增加'], color: C.teal, k: seg(t, 10, 10.6) },
+          d: { x: 960, y: 640, w: 480, s: '血钠含量{恢复平衡}', color: C.green, k: seg(t, 14.8, 15.4) },
+        };
+        const E = [{ from: 'a', to: 'b', k: N.b.k }, { from: 'b', to: 'c', k: N.c.k }, { from: 'c', to: 'd', pts: [[1580, 640]], k: N.d.k }];
+        wsbBoxFlow(ctx, N, E);
+        if (t > 5.2) txt(ctx, '醛固酮：保钠', 960, 230, { size: 40, bold: true, color: C.brown, alpha: seg(t, 5.8, 6.6) });
+        if (t > 14.8) txt(ctx, '血钠含量升高时，醛固酮分泌减少', 960, 780, { size: 30, color: C.sub, alpha: seg(t, 15.4, 16.2) });
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 28,
+      caps: [
+        [0.6, 4.6, '错误一：抗利尿激素由垂体合成'],
+        [4.8, 9.4, '它由下丘脑合成、分泌，由垂体释放'],
+        [9.6, 13.6, '错误二：渴觉在下丘脑产生'],
+        [13.8, 18.6, '感受器在下丘脑，渴觉在{大脑皮层}产生'],
+        [18.8, 22.8, '错误三：抗利尿激素多，尿就多'],
+        [23.0, 27.6, '恰好相反：重吸收水增加，尿量{减少}'],
+      ],
+      ev: [[0.8, 'pop'], [5.0, 'tick'], [9.8, 'pop'], [14.0, 'tick'], [19.0, 'pop'], [23.2, 'tick']],
+      draw(ctx, u, t) {
+        const rows = [
+          { y: 140, t0: .6, t1: 4.8, tag: '错误一', bad: '抗利尿激素由垂体合成、分泌', good: '由下丘脑合成、分泌，由垂体释放' },
+          { y: 400, t0: 9.6, t1: 13.8, tag: '错误二', bad: '渴觉在下丘脑产生', good: '渗透压感受器在下丘脑；渴觉在大脑皮层产生' },
+          { y: 660, t0: 18.8, t1: 23.0, tag: '错误三', bad: '抗利尿激素增多，尿量增多', good: '抗利尿激素增多 → 重吸收水增加 → 尿量减少' },
+        ];
+        rows.forEach(r => {
+          const a = seg(t, r.t0, r.t0 + .6); if (a <= 0) return;
+          ctx.save(); ctx.globalAlpha *= a;
+          card(ctx, 100, r.y, 1720, 210, {});
+          ctx.restore();
+          tag(ctx, r.tag, 200, r.y + 55, { color: C.red, size: 30, alpha: a });
+          txt(ctx, r.bad, 300, r.y + 55, { size: 36, bold: true, align: 'left', alpha: a });
+          swg39No(ctx, 1740, r.y + 55, 22, { alpha: a });
+          const b = seg(t, r.t1, r.t1 + .6); if (b <= 0) return;
+          swg39Ok(ctx, 210, r.y + 150, 24, { alpha: b });
+          txt(ctx, r.good, 300, r.y + 150, { size: 34, color: C.green, bold: true, align: 'left', alpha: b });
+        });
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 22,
+      caps: [
+        [0.6, 4.8, '渗透压升高，刺激下丘脑渗透压感受器'],
+        [5.0, 9.4, '大脑皮层产生渴觉，主动饮水：增加摄入'],
+        [9.6, 14.2, '抗利尿激素增加，重吸收水增加：减少排出'],
+        [14.4, 18.8, '神经调节和体液调节，共同维持水盐平衡'],
+        [19.0, 21.6, '醛固酮：保钠'],
+      ],
+      ev: [[0.8, 'chime']],
+      draw(ctx, u, t) {
+        title(ctx, '水和无机盐平衡的调节', 960, 130, { size: 56, alpha: seg(t, .3, 1) });
+        const rows = [
+          [0.6, '感受', C.purple, '细胞外液渗透压升高 → 下丘脑渗透压感受器'],
+          [5.0, '渴觉', C.pink, '大脑皮层产生渴觉 → 主动饮水（增加摄入）'],
+          [9.6, '激素', C.purple, '下丘脑分泌、垂体释放抗利尿激素 → 肾小管、集合管重吸收水 → 尿量减少'],
+          [14.4, '方式', C.green, '神经调节 + 体液调节；调节中枢在下丘脑；负反馈'],
+          [19.0, '保钠', C.brown, '血钠降低 → 肾上腺皮质分泌醛固酮 → 促进重吸收 Na⁺'],
+        ];
+        rows.forEach(([t0, k, c, s], i) => {
+          const a = seg(t, t0, t0 + .7); if (a <= 0) return;
+          const y = 270 + i * 130;
+          tag(ctx, k, 170, y, { color: c, size: 32, alpha: a });
+          txt(ctx, s, 260, y, { size: 32, align: 'left', alpha: a });
+        });
+      },
+    },
+  ],
+
+  sandbox: {
+    title: '水盐平衡（简单模型）',
+    hint: '改变平时饮水量、打开「出汗」，或点按钮一次喝一大杯水、吃一顿很咸的饭，看渗透压、抗利尿激素、尿量怎样变化；关掉调节作对照（相对量，示意）',
+    controls: [
+      { key: 'water', label: '平时饮水量（1 = 正常）', min: 0, max: 2, step: .1, value: 1 },
+      { key: 'sweat', label: '出汗（运动、高温）', type: 'toggle', value: false },
+      { key: 'adh', label: '抗利尿激素调节', type: 'toggle', value: true },
+      { key: 'thirst', label: '渴觉 → 主动饮水', type: 'toggle', value: false },
+      { key: 'play', label: '自动播放', type: 'toggle', value: true },
+      { key: 'speed', label: '播放速度', min: 5, max: 40, step: 5, value: 15 },
+    ],
+    buttons: [
+      { label: '一次喝一大杯水', action(P, S) { S.st.W += .08; S.ev.push({ t: S.now, s: '喝水', c: C.blue }); return S; } },
+      { label: '吃一顿很咸的饭', action(P, S) { S.st.S += .04; S.ev.push({ t: S.now, s: '吃咸', c: C.orange }); return S; } },
+      { label: '恢复正常、清空曲线', action(P, S) { P.water = 1; P.sweat = false; P.adh = true; P.thirst = false; return swg39SbInit(); } },
+    ],
+    init(P) { return swg39SbInit(); },
+    update(P, S, dt) {
+      if (!P.play) return S;
+      const span = Math.min(dt, .1) * P.speed, h = .05;
+      for (let k = 0; k < Math.round(span / h); k++) {
+        wsbStep(S.st, { drink: (P.water - 1) * .01, loss: P.sweat ? .004 : 0, adh: P.adh, thirst: P.thirst }, WSB_DEF, h);
+        S.now += h;
+        if (S.now - S.last >= 1) {
+          S.last = Math.floor(S.now);
+          const d = wsbState(S.st);
+          S.hist.push({ t: S.last, O: d.O, A: d.A, U: d.U });
+          if (S.hist.length > 700) S.hist.shift();
+        }
+      }
+      return S;
+    },
+    draw(ctx, P, S) {
+      note(ctx, '（示意：简化模型）');
+      const win = 150, t0 = Math.max(0, S.now - win), cur = wsbState(S.st);
+      const run = {
+        T: win,
+        series(key, t1, a0) { const out = []; for (const f of S.hist) if (f.t >= a0 && f.t <= t1) out.push([f.t, f[key]]); out.push([S.now, cur[key]]); return out; },
+      };
+      const X0 = 150, Wd = 980;
+      const mk = S.ev.filter(e => e.t >= t0).map(e => ({ t: e.t }));
+      wsbPanel(ctx, run, 'O', S.now, X0, 140, Wd, 200, { T: win, t0, yMin: .9, yMax: 1.2, ystep: .1, cursor: true, marks: mk });
+      wsbPanel(ctx, run, 'A', S.now, X0, 410, Wd, 180, { T: win, t0, yMin: 0, yMax: 4, ystep: 2, cursor: true, marks: mk });
+      wsbPanel(ctx, run, 'U', S.now, X0, 660, Wd, 180, { T: win, t0, yMin: 0, yMax: 4, ystep: 2, cursor: true, marks: mk });
+      S.ev.filter(e => e.t >= t0).forEach(e => label(ctx, e.s, X0 + (e.t - t0) / win * Wd, 100, { size: 24, bold: true, color: e.c }));
+      const X = 1260;
+      card(ctx, X, 120, 620, 800, { title: '当前状态（相对量）', titleFill: C.blueL });
+      [['渗透压', cur.O, C.orange, 3], ['抗利尿激素', cur.A, C.purple, 2], ['尿量', cur.U, C.blue, 2]].forEach(([n, v, c, dg], i) => {
+        const y = 215 + i * 56;
+        txt(ctx, n, X + 30, y, { size: 28, bold: true, color: c, align: 'left' });
+        txt(ctx, fmtFixed(v, dg), X + 590, y, { size: 28, bold: true, color: c, align: 'right' });
+      });
+      wsbFluid(ctx, X + 150, 760, { w: 220, h: 300, vol: clamp(cur.W, .6, 1.25), salt: clamp(S.st.S, .8, 1.5), seed: 7, n: 16, label: '细胞外液（示意）', size: 26 });
+      const th = cur.thirst;
+      tag(ctx, th ? '产生渴觉' : '不渴', X + 450, 420, { color: th ? C.pink : C.gray, size: 30 });
+      const msg = !P.adh ? ['抗利尿激素', '调节已关闭：', '尿量不变，', '偏差不被纠正']
+        : cur.O > 1.01 ? ['渗透压偏高：', '抗利尿激素多，', '重吸收水多，', '尿量减少']
+          : cur.O < .99 ? ['渗透压偏低：', '抗利尿激素少，', '重吸收水少，', '尿量增加']
+            : ['基本平衡：', '摄入 ≈ 排出'];
+      lines(ctx, msg, X + 320, 520, { size: 28, align: 'left', lh: 46 });
+    },
+  },
+};
+
+function swg39SbInit() { return { st: { W: 1, S: 1, A: 1 }, now: 0, last: 0, hist: [{ t: 0, O: 1, A: 1, U: 1 }], ev: [] }; }
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

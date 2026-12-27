@@ -1,0 +1,803 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>基因的分离定律 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG003 基因的分离定律（高中生物学 · 必修 2《遗传与进化》）
+ * 结构：问题引入 → 孟德尔的一对相对性状杂交实验 → 对分离现象的解释（假说） → 棋盘法
+ *       → 随机模拟 F₁ 自交 → 测交验证（假说—演绎法） → 分离定律的表述 → 常见错误 → 小结
+ * 数字：787 : 277（2.84 : 1）为孟德尔原始统计数据（已核实）；其余全部来自固定种子的真模拟：
+ *       F₁ 自交用 rng(1)，测交用 rng(2)，种子都是第一次就用的，没有挑选。 */
+
+/* ---------- 预计算：真模拟 ---------- */
+// 每个后代：从 F₁（Dd）的雌配子中随机抽一个、从雄配子中随机抽一个（D、d 各 1/2）
+const gtOf = (a, b) => (a === 'D' && b === 'D') ? 'DD' : (a === 'd' && b === 'd') ? 'dd' : 'Dd';
+const SIM = (() => {
+  const r = rng(1), c = { DD: 0, Dd: 0, dd: 0 }, at = {}, first = [];
+  for (let i = 1; i <= 10000; i++) {
+    const e = r() < 0.5 ? 'D' : 'd', s = r() < 0.5 ? 'D' : 'd';
+    const g = gtOf(e, s); c[g]++;
+    if (i <= 10) first.push({ e, s, g });
+    if (i === 10 || i === 100 || i === 1000 || i === 10000) at[i] = { DD: c.DD, Dd: c.Dd, dd: c.dd, tall: c.DD + c.Dd, n: i };
+  }
+  return { at, first };
+})();
+const NS = [10, 100, 1000, 10000];
+const ratioOf = s => s.dd ? s.tall / s.dd : Infinity;
+const R2 = n => fmtFixed(ratioOf(SIM.at[n]), 2);
+const S10 = SIM.at[10], S100 = SIM.at[100], S1000 = SIM.at[1000], S10000 = SIM.at[10000];
+const R10 = fmt(ratioOf(S10), 2);
+const PCT_DD = fmtFixed(S10000.DD / S10000.tall * 100, 1);
+// 测交：F₁（Dd）× 矮茎（dd），1000 个后代
+const TC = (() => {
+  const r = rng(2); let Dd = 0, dd = 0;
+  for (let i = 0; i < 1000; i++) { const e = r() < 0.5 ? 'D' : 'd', s = 'd'; if (gtOf(e, s) === 'Dd') Dd++; else dd++; }
+  return { Dd, dd };
+})();
+
+/* ---------- 本集小部件 ---------- */
+const GC = g => g === 'D' ? C.blue : C.orange;           // 基因：显性 D 蓝、隐性 d 橙
+const GCL = g => g === 'D' ? C.blueL : C.orangeL;
+const TALL = C.green, DWARF = C.orange;                  // 表型：高茎绿、矮茎橙
+const GTC = { DD: C.blue, Dd: C.purple, dd: C.orange }, GTCL = { DD: C.blueL, Dd: C.purpleL, dd: C.orangeL };
+// 配子：小圆 + 斜体字母
+function gamete(ctx, x, y, g, o = {}) {
+  const r = o.r || 36;
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  circle(ctx, x, y, r, { fill: GCL(g), color: GC(g), w: 4 });
+  ctx.restore();
+  fml(ctx, g, x, y, { size: o.size || 44, align: 'center', color: GC(g), alpha: o.alpha });
+}
+// 体细胞 / 个体：大圆（边框按表型着色）+ 两个遗传因子字母（可各自偏移，做「分离」动画）
+function bodyCell(ctx, x, y, gt, o = {}) {
+  const r = o.r || 62, tall = gt.includes('D');
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  circle(ctx, x, y, r, { fill: '#FFFFFF', color: tall ? TALL : DWARF, w: 5 });
+  ctx.restore();
+  if (o.letters !== false) {
+    const sz = o.size || 48;
+    fml(ctx, gt[0], x - sz * 0.36, y, { size: sz, align: 'center', color: GC(gt[0]), alpha: o.alpha });
+    fml(ctx, gt[1], x + sz * 0.36, y, { size: sz, align: 'center', color: GC(gt[1]), alpha: o.alpha });
+  }
+}
+// 横向比例条：parts=[{v, fill, color, text}]，总和为 1
+function ep_ratioBar(ctx, x, y, w, h, parts, o = {}) {
+  const k = o.k == null ? 1 : o.k;
+  let cx = x;
+  parts.forEach(p => {
+    const pw = w * p.v * k;
+    if (pw > 0) rect(ctx, cx, y, pw, h, { fill: p.fill, color: null, alpha: o.alpha });
+    if (p.text && pw > 70 && k >= 1) fml(ctx, p.text, cx + pw / 2, y + h / 2, { size: 32, align: 'center', color: p.color, alpha: o.alpha });
+    if (pw > 0) line(ctx, cx + pw, y, cx + pw, y + h, { color: C.ink, w: 3, alpha: o.alpha });
+    cx += pw;
+  });
+  rect(ctx, x, y, w, h, { color: C.ink, w: 3, alpha: o.alpha });
+}
+// 高茎 : 矮茎 比例条（某个模拟样本）
+function phenoBar(ctx, x, y, w, h, s, o = {}) {
+  ep_ratioBar(ctx, x, y, w, h, [{ v: s.tall / s.n, fill: C.greenL }, { v: s.dd / s.n, fill: C.orangeL }], o);
+}
+// 遗传图解里的连线
+const conn = (ctx, a, b, o = {}) => line(ctx, a[0], a[1], b[0], b[1], { color: C.sub, w: 3, ...o });
+// 「高茎」「矮茎」标签
+const phTag = (ctx, tall, x, y, o = {}) => tag(ctx, tall ? '高茎' : '矮茎', x, y, { color: tall ? TALL : DWARF, size: o.size || 30, alpha: o.alpha });
+// 世代符号（P、F₁、F₂ 用正体文字）
+const gen = (ctx, s, x, y, o = {}) => txt(ctx, s, x, y, { size: o.size || 44, bold: true, color: C.ink, alpha: o.alpha });
+
+const EPISODE = {
+  id: 'SWG003', title: '基因的分离定律', subtitle: '孟德尔的一对相对性状杂交实验',
+  subject: '生物学', stage: '高中', grade: '高一·必修2', outline: 'SWG-7.1',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）·必修 2 遗传与进化 3.2.3：阐明有性生殖中基因的分离和自由组合使得子代的基因型和表型有多种可能，并可由此预测子代的遗传性状',
+  music: { seed: 31 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 23,
+      caps: [
+        [0.5, 4.2, '高茎豌豆和矮茎豌豆杂交'],
+        [4.4, 8.4, '子一代长出来的，{全是高茎}'],
+        [8.6, 12.2, '矮茎好像{消失}了'],
+        [12.4, 16.6, '子一代自交，子二代里{矮茎又出现了}'],
+        [16.8, 19.6, '矮茎藏在哪里？'],
+        [19.8, 22.6, '今天学习：{基因的分离定律}'],
+      ],
+      ev: [[0.8, 'pop'], [5, 'tick'], [13, 'tick'], [17, 'pop'], [20, 'chime']],
+      draw(ctx, u, t) {
+        const GY = 760, a0 = seg(t, .3, 1.2);
+        gen(ctx, 'P', 350, 190, { alpha: a0 });
+        peaPlant(ctx, 230, GY, { h: 320, label: true, alpha: a0 });
+        peaPlant(ctx, 470, GY, { tall: false, h: 120, label: true, alpha: a0 });
+        txt(ctx, '×', 350, 640, { size: 60, bold: true, alpha: a0 });
+        if (t > 4.4) {
+          const a = seg(t, 4.4, 5.2);
+          arrow(ctx, 590, 560, 700, 560, { color: C.sub, w: 4, alpha: a });
+          txt(ctx, '杂交', 645, 520, { size: 28, color: C.sub, alpha: a });
+          gen(ctx, 'F₁', 930, 190, { alpha: a });
+          [800, 930, 1060].forEach((x, i) => peaPlant(ctx, x, GY, { h: 320, k: seg(t, 4.8 + i * .3, 6.6 + i * .3), label: true, alpha: a }));
+        }
+        if (t > 8.6 && t < 12.4) {
+          const a = vis(t, 8.6, 12.4);
+          txt(ctx, '矮茎呢？', 930, 330, { size: 40, bold: true, color: DWARF, alpha: a });
+        }
+        if (t > 12.4) {
+          const a = seg(t, 12.4, 13.2);
+          arrow(ctx, 1150, 560, 1260, 560, { color: C.sub, w: 4, alpha: a });
+          txt(ctx, '自交', 1205, 520, { size: 28, color: C.sub, alpha: a });
+          gen(ctx, 'F₂', 1555, 190, { alpha: a });
+          [1360, 1490, 1620, 1750].forEach((x, i) => { const tall = i !== 2; peaPlant(ctx, x, GY, { tall, h: tall ? 320 : 120, k: seg(t, 12.8 + i * .25, 14.4 + i * .25), label: true, alpha: a }); });
+          note(ctx, '（示意）');
+          if (t > 14.6 && t < 19.8) hlBox(ctx, 1550, 600, 140, 230, { color: DWARF, w: 4 + 3 * pulse(t, 14.6, 19.8, 1), alpha: vis(t, 14.6, 19.8) });
+        }
+        if (t > 16.8 && t < 19.8) {
+          const a = vis(t, 16.8, 19.8);
+          txt(ctx, '？', 930, 330, { size: 80, bold: true, color: DWARF, alpha: a });
+        }
+        if (t > 19.8) {
+          const k = seg(t, 19.8, 20.6);
+          dim(ctx, .85 * k);
+          title(ctx, '基因的分离定律', 960, 470, { size: 72, color: C.blue, alpha: k });
+        }
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '孟德尔的豌豆杂交实验', dur: 33,
+      caps: [
+        [0.6, 4.4, '孟德尔用豌豆做了大量杂交实验'],
+        [4.6, 9.0, '豌豆自花传粉、闭花受粉，一般是{纯种}'],
+        [9.2, 13.4, '高茎和矮茎，是一对{相对性状}'],
+        [13.6, 18.8, 'F₁ 显现的高茎是{显性性状}，矮茎是{隐性性状}'],
+        [19.0, 23.4, 'F₂ 同时出现高茎和矮茎，叫{性状分离}'],
+        [23.6, 28.0, '孟德尔统计 F₂：高茎 787 株，矮茎 277 株'],
+        [28.2, 32.4, '比例约为 {2.84 : 1}，接近 3 : 1'],
+      ],
+      ev: [[0.8, 'pop'], [9.4, 'tick'], [13.8, 'tick'], [19.2, 'tick'], [28.4, 'ding']],
+      draw(ctx, u, t) {
+        // 开头：豌豆的特点
+        if (t < 9.6) {
+          const a = vis(t, .3, 9.6);
+          peaPlant(ctx, 960, 800, { h: 420, alpha: a });
+          if (t > 4.6) {
+            const b = seg(t, 4.6, 5.4) * a;
+            tag(ctx, '自花传粉', 640, 420, { color: C.purple, size: 34, alpha: b });
+            tag(ctx, '闭花受粉', 1280, 420, { color: C.purple, size: 34, alpha: b });
+            tag(ctx, '自然状态下一般是纯种', 960, 870, { color: C.blue, size: 32, alpha: seg(t, 6.4, 7.2) * a });
+          }
+          return;
+        }
+        // 左：实验过程
+        const a = seg(t, 9.4, 10.2);
+        gen(ctx, 'P', 130, 230, { alpha: a });
+        phTag(ctx, true, 300, 230, { alpha: a }); txt(ctx, '×', 420, 230, { size: 48, bold: true, alpha: a }); phTag(ctx, false, 540, 230, { alpha: a });
+        arrow(ctx, 420, 275, 420, 345, { color: C.sub, w: 4, alpha: a });
+        gen(ctx, 'F₁', 130, 400, { alpha: a });
+        phTag(ctx, true, 420, 400, { alpha: a });
+        arrow(ctx, 420, 445, 420, 515, { color: C.sub, w: 4, alpha: a });
+        txt(ctx, '自交', 450, 480, { size: 28, color: C.sub, align: 'left', alpha: a });
+        gen(ctx, 'F₂', 130, 570, { alpha: a });
+        phTag(ctx, true, 320, 570, { alpha: a }); phTag(ctx, false, 520, 570, { alpha: a });
+        if (t > 19 && t < 23.6) hlBox(ctx, 240, 535, 360, 70, { color: C.red, alpha: vis(t, 19, 23.6) });
+        if (t > 23.6) {
+          const b = seg(t, 23.6, 24.4);
+          txt(ctx, '787 株', 320, 650, { size: 34, bold: true, color: TALL, alpha: b });
+          txt(ctx, '277 株', 520, 650, { size: 34, bold: true, color: DWARF, alpha: b });
+        }
+        if (t > 28.2) {
+          fml(ctx, '{787:277}{\\approx}{2.84:1}', 420, 750, { size: 46, align: 'center', show: lerp(0, 3, seg(t, 28.2, 29.6)) });
+          txt(ctx, '接近 3 : 1', 420, 830, { size: 36, bold: true, color: C.red, alpha: seg(t, 30, 30.8) });
+        }
+        // 右：术语卡片
+        const cards = [
+          ['相对性状', '一种生物的同一种性状的不同表现类型（如高茎与矮茎）', 9.2, C.blueL],
+          ['显性性状', '杂种子一代（F₁）显现出来的性状：高茎', 13.6, C.greenL],
+          ['隐性性状', '杂种子一代（F₁）未显现出来的性状：矮茎', 14.8, C.orangeL],
+          ['性状分离', '杂种后代中，同时出现显性性状和隐性性状的现象', 19.0, C.purpleL],
+        ];
+        cards.forEach(([h, s, t0, f], i) => {
+          const b = seg(t, t0, t0 + .8); if (b <= 0) return;
+          const y = 160 + i * 165;
+          card(ctx, 820, y, 1000, 140, { title: h, titleFill: f, alpha: b });
+          txt(ctx, s, 850, y + 99, { size: 30, align: 'left', alpha: b });
+        });
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '对分离现象的解释', dur: 47,
+      caps: [
+        [0.6, 4.8, '孟德尔提出假说：性状由{遗传因子}决定'],
+        [5.0, 9.2, '显性用大写 {D}，隐性用小写 {d} 表示'],
+        [9.4, 14.0, '体细胞中{成对存在}：高茎 DD，矮茎 dd'],
+        [14.2, 18.6, '形成配子时，成对的遗传因子{彼此分离}'],
+        [18.8, 22.8, '每个配子只含每对中的{一个}'],
+        [23.0, 27.0, '受精时，雌雄配子{随机结合}'],
+        [27.2, 31.4, 'F₁ 是 Dd，D 对 d 显性，表现为高茎'],
+        [31.6, 36.0, 'DD、dd 叫{纯合子}，Dd 叫{杂合子}'],
+        [36.2, 40.2, '后来，遗传因子被改称为{基因}'],
+        [40.4, 45.6, '基因组成叫{基因型}，表现出的性状叫{表型}'],
+      ],
+      ev: [[0.8, 'pop'], [9.6, 'tick'], [14.6, 'whoosh', .5], [23.4, 'whoosh', .5], [26.2, 'ding'], [36.4, 'tick']],
+      draw(ctx, u, t) {
+        // 右：假说要点
+        const ca = seg(t, .4, 1.2);
+        card(ctx, 1130, 150, 710, 620, { title: '孟德尔的假说', titleFill: C.blueL, alpha: ca });
+        const items = [
+          [['① 生物的性状是由遗传因子决定的', '    显性：大写 D　隐性：小写 d'], 0.6, 250],
+          [['② 体细胞中遗传因子是成对存在的'], 9.4, 390],
+          [['③ 形成配子时，成对的遗传因子彼此', '    分离，分别进入不同的配子中'], 14.2, 480],
+          [['④ 受精时，雌雄配子的结合是随机的'], 23.0, 620],
+        ];
+        items.forEach(([ls, t0, y], i) => {
+          const b = seg(t, t0, t0 + .8); if (b <= 0) return;
+          const cur = t >= t0 && t < (items[i + 1] ? items[i + 1][1] : 31.6);
+          lines(ctx, ls.slice(0, i === 0 && t < 5 ? 1 : ls.length), 1160, y, { size: 30, align: 'left', lh: 52, alpha: b, color: cur ? C.blue : C.ink, bold: cur });
+        });
+        if (t > 9.6) schematic(ctx);
+        // 左：图解
+        const PX = [380, 800], PY = 220, GY = 470, FX = 590, FY = 690;
+        if (t < 9.6) {
+          const a = vis(t, .6, 9.6);
+          tag(ctx, '遗传因子', 590, 300, { color: C.purple, size: 36, alpha: a });
+          if (t > 5) {
+            const b = seg(t, 5, 5.8) * a;
+            fml(ctx, 'D', 400, 470, { size: 96, align: 'center', color: C.blue, alpha: b });
+            fml(ctx, 'd', 780, 470, { size: 96, align: 'center', color: C.orange, alpha: b });
+            txt(ctx, '显性（控制高茎）', 400, 570, { size: 30, color: C.blue, bold: true, alpha: b });
+            txt(ctx, '隐性（控制矮茎）', 780, 570, { size: 30, color: C.orange, bold: true, alpha: b });
+          }
+          return;
+        }
+        const a = seg(t, 9.6, 10.4);
+        gen(ctx, 'P', 130, PY, { alpha: a });
+        bodyCell(ctx, PX[0], PY, 'DD', { alpha: a });
+        txt(ctx, '×', 590, PY, { size: 52, bold: true, alpha: a });
+        bodyCell(ctx, PX[1], PY, 'dd', { alpha: a });
+        txt(ctx, '高茎', PX[0] - 80, PY, { size: 30, bold: true, color: TALL, align: 'right', alpha: a });
+        txt(ctx, '矮茎', PX[1] + 80, PY, { size: 30, bold: true, color: DWARF, align: 'left', alpha: a });
+        // 形成配子：成对的因子分离，进入两个配子
+        const ks = seg(t, 14.6, 17.0);
+        const gpos = [[PX[0] - 75, GY], [PX[0] + 75, GY], [PX[1] - 75, GY], [PX[1] + 75, GY]];
+        const glet = ['D', 'D', 'd', 'd'];
+        const kf = seg(t, 23.2, 25.8);   // 受精：选中的两个配子移到 F₁
+        if (t > 14.2) {
+          gen(ctx, '配子', 130, GY, { size: 34, alpha: seg(t, 14.2, 15) });
+          gpos.forEach((p, i) => {
+            const src = [PX[i < 2 ? 0 : 1] + (i % 2 ? 17 : -17), PY];
+            if (ks < 1) {
+              const q = lerp2(src, p, ks);
+              if (ks > 0.15) conn(ctx, src, q, { alpha: .6 });
+              gamete(ctx, q[0], q[1], glet[i], { alpha: clamp(ks * 3) });
+              return;
+            }
+            const chosen = i === 1 || i === 2;
+            const src2 = [PX[i < 2 ? 0 : 1], PY + 62];
+            conn(ctx, src2, [p[0], p[1] - 38], { alpha: chosen ? 1 : 1 - .6 * kf });
+            if (chosen && kf > 0) {
+              const tgt = [FX + (i === 1 ? -17 : 17), FY];
+              gamete(ctx, p[0], p[1], glet[i], { alpha: .35 });
+              const q = lerp2(p, tgt, easeIO(kf));
+              if (kf < 1) gamete(ctx, q[0], q[1], glet[i], { alpha: 1 - .8 * seg(t, 25.2, 25.8) });
+            } else gamete(ctx, p[0], p[1], glet[i], { alpha: chosen ? 1 : 1 - .6 * kf });
+          });
+          if (ks >= 1) {
+            // 成对的因子分开后，亲本细胞里的字母淡出（示意已进入配子）
+          }
+        }
+        if (t > 18.8 && t < 23.0) {
+          const b = vis(t, 18.8, 23.0);
+          txt(ctx, '每个配子只有一个', 590, GY + 75, { size: 30, bold: true, color: C.purple, alpha: b });
+        }
+        if (t > 23) {
+          gen(ctx, 'F₁', 130, FY, { alpha: seg(t, 23, 23.8) });
+          txt(ctx, '随机结合', 590, (GY + FY) / 2 + 10, { size: 28, color: C.sub, alpha: vis(t, 23.2, 27.2) });
+        }
+        if (t > 25.2) {
+          const b = seg(t, 25.2, 26);
+          bodyCell(ctx, FX, FY, 'Dd', { alpha: b });
+          txt(ctx, '高茎', FX, FY + 95, { size: 30, bold: true, color: TALL, alpha: seg(t, 27.2, 28) });
+        }
+        if (t > 31.6) {
+          const b = seg(t, 31.6, 32.4);
+          tag(ctx, '纯合子', PX[0], PY - 100, { color: C.blue, size: 28, alpha: b });
+          tag(ctx, '纯合子', PX[1], PY - 100, { color: C.blue, size: 28, alpha: b });
+          tag(ctx, '杂合子', FX, FY + 148, { color: C.purple, size: 28, alpha: seg(t, 33.4, 34.2) });
+        }
+        if (t > 36.2) {
+          const b = seg(t, 36.2, 37);
+          card(ctx, 1130, 800, 710, 76, { alpha: b, fill: C.grayL });
+          txt(ctx, '遗传因子 → 基因（后来的名称）', 1485, 838, { size: 30, bold: true, alpha: b });
+        }
+        if (t > 40.4) {
+          const b = seg(t, 40.4, 41.2), c2 = seg(t, 42.6, 43.4);
+          hlBox(ctx, FX - 50, FY - 36, 100, 72, { color: C.blue, w: 4, alpha: b });
+          txt(ctx, '← 基因型', FX + 80, FY, { size: 30, bold: true, color: C.blue, align: 'left', alpha: b });
+          hlBox(ctx, FX - 44, FY + 74, 88, 44, { color: C.green, w: 4, alpha: c2 });
+          txt(ctx, '← 表型', FX + 80, FY + 95, { size: 30, bold: true, color: C.green, align: 'left', alpha: c2 });
+        }
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '棋盘法', dur: 32,
+      caps: [
+        [0.6, 4.4, '用棋盘法分析 F₁ 的自交'],
+        [4.6, 9.2, 'F₁ 产生 D、d 两种配子，比例 {1 : 1}'],
+        [9.4, 13.6, '雌雄配子随机结合，共 4 种组合'],
+        [13.8, 17.8, '每种组合出现的{机会相等}'],
+        [18.0, 22.6, '基因型 DD : Dd : dd = {1 : 2 : 1}'],
+        [22.8, 27.0, '表型 高茎 : 矮茎 = {3 : 1}'],
+        [27.2, 31.6, '这就解释了 F₂ 中 3 : 1 的性状分离比'],
+      ],
+      ev: [[0.8, 'pop'], [9.6, 'tick'], [18.2, 'tick'], [23, 'tick'], [27.4, 'ding']],
+      draw(ctx, u, t) {
+        const PX = 260, PY = 250, CS = 150;
+        const a = seg(t, .4, 1.2);
+        txt(ctx, 'F₁', 330, 140, { size: 44, bold: true, alpha: a });
+        fml(ctx, 'Dd\\times Dd', 400, 140, { size: 52, alpha: a });
+        txt(ctx, '（自交）', 640, 142, { size: 30, color: C.sub, align: 'left', alpha: a });
+        punnett(ctx, PX, PY, { g1: ['D', 'd'], g2: ['D', 'd'], cell: CS, k: lerp(0, 4, seg(t, 9.4, 13.4, easeOut)), alpha: a, size: 52 });
+        if (t > 4.6) {
+          const b = seg(t, 4.6, 5.4);
+          [0, 1].forEach(j => txt(ctx, '1/2', PX + CS * (j + 1.5), PY + CS - 26, { size: 26, color: C.sub, font: 'math', alpha: b }));
+          [0, 1].forEach(i => txt(ctx, '1/2', PX + CS / 2, PY + CS * (i + 2) - 26, { size: 26, color: C.sub, font: 'math', alpha: b }));
+        }
+        if (t > 13.8 && t < 18) {
+          const b = vis(t, 13.8, 18);
+          [[0, 0], [0, 1], [1, 0], [1, 1]].forEach(([i, j]) => txt(ctx, '1/4', PX + CS * (j + 1.5), PY + CS * (i + 2) - 24, { size: 26, color: C.sub, font: 'math', alpha: b }));
+        }
+        // 基因型比：与棋盘里的格子同色框对应
+        const cellBox = (i, j, col, al) => hlBox(ctx, PX + CS * (j + 1) + 6, PY + CS * (i + 1) + 6, CS - 12, CS - 12, { color: col, w: 5, alpha: al });
+        if (t > 18) {
+          const src = '{DD}:{Dd}:{dd}={1}:{2}:{1}', n = fmlCount(src);
+          txt(ctx, '基因型', 880, 320, { size: 32, bold: true, color: C.sub, align: 'left', alpha: seg(t, 18, 18.6) });
+          const r = fml(ctx, src, 1030, 320, { size: 56, show: lerp(0, n, seg(t, 18.2, 21.4)) });
+          [[0, 'DD'], [2, 'Dd'], [4, 'dd']].forEach(([k, g], m) => {
+            const al = seg(t, 18.4 + m * .5, 19 + m * .5); if (al <= 0) return;
+            const it = r.items[k]; line(ctx, it.x, 366, it.x + it.w, 366, { color: GTC[g], w: 6, alpha: al });
+            if (t < 22.8) {
+              if (g === 'DD') cellBox(0, 0, GTC.DD, al);
+              if (g === 'Dd') { cellBox(0, 1, GTC.Dd, al); cellBox(1, 0, GTC.Dd, al); }
+              if (g === 'dd') cellBox(1, 1, GTC.dd, al);
+            }
+          });
+        }
+        if (t > 22.8) {
+          const src = '{\\text{高茎}}:{\\text{矮茎}}={3}:{1}', n = fmlCount(src);
+          txt(ctx, '表型', 880, 480, { size: 32, bold: true, color: C.sub, align: 'left', alpha: seg(t, 22.8, 23.4) });
+          const r = fml(ctx, src, 1030, 480, { size: 56, show: lerp(0, n, seg(t, 23, 25)) });
+          const al = seg(t, 23.4, 24.2);
+          line(ctx, r.items[0].x, 526, r.items[0].x + r.items[0].w, 526, { color: TALL, w: 6, alpha: al });
+          line(ctx, r.items[2].x, 526, r.items[2].x + r.items[2].w, 526, { color: DWARF, w: 6, alpha: al });
+          [[0, 0], [0, 1], [1, 0]].forEach(([i, j]) => cellBox(i, j, TALL, al));
+          cellBox(1, 1, DWARF, al);
+          // 3 : 1 的分数条
+          const b = seg(t, 25, 26);
+          fracBar(ctx, 1030, 590, 600, 70, 4, 3 * b, { color: TALL, fill: C.greenL, alpha: b });
+          if (b > 0) {
+            rect(ctx, 1030 + 450, 590, 150 * b, 70, { fill: C.orangeL, color: null, alpha: b });
+            rect(ctx, 1030, 590, 600, 70, { color: C.ink, w: 3, alpha: b });
+            txt(ctx, '高茎 3 份', 1030 + 225, 700, { size: 30, bold: true, color: TALL, alpha: b });
+            txt(ctx, '矮茎 1 份', 1030 + 525, 700, { size: 30, bold: true, color: DWARF, alpha: b });
+          }
+        }
+        if (t > 27.2) tag(ctx, '解释了 F₂ 的 3 : 1', 1330, 800, { color: C.red, size: 36, alpha: seg(t, 27.2, 28) });
+        if (t > 9.4) txt(ctx, '浅绿底＝高茎　浅金底＝矮茎', 485, 760, { size: 26, color: C.sub, alpha: seg(t, 12, 12.8) });
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '随机模拟 F₁ 自交', dur: 39,
+      caps: [
+        [0.6, 5.4, '真是 3 : 1 吗？用电脑随机模拟 F₁ 自交'],
+        [5.6, 10.0, '每个后代随机抽一个雌配子、一个雄配子'],
+        [10.2, 14.2, `前 10 个：高茎 ${S10.tall}，矮茎 ${S10.dd}，约 ${R10} : 1`],
+        [14.4, 18.8, `100 个：${S100.tall} : ${S100.dd}，约 ${R2(100)} : 1`],
+        [19.0, 23.4, `1000 个：${S1000.tall} : ${S1000.dd}，约 ${R2(1000)} : 1`],
+        [23.6, 28.2, `10000 个：约 {${R2(10000)} : 1}，很接近 3 : 1`],
+        [28.4, 32.8, '基因型比也接近 {1 : 2 : 1}'],
+        [33.0, 37.6, '后代越多，比例越接近{理论值}'],
+      ],
+      ev: [[0.8, 'pop'], [10.4, 'tick'], [14.6, 'tick'], [19.2, 'tick'], [23.8, 'ding'], [33.2, 'chime']],
+      draw(ctx, u, t) {
+        note(ctx, '随机种子 1（未挑选）');
+        // 左：配子来源
+        const a = seg(t, .4, 1.2);
+        const src = [{ x: 90, name: '雌配子' }, { x: 440, name: '雄配子' }];
+        const GP = [[180, 270], [330, 270], [530, 270], [680, 270]];
+        src.forEach((s, m) => {
+          card(ctx, s.x, 150, 320, 190, { title: s.name + '（F₁ 产生）', titleFill: m ? C.blueL : C.pinkL, alpha: a });
+          gamete(ctx, GP[m * 2][0], GP[m * 2][1], 'D', { alpha: a });
+          gamete(ctx, GP[m * 2 + 1][0], GP[m * 2 + 1][1], 'd', { alpha: a });
+          txt(ctx, '各 1/2', s.x + 160, 318, { size: 26, color: C.sub, alpha: a });
+        });
+        const TI = i => 5.8 + i * 0.42;
+        const TX = i => 160 + (i % 5) * 130, TY = i => i < 5 ? 470 : 630;
+        SIM.first.forEach((o, i) => {
+          const b = seg(t, TI(i), TI(i) + .3); if (b <= 0) return;
+          if (t < TI(i) + .42 && t < 10.2) {
+            hlBox(ctx, GP[o.e === 'D' ? 0 : 1][0] - 44, 226, 88, 88, { color: C.red, w: 4 });
+            hlBox(ctx, GP[o.s === 'D' ? 2 : 3][0] - 44, 226, 88, 88, { color: C.red, w: 4 });
+          }
+          const tall = o.g !== 'dd';
+          rect(ctx, TX(i) - 56, TY(i) - 66, 112, 132, { fill: tall ? C.greenL : C.orangeL, color: tall ? TALL : DWARF, w: 3, r: 10, alpha: b });
+          fml(ctx, o.g, TX(i), TY(i) - 18, { size: 44, align: 'center', alpha: b });
+          txt(ctx, tall ? '高茎' : '矮茎', TX(i), TY(i) + 38, { size: 26, bold: true, color: tall ? TALL : DWARF, alpha: b });
+        });
+        if (t > 10.2) {
+          const b = seg(t, 10.2, 11);
+          txt(ctx, `前 10 个：高茎 ${S10.tall}　矮茎 ${S10.dd}`, 420, 770, { size: 34, bold: true, alpha: b });
+          txt(ctx, `（DD ${S10.DD}，Dd ${S10.Dd}，dd ${S10.dd}）`, 420, 830, { size: 28, color: C.sub, alpha: b });
+        }
+        // 右：比例条
+        const X0 = 1010, BW = 560, BH = 60, YS = [230, 340, 450, 560], T0 = [10.2, 14.4, 19.0, 23.6];
+        if (t > 10.2) {
+          const b = seg(t, 10.2, 11);
+          txt(ctx, '高茎所占的比例', X0, 165, { size: 30, bold: true, align: 'left', alpha: b });
+          rect(ctx, 1360, 151, 28, 28, { fill: C.greenL, color: C.ink, w: 2, alpha: b }); txt(ctx, '高茎', 1396, 165, { size: 26, align: 'left', alpha: b });
+          rect(ctx, 1480, 151, 28, 28, { fill: C.orangeL, color: C.ink, w: 2, alpha: b }); txt(ctx, '矮茎', 1516, 165, { size: 26, align: 'left', alpha: b });
+          const xq = X0 + BW * 0.75;
+          line(ctx, xq, 205, xq, 645, { color: C.red, w: 3, dash: [12, 8], alpha: b });
+          txt(ctx, '理论 3/4', xq, 672, { size: 26, bold: true, color: C.red, alpha: b });
+        }
+        NS.forEach((n, i) => {
+          const b = seg(t, T0[i], T0[i] + 1); if (b <= 0) return;
+          const s = SIM.at[n], y = YS[i];
+          txt(ctx, `n = ${n}`, X0 - 18, y + BH / 2, { size: 28, align: 'right', font: 'math', alpha: seg(t, T0[i], T0[i] + .4) });
+          phenoBar(ctx, X0, y, BW, BH, s, { k: b });
+          if (b >= 1) {
+            txt(ctx, `${s.tall} : ${s.dd}`, X0 + BW + 20, y + 16, { size: 28, bold: true, align: 'left', font: 'math' });
+            txt(ctx, `≈ ${fmtFixed(ratioOf(s), 2)} : 1`, X0 + BW + 20, y + 48, { size: 26, color: C.sub, align: 'left', font: 'math' });
+          }
+        });
+        // 基因型比例条（n = 10000）
+        if (t > 28.4) {
+          const b = seg(t, 28.4, 29.4), s = S10000, y = 750;
+          txt(ctx, '基因型（n = 10000）', X0, 715, { size: 28, bold: true, align: 'left', alpha: seg(t, 28.4, 29) });
+          ep_ratioBar(ctx, X0, y, BW, BH, [{ v: s.DD / s.n, fill: GTCL.DD, color: GTC.DD, text: 'DD' }, { v: s.Dd / s.n, fill: GTCL.Dd, color: GTC.Dd, text: 'Dd' }, { v: s.dd / s.n, fill: GTCL.dd, color: GTC.dd, text: 'dd' }], { k: b });
+          [0.25, 0.75].forEach(f => line(ctx, X0 + BW * f, y - 14, X0 + BW * f, y + BH + 14, { color: C.red, w: 3, dash: [8, 6], alpha: b }));
+          if (b >= 1) {
+            txt(ctx, `${s.DD} : ${s.Dd} : ${s.dd}`, X0 + BW + 20, y + 16, { size: 28, bold: true, align: 'left', font: 'math' });
+            txt(ctx, `≈ ${fmtFixed(s.DD / s.dd, 2)} : ${fmtFixed(s.Dd / s.dd, 2)} : 1`, X0 + BW + 20, y + 48, { size: 26, color: C.sub, align: 'left', font: 'math' });
+          }
+        }
+        if (t > 33) hlBox(ctx, X0 - 4, YS[3] - 6, BW + 8, BH + 12, { color: C.red, w: 4 + 2 * pulse(t, 33, 37.6, 1) });
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '测交验证', dur: 39,
+      caps: [
+        [0.6, 4.6, '假说对不对？要用新的实验来检验'],
+        [4.8, 9.4, '孟德尔设计了{测交}：F₁ 与矮茎 dd 杂交'],
+        [9.6, 14.4, '演绎推理：Dd 产生 D、d，dd 只产生 d'],
+        [14.6, 18.6, '预期后代 Dd : dd = 1 : 1'],
+        [18.8, 22.8, '也就是高茎 : 矮茎 = {1 : 1}'],
+        [23.0, 27.6, `模拟 1000 个后代：高茎 ${TC.Dd}，矮茎 ${TC.dd}`],
+        [27.8, 32.0, '孟德尔的测交结果也接近 1 : 1'],
+        [32.2, 37.8, '这种研究方法叫{假说—演绎法}'],
+      ],
+      ev: [[0.8, 'pop'], [5, 'tick'], [9.8, 'whoosh', .5], [14.8, 'tick'], [23.2, 'tick'], [28, 'ding'], [32.4, 'chime']],
+      draw(ctx, u, t) {
+        if (t < 4.8) {
+          const a = vis(t, .4, 4.8);
+          title(ctx, '假说 → 要检验', 960, 440, { size: 64, color: C.purple, alpha: a });
+          return;
+        }
+        const a = seg(t, 4.8, 5.6);
+        const P1 = [330, 200], P2 = [650, 200], G = [[250, 430], [410, 430], [650, 430]], O = [[330, 650], [570, 650]];
+        txt(ctx, '测交', 130, P1[1], { size: 34, bold: true, alpha: a });
+        fml(ctx, 'Dd', P1[0], P1[1], { size: 56, align: 'center', alpha: a });
+        txt(ctx, '×', 490, P1[1], { size: 48, bold: true, alpha: a });
+        fml(ctx, 'dd', P2[0], P2[1], { size: 56, align: 'center', alpha: a });
+        txt(ctx, '高茎（F₁）', P1[0], 262, { size: 28, color: TALL, bold: true, alpha: a });
+        txt(ctx, '矮茎', P2[0], 262, { size: 28, color: DWARF, bold: true, alpha: a });
+        if (t > 9.6) {
+          const b = seg(t, 9.6, 10.6);
+          txt(ctx, '配子', 130, G[0][1], { size: 34, bold: true, alpha: b });
+          conn(ctx, [P1[0], 290], [G[0][0], G[0][1] - 40], { alpha: b }); conn(ctx, [P1[0], 290], [G[1][0], G[1][1] - 40], { alpha: b });
+          conn(ctx, [P2[0], 290], [G[2][0], G[2][1] - 40], { alpha: seg(t, 12, 12.8) });
+          gamete(ctx, G[0][0], G[0][1], 'D', { alpha: b }); gamete(ctx, G[1][0], G[1][1], 'd', { alpha: b });
+          gamete(ctx, G[2][0], G[2][1], 'd', { alpha: seg(t, 12, 12.8) });
+          if (b >= 1) { txt(ctx, '1/2', G[0][0], G[0][1] + 60, { size: 26, color: C.sub, font: 'math' }); txt(ctx, '1/2', G[1][0], G[1][1] + 60, { size: 26, color: C.sub, font: 'math' }); }
+        }
+        if (t > 14.6) {
+          const b = seg(t, 14.6, 15.6);
+          txt(ctx, '后代', 130, O[0][1], { size: 34, bold: true, alpha: b });
+          conn(ctx, [G[0][0], G[0][1] + 82], [O[0][0], O[0][1] - 40], { alpha: b }); conn(ctx, [G[2][0], G[2][1] + 40], [O[0][0], O[0][1] - 40], { alpha: b });
+          conn(ctx, [G[1][0], G[1][1] + 82], [O[1][0], O[1][1] - 40], { alpha: b }); conn(ctx, [G[2][0], G[2][1] + 40], [O[1][0], O[1][1] - 40], { alpha: b });
+          fml(ctx, 'Dd', O[0][0], O[0][1], { size: 56, align: 'center', alpha: b });
+          fml(ctx, 'dd', O[1][0], O[1][1], { size: 56, align: 'center', alpha: b });
+          fml(ctx, '1\\;:\\;1', 450, 712, { size: 44, align: 'center', alpha: seg(t, 16, 16.8) });
+        }
+        if (t > 18.8) {
+          const b = seg(t, 18.8, 19.6);
+          txt(ctx, '高茎', O[0][0], 712, { size: 30, bold: true, color: TALL, alpha: b });
+          txt(ctx, '矮茎', O[1][0], 712, { size: 30, bold: true, color: DWARF, alpha: b });
+          tag(ctx, '预期 高茎 : 矮茎 = 1 : 1', 450, 810, { color: C.purple, size: 32, alpha: b });
+        }
+        // 右：模拟与方法
+        const X0 = 960, BW = 620;
+        if (t > 23) {
+          const b = seg(t, 23, 24);
+          txt(ctx, '模拟 1000 个测交后代', X0, 170, { size: 30, bold: true, align: 'left', alpha: seg(t, 23, 23.5) });
+          ep_ratioBar(ctx, X0, 210, BW, 64, [{ v: TC.Dd / 1000, fill: C.greenL }, { v: TC.dd / 1000, fill: C.orangeL }], { k: b });
+          line(ctx, X0 + BW / 2, 194, X0 + BW / 2, 290, { color: C.red, w: 3, dash: [10, 7], alpha: b });
+          txt(ctx, '理论 1/2', X0 + BW / 2, 316, { size: 26, bold: true, color: C.red, alpha: b });
+          if (b >= 1) {
+            txt(ctx, `高茎 ${TC.Dd}`, X0 + 16, 242, { size: 28, bold: true, color: TALL, align: 'left' });
+            txt(ctx, `矮茎 ${TC.dd}`, X0 + BW - 16, 242, { size: 28, bold: true, color: DWARF, align: 'right' });
+            txt(ctx, `≈ ${fmtFixed(TC.Dd / TC.dd, 2)} : 1`, X0 + BW + 20, 242, { size: 28, bold: true, align: 'left', font: 'math' });
+          }
+          note(ctx, '随机种子 2（未挑选）');
+        }
+        if (t > 27.8) tag(ctx, '孟德尔的测交实验：接近 1 : 1', X0 + BW / 2, 380, { color: C.green, size: 30, alpha: seg(t, 27.8, 28.6) });
+        if (t > 32.2) {
+          const steps = ['提出问题：F₂ 为什么是 3 : 1？', '提出假说：遗传因子成对、分离', '演绎推理：预测测交得 1 : 1', '实验检验：做测交实验', '得出结论：分离定律'];
+          steps.forEach((s, i) => {
+            const b = seg(t, 32.4 + i * .5, 33 + i * .5); if (b <= 0) return;
+            const y = 470 + i * 92;
+            rect(ctx, X0, y - 30, 700, 60, { fill: i === 2 || i === 3 ? C.purpleL : C.grayL, color: C.purple, w: 3, r: 10, alpha: b });
+            txt(ctx, s, X0 + 24, y, { size: 30, align: 'left', bold: i === 2 || i === 3, alpha: b });
+            if (i < 4) arrow(ctx, X0 + 350, y + 31, X0 + 350, y + 61, { color: C.purple, w: 3, head: 12, alpha: b });
+          });
+        }
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '分离定律', dur: 26,
+      caps: [
+        [0.6, 3.8, '{分离定律}可以这样表述'],
+        [4.0, 8.2, '在生物的体细胞中，控制同一性状的'],
+        [8.4, 12.4, '遗传因子{成对存在}，不相融合'],
+        [12.6, 16.8, '在形成配子时，成对的遗传因子{发生分离}'],
+        [17.0, 21.4, '分离后的遗传因子分别进入不同的配子中'],
+        [21.6, 25.2, '随配子遗传给后代'],
+      ],
+      ev: [[0.8, 'chime'], [8.6, 'tick'], [12.8, 'whoosh', .5], [21.8, 'ding']],
+      draw(ctx, u, t) {
+        card(ctx, 100, 160, 1100, 560, { title: '基因的分离定律', titleFill: C.blueL, alpha: seg(t, .4, 1.2) });
+        const L = [
+          ['在生物的体细胞中，控制同一性状的遗传因子', 4.0],
+          ['{成对存在}，不相融合；', 8.4],
+          ['在形成配子时，成对的遗传因子{发生分离}，', 12.6],
+          ['分离后的遗传因子分别进入不同的配子中，', 17.0],
+          ['随配子遗传给后代。', 21.6],
+        ];
+        L.forEach(([s, t0], i) => { const b = seg(t, t0, t0 + .8); if (b > 0) rich(ctx, s, 140, 290 + i * 92, { size: 38, align: 'left', alpha: b, hl: i === 1 ? C.blue : C.orange }); });
+        // 右：示意
+        const CX = 1530;
+        if (t > 4) {
+          const b = seg(t, 4, 4.8);
+          txt(ctx, '体细胞', CX, 190, { size: 30, bold: true, color: C.sub, alpha: b });
+          bodyCell(ctx, CX, 290, 'Dd', { r: 72, size: 52, alpha: b });
+        }
+        if (t > 8.4 && t < 12.6) hlBox(ctx, CX - 82, 208, 164, 164, { color: C.blue, w: 5, alpha: vis(t, 8.4, 12.6) });
+        if (t > 12.6) {
+          const k = seg(t, 12.8, 15);
+          const gD = lerp2([CX - 19, 290], [CX - 120, 560], k), gd = lerp2([CX + 19, 290], [CX + 120, 560], k);
+          if (k > .2) { conn(ctx, [CX - 40, 350], [gD[0] + 20, gD[1] - 36]); conn(ctx, [CX + 40, 350], [gd[0] - 20, gd[1] - 36]); }
+          gamete(ctx, gD[0], gD[1], 'D', { r: 40, alpha: clamp(k * 3) });
+          gamete(ctx, gd[0], gd[1], 'd', { r: 40, alpha: clamp(k * 3) });
+          if (k >= 1) txt(ctx, '分离', CX, 450, { size: 32, bold: true, color: C.orange });
+        }
+        if (t > 17) txt(ctx, '不同的配子', CX, 640, { size: 30, bold: true, color: C.sub, alpha: seg(t, 17, 17.8) });
+        if (t > 21.6) {
+          const b = seg(t, 21.6, 22.4);
+          arrow(ctx, CX - 120, 680, CX - 120, 760, { color: C.sub, w: 4, alpha: b });
+          arrow(ctx, CX + 120, 680, CX + 120, 760, { color: C.sub, w: 4, alpha: b });
+          txt(ctx, '随配子遗传给后代', CX, 800, { size: 30, bold: true, alpha: b });
+        }
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 39,
+      caps: [
+        [0.6, 5.0, '错误一：后代很少时，也一定是 3 : 1？'],
+        [5.2, 9.4, `不一定。刚才前 10 个就是 ${S10.tall} : ${S10.dd}`],
+        [9.6, 14.0, '3 : 1 是{统计规律}，后代足够多才接近'],
+        [14.2, 18.4, '错误二：F₂ 的高茎都是纯合子？'],
+        [18.6, 23.0, '高茎里有 DD 和 Dd，DD 只占 {1/3}'],
+        [23.2, 27.8, `模拟中 DD 占高茎的 ${PCT_DD}%，接近 1/3`],
+        [28.0, 32.4, '错误三：把表型比和基因型比{混为一谈}'],
+        [32.6, 37.4, '表型比 3 : 1，基因型比 1 : 2 : 1'],
+      ],
+      ev: [[0.8, 'pop'], [9.8, 'tick'], [14.4, 'pop'], [18.8, 'tick'], [28.2, 'pop'], [32.8, 'ding']],
+      draw(ctx, u, t) {
+        if (t < 14.2) {
+          const A = vis(t, 0, 14.2);
+          tag(ctx, '错误一', 160, 140, { color: C.red, size: 32, alpha: A });
+          txt(ctx, '后代少也一定是 3 : 1？', 960, 200, { size: 48, bold: true, alpha: A });
+          if (t > 5.2) {
+            const X0 = 560, BW = 800;
+            [[10, 330], [10000, 480]].forEach(([n, y], i) => {
+              const b = seg(t, 5.2 + i * 4.4, 6 + i * 4.4) * A; if (b <= 0) return;
+              const s = SIM.at[n];
+              txt(ctx, `n = ${n}`, X0 - 20, y + 32, { size: 30, align: 'right', font: 'math', alpha: b });
+              phenoBar(ctx, X0, y, BW, 64, s, { alpha: b });
+              txt(ctx, `${s.tall} : ${s.dd}`, X0 + BW + 24, y + 32, { size: 32, bold: true, align: 'left', font: 'math', alpha: b });
+            });
+            const xq = X0 + BW * .75;
+            line(ctx, xq, 300, xq, 570, { color: C.red, w: 3, dash: [12, 8], alpha: A });
+            txt(ctx, '理论 3/4', xq, 596, { size: 26, bold: true, color: C.red, alpha: A });
+          }
+          if (t > 9.6) tag(ctx, '统计规律：样本足够大才接近 3 : 1', 960, 720, { color: C.blue, size: 34, alpha: seg(t, 9.6, 10.4) * A });
+          return;
+        }
+        if (t < 28.0) {
+          const A = vis(t, 14.2, 28.0);
+          tag(ctx, '错误二', 160, 140, { color: C.red, size: 32, alpha: A });
+          const xs = [400, 580, 760, 1000], gts = ['DD', 'Dd', 'Dd', 'dd'];
+          gts.forEach((g, i) => bodyCell(ctx, xs[i], 360, g, { r: 66, alpha: A * (i === 3 ? .45 : 1) }));
+          line(ctx, 330, 262, 830, 262, { color: TALL, w: 4, alpha: A });
+          [330, 830].forEach(x => line(ctx, x, 262, x, 282, { color: TALL, w: 4, alpha: A }));
+          txt(ctx, 'F₂ 的高茎', 580, 230, { size: 30, bold: true, color: TALL, alpha: A });
+          txt(ctx, '矮茎', 1000, 475, { size: 28, bold: true, color: DWARF, alpha: A * .7 });
+          txt(ctx, '纯合子', 400, 475, { size: 28, bold: true, color: C.blue, alpha: A });
+          txt(ctx, '杂合子', 670, 475, { size: 28, bold: true, color: C.purple, alpha: A });
+          if (t > 18.6) {
+            const b = seg(t, 18.6, 19.4) * A;
+            hlBox(ctx, 326, 286, 148, 148, { color: C.blue, alpha: b });
+            fracBar(ctx, 1200, 320, 420, 80, 3, 1, { color: C.blue, fill: C.blueL, label: '\\frac{1}{3}', alpha: b });
+            txt(ctx, '涂色部分：DD 在高茎中只占 1/3', 1410, 450, { size: 30, bold: true, alpha: b });
+          }
+          if (t > 23.2) {
+            const b = seg(t, 23.2, 24) * A;
+            txt(ctx, `模拟（n = 10000）：DD ${S10000.DD} ÷ 高茎 ${S10000.tall} ≈ ${PCT_DD}%`, 960, 610, { size: 34, bold: true, alpha: b });
+            txt(ctx, '另外 2/3 是杂合子 Dd，它们自交后代还会出现性状分离', 960, 700, { size: 30, color: C.sub, alpha: seg(t, 24.4, 25.2) * A });
+          }
+          return;
+        }
+        const A = seg(t, 28.0, 28.8);
+        tag(ctx, '错误三', 160, 140, { color: C.red, size: 32, alpha: A });
+        txt(ctx, '表型（看性状）', 330, 300, { size: 32, bold: true, color: C.sub, alpha: A });
+        txt(ctx, '基因型（看基因组成）', 330, 560, { size: 32, bold: true, color: C.sub, alpha: A });
+        phTag(ctx, true, 720, 300, { size: 36, alpha: A }); phTag(ctx, false, 1200, 300, { size: 36, alpha: A });
+        [['DD', 580], ['Dd', 860], ['dd', 1200]].forEach(([g, x]) => {
+          fml(ctx, g, x, 560, { size: 60, align: 'center', color: GTC[g], alpha: A });
+        });
+        const b = seg(t, 29.4, 30.4) * A;
+        arrow(ctx, 580, 515, 700, 345, { color: TALL, w: 4, alpha: b });
+        arrow(ctx, 860, 515, 740, 345, { color: TALL, w: 4, alpha: b });
+        arrow(ctx, 1200, 515, 1200, 345, { color: DWARF, w: 4, alpha: b });
+        if (t > 32.6) {
+          const c = seg(t, 32.6, 33.6);
+          fml(ctx, '3:1', 1560, 300, { size: 60, align: 'center', color: C.green, alpha: c });
+          fml(ctx, '1:2:1', 1560, 560, { size: 60, align: 'center', color: C.purple, alpha: c });
+          txt(ctx, '表型比', 1560, 370, { size: 28, bold: true, color: C.green, alpha: c });
+          txt(ctx, '基因型比', 1560, 630, { size: 28, bold: true, color: C.purple, alpha: c });
+          tag(ctx, 'DD 和 Dd 都表现为高茎，所以 1 + 2 = 3', 960, 760, { color: C.blue, size: 32, alpha: seg(t, 34, 34.8) });
+        }
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 19,
+      caps: [
+        [0.6, 4.8, '成对的遗传因子，形成配子时{彼此分离}'],
+        [5.0, 9.4, 'F₁ 自交：表型 3 : 1，基因型 1 : 2 : 1'],
+        [9.6, 13.4, '测交 1 : 1，验证了假说'],
+        [13.6, 18.2, '比例是统计规律，后代越多越接近'],
+      ],
+      ev: [[0.8, 'chime'], [13.8, 'success']],
+      draw(ctx, u, t) {
+        title(ctx, '基因的分离定律', 960, 170, { size: 64, color: C.blue, alpha: seg(t, .3, 1) });
+        const rows = [
+          ['成对的遗传因子在形成配子时{彼此分离}', 0.6, C.orange],
+          ['F₁ 自交：表型 {3 : 1}，基因型 {1 : 2 : 1}', 5.0, C.green],
+          ['测交：{1 : 1}，用假说—演绎法验证了假说', 9.6, C.purple],
+          ['比例是{统计规律}，后代越多越接近理论值', 13.6, C.blue],
+        ];
+        rows.forEach(([s, t0, col], i) => {
+          const b = seg(t, t0, t0 + .8); if (b <= 0) return;
+          const y = 310 + i * 130;
+          circle(ctx, 360, y, 30, { fill: col, color: col, w: 3, alpha: b });
+          txt(ctx, String(i + 1), 360, y + 1, { size: 32, bold: true, color: '#FFFFFF', alpha: b });
+          rich(ctx, s, 420, y, { size: 40, align: 'left', hl: col, alpha: b });
+        });
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: '杂交模拟器', hint: '选亲本组合，点按钮杂交；看真实计数怎样接近理论比例（红色虚线）',
+    controls: [
+      { key: 'cross', label: '亲本组合', type: 'select', value: 'DdxDd', reset: true, options: [['DDxdd', 'DD × dd（纯合亲本杂交）'], ['DdxDd', 'Dd × Dd（F₁ 自交）'], ['Ddxdd', 'Dd × dd（测交）']] },
+      { key: 'seed', label: '随机种子', min: 1, max: 99, step: 1, value: 1, reset: true, fmt: v => String(v) },
+    ],
+    buttons: [
+      { label: '再杂交 10 个', action(P, S) { sbCross(P, S, 10); } },
+      { label: '再杂交 100 个', action(P, S) { sbCross(P, S, 100); } },
+      { label: '再杂交 1000 个', action(P, S) { sbCross(P, S, 1000); } },
+    ],
+    init(P) { return { r: rng(P.seed), n: 0, c: { DD: 0, Dd: 0, dd: 0 }, last: [] }; },
+    draw(ctx, P, S) {
+      const cr = SB_CROSS[P.cross];
+      // 左：亲本与棋盘
+      txt(ctx, '雌', 150, 140, { size: 30, color: C.sub }); txt(ctx, '雄', 570, 140, { size: 30, color: C.sub });
+      fml(ctx, `${cr.m}\\times ${cr.f}`, 360, 140, { size: 56, align: 'center' });
+      const g2 = [...new Set(cr.m.split(''))], g1 = [...new Set(cr.f.split(''))];
+      const cs = 120;
+      punnett(ctx, 200, 240, { g1, g2, cell: cs, size: 44, title1: cr.f + ' 的配子', title2: cr.m + ' 的配子' });
+      txt(ctx, '理论：', 90, 690, { size: 30, bold: true, align: 'left' });
+      txt(ctx, cr.thG, 180, 690, { size: 30, align: 'left', font: 'math' });
+      txt(ctx, cr.thP, 180, 740, { size: 30, align: 'left' });
+      // 最近 10 个
+      txt(ctx, '最近 10 个后代：', 90, 810, { size: 28, color: C.sub, align: 'left' });
+      S.last.forEach((g, i) => fml(ctx, g, 120 + i * 62, 862, { size: 36, align: 'center', color: GTC[g] }));
+      // 右：比例条形图
+      const X0 = 940, BW = 640, BH = 50;
+      const rows = [
+        ['DD', S.c.DD, cr.th.DD, GTCL.DD, GTC.DD, 240], ['Dd', S.c.Dd, cr.th.Dd, GTCL.Dd, GTC.Dd, 320], ['dd', S.c.dd, cr.th.dd, GTCL.dd, GTC.dd, 400],
+        ['高茎', S.c.DD + S.c.Dd, cr.th.DD + cr.th.Dd, C.greenL, TALL, 540], ['矮茎', S.c.dd, cr.th.dd, C.orangeL, DWARF, 620],
+      ];
+      txt(ctx, '基因型', X0, 185, { size: 30, bold: true, align: 'left' });
+      txt(ctx, '表型', X0, 485, { size: 30, bold: true, align: 'left' });
+      rows.forEach(([name, cnt, th, fill, col, y]) => {
+        if (name.length === 2 && /[Dd]/.test(name)) fml(ctx, name, X0 - 20, y + BH / 2, { size: 40, align: 'right', color: col });
+        else txt(ctx, name, X0 - 20, y + BH / 2, { size: 30, bold: true, align: 'right', color: col });
+        rect(ctx, X0, y, BW, BH, { fill: '#FFFFFF', color: C.gray, w: 2 });
+        const f = S.n ? cnt / S.n : 0;
+        if (f > 0) rect(ctx, X0, y, BW * f, BH, { fill, color: col, w: 3 });
+        line(ctx, X0 + BW * th, y - 12, X0 + BW * th, y + BH + 12, { color: C.red, w: 3, dash: [8, 6] });
+        txt(ctx, `${cnt}（${S.n ? fmtFixed(f * 100, 1) : '0.0'}%）`, X0 + BW + 24, y + BH / 2, { size: 28, bold: true, align: 'left', font: 'math' });
+      });
+      readout(ctx, '已杂交 n', String(S.n), X0, 730, { minW: 330 });
+      const tall = S.c.DD + S.c.Dd;
+      const rs = S.n === 0 ? '—' : S.c.dd === 0 ? '全是高茎' : `${fmtFixed(tall / S.c.dd, 2)} : 1`;
+      readout(ctx, '高茎 : 矮茎 ≈', rs, X0 + 360, 730, { minW: 380, vcolor: C.blue });
+      txt(ctx, '红色虚线＝理论比例；条的长度＝真实频率', X0, 820, { size: 26, color: C.sub, align: 'left' });
+    },
+  },
+};
+/* 沙盒用的亲本组合（m 雌、f 雄）与理论比例 */
+const SB_CROSS = {
+  DDxdd: { m: 'DD', f: 'dd', th: { DD: 0, Dd: 1, dd: 0 }, thG: '全是 Dd', thP: '全是高茎' },
+  DdxDd: { m: 'Dd', f: 'Dd', th: { DD: .25, Dd: .5, dd: .25 }, thG: 'DD : Dd : dd = 1 : 2 : 1', thP: '高茎 : 矮茎 = 3 : 1' },
+  Ddxdd: { m: 'Dd', f: 'dd', th: { DD: 0, Dd: .5, dd: .5 }, thG: 'Dd : dd = 1 : 1', thP: '高茎 : 矮茎 = 1 : 1' },
+};
+function sbCross(P, S, k) {
+  const cr = SB_CROSS[P.cross];
+  for (let i = 0; i < k && S.n < 100000; i++) {
+    const e = cr.m[Math.floor(S.r() * 2)], s = cr.f[Math.floor(S.r() * 2)];
+    const g = gtOf(e, s); S.c[g]++; S.n++;
+    S.last.push(g); if (S.last.length > 10) S.last.shift();
+  }
+}
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

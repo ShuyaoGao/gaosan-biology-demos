@@ -1,0 +1,682 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>内环境的稳态 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG084 内环境的稳态（高中生物学 · 选择性必修 1《稳态与调节》）
+ * 结构：问题引入（化验单的参考范围） → 动态变化（体温日变化、饭后血糖） → 实验：模拟生物体维持 pH 的稳定
+ *       → 缓冲物质 → 稳态的概念（相对稳定、动态平衡） → 调节机制（神经—体液—免疫调节网络）
+ *       → 稳态失调（调节能力有限度，示意模型 + 举例） → 稳态的意义 → 常见错误 → 小结
+ * 衔接 SWG037（细胞生活的环境：理化性质已讲，本集只一句回顾），配色沿用：血浆红、组织液蓝。
+ * pH 实验按溶液化学真算：25 mL 材料，每滴 0.05 mL、0.1 mol/L 的 HCl 或 NaOH；
+ * 缓冲液按 0.1 mol/L 磷酸盐（H₂PO₄⁻/HPO₄²⁻，pKa₂ = 7.21）、起始 pH 7.0；生物材料按 0.04 mol/L 的较弱缓冲体系估算（示意）；
+ * 清水按纯水计算（自来水含少量碳酸盐等，实测下降会比这里略慢）。 */
+
+/* ---------- 预计算 ---------- */
+// pH 计算：Ct（磷酸盐总浓度，mol/L），nA 滴 HCl、nB 滴 NaOH；电荷守恒二分求解
+function swg84Ph(Ct, nA, nB, pH0 = 7.0) {
+  const V0 = 0.025, dv = 0.05e-3, c = 0.1, Ka = Math.pow(10, -7.21), Kw = 1e-14;
+  const H0 = Math.pow(10, -pH0), a0 = Ka / (Ka + H0);
+  const V = V0 + (nA + nB) * dv;
+  const Na = Ct * (1 + a0) * V0 / V, NaB = nB * dv * c / V, Cl = nA * dv * c / V, P = Ct * V0 / V;
+  const f = p => { const H = Math.pow(10, -p); return Na + NaB + H - Kw / H - Cl - P * (1 + Ka / (Ka + H)); };
+  let lo = 0, hi = 14;
+  for (let i = 0; i < 70; i++) { const m = (lo + hi) / 2; if (f(m) > 0) lo = m; else hi = m; }
+  return (lo + hi) / 2;
+}
+const SWG84_MAT = [
+  { key: 'water', name: '清水', Ct: 0, color: C.blue, dash: [], mk: 'circle', liquid: C.water },
+  { key: 'buffer', name: '缓冲液', Ct: 0.1, color: C.orange, dash: [16, 10], mk: 'square', liquid: C.tealL },
+  { key: 'bio', name: '生物材料', Ct: 0.04, color: C.green, dash: [4, 8], mk: 'tri', liquid: C.brownL },
+];
+const SWG84_PH = SWG84_MAT.map(m => ({
+  A: Array.from({ length: 31 }, (_, n) => swg84Ph(m.Ct, n, 0)),
+  B: Array.from({ length: 31 }, (_, n) => swg84Ph(m.Ct, 0, n)),
+}));
+// 体温日变化（示意数据）：甲 36.7 ± 0.3 ℃，下午 16 时最高；乙 36.9 ± 0.25 ℃
+const swg84TempA = h => 36.7 + 0.3 * Math.cos(2 * Math.PI * (h - 16) / 24);
+const swg84TempB = h => 36.9 + 0.25 * Math.cos(2 * Math.PI * (h - 15) / 24);
+const SWG84_TA = Array.from({ length: 13 }, (_, i) => [i * 2, swg84TempA(i * 2)]);
+const SWG84_TMAX = Math.max(...SWG84_TA.map(p => p[1])), SWG84_TMIN = Math.min(...SWG84_TA.map(p => p[1]));
+// 饭后血糖（示意曲线）：5.0 + 2.0·x·e^(1−x)，x = t/40 min，峰值 7.0 mmol/L 在 40 min
+const swg84Glu = m => { const x = m / 40; return 5.0 + 2.0 * x * Math.exp(1 - x); };
+// 稳态失调示意模型：x' = d(t) − clamp(k·x, −R, R)，k = 0.8 /s，调节能力上限 R = 1（任意单位），正常范围 |x| ≤ 1
+const SWG84_DIST = (() => {
+  const k = .8, R = 1, dt = .01, T = 50, out = [];
+  const d = t => (t >= 5 && t < 10 ? .6 : 0) + (t >= 24 && t < 40 ? 1.25 : 0);
+  let x = 0;
+  for (let i = 0; i <= T / dt; i++) {
+    const t = i * dt;
+    if (i % 10 === 0) out.push([t, x]);
+    x += (d(t) - clamp(k * x, -R, R)) * dt;
+  }
+  return { pts: out, d, T, max: Math.max(...out.map(p => p[1])) };
+})();
+// 动态平衡示意波动：几个正弦叠加（确定性）
+const swg84Wig = t => .45 * Math.sin(t * 1.3) + .25 * Math.sin(t * 3.1 + 1) + .12 * Math.sin(t * 7.3 + 2);
+
+/* ---------- 本集小部件 ---------- */
+function swg84Ok(ctx, x, y, s = 22, o = {}) { poly(ctx, [[x - s, y], [x - s * .3, y + s * .7], [x + s, y - s * .8]], { color: o.color || C.green, w: 7, alpha: o.alpha }); }
+function swg84No(ctx, x, y, s = 18, o = {}) { const c = o.color || C.red; line(ctx, x - s, y - s, x + s, y + s, { color: c, w: 7, alpha: o.alpha }); line(ctx, x + s, y - s, x - s, y + s, { color: c, w: 7, alpha: o.alpha }); }
+function swg84Box(ctx, s, x, y, w, h, o = {}) {
+  const a = o.alpha == null ? 1 : o.alpha; if (a <= 0) return;
+  rect(ctx, x - w / 2, y - h / 2, w, h, { fill: o.fill || '#FFFFFF', color: o.color || C.gray, w: o.bw || 4, r: 14, alpha: a });
+  if (o.f) fml(ctx, s, x, y, { size: o.size || 36, align: 'center', color: o.tcolor || C.ink, alpha: a });
+  else if (s) { const L = String(s).split('\n'), sz = o.size || 32; lines(ctx, L, x, y - (L.length - 1) * sz * .65, { size: sz, bold: true, color: o.tcolor || o.color || C.ink, alpha: a, lh: sz * 1.3 }); }
+}
+// 数据点标记：圆、方、三角（色弱友好）
+function swg84Mark(ctx, kind, x, y, c, o = {}) {
+  const r = o.r || 9, a = o.alpha;
+  if (kind === 'square') rect(ctx, x - r, y - r, 2 * r, 2 * r, { fill: '#FFFFFF', color: c, w: 4, alpha: a });
+  else if (kind === 'tri') poly(ctx, [[x, y - r * 1.2], [x + r * 1.1, y + r * .8], [x - r * 1.1, y + r * .8]], { close: true, fill: '#FFFFFF', color: c, w: 4, alpha: a });
+  else circle(ctx, x, y, r, { fill: '#FFFFFF', color: c, w: 4, alpha: a });
+}
+// pH 曲线坐标系（左半 HCl、右半 NaOH）
+function swg84PhAxes(x, y, w, h) {
+  return axes({ x, y, w, h, xr: [-30, 30], yr: [0, 14], xstep: 5, ystep: 2, ox: -30, oy: 0, origin: false, xlabel: null, ylabel: null, numSize: 24, xfmt: v => String(Math.abs(v)) });
+}
+function swg84PhFrame(ctx, A, o = {}) {
+  const a = o.alpha == null ? 1 : o.alpha; if (a <= 0) return;
+  A.draw(ctx, { alpha: a });
+  txt(ctx, 'pH', A.X(-30) + 20, A.y - 30, { size: 32, bold: true, color: C.ink, align: 'left', alpha: a });
+  txt(ctx, '30', A.X(-30), A.Y(0) + 26, { size: 24, color: C.sub, font: 'math', alpha: a });
+  txt(ctx, '0', A.X(-30) - 14, A.Y(0), { size: 24, color: C.sub, font: 'math', align: 'right', alpha: a });
+  line(ctx, A.X(0), A.y, A.X(0), A.y + A.h, { color: C.gray, w: 3, dash: [10, 8], alpha: a });
+  txt(ctx, '← 加入 HCl 的滴数', A.X(-15), A.Y(0) + 66, { size: 28, bold: true, color: C.ink, alpha: a });
+  txt(ctx, '加入 NaOH 的滴数 →', A.X(15), A.Y(0) + 66, { size: 28, bold: true, color: C.ink, alpha: a });
+}
+// 画一条 pH 曲线：arr[0..30]，side=-1 HCl / +1 NaOH，k 画出比例
+function swg84PhCurve(ctx, A, arr, side, m, k, o = {}) {
+  if (k <= 0) return;
+  const nMax = 30 * clamp(k), pts = [];
+  for (let n = 0; n <= Math.floor(nMax); n++) pts.push(A.P([side * n, arr[n]]));
+  if (nMax % 1 > 0) { const n0 = Math.floor(nMax), v = lerp(arr[n0], arr[Math.min(30, n0 + 1)], nMax - n0); pts.push(A.P([side * nMax, v])); }
+  if (pts.length > 1) poly(ctx, pts, { color: m.color, w: o.w || 5, dash: m.dash, alpha: o.alpha });
+  for (let n = 0; n <= nMax + 1e-9; n += 5) { const p = A.P([side * n, arr[n]]); swg84Mark(ctx, m.mk, p[0], p[1], m.color, { alpha: o.alpha }); }
+}
+// 一只烧杯 + 滴管 + pH 读数
+function swg84Cup(ctx, x, y, m, ph, o = {}) {
+  const a = o.alpha == null ? 1 : o.alpha; if (a <= 0) return;
+  const w = o.w || 160, h = o.h || 180;
+  beaker(ctx, x, y, { w, h, level: .55, liquid: m.liquid, edge: m.color, alpha: a });
+  if (o.drop != null) {
+    const tip = y - h - 30;
+    dropper(ctx, x, tip, { len: o.len || 120, fill: .4, squeeze: o.drop < .3 ? o.drop / .3 : 0, drop: o.drop, fall: h * .45 + 30, alpha: a * (o.dropA == null ? 1 : o.dropA) });
+  }
+  txt(ctx, m.name, x, y + 40, { size: 30, bold: true, color: m.color, alpha: a });
+  readout(ctx, 'pH', ph.toFixed(2), x - 80, y + 100, { size: 30, minW: 160, color: m.color, alpha: a });
+}
+
+const EPISODE = {
+  id: 'SWG084', title: '内环境的稳态', subtitle: '相对稳定的动态平衡与调节网络',
+  subject: '生物学', stage: '高中', grade: '高二·选择性必修1', outline: 'SWG-13.2,SWG-E21',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）选择性必修 1「稳态与调节」：以血糖、体温、pH 和渗透压等为例，阐明机体通过调节作用保持内环境的相对稳定，以保证机体的正常生命活动；举例说明机体不同器官、系统协调统一地共同完成各项生命活动，是维持内环境稳态的基础（按通行表述摘要，原文措辞与条目编号待核）',
+  music: { seed: 84 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 20,
+      caps: [
+        [0.6, 4.4, '一张血液化验单（示意数据）'],
+        [4.6, 8.8, '每一项后面都有一个{参考范围}'],
+        [9.0, 13.4, '为什么是一个范围，而不是一个固定值？'],
+        [13.6, 19.2, '这要从内环境的{稳态}说起'],
+      ],
+      ev: [[1.0, 'pop'], [4.8, 'tick'], [9.2, 'pop'], [13.8, 'chime']],
+      draw(ctx, u, t) {
+        note(ctx, '（示意数据）');
+        const a = seg(t, .4, 1.2);
+        const rows = [['项目', '结果', '参考范围', '单位'], ['葡萄糖', '5.4', '3.9～6.1', 'mmol/L'], ['钠', '141', '135～145', 'mmol/L'], ['钾', '4.3', '3.5～5.5', 'mmol/L'], ['pH（血气）', '7.40', '7.35～7.45', '—']];
+        const X = 420, Y = 210, cw = [280, 200, 300, 300];
+        card(ctx, X - 40, Y - 90, 1160, 560, { title: '血液化验单（示意）', titleFill: C.redL, alpha: a });
+        ctx.save(); ctx.globalAlpha *= a;
+        table(ctx, X, Y, rows, { colW: cw, rowH: 84, size: 32, k: seg(t, .6, 2.6), hlCol: t > 4.6 ? 2 : null });
+        ctx.restore();
+        if (t > 4.6) hlBox(ctx, X + cw[0] + cw[1] - 6, Y + 84 - 6, cw[2] + 12, 84 * 4 + 12, { color: C.blue, w: 6, alpha: seg(t, 4.6, 5.4) });
+        if (t > 9) {
+          const b = seg(t, 9, 9.8);
+          rich(ctx, '为什么是{一个范围}？', 960, 740, { size: 44, bold: true, hl: C.blue, alpha: b });
+        }
+        if (t > 13.6) title(ctx, '内环境的稳态', 960, 840, { size: 60, color: C.red, alpha: seg(t, 13.8, 14.8) });
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '动态变化', dur: 38,
+      caps: [
+        [0.6, 5.0, '上一集：内环境有渗透压、酸碱度、温度'],
+        [5.2, 9.6, '这些理化性质是不是一成不变的？'],
+        [9.8, 14.4, '测一个人一天的体温（示意数据）'],
+        [14.6, 19.4, '清晨最低，下午最高，一直在变'],
+        [19.6, 24.6, '但一天内的变化一般不超过 {1 ℃}'],
+        [24.8, 29.6, '不同人的正常体温也略有差异'],
+        [29.8, 34.0, '化学成分也在变化，比如{血糖}'],
+        [34.2, 37.6, '饭后升高，随后又回落'],
+      ],
+      ev: [[1.0, 'pop'], [10.0, 'tick'], [14.8, 'ding', .6], [19.8, 'pop'], [25.0, 'tick'], [30.0, 'pop']],
+      draw(ctx, u, t) {
+        note(ctx, '（示意数据）');
+        const tg = [['渗透压 约 770 kPa', C.teal, 400], ['pH 7.35～7.45', C.green, 960], ['温度 约 37 ℃', C.red, 1520]];
+        tg.forEach(([s, c, x], i) => tag(ctx, s, x, 140, { color: c, size: 30, alpha: seg(t, .8 + i * .5, 1.4 + i * .5) * (t > 9.8 ? .55 : 1) }));
+        if (t > 5.2 && t < 9.8) rich(ctx, '一成{不变}？', 960, 480, { size: 56, bold: true, hl: C.orange, alpha: vis(t, 5.2, 9.8) });
+        // 体温曲线
+        const A = axes({ x: 200, y: 260, w: 820, h: 500, xr: [0, 24], yr: [36.0, 37.4], xstep: 4, ystep: .2, ox: 0, oy: 36.0, origin: false, xlabel: '时刻', ylabel: '体温/℃', numSize: 24, xfmt: v => v + ':00', yfmt: v => v.toFixed(1) });
+        const ac = seg(t, 9.8, 10.6);
+        if (ac > 0) {
+          A.draw(ctx, { alpha: ac });
+          txt(ctx, '0:00', A.X(0), A.Y(36) + 26, { size: 24, color: C.sub, font: 'math', alpha: ac });
+          txt(ctx, '36.0', A.X(0) - 14, A.Y(36), { size: 24, color: C.sub, font: 'math', align: 'right', alpha: ac });
+          const k = segL(t, 10.4, 14.2);
+          A.plot(ctx, swg84TempA, { k, color: C.red, w: 5 });
+          SWG84_TA.forEach(([h, v]) => { if (h <= 24 * k + 1e-6) swg84Mark(ctx, 'circle', A.X(h), A.Y(v), C.red, { r: 8, alpha: ac }); });
+          if (t > 10.4) label(ctx, '甲', A.X(24) + 30, A.Y(swg84TempA(24)), { size: 28, bold: true, color: C.red, alpha: seg(t, 13.6, 14.2) });
+        }
+        if (t > 14.6) {
+          const b = seg(t, 14.6, 15.4);
+          const pMin = A.P([4, SWG84_TMIN]), pMax = A.P([16, SWG84_TMAX]);
+          label(ctx, '清晨 ' + SWG84_TMIN.toFixed(1) + ' ℃', pMin[0] + 20, pMin[1] + 40, { size: 28, bold: true, color: C.blue, alpha: b, align: 'left' });
+          label(ctx, '下午 ' + SWG84_TMAX.toFixed(1) + ' ℃', pMax[0], pMax[1] + 46, { size: 28, bold: true, color: C.orange, alpha: b });
+        }
+        if (t > 19.6) {
+          const b = seg(t, 19.6, 20.4), xb = A.X(24) + 90;
+          const y0 = A.Y(SWG84_TMAX), y1 = A.Y(SWG84_TMIN);
+          line(ctx, A.X(16), y0, xb + 10, y0, { color: C.gray, w: 3, dash: [8, 8], alpha: b });
+          line(ctx, A.X(4), y1, xb + 10, y1, { color: C.gray, w: 3, dash: [8, 8], alpha: b });
+          arrow(ctx, xb, y1, xb, y0, { color: C.purple, w: 5, head: 16, both: true, alpha: b });
+          label(ctx, (SWG84_TMAX - SWG84_TMIN).toFixed(1) + ' ℃', xb + 16, (y0 + y1) / 2, { size: 30, bold: true, color: C.purple, alpha: b, align: 'left' });
+          txt(ctx, '< 1 ℃', xb + 60, (y0 + y1) / 2 + 48, { size: 28, bold: true, color: C.purple, alpha: seg(t, 20.6, 21.4) });
+        }
+        if (t > 24.8) {
+          const b = seg(t, 24.8, 25.6);
+          A.plot(ctx, swg84TempB, { k: segL(t, 25, 27), color: C.blue, w: 4, dash: [16, 10], alpha: b });
+          label(ctx, '乙', A.X(24) + 30, A.Y(swg84TempB(24)) - 34, { size: 28, bold: true, color: C.blue, alpha: seg(t, 26.6, 27.2) });
+        }
+        // 饭后血糖
+        if (t > 29.8) {
+          const b = seg(t, 29.8, 30.6), CX = 1240, CY = 240;
+          card(ctx, CX, CY, 600, 560, { title: '饭后血糖（示意）', titleFill: C.goldL, alpha: b });
+          const G = axes({ x: CX + 110, y: CY + 130, w: 410, h: 300, xr: [0, 180], yr: [3, 9], xstep: 60, ystep: 1, ox: 0, oy: 3, origin: false, xlabel: null, ylabel: '血糖/(mmol/L)', numSize: 24 });
+          G.draw(ctx, { alpha: b });
+          txt(ctx, '0', G.X(0), G.Y(3) + 26, { size: 24, color: C.sub, font: 'math', alpha: b });
+          txt(ctx, '3', G.X(0) - 14, G.Y(3), { size: 24, color: C.sub, font: 'math', align: 'right', alpha: b });
+          txt(ctx, '饭后时间/min', G.X(90), G.Y(3) + 66, { size: 26, color: C.sub, alpha: b });
+          G.plot(ctx, swg84Glu, { k: segL(t, 30.4, 35.6), color: C.gold, w: 5, alpha: b });
+          if (t > 34.2) {
+            const c = seg(t, 34.2, 35);
+            label(ctx, '升高', G.X(40), G.Y(swg84Glu(40)) - 34, { size: 28, bold: true, color: C.orange, alpha: c });
+            label(ctx, '回落', G.X(150), G.Y(swg84Glu(150)) - 40, { size: 28, bold: true, color: C.blue, alpha: seg(t, 35.4, 36.2) });
+          }
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '实验：维持 pH 稳定', dur: 50,
+      caps: [
+        [0.6, 4.8, '实验：模拟生物体维持 pH 的稳定'],
+        [5.0, 9.6, '三种材料：清水、缓冲液、生物材料'],
+        [9.8, 14.4, '分别逐滴加入 0.1 mol/L 的 HCl'],
+        [14.6, 18.6, '每加 5 滴，测一次 pH'],
+        [18.8, 23.6, '清水：pH 迅速下降'],
+        [23.8, 28.6, '缓冲液：pH 几乎不变'],
+        [28.8, 33.6, '生物材料：变化也很小，与缓冲液相似'],
+        [33.8, 38.4, '换成 0.1 mol/L 的 NaOH 再做一遍'],
+        [38.6, 43.4, '清水 pH 迅速上升，另两种仍变化很小'],
+        [43.6, 49.4, '生物材料像缓冲液一样，能维持 pH 稳定'],
+      ],
+      ev: [[1.0, 'pop'], [5.2, 'tick'], [19.0, 'swish', .5], [24.0, 'tick'], [29.0, 'tick'], [34.0, 'pop'], [38.8, 'swish', .5], [43.8, 'chime']],
+      draw(ctx, u, t) {
+        note(ctx, '（按溶液计算，生物材料示意）');
+        const A = swg84PhAxes(900, 190, 860, 600);
+        swg84PhFrame(ctx, A, { alpha: seg(t, 9.8, 10.8) });
+        // HCl：依次；NaOH：同时
+        const kA = [segL(t, 18.8, 21.8), segL(t, 23.8, 26.8), segL(t, 28.8, 31.8)];
+        const kB = segL(t, 38.6, 42.0);
+        SWG84_MAT.forEach((m, i) => {
+          swg84PhCurve(ctx, A, SWG84_PH[i].A, -1, m, kA[i]);
+          swg84PhCurve(ctx, A, SWG84_PH[i].B, 1, m, kB);
+        });
+        // 图例
+        if (t > 9.8) {
+          const b = seg(t, 9.8, 10.8);
+          SWG84_MAT.forEach((m, i) => {
+            const y = A.Y(13.2) + i * 46, x = A.X(-28.5);
+            line(ctx, x, y, x + 60, y, { color: m.color, w: 5, dash: m.dash, alpha: b });
+            swg84Mark(ctx, m.mk, x + 30, y, m.color, { alpha: b, r: 8 });
+            txt(ctx, m.name, x + 78, y, { size: 28, bold: true, color: m.color, align: 'left', alpha: b });
+          });
+        }
+        if (t > 18.8 && t < 33.8) {
+          const b = vis(t, 19.6, 33.8), p = A.P([-30, SWG84_PH[0].A[30]]);
+          label(ctx, '清水 ' + SWG84_PH[0].A[30].toFixed(2), p[0] + 30, p[1] + 34, { size: 26, bold: true, color: C.blue, alpha: b, align: 'left' });
+        }
+        if (t > 43.6) {
+          const b = seg(t, 43.6, 44.4);
+          hlBox(ctx, A.X(-31), A.Y(8.0), A.X(31) - A.X(-31), A.Y(6.0) - A.Y(8.0), { color: C.green, w: 5, alpha: b });
+          label(ctx, '缓冲液、生物材料：pH 始终在 7 附近', A.X(0), A.Y(8.0) - 34, { size: 28, bold: true, color: C.green, alpha: b });
+        }
+        // 左侧：三只烧杯
+        const xs = [200, 420, 640], by = 560, a0 = seg(t, 5, 5.8);
+        const phase = t < 33.8 ? 'A' : 'B';
+        SWG84_MAT.forEach((m, i) => {
+          const a = seg(t, 5 + i * .4, 5.8 + i * .4); if (a <= 0) return;
+          const k = phase === 'A' ? kA[i] : kB, n = Math.round(30 * k);
+          const ph = SWG84_PH[i][phase][n];
+          const active = phase === 'A' ? (k > 0 && k < 1) : (k > 0 && k < 1);
+          swg84Cup(ctx, xs[i], by, m, ph, { alpha: a, drop: active ? ((t * 1.6) % 1) : 0, dropA: t > 9.8 ? 1 : 0 });
+          if (t > 14.6 && n > 0) txt(ctx, '已加 ' + n + ' 滴', xs[i], by + 160, { size: 26, color: C.sub, alpha: a });
+        });
+        if (t > 9.8) {
+          const b = seg(t, 9.8, 10.6);
+          tag(ctx, phase === 'A' ? '滴加 0.1 mol/L HCl' : '滴加 0.1 mol/L NaOH', 420, 100, { color: phase === 'A' ? C.red : C.purple, size: 30, alpha: b });
+        }
+        if (a0 > 0) safety(ctx, '酸、碱有腐蚀性：本片只演示原理', 420, 840, { size: 26, alpha: a0 });
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '缓冲物质', dur: 24,
+      caps: [
+        [0.6, 5.0, '血浆为什么能维持 pH 稳定？'],
+        [5.2, 9.8, '血浆中含有 HCO₃⁻、H₂PO₄⁻ 等离子'],
+        [10.0, 14.6, '剧烈运动时，肌肉产生的{乳酸}进入血液'],
+        [14.8, 19.2, '与 NaHCO₃ 反应，生成乳酸钠和 H₂CO₃'],
+        [19.4, 23.6, 'H₂CO₃ 分解成 CO₂ 和水，CO₂ 经呼吸排出'],
+      ],
+      ev: [[1.0, 'pop'], [5.4, 'tick'], [10.2, 'pop'], [15.0, 'swish', .5], [19.6, 'ding', .6]],
+      draw(ctx, u, t) {
+        note(ctx, '（示意）');
+        // 血浆底块
+        const a0 = seg(t, .3, 1.1);
+        rect(ctx, 120, 160, 1680, 520, { fill: C.redL, color: C.red, w: 4, r: 24, alpha: a0 * .9 });
+        txt(ctx, '血浆', 200, 205, { size: 34, bold: true, color: C.red, alpha: a0 });
+        if (t > 5.2) {
+          const b = seg(t, 5.2, 6);
+          fml(ctx, '\\ce{HCO3-}', 760, 205, { size: 44, align: 'center', color: C.ink, alpha: b });
+          fml(ctx, '\\ce{H2PO4-}', 960, 205, { size: 44, align: 'center', color: C.ink, alpha: b });
+          txt(ctx, '等离子', 1120, 205, { size: 32, bold: true, color: C.ink, alpha: b });
+        }
+        const y = 420;
+        swg84Box(ctx, '乳酸', 300, y, 200, 96, { fill: '#FFFFFF', color: C.orange, size: 36, alpha: seg(t, 10, 10.8) });
+        if (t > 10) {
+          const b = seg(t, 10.4, 11.2);
+          swg84Box(ctx, '肌肉细胞', 300, 790, 240, 90, { fill: C.purpleL, color: C.purple, size: 32, alpha: b });
+          arrow(ctx, 300, 744, 300, 470, { color: C.orange, w: 5, head: 20, alpha: b });
+          txt(ctx, '剧烈运动', 410, 600, { size: 26, bold: true, color: C.orange, align: 'left', alpha: b });
+        }
+        if (t > 14.8) {
+          const b = seg(t, 14.8, 15.6);
+          fml(ctx, '+\\,\\ce{NaHCO3}', 520, y - 70, { size: 40, align: 'center', color: C.blue, alpha: b });
+          arrow(ctx, 410, y, 620, y, { color: C.ink, w: 5, head: 20, alpha: b });
+          swg84Box(ctx, '乳酸钠', 760, y - 70, 220, 86, { fill: '#FFFFFF', color: C.gray, size: 34, alpha: seg(t, 15.4, 16.2) });
+          swg84Box(ctx, '\\ce{H2CO3}', 760, y + 70, 220, 86, { fill: '#FFFFFF', color: C.blue, f: true, size: 40, alpha: seg(t, 15.8, 16.6) });
+        }
+        if (t > 19.4) {
+          const b = seg(t, 19.4, 20.2);
+          arrow(ctx, 880, y + 70, 1060, y + 70, { color: C.ink, w: 5, head: 20, alpha: b });
+          swg84Box(ctx, '\\ce{H2O}', 1180, y + 140, 180, 80, { fill: '#FFFFFF', color: C.blue, f: true, size: 40, alpha: b });
+          swg84Box(ctx, '\\ce{CO2}', 1180, y, 180, 80, { fill: '#FFFFFF', color: C.teal, f: true, size: 40, alpha: b });
+          const c = seg(t, 20.2, 21);
+          arrow(ctx, 1280, y, 1500, y, { color: C.teal, w: 5, head: 20, alpha: c });
+          swg84Box(ctx, '呼吸系统\n排出体外', 1630, y, 240, 130, { fill: '#FFFFFF', color: C.teal, size: 32, alpha: c });
+        }
+        if (t > 21.6) tag(ctx, '血浆 pH 保持在 7.35～7.45', 1250, 790, { color: C.green, size: 34, alpha: seg(t, 21.6, 22.4) });
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '稳态的概念', dur: 32,
+      caps: [
+        [0.6, 5.0, '内环境的成分和理化性质都在变化'],
+        [5.2, 9.6, '但总在一定范围内，保持{相对稳定}'],
+        [9.8, 14.4, '这靠各个器官、系统协调活动'],
+        [14.6, 19.6, '正常机体通过{调节作用}，使各器官、系统协调活动'],
+        [19.8, 24.8, '共同维持内环境的相对稳定状态，叫作{稳态}'],
+        [25.0, 31.4, '稳态不是恒定不变，而是一种{动态平衡}'],
+      ],
+      ev: [[1.0, 'pop'], [5.4, 'tick'], [10.0, 'pop'], [14.8, 'tick'], [20.0, 'chime'], [25.2, 'ding', .6]],
+      draw(ctx, u, t) {
+        note(ctx, '（示意）');
+        // 左：正常范围内的波动
+        const A = axes({ x: 170, y: 200, w: 640, h: 380, xr: [0, 20], yr: [-2, 2], xstep: 5, ystep: 1, ox: 0, oy: -2, origin: false, grid: false, ticks: false, xlabel: '时间', ylabel: '某项指标（示意）', numSize: 24 });
+        const a0 = seg(t, .4, 1.2);
+        if (a0 > 0) {
+          rect(ctx, A.x, A.Y(1), A.w, A.Y(-1) - A.Y(1), { fill: C.greenL, color: null, alpha: a0 });
+          line(ctx, A.x, A.Y(1), A.x + A.w, A.Y(1), { color: C.green, w: 3, dash: [12, 8], alpha: a0 });
+          line(ctx, A.x, A.Y(-1), A.x + A.w, A.Y(-1), { color: C.green, w: 3, dash: [12, 8], alpha: a0 });
+          A.draw(ctx, { alpha: a0 });
+          A.plot(ctx, swg84Wig, { k: segL(t, .8, 4.8), color: C.red, w: 5, alpha: a0 });
+          if (t > 5.2) {
+            const b = seg(t, 5.2, 6);
+            label(ctx, '正常范围', A.x + A.w - 20, A.Y(1) - 30, { size: 28, bold: true, color: C.green, alpha: b, align: 'right' });
+            tag(ctx, '相对稳定', A.x + A.w / 2, A.y + A.h + 70, { color: C.green, size: 32, alpha: b });
+          }
+        }
+        // 右：各系统协调
+        const O = [1380, 400];
+        if (t > 9.8) {
+          const b = seg(t, 9.8, 10.6);
+          circle(ctx, O[0], O[1], 110, { fill: C.blueL, color: C.blue, w: 5, alpha: b });
+          txt(ctx, '内环境', O[0], O[1], { size: 36, bold: true, color: C.blue, alpha: b });
+          const S = [['消化系统', 0, -230], ['呼吸系统', 330, 0], ['泌尿系统', 0, 230], ['循环系统', -330, 0]];
+          S.forEach(([s, dx, dy], i) => {
+            const c = seg(t, 10.2 + i * .4, 10.8 + i * .4); if (c <= 0) return;
+            const L = Math.hypot(dx, dy), ux = dx / L, uy = dy / L;
+            arrow(ctx, O[0] + ux * 120, O[1] + uy * 120, O[0] + dx - ux * (dy ? 50 : 110), O[1] + dy - uy * (dy ? 50 : 110), { color: C.brown, w: 4, head: 16, both: true, alpha: c });
+            swg84Box(ctx, s, O[0] + dx, O[1] + dy, 200, 80, { fill: '#FFFFFF', color: C.brown, size: 30, alpha: c });
+          });
+        }
+        // 下：定义
+        if (t > 14.6) {
+          const b = seg(t, 14.6, 15.4);
+          card(ctx, 140, 700, 1640, 190, { fill: C.goldL, color: C.gold, alpha: b });
+          rich(ctx, '正常机体通过{调节作用}，使各个器官、系统协调活动，', 960, 755, { size: 36, bold: true, hl: C.orange, alpha: b });
+          rich(ctx, '共同维持内环境的{相对稳定状态}叫作{稳态}。', 960, 830, { size: 36, bold: true, hl: C.orange, alpha: seg(t, 19.8, 20.6) });
+        }
+        if (t > 25) {
+          const b = seg(t, 25, 25.8);
+          hlBox(ctx, A.x - 10, A.y - 10, A.w + 20, A.h + 20, { color: C.orange, w: 6, alpha: b });
+          tag(ctx, '动态平衡', A.x + A.w / 2, A.y - 50 + 0, { color: C.orange, size: 32, alpha: b });
+        }
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '调节机制', dur: 30,
+      caps: [
+        [0.6, 4.6, '稳态是怎样维持的？认识在不断深入'],
+        [4.8, 9.6, '{贝尔纳}：内环境的恒定主要依赖神经系统'],
+        [9.8, 15.0, '{坎农}：在神经调节和体液调节共同作用下实现'],
+        [15.2, 20.4, '后来发现，免疫系统也起着重要的调节作用'],
+        [20.6, 25.6, '{神经—体液—免疫调节网络}是主要调节机制'],
+        [25.8, 29.6, '三者相互影响，共同维持稳态'],
+      ],
+      ev: [[1.0, 'pop'], [5.0, 'tick'], [10.0, 'tick'], [15.4, 'tick'], [20.8, 'chime'], [26.0, 'ding', .6]],
+      draw(ctx, u, t) {
+        // 时间线
+        const TY = 210, xs = [360, 960, 1560];
+        const a0 = seg(t, .6, 1.4);
+        arrow(ctx, 160, TY, 1800, TY, { color: C.gray, w: 4, head: 20, alpha: a0 });
+        const items = [
+          ['19 世纪', '贝尔纳（法国）', '主要依赖神经系统', C.blue, 4.8],
+          ['1926 年', '坎农（美国）', '提出稳态概念：神经 + 体液', C.orange, 9.8],
+          ['后来', '进一步研究', '免疫系统也参与调节', C.green, 15.2],
+        ];
+        items.forEach(([when, who, what, c, t0], i) => {
+          const b = seg(t, t0, t0 + .8); if (b <= 0) return;
+          circle(ctx, xs[i], TY, 14, { fill: c, color: null, alpha: b });
+          txt(ctx, when, xs[i], TY - 44, { size: 28, bold: true, color: C.sub, alpha: b });
+          txt(ctx, who, xs[i], TY + 50, { size: 32, bold: true, color: c, alpha: b });
+          txt(ctx, what, xs[i], TY + 100, { size: 28, color: C.ink, alpha: b });
+        });
+        // 调节网络
+        if (t > 20.6) {
+          const b = seg(t, 20.6, 21.6), O = [960, 600];
+          const N = [['神经调节', 0, -150, C.blue], ['体液调节', -330, 150, C.orange], ['免疫调节', 330, 150, C.green]];
+          const P = N.map(n => [O[0] + n[1], O[1] + n[2]]);
+          const pairs = [[0, 1], [1, 2], [2, 0]];
+          const c = seg(t, 25.8, 26.6);
+          pairs.forEach(([i, j]) => {
+            const p = P[i], q = P[j], L = Math.hypot(q[0] - p[0], q[1] - p[1]), ux = (q[0] - p[0]) / L, uy = (q[1] - p[1]) / L;
+            arrow(ctx, p[0] + ux * 130, p[1] + uy * 70, q[0] - ux * 130, q[1] - uy * 70, { color: C.gray, w: 4, head: 16, both: true, alpha: c });
+          });
+          ellipseFill(ctx, O[0], O[1] + 40, 150, 56, b);
+          txt(ctx, '内环境稳态', O[0], O[1] + 40, { size: 32, bold: true, color: C.red, alpha: b });
+          N.forEach(([s, dx, dy, col], i) => swg84Box(ctx, s, O[0] + dx, O[1] + dy, 230, 84, { fill: '#FFFFFF', color: col, size: 34, alpha: seg(t, 20.6 + i * .3, 21.4 + i * .3) }));
+          tag(ctx, '神经—体液—免疫调节网络', 960, 870, { color: C.red, size: 34, alpha: seg(t, 21.6, 22.4) });
+        }
+        function ellipseFill(ctx, x, y, rx, ry, a) {
+          ctx.save(); ctx.globalAlpha *= a; ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+          ctx.fillStyle = C.redL; ctx.fill(); ctx.strokeStyle = C.red; ctx.lineWidth = 4; ctx.stroke(); ctx.restore();
+        }
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '稳态失调', dur: 38,
+      caps: [
+        [0.6, 5.0, '人体维持稳态的调节能力是{有一定限度}的'],
+        [5.2, 9.6, '干扰较小时，指标很快回到正常范围'],
+        [9.8, 14.6, '干扰过强、过久，超过调节能力'],
+        [14.8, 19.6, '或调节功能出现障碍，稳态就会被破坏'],
+        [19.8, 24.2, '例：{高原反应}——外界缺氧'],
+        [24.4, 28.8, '例：{发烧}——体温过高，酶活性受影响'],
+        [29.0, 33.4, '例：{尿毒症}——肾功能衰竭，废物积累'],
+        [33.6, 37.6, '例：{严重腹泻}——水和无机盐大量丢失'],
+      ],
+      ev: [[1.0, 'pop'], [5.4, 'tick'], [10.0, 'swish', .5], [15.0, 'thud', .5], [20.0, 'pop'], [24.6, 'pop'], [29.2, 'pop'], [33.8, 'pop']],
+      draw(ctx, u, t) {
+        note(ctx, '（示意模型）');
+        const D = SWG84_DIST;
+        const A = axes({ x: 200, y: 150, w: 1500, h: 380, xr: [0, D.T], yr: [-1.5, 5], xstep: 10, ystep: 1, ox: 0, oy: -1.5, origin: false, grid: false, ticks: false, xlabel: '时间', ylabel: '某项指标', numSize: 24 });
+        const a0 = seg(t, .4, 1.2);
+        if (a0 > 0) {
+          rect(ctx, A.x, A.Y(1), A.w, A.Y(-1) - A.Y(1), { fill: C.greenL, color: null, alpha: a0 });
+          line(ctx, A.x, A.Y(1), A.x + A.w, A.Y(1), { color: C.green, w: 3, dash: [12, 8], alpha: a0 });
+          line(ctx, A.x, A.Y(-1), A.x + A.w, A.Y(-1), { color: C.green, w: 3, dash: [12, 8], alpha: a0 });
+          label(ctx, '正常范围', A.x + 20, A.Y(-.6), { size: 26, bold: true, color: C.green, alpha: a0, align: 'left' });
+          A.draw(ctx, { alpha: a0 });
+          // 干扰时段
+          const bands = [[5, 10, '小干扰', 5.2], [24, 40, '强而持久的干扰', 9.8]];
+          bands.forEach(([x0, x1, s, t0]) => {
+            const b = seg(t, t0, t0 + .8); if (b <= 0) return;
+            rect(ctx, A.X(x0), A.y, A.X(x1) - A.X(x0), A.h, { fill: C.orangeL, color: null, alpha: b * .7 });
+            txt(ctx, s, (A.X(x0) + A.X(x1)) / 2, A.y + 24, { size: 26, bold: true, color: C.orange, alpha: b });
+          });
+          // 曲线：画到当前进度
+          const tEnd = t < 5.2 ? 4 : t < 9.8 ? lerp(4, 20, segL(t, 5.4, 8.6)) : lerp(20, D.T, segL(t, 10, 16.5));
+          const pts = D.pts.filter(p => p[0] <= tEnd).map(p => A.P(p));
+          A.clip(ctx, () => poly(ctx, pts, { color: C.red, w: 5 }));
+          if (t > 14.8) {
+            const b = seg(t, 14.8, 15.6), pk = D.pts.reduce((m, p) => p[1] > m[1] ? p : m, [0, -9]);
+            label(ctx, '超出正常范围：稳态失调', A.X(pk[0]) + 30, A.Y(pk[1]) + 20, { size: 28, bold: true, color: C.red, alpha: b, align: 'left' });
+          }
+          if (t > 8.6) {
+            const b = seg(t, 8.6, 9.4), p = D.pts.find(q => q[0] >= 9.5);
+            label(ctx, '仍在范围内', A.X(9.5), A.Y(p[1]) - 50, { size: 26, bold: true, color: C.green, alpha: b });
+          }
+        }
+        // 例子
+        const ex = [['高原反应', '外界缺氧', '头痛、乏力、心跳加快', C.blue, 19.8], ['发烧', '体温过高', '酶活性受影响，食欲不振', C.red, 24.4], ['尿毒症', '肾功能衰竭', '代谢废物积累', C.purple, 29.0], ['严重腹泻', '丢失水、无机盐', '水盐平衡失调', C.teal, 33.6]];
+        ex.forEach(([n, why, res, c, t0], i) => {
+          const b = seg(t, t0, t0 + .8); if (b <= 0) return;
+          const x = 140 + i * 420;
+          card(ctx, x, 640, 390, 250, { alpha: b });
+          tag(ctx, n, x + 195, 690, { color: c, size: 32, alpha: b });
+          txt(ctx, why, x + 195, 765, { size: 30, bold: true, color: C.ink, alpha: b });
+          txt(ctx, res, x + 195, 830, { size: 26, color: C.sub, alpha: b });
+        });
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '稳态的意义', dur: 20,
+      caps: [
+        [0.6, 5.0, '内环境稳态是机体进行正常生命活动的{必要条件}'],
+        [5.2, 9.8, '细胞代谢靠酶催化，酶需要适宜的温度和 pH'],
+        [10.0, 14.6, '细胞供能需要血糖和氧气含量保持正常'],
+        [14.8, 19.4, '稳态失调，细胞代谢就会紊乱'],
+      ],
+      ev: [[1.0, 'chime'], [5.4, 'pop'], [10.2, 'pop'], [15.0, 'thud', .5]],
+      draw(ctx, u, t) {
+        swg84Box(ctx, '内环境稳态', 960, 180, 360, 100, { fill: C.redL, color: C.red, size: 40, alpha: seg(t, .4, 1.2) });
+        if (t > .6) txt(ctx, '正常生命活动的必要条件', 960, 270, { size: 30, bold: true, color: C.red, alpha: seg(t, 1, 1.8) });
+        // 左：酶
+        if (t > 5.2) {
+          const b = seg(t, 5.2, 6);
+          arrow(ctx, 860, 300, 560, 380, { color: C.gray, w: 4, head: 18, alpha: b });
+          card(ctx, 160, 390, 760, 400, { title: '酶促反应（示意）', titleFill: C.orangeL, alpha: b });
+          const E = axes({ x: 260, y: 500, w: 560, h: 220, xr: [0, 10], yr: [0, 1.2], ox: 0, oy: 0, grid: false, ticks: false, origin: false, xlabel: null, ylabel: '酶活性', numSize: 24 });
+          E.draw(ctx, { alpha: b });
+          E.plot(ctx, x => Math.exp(-((x - 5) ** 2) / 4.5), { color: C.orange, w: 5, alpha: b, k: segL(t, 5.6, 7.4) });
+          txt(ctx, '温度或 pH', 540, 760, { size: 26, color: C.sub, alpha: b });
+          if (t > 7.4) label(ctx, '适宜', E.X(5), E.Y(1) - 30, { size: 28, bold: true, color: C.green, alpha: seg(t, 7.4, 8) });
+        }
+        // 右：供能
+        if (t > 10) {
+          const b = seg(t, 10, 10.8);
+          arrow(ctx, 1060, 300, 1360, 380, { color: C.gray, w: 4, head: 18, alpha: b });
+          card(ctx, 1000, 390, 760, 400, { title: '细胞供能', titleFill: C.blueL, alpha: b });
+          swg84Box(ctx, '葡萄糖', 1160, 540, 200, 80, { fill: C.goldL, color: C.gold, size: 32, alpha: b });
+          swg84Box(ctx, '\\ce{O2}', 1160, 670, 200, 80, { fill: C.blueL, color: C.blue, f: true, size: 40, alpha: b });
+          arrow(ctx, 1270, 540, 1440, 600, { color: C.ink, w: 4, head: 16, alpha: b });
+          arrow(ctx, 1270, 670, 1440, 620, { color: C.ink, w: 4, head: 16, alpha: b });
+          swg84Box(ctx, '细胞\n氧化分解', 1580, 610, 230, 130, { fill: C.purpleL, color: C.purple, size: 30, alpha: b });
+          txt(ctx, '释放能量', 1580, 730, { size: 28, bold: true, color: C.orange, alpha: seg(t, 11, 11.8) });
+        }
+        if (t > 14.8) tag(ctx, '稳态失调 → 细胞代谢紊乱', 960, 860, { color: C.red, size: 34, alpha: seg(t, 14.8, 15.6) });
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 26,
+      caps: [
+        [0.6, 4.4, '错误一：稳态就是恒定不变'],
+        [4.6, 8.8, '正确：在一定范围内波动，是动态平衡'],
+        [9.0, 12.8, '错误二：稳态只指理化性质稳定'],
+        [13.0, 17.4, '正确：化学成分和理化性质都保持相对稳定'],
+        [17.6, 21.4, '错误三：只要有调节，稳态就不会被破坏'],
+        [21.6, 25.6, '正确：调节能力有限，稳态可能失调'],
+      ],
+      ev: [[0.8, 'pop'], [4.8, 'ding', .6], [9.2, 'pop'], [13.2, 'ding', .6], [17.8, 'pop'], [21.8, 'ding', .6]],
+      draw(ctx, u, t) {
+        const xs = [340, 960, 1580], tt = [0.6, 9.0, 17.6], tf = [4.6, 13.0, 21.6];
+        const wrong = [['稳态就是', '恒定不变'], ['稳态只指', '理化性质稳定'], ['有调节就', '不会被破坏']];
+        const right = [['在一定范围内波动', '动态平衡'], ['化学成分和理化性质', '都相对稳定'], ['调节能力有一定限度', '稳态可能失调']];
+        xs.forEach((x, i) => {
+          const a = seg(t, tt[i], tt[i] + .8); if (a <= 0) return;
+          card(ctx, x - 290, 130, 580, 760, { alpha: a });
+          tag(ctx, ['错误一', '错误二', '错误三'][i], x, 185, { color: C.red, size: 30, alpha: a });
+          swg84No(ctx, x - 200, 300, 18, { alpha: a });
+          lines(ctx, wrong[i], x + 30, 270, { size: 36, bold: true, color: C.red, alpha: a, lh: 56 });
+          const b = seg(t, tf[i], tf[i] + .8);
+          if (b > 0) {
+            line(ctx, x - 240, 400, x + 240, 400, { color: '#AEB5BF', w: 2, alpha: b });
+            swg84Ok(ctx, x - 200, 780, 22, { alpha: b });
+            lines(ctx, right[i], x + 30, 750, { size: 32, bold: true, color: C.green, alpha: b, lh: 52 });
+          }
+          // 小图
+          if (b > 0) {
+            const g = { x: x - 220, y: 460, w: 440, h: 220 };
+            rect(ctx, g.x, g.y + 60, g.w, 100, { fill: C.greenL, color: null, alpha: b });
+            const pts = [];
+            for (let j = 0; j <= 80; j++) {
+              const s = j / 80; let v;
+              if (i === 0) v = swg84Wig(s * 14) * .8;
+              else if (i === 1) v = swg84Wig(s * 14 + 3) * .7;
+              else v = s < .5 ? swg84Wig(s * 14) * .6 : swg84Wig(s * 14) * .6 + (s - .5) * 5;
+              pts.push([g.x + s * g.w, g.y + 110 - v * 50]);
+            }
+            A84clip(ctx, g, () => poly(ctx, pts, { color: C.red, w: 4, alpha: b }));
+            if (i === 1) txt(ctx, '血糖、尿素、无机盐…', x, g.y + 200, { size: 26, color: C.sub, alpha: b });
+            if (i === 2) txt(ctx, '超出范围', g.x + g.w - 300, g.y + 30, { size: 26, bold: true, color: C.red, alpha: b });
+          }
+        });
+        function A84clip(ctx, g, fn) { ctx.save(); ctx.beginPath(); ctx.rect(g.x, g.y, g.w, g.h); ctx.clip(); fn(); ctx.restore(); }
+      },
+    },
+    /* 10 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 18,
+      caps: [
+        [0.6, 4.8, '内环境的成分和理化性质处于动态平衡'],
+        [5.0, 9.4, '各器官、系统协调活动维持稳态'],
+        [9.6, 13.6, '神经—体液—免疫调节网络是主要机制'],
+        [13.8, 17.6, '调节能力有限度；稳态是生命活动的必要条件'],
+      ],
+      ev: [[0.8, 'chime']],
+      draw(ctx, u, t) {
+        title(ctx, '内环境的稳态', 960, 150, { size: 60, color: C.red, alpha: seg(t, .3, 1) });
+        const items = [['成分和理化性质：相对稳定的动态平衡', C.green, .6], ['各器官、系统协调活动', C.brown, 5.0], ['神经—体液—免疫调节网络', C.blue, 9.6], ['调节能力有一定限度，超过会失调', C.orange, 13.8], ['稳态是正常生命活动的必要条件', C.red, 14.8]];
+        items.forEach(([s, c, t0], i) => {
+          const a = seg(t, t0, t0 + .8); if (a <= 0) return;
+          const y = 290 + i * 120;
+          circle(ctx, 420, y, 28, { fill: c, color: null, alpha: a });
+          txt(ctx, String(i + 1), 420, y + 1, { size: 30, bold: true, color: '#FFFFFF', alpha: a });
+          txt(ctx, s, 475, y, { size: 40, bold: true, align: 'left', alpha: a });
+        });
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: '模拟生物体维持 pH 的稳定', hint: '选材料和试剂，拖动滴数或点「再加 5 滴」，看 pH 怎样变化',
+    controls: [
+      { key: 'mat', label: '材料', type: 'select', options: [['water', '清水'], ['buffer', '缓冲液'], ['bio', '生物材料（示意）']], value: 'water' },
+      { key: 'reag', label: '试剂', type: 'select', options: [['A', '0.1 mol/L HCl'], ['B', '0.1 mol/L NaOH']], value: 'A' },
+      { key: 'n', label: '滴数', min: 0, max: 30, step: 1, value: 0 },
+      { key: 'ct', label: '缓冲液浓度 mol/L', min: .02, max: .2, step: .01, value: .1, hidden: P => P.mat !== 'buffer' },
+      { key: 'all', label: '显示三种材料的曲线', type: 'toggle', value: true },
+    ],
+    buttons: [
+      { label: '再加 5 滴', action(P, S) { P.n = Math.min(30, P.n + 5); S.drip = 1; return S; } },
+      { label: '清零', action(P, S) { P.n = 0; return S; } },
+    ],
+    init(P) { return { t: 0, drip: 0 }; },
+    update(P, S, dt) { S.t += dt; S.drip = Math.max(0, S.drip - dt * .8); },
+    draw(ctx, P, S) {
+      note(ctx, '（按溶液计算，生物材料示意）');
+      const idx = { water: 0, buffer: 1, bio: 2 }[P.mat];
+      const ct = P.mat === 'buffer' ? P.ct : SWG84_MAT[idx].Ct;
+      const m = SWG84_MAT[idx], side = P.reag === 'A' ? -1 : 1;
+      const arr = Array.from({ length: 31 }, (_, n) => swg84Ph(ct, P.reag === 'A' ? n : 0, P.reag === 'B' ? n : 0));
+      const n = Math.round(P.n);
+      const A = swg84PhAxes(900, 190, 860, 600);
+      swg84PhFrame(ctx, A);
+      if (P.all) SWG84_MAT.forEach((mm, i) => { if (i !== idx) { swg84PhCurve(ctx, A, SWG84_PH[i].A, -1, mm, 1, { alpha: .35, w: 4 }); swg84PhCurve(ctx, A, SWG84_PH[i].B, 1, mm, 1, { alpha: .35, w: 4 }); } });
+      swg84PhCurve(ctx, A, arr, side, m, n / 30);
+      const p = A.P([side * n, arr[n]]);
+      circle(ctx, p[0], p[1], 14, { color: m.color, w: 5 });
+      SWG84_MAT.forEach((mm, i) => {
+        const y = A.Y(13.2) + i * 46, x = A.X(-28.5);
+        line(ctx, x, y, x + 60, y, { color: mm.color, w: 5, dash: mm.dash, alpha: i === idx || P.all ? 1 : .35 });
+        swg84Mark(ctx, mm.mk, x + 30, y, mm.color, { r: 8 });
+        txt(ctx, mm.name, x + 78, y, { size: 28, bold: true, color: mm.color, align: 'left' });
+      });
+      // 左：烧杯
+      tag(ctx, P.reag === 'A' ? '滴加 0.1 mol/L HCl' : '滴加 0.1 mol/L NaOH', 420, 100, { color: P.reag === 'A' ? C.red : C.purple, size: 30 });
+      const mm = Object.assign({}, m, { name: m.name + (P.mat === 'buffer' ? '（' + ct.toFixed(2) + ' mol/L）' : '') });
+      swg84Cup(ctx, 420, 590, mm, arr[n], { w: 240, h: 210, drop: S.drip > 0 ? 1 - S.drip : 0, len: 110 });
+      txt(ctx, '已加 ' + n + ' 滴（每滴约 0.05 mL）', 420, 750, { size: 28, color: C.sub });
+      const d = arr[n] - arr[0];
+      txt(ctx, 'pH 变化：' + (d >= 0 ? '+' : '−') + Math.abs(d).toFixed(2), 420, 800, { size: 32, bold: true, color: Math.abs(d) > 1 ? C.red : C.green });
+      safety(ctx, '酸、碱有腐蚀性：只演示原理', 420, 866, { size: 26 });
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

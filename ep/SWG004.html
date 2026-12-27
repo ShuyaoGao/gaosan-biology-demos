@@ -1,0 +1,797 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>减数分裂 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG004 减数分裂（高中生物学 · 必修2《遗传与进化》）
+ * 结构：问题引入 → 什么是减数分裂 → 间期（同源染色体）→ 前期Ⅰ（联会、四分体）→ 中期Ⅰ → 后期Ⅰ（分离、自由组合）
+ *      → 末期Ⅰ（减半）→ 减数分裂Ⅱ → 数量变化曲线 → 例子检验 → 与有丝分裂比较、卵细胞 → 常见错误 → 小结
+ * 细胞画面由 meiosisCellP(ctx, x, y, r, p) 画（engine/kit/90-SWG004.js），p 为时期坐标 0–9：
+ *   0–1 间期，1–5 减数分裂Ⅰ（前、中、后、末），5–9 减数分裂Ⅱ（前、中、后、末）。
+ * 染色体画法复用 90-SWG001.js 的 chromosomeM（母方红色实心，父方蓝色带白色虚线）。
+ * 三种数量由 meioCount(p, 2N) 按规则算出（染色体数 = 着丝粒数；有单体时核 DNA 数 = 单体数），曲线、读数、表都查它；
+ * 有丝分裂对比曲线查 SWG001 的 mitoCurve。 */
+
+/* ---------- 共用 ---------- */
+const N0 = 4;                        // 本集例子：2N = 4
+const CX = 470, CY = 480, CR = 230;  // 主画面细胞
+/** 段内时间 → 时期坐标：K = [[t, p]…]，段间缓动 */
+function msP(t, K) {
+  if (t <= K[0][0]) return K[0][1];
+  for (let i = 1; i < K.length; i++) if (t <= K[i][0]) return lerp(K[i - 1][1], K[i][1], easeIO((t - K[i - 1][0]) / (K[i][0] - K[i - 1][0])));
+  return K[K.length - 1][1];
+}
+const MS_KEYS = [
+  { key: 'chr', name: '染色体数', color: C.blue, dash: [] },
+  { key: 'dna', name: '核 DNA 数', color: C.orange, dash: [18, 10] },
+  { key: 'cht', name: '染色单体数', color: C.green, dash: [3, 10] },
+];
+/** 数量显示：复制进行中写「4～8」 */
+function msVal(p, n, key) {
+  const v = meioCount(p, n)[key];
+  if (Number.isInteger(v)) return String(v);
+  return `${meioCount(0.29, n)[key]}～${meioCount(0.71, n)[key]}`;
+}
+/** 细胞名称（精子的形成） */
+function msCellName(p) { return p < 1 ? '精原细胞' : p < 5 ? '初级精母细胞' : p < 9 ? '次级精母细胞' : '精细胞'; }
+
+/** 三条计数曲线（上下分开画）。o: x0, x1, top, gap, h, keys, pMax, alpha, marker, values, size, groups（画「减数分裂Ⅰ/Ⅱ」分组） */
+function msChart(ctx, n, pNow, o = {}) {
+  const x0 = o.x0 || 1160, x1 = o.x1 || 1830, top = o.top || 262, gap = o.gap || 185, h = o.h || 120;
+  const keys = o.keys || MS_KEYS, pMax = o.pMax || 9.4, al = o.alpha == null ? 1 : o.alpha, fs = o.size || 26;
+  if (al <= 0) return null;
+  const X = q => x0 + q / pMax * (x1 - x0);
+  ctx.save(); ctx.globalAlpha *= al;
+  keys.forEach((K, j) => {
+    const T = top + j * gap, B = T + h, Y = v => B - v / (2 * n) * h;
+    for (let q = 1; q <= 9; q++) line(ctx, X(q), T - 4, X(q), B, { color: C.grid, w: q === 5 ? 3 : 2 });
+    [n / 2, n, 2 * n].forEach(v => { line(ctx, X(0), Y(v), X(pMax), Y(v), { color: C.grid, w: 2, dash: [6, 8] }); txt(ctx, String(v), x0 - 14, Y(v), { size: 26, color: C.sub, align: 'right' }); });
+    txt(ctx, '0', x0 - 14, B, { size: 26, color: C.sub, align: 'right' });
+    line(ctx, X(0), B, X(pMax) + 6, B, { color: C.axis, w: 3 });
+    line(ctx, X(0), T - 12, X(0), B, { color: C.axis, w: 3 });
+    const pts = meioCurve(n, K.key, Math.min(pNow, pMax), pMax).map(([q, v]) => [X(q), Y(v)]);
+    if (pts.length > 1) poly(ctx, pts, { color: K.color, w: 6, dash: K.dash });
+    line(ctx, x0 - 70, T - 30, x0 - 20, T - 30, { color: K.color, w: 6, dash: K.dash.length ? [10, 8] : [] });
+    txt(ctx, K.name, x0, T - 30, { size: 30, bold: true, color: K.color, align: 'left' });
+    if (o.values !== false && pNow >= 0) txt(ctx, msVal(Math.min(pNow, 9.2), n, K.key), x1, T - 30, { size: 36, bold: true, color: K.color, align: 'right', font: 'math' });
+    if (o.marker !== false && pNow >= 0 && pNow <= pMax) dot(ctx, X(pNow), Y(meioCount(Math.min(pNow, 9.2), n)[K.key]), 10, { fill: K.color });
+  });
+  const yb = top + (keys.length - 1) * gap + h;
+  if (o.marker !== false && pNow >= 0 && pNow <= pMax) line(ctx, X(pNow), top - 8, X(pNow), yb, { color: C.ink, w: 3, dash: [8, 6] });
+  MEIO_SHORT.forEach((s, i) => { const on = pNow >= i && pNow < i + 1; txt(ctx, s, X(i + 0.5), yb + 30, { size: fs, color: on ? C.ink : C.sub, bold: on }); });
+  if (o.groups !== false) {
+    [[1, 5, '减数分裂Ⅰ'], [5, 9, '减数分裂Ⅱ']].forEach(([a, b, s]) => {
+      const yy = yb + 62;
+      line(ctx, X(a) + 6, yy - 12, X(a) + 6, yy, { color: C.sub, w: 3 }); line(ctx, X(b) - 6, yy - 12, X(b) - 6, yy, { color: C.sub, w: 3 });
+      line(ctx, X(a) + 6, yy, X(b) - 6, yy, { color: C.sub, w: 3 });
+      label(ctx, s, (X(a) + X(b)) / 2, yy, { size: 26, color: C.sub, bold: true });
+    });
+  }
+  ctx.restore();
+  return { X, yb };
+}
+/** 右侧计数面板：标题 + 三条曲线 */
+function msPanel(ctx, p, o = {}) {
+  const al = o.alpha == null ? 1 : o.alpha;
+  if (al <= 0) return;
+  const n = o.n || N0;
+  txt(ctx, `一个细胞中的数量（2N = ${n}）`, 1080, 118, { size: 34, bold: true, align: 'left', alpha: al });
+  txt(ctx, '核膜消失时按整个细胞计；横轴不按实际时长', 1080, 166, { size: 24, color: C.sub, align: 'left', alpha: al });
+  msChart(ctx, n, p, { alpha: al });
+}
+/** 图例：来自母方（红色实心）、来自父方（蓝色带白色虚线） */
+function msLegend(ctx, x, y, o = {}) {
+  const al = o.alpha == null ? 1 : o.alpha;
+  if (al <= 0) return;
+  chromosomeM(ctx, x, y, { a: 26, b: 26, w: 13, color: C.red, alpha: al });
+  txt(ctx, '来自母方', x + 46, y, { size: 28, align: 'left', alpha: al });
+  chromosomeM(ctx, x + 220, y, { a: 26, b: 26, w: 13, color: C.blue, stripe: true, alpha: al });
+  txt(ctx, '来自父方（白色虚线）', x + 266, y, { size: 28, align: 'left', alpha: al });
+}
+/** 赤道板：按 meiosisCellP 返回的 plate 画青色虚线 */
+function msPlate(ctx, g, o = {}) {
+  const al = o.alpha == null ? 1 : o.alpha;
+  if (al <= 0) return;
+  g.plate.forEach(L => line(ctx, L.x1, L.y1, L.x2, L.y2, { color: C.teal, w: 4, dash: [14, 10], alpha: al }));
+}
+/** 一组小染色体（不含姐妹单体），表示一个精细胞 / 配子的组成。list: [{pair, father}] */
+function msSet(ctx, x, y, list, o = {}) {
+  const LB = [0.32, 0.25, 0.19, 0.15], CF = [0.42, 0.30, 0.50, 0.36], s = o.s || 150, gap = o.gap || 30;
+  const al = o.alpha == null ? 1 : o.alpha;
+  list.forEach((c, i) => {
+    const L = LB[c.pair] * s, xx = x + (i - (list.length - 1) / 2) * gap;
+    chromosomeM(ctx, xx, y - L / 2 + L * CF[c.pair], { a: L * CF[c.pair], b: L * (1 - CF[c.pair]), w: o.w || 12, theta: Math.PI / 2, color: c.father ? C.blue : C.red, stripe: c.father, sis: !!o.sis, alpha: al });
+  });
+}
+/** 放大的四分体（竖放）：两条同源染色体，各含两条姐妹染色单体。cross 0~1：内侧两条非姐妹染色单体下端交换片段 */
+function msTetrad(ctx, x, y, o = {}) {
+  const w = o.w || 34, a = o.a || 120, b = o.b || 160, dH = w + 5, al = o.alpha == null ? 1 : o.alpha, cr = o.cross || 0;
+  const xr = x - dH, xb = x + dH, sOff = w / 2 + 2;
+  chromosomeM(ctx, xr, y, { a, b, w, theta: Math.PI / 2, color: C.red, alpha: al });
+  chromosomeM(ctx, xb, y, { a, b, w, theta: Math.PI / 2, color: C.blue, stripe: true, alpha: al });
+  if (cr > 0) {
+    // 交换后的片段：红色内侧单体的下端变成蓝色带虚线，蓝色内侧单体的下端变成红色
+    const y0 = y + b * 0.58, y1 = y + b;
+    [[xr + sOff, C.blue, true], [xb - sOff, C.red, false]].forEach(([sx, col, st]) => {
+      ctx.save(); ctx.globalAlpha *= al * cr; ctx.lineCap = 'round';
+      line(ctx, sx, y0, sx, y1, { color: C.ink, w: w + 5 });
+      line(ctx, sx, y0, sx, y1, { color: col, w });
+      if (st) line(ctx, sx, y0 + 4, sx, y1, { color: '#FFFFFF', w: Math.max(3, w * 0.3), dash: [w * 0.45, w * 0.45] });
+      ctx.restore();
+    });
+  }
+  return { xr, xb, sOff, top: y - a, bot: y + b };
+}
+/** 简单细胞（圆 + 核），用于问题引入、卵细胞形成。o: fill, color, label, n（核里写的数字/文字）, size */
+function msBall(ctx, x, y, r, o = {}) {
+  const al = o.alpha == null ? 1 : o.alpha;
+  if (al <= 0) return;
+  circle(ctx, x, y, r, { fill: o.fill || C.goldL, color: o.color || C.orange, w: 5, alpha: al });
+  if (o.nuc !== false) circle(ctx, x, y, r * 0.45, { fill: C.purpleL, color: C.purple, w: 3, alpha: al });
+  if (o.n != null) txt(ctx, String(o.n), x, y, { size: o.size || 36, bold: true, color: o.ncolor || C.purple, alpha: al, font: 'math' });
+  if (o.label) txt(ctx, o.label, x, y + r + 34, { size: o.lsize || 28, bold: true, alpha: al, color: o.lcolor || C.ink });
+}
+/** 卵细胞（大圆，外有一圈透明带示意） */
+function msEgg(ctx, x, y, r, o = {}) {
+  const al = o.alpha == null ? 1 : o.alpha;
+  if (al <= 0) return;
+  circle(ctx, x, y, r + 10, { color: C.pink, w: 3, dash: [8, 8], alpha: al });
+  msBall(ctx, x, y, r, { ...o, fill: C.pinkL, color: C.pink });
+}
+
+/* 例子检验：2N = 8 时按规则算出的数量（画面查表） */
+const EX8 = { tet: meioCount(2.3, 8).tet, chr1: meioCount(2.3, 8).chr, chr2: meioCount(6.5, 8).chr, dna2: meioCount(6.5, 8).dna, cht2: meioCount(6.5, 8).cht, sp: meioCount(9, 8).chr };
+
+const EPISODE = {
+  id: 'SWG004', title: '减数分裂', subtitle: '染色体数目怎样减半',
+  subject: '生物学', stage: '高中', grade: '高一·必修2', outline: 'SWG-8.1',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）·必修 2 遗传与进化 3.2.1：阐明减数分裂产生染色体数量减半的精细胞或卵细胞，并说明在有性生殖过程中精子和卵细胞结合，使后代的染色体数恢复到亲代水平（后半句按通行表述，待核）',
+  music: { seed: 24 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 22,
+      caps: [
+        [0.6, 4.8, '人的体细胞中有 {46} 条染色体'],
+        [5.0, 9.6, '如果精子和卵细胞也各有 46 条……'],
+        [9.8, 14.2, '受精卵就有 92 条，下一代还要再翻倍？'],
+        [14.4, 18.4, '精子和卵细胞只能带{一半}：各 23 条'],
+        [18.6, 21.6, '这要靠一种特殊的分裂：{减数分裂}'],
+      ],
+      ev: [[1.0, 'pop'], [5.2, 'pop'], [10.0, 'thud', .5], [14.6, 'ding', .6], [18.8, 'chime']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        msBall(ctx, 230, 480, 110, { n: 46, label: '体细胞', alpha: seg(t, 0.4, 1.2), size: 44 });
+        const wrong = t < 14.4, a1 = vis(t, 5.0, 14.4);
+        const v = wrong ? [46, 46, 92] : [23, 23, 46];
+        const A = wrong ? a1 : seg(t, 14.6, 15.4);
+        if (A > 0) {
+          sperm(ctx, 640, 330, { s: 70, t, alpha: A, dir: 1 });
+          txt(ctx, String(v[0]), 640, 330, { size: 34, bold: true, color: C.purple, font: 'math', alpha: A });
+          txt(ctx, '精子', 640, 410, { size: 28, bold: true, alpha: A });
+          msEgg(ctx, 640, 640, 90, { n: v[1], label: '卵细胞', alpha: A, size: 40 });
+          txt(ctx, '+', 640, 470, { size: 48, bold: true, color: C.sub, alpha: A });
+          const b = wrong ? seg(t, 9.8, 10.6) : seg(t, 15.4, 16.2);
+          arrow(ctx, 780, 480, 920, 480, { color: C.ink, w: 5, alpha: b });
+          msBall(ctx, 1060, 480, 110, { n: v[2], label: '受精卵', alpha: b, size: 44, ncolor: wrong ? C.red : C.green });
+        }
+        if (wrong && t > 11.4) {
+          const b = vis(t, 11.4, 14.4);
+          arrow(ctx, 1200, 480, 1340, 480, { color: C.ink, w: 5, alpha: b });
+          msBall(ctx, 1480, 480, 110, { n: 184, label: '下一代？', alpha: b, size: 40, ncolor: C.red });
+          txt(ctx, '越来越多？', 1480, 300, { size: 40, bold: true, color: C.red, alpha: seg(t, 12.2, 12.8) * b });
+        }
+        if (!wrong) {
+          const b = seg(t, 16.4, 17.2);
+          tag(ctx, '和亲代一样：46 条', 1060, 290, { color: C.green, size: 32, alpha: b });
+        }
+        if (t > 18.6) title(ctx, '减数分裂', 1560, 480, { size: 72, color: C.blue, alpha: seg(t, 18.6, 19.6) });
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '什么是减数分裂', dur: 18,
+      caps: [
+        [0.6, 5.4, '进行{有性生殖}的生物，产生成熟生殖细胞时'],
+        [5.6, 10.0, '进行的染色体数目{减半}的细胞分裂'],
+        [10.2, 14.0, '染色体只复制{一次}，细胞连续分裂{两次}'],
+        [14.2, 17.6, '成熟生殖细胞的染色体数目减少一半'],
+      ],
+      ev: [[1.0, 'pop'], [5.8, 'tick'], [10.4, 'swish', .6], [14.4, 'ding', .6]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        card(ctx, 80, 120, 1760, 230, { title: '减数分裂', titleFill: C.blueL, alpha: seg(t, 0.4, 1.0) });
+        rich(ctx, '进行{有性生殖}的生物，在产生成熟生殖细胞时，', 120, 230, { size: 38, alpha: seg(t, 0.8, 1.6), align: 'left', hl: C.blue });
+        rich(ctx, '进行的{染色体数目减半}的细胞分裂。', 120, 296, { size: 38, alpha: seg(t, 5.8, 6.6), align: 'left', hl: C.red });
+        // 示意：1 → 2 → 4
+        const y = 610, k1 = seg(t, 10.2, 11.0), k2 = seg(t, 11.6, 12.4), k3 = seg(t, 12.8, 13.6);
+        msBall(ctx, 260, y, 100, { n: '2N', label: '原始生殖细胞', alpha: seg(t, 10.2, 10.8), size: 40 });
+        if (k1 > 0) { arrow(ctx, 380, y, 520, y, { color: C.orange, w: 5, alpha: k1 }); txt(ctx, '复制 1 次', 450, y - 40, { size: 28, bold: true, color: C.orange, alpha: k1 }); }
+        if (k2 > 0) {
+          arrow(ctx, 640, y, 820, y - 90, { color: C.ink, w: 5, alpha: k2 }); arrow(ctx, 640, y, 820, y + 90, { color: C.ink, w: 5, alpha: k2 });
+          txt(ctx, '分裂Ⅰ', 690, y - 100, { size: 28, bold: true, alpha: k2 });
+          [y - 140, y + 140].forEach(yy => msBall(ctx, 900, yy, 66, { alpha: k2, nuc: false }));
+        }
+        msBall(ctx, 580, y, 50, { alpha: k1, nuc: false });
+        if (k3 > 0) {
+          [y - 140, y + 140].forEach(yy => {
+            arrow(ctx, 980, yy, 1110, yy - 55, { color: C.ink, w: 4, alpha: k3 }); arrow(ctx, 980, yy, 1110, yy + 55, { color: C.ink, w: 4, alpha: k3 });
+            [yy - 66, yy + 66].forEach(y2 => msBall(ctx, 1170, y2, 48, { n: 'N', alpha: k3, size: 32 }));
+          });
+          txt(ctx, '分裂Ⅱ', 1050, y - 6, { size: 28, bold: true, alpha: k3 });
+        }
+        if (t > 14.2) {
+          const a = seg(t, 14.4, 15.2);
+          card(ctx, 1320, 470, 520, 270, { fill: C.purpleL, color: C.purple, alpha: a });
+          txt(ctx, '4 个子细胞', 1580, 540, { size: 38, bold: true, alpha: a });
+          fml(ctx, '2N\\to N', 1580, 630, { size: 60, color: C.purple, alpha: a });
+          txt(ctx, '染色体数目减半', 1580, 700, { size: 30, bold: true, color: C.purple, alpha: a });
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '间期', dur: 24,
+      caps: [
+        [0.6, 5.0, '以 {2N=4} 的动物{精原细胞}为例'],
+        [5.2, 9.6, '形状大小一般相同，一条来自父方、一条来自母方'],
+        [9.8, 13.6, '这样的两条染色体叫{同源染色体}'],
+        [13.8, 18.4, '间期：染色体复制，核 DNA 由 4 变成 {8}'],
+        [18.6, 23.4, '细胞体积略增大，成为{初级精母细胞}'],
+      ],
+      ev: [[1.0, 'pop'], [5.4, 'tick'], [10.0, 'ding', .6], [14.0, 'bubble', .6], [18.8, 'pop']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const p = msP(t, [[0.4, 0], [13.8, 0.29], [14.2, 0.3], [18.4, 0.7], [23.0, 0.99]]);
+        const g = meiosisCellP(ctx, CX, CY, CR, p);
+        txt(ctx, msCellName(p) + '（2N = 4）', CX, 790, { size: 30, bold: true, alpha: seg(t, 0.4, 1.2) });
+        if (t > 0.6 && t < 13.8) {
+          const la = vis(t, 1.0, 13.8);
+          leaderLabel(ctx, '细胞核', CX - g.nuc.r * 0.87, CY + g.nuc.r * 0.5, 130, 720, { size: 30, alpha: la });
+          const c = g.chromos[0];
+          leaderLabel(ctx, '染色质', c.x, c.y, 800, 300, { size: 30, alpha: la, bold: true, color: C.purple });
+        }
+        if (t > 13.8 && t < 18.6) tag(ctx, 'DNA 复制', CX, 170, { color: C.orange, size: 32, alpha: vis(t, 13.8, 18.6) });
+        if (t > 18.6) tag(ctx, '初级精母细胞', CX, 170, { color: C.blue, size: 32, alpha: seg(t, 18.8, 19.6) });
+        // 右侧：同源染色体卡片（5.2–13.6），之后显示计数面板
+        const zA = vis(t, 5.2, 13.8, 0.5);
+        msPanel(ctx, p, { alpha: 1 - zA });
+        if (zA > 0) {
+          ctx.save(); ctx.globalAlpha *= zA;
+          card(ctx, 1060, 110, 800, 760, { title: '凝缩后再看（示意）' });
+          const L1 = [[1180, 0, 0.42, 150], [1330, 1, 0.42, 150], [1560, 0, 0.3, 118], [1710, 1, 0.3, 118]];
+          L1.forEach(([xx, f, cf, L], i) => {
+            const b = seg(t, 5.4 + i * 0.4, 6.0 + i * 0.4);
+            chromosomeM(ctx, xx, 450 - L + 2 * L * cf, { a: 2 * L * cf, b: 2 * L * (1 - cf), w: 30, theta: Math.PI / 2, color: f ? C.blue : C.red, stripe: !!f, sis: false, alpha: b });
+            txt(ctx, f ? '父方' : '母方', xx, 650, { size: 28, bold: true, color: f ? C.blue : C.red, alpha: b });
+          });
+          const h = seg(t, 9.8, 10.6);
+          [[1255, '一对同源染色体'], [1635, '另一对']].forEach(([xx, s]) => {
+            hlBox(ctx, xx - 140, 260, 280, 420, { color: C.purple, alpha: h });
+            txt(ctx, s, xx, 720, { size: 30, bold: true, color: C.purple, alpha: h });
+          });
+          txt(ctx, '（间期是细丝状的染色质，这里先画成凝缩的样子）', 1460, 820, { size: 24, color: C.sub, alpha: seg(t, 6.0, 6.6) });
+          ctx.restore();
+        }
+        if (t > 13.8 && t < 23.4) hlBox(ctx, 1066, 389, 790, 186, { color: C.orange, alpha: vis(t, 13.8, 23.4) });
+        msLegend(ctx, 120, 870, { alpha: seg(t, 0.6, 1.4) });
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '前期Ⅰ', dur: 30,
+      caps: [
+        [0.6, 5.0, '{前期Ⅰ}：染色质缩短变粗，成为染色体'],
+        [5.2, 9.6, '同源染色体两两配对，叫作{联会}'],
+        [9.8, 14.8, '联会后的每对同源染色体含 4 条染色单体'],
+        [15.0, 18.8, '叫作一个{四分体}：这里有 2 个'],
+        [19.0, 24.4, '四分体中非姐妹染色单体间可能互换片段'],
+        [24.6, 29.4, '核膜、核仁消失，纺锤体形成'],
+      ],
+      ev: [[0.8, 'swish', .6], [5.4, 'pop'], [10.0, 'tick'], [15.2, 'ding', .6], [19.2, 'swish', .5], [24.8, 'whoosh', .5]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const p = msP(t, [[0.6, 1.0], [5.0, 1.18], [5.4, 1.2], [9.6, 1.42], [24.6, 1.43], [29.4, 1.74]]);
+        const g = meiosisCellP(ctx, CX, CY, CR, p);
+        tag(ctx, '减数分裂Ⅰ · 前期Ⅰ', CX, 150, { color: C.blue, size: 32, alpha: seg(t, 0.4, 1.0) });
+        txt(ctx, '初级精母细胞', CX, 790, { size: 30, bold: true });
+        if (t > 15.0 && t < 24.6) g.tetrads.forEach((q, i) => label(ctx, '四分体 ' + (i + 1), q[0], q[1] - 120, { size: 28, bold: true, color: C.purple, border: C.purple, alpha: seg(t, 15.4 + i * 0.6, 16.0 + i * 0.6) * vis(t, 15, 24.6) }));
+        if (t > 24.6) {
+          const a = vis(t, 25.4, 30);
+          if (g.nuc.a > 0) leaderLabel(ctx, '核膜（消失中）', CX + g.nuc.r * 0.87, CY + g.nuc.r * 0.5, 800, 700, { size: 30, alpha: a });
+          if (p > 1.62) leaderLabel(ctx, '纺锤体', CX + CR * 0.32, CY - CR * 0.3, 800, 260, { size: 30, bold: true, alpha: seg(t, 28.0, 28.6) });
+        }
+        msLegend(ctx, 120, 870);
+        // 右侧：放大四分体（5.2–24.4），其余时间显示计数面板
+        const zA = vis(t, 5.2, 24.6, 0.5);
+        msPanel(ctx, p, { alpha: 1 - zA });
+        if (zA > 0) {
+          ctx.save(); ctx.globalAlpha *= zA;
+          card(ctx, 1060, 110, 800, 760, { title: t < 19.0 ? '放大看一对同源染色体（示意）' : '拓展：互换（示意）', titleFill: t < 19.0 ? C.grayL : C.goldL });
+          const pair = seg(t, 5.4, 8.4);
+          const X0 = 1400, Y0 = 440;
+          const off = lerp(110, 0, pair);
+          chromosomeM(ctx, X0 - 39 - off, Y0, { a: 120, b: 160, w: 34, theta: Math.PI / 2, color: C.red });
+          chromosomeM(ctx, X0 + 39 + off, Y0, { a: 120, b: 160, w: 34, theta: Math.PI / 2, color: C.blue, stripe: true });
+          const cr = seg(t, 20.4, 22.4);
+          if (cr > 0) msTetrad(ctx, X0, Y0, { cross: cr, w: 34 });
+          if (t < 9.8) {
+            txt(ctx, '同源染色体', X0 - 220, 440, { size: 30, bold: true, align: 'right', alpha: seg(t, 5.6, 6.2) });
+            if (pair > 0.9) txt(ctx, '联会', X0, 680, { size: 36, bold: true, color: C.purple, alpha: seg(t, 8.4, 9.0) });
+          } else if (t < 19.0) {
+            const a = seg(t, 10.0, 10.8);
+            ['①', '②', '③', '④'].forEach((s, i) => label(ctx, s, X0 + [-60, -18, 18, 60][i], 245, { size: 28, bold: true, alpha: seg(t, 10.2 + i * 0.5, 10.6 + i * 0.5), pad: 2 }));
+            leaderLabel(ctx, '姐妹染色单体', X0 - 60, 520, 1120, 760, { size: 28, alpha: a, align: 'left' });
+            leaderLabel(ctx, '', X0 - 18, 520, 1250, 760, { size: 28, alpha: a });
+            leaderLabel(ctx, '着丝粒', X0 + 39 + 10, Y0, 1690, 440, { size: 30, alpha: a });
+            if (t > 15.0) { const b = seg(t, 15.2, 16.0); hlBox(ctx, X0 - 110, 290, 220, 340, { color: C.purple, alpha: b }); txt(ctx, '1 个四分体', X0, 690, { size: 34, bold: true, color: C.purple, alpha: b }); }
+          } else {
+            tag(ctx, '拓展', 1150, 210, { color: C.orange, size: 28 });
+            leaderLabel(ctx, '非姐妹染色单体', X0 - 18, 360, 1700, 250, { size: 28, alpha: seg(t, 19.4, 20.0) });
+            leaderLabel(ctx, '', X0 + 18, 360, 1700, 250, { size: 28, alpha: seg(t, 19.4, 20.0), dot: true });
+            if (cr > 0) leaderLabel(ctx, '交换了相应片段', X0 + 18, Y0 + 130, 1700, 640, { size: 28, bold: true, color: C.orange, alpha: cr });
+            txt(ctx, '（后面的画面里不画互换）', 1460, 820, { size: 24, color: C.sub, alpha: seg(t, 22.4, 23.0) });
+          }
+          ctx.restore();
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '中期Ⅰ', dur: 18,
+      caps: [
+        [0.6, 5.2, '纺锤丝牵引，四分体移向细胞中央'],
+        [5.4, 10.4, '{中期Ⅰ}：同源染色体成对排列在{赤道板两侧}'],
+        [10.6, 17.4, '对比：有丝分裂中期，着丝粒排列在赤道板上'],
+      ],
+      ev: [[1.0, 'swish', .6], [5.6, 'ding', .6], [10.8, 'tick']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const p = msP(t, [[0.6, 1.74], [5.2, 2.0], [17.4, 2.6]]);
+        const g = meiosisCellP(ctx, CX, CY, CR, p);
+        tag(ctx, p < 2 ? '前期Ⅰ（后段）' : '中期Ⅰ', CX, 150, { color: C.blue, size: 32 });
+        txt(ctx, '初级精母细胞', CX, 790, { size: 30, bold: true });
+        if (t > 1.2 && t < 5.4) { const c = g.chromos[0]; leaderLabel(ctx, '纺锤丝', (c.x + CX - CR * 0.76) / 2, (c.y + CY) / 2 - 4, 130, 230, { size: 30, alpha: vis(t, 1.2, 5.4) }); }
+        if (t > 5.4) {
+          msPlate(ctx, g, { alpha: seg(t, 6.0, 6.8) });
+          leaderLabel(ctx, '赤道板', CX, CY - CR * 0.9, CX + 140, 190, { size: 30, color: C.teal, lineColor: C.teal, bold: true, alpha: seg(t, 6.4, 7.0) });
+          const tz = g.tetrads;
+          const a = vis(t, 7.0, 10.6);
+          if (tz.length) { leaderLabel(ctx, '一对同源染色体', tz[0][0] + 50, tz[0][1], 800, 300, { size: 30, bold: true, color: C.purple, alpha: a }); }
+        }
+        msLegend(ctx, 120, 870);
+        const cA = vis(t, 10.6, 30, 0.5);
+        msPanel(ctx, p, { alpha: 1 - cA });
+        if (cA > 0) {
+          ctx.save(); ctx.globalAlpha *= cA;
+          card(ctx, 1060, 110, 800, 760, { title: '对比：有丝分裂中期（示意）' });
+          const gm = mitosisCellP(ctx, 1460, 470, 210, 2.5);
+          line(ctx, 1460 - 206, 470, 1460 + 206, 470, { color: C.teal, w: 4, dash: [14, 10] });
+          const c = gm.chromos[gm.chromos.length - 1];
+          leaderLabel(ctx, '着丝粒排在赤道板上', c.x, c.y, 1640, 760, { size: 28, bold: true, color: C.teal, alpha: seg(t, 11.4, 12.0) });
+          txt(ctx, '没有联会，同源染色体各自排列', 1460, 820, { size: 28, color: C.sub, alpha: seg(t, 12.6, 13.2) });
+          ctx.restore();
+          label(ctx, '成对排在两侧', CX, CY + CR + 30, { size: 30, bold: true, color: C.purple, border: C.purple, alpha: seg(t, 11.0, 11.6) });
+        }
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '后期Ⅰ', dur: 24,
+      caps: [
+        [0.6, 5.2, '{后期Ⅰ}：同源染色体{分离}，分别移向两极'],
+        [5.4, 9.8, '着丝粒{不分裂}，每条染色体仍含两条单体'],
+        [10.0, 15.0, '同时，{非同源染色体}自由组合'],
+        [15.2, 19.6, '2 对同源染色体，排列方式有 {2} 种'],
+        [19.8, 23.6, '每一极得到哪种组合，取决于中期Ⅰ的排列'],
+      ],
+      ev: [[1.0, 'swish', .6], [5.6, 'tick'], [10.2, 'pop'], [15.4, 'ding', .6], [20.0, 'tick']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const p = msP(t, [[0, 2.9], [1.0, 3.0], [9.8, 3.5], [15.0, 3.95]]);
+        const g = meiosisCellP(ctx, CX, CY, CR, p);
+        tag(ctx, p < 3 ? '中期Ⅰ' : '后期Ⅰ', CX, 150, { color: C.blue, size: 32 });
+        txt(ctx, '初级精母细胞', CX, 790, { size: 30, bold: true });
+        msPlate(ctx, g, { alpha: 1 - seg(t, 1.0, 2.0) });
+        if (t > 5.4 && t < 10.0) {
+          const c = g.chromos.find(c => c.side > 0 && c.pair === 0);
+          leaderLabel(ctx, '着丝粒没有分裂', c.x, c.y, 800, 260, { size: 30, bold: true, alpha: vis(t, 5.6, 10.0) });
+        }
+        if (t > 10.0) {
+          const a = seg(t, 10.4, 11.2);
+          hlBox(ctx, CX - CR * 0.82, CY - CR * 0.62, CR * 0.6, CR * 1.24, { color: C.purple, alpha: a });
+          hlBox(ctx, CX + CR * 0.22, CY - CR * 0.62, CR * 0.6, CR * 1.24, { color: C.purple, alpha: a });
+          txt(ctx, '一极', CX - CR * 0.52, CY + CR * 0.62 - 28, { size: 28, bold: true, color: C.purple, alpha: a });
+          txt(ctx, '另一极', CX + CR * 0.52, CY + CR * 0.62 - 28, { size: 28, bold: true, color: C.purple, alpha: a });
+        }
+        msLegend(ctx, 120, 870);
+        const cA = vis(t, 15.2, 30, 0.5);
+        msPanel(ctx, p, { alpha: 1 - cA });
+        if (cA > 0) {
+          ctx.save(); ctx.globalAlpha *= cA;
+          card(ctx, 1060, 110, 800, 760, { title: '中期Ⅰ的两种排列方式（2N = 4）' });
+          [0, 1].forEach(cb => {
+            const yy = 300 + cb * 330, b = seg(t, 15.6 + cb * 1.4, 16.4 + cb * 1.4);
+            txt(ctx, `方式 ${cb + 1}`, 1110, yy, { size: 30, bold: true, align: 'left', alpha: b });
+            meiosisCellP(ctx, 1340, yy, 120, 2.5, { combo: cb, alpha: b });
+            const G = meioGametes(4, cb), k = seg(t, 19.8 + cb * 0.6, 20.6 + cb * 0.6);
+            arrow(ctx, 1490, yy, 1560, yy, { color: C.ink, w: 4, alpha: k });
+            msSet(ctx, 1630, yy, G[0], { alpha: k, s: 220 });
+            msSet(ctx, 1760, yy, G[2], { alpha: k, s: 220 });
+            txt(ctx, '一极', 1630, yy + 90, { size: 24, color: C.sub, alpha: k });
+            txt(ctx, '另一极', 1760, yy + 90, { size: 24, color: C.sub, alpha: k });
+          });
+          ctx.restore();
+        }
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '末期Ⅰ', dur: 16,
+      caps: [
+        [0.6, 4.8, '{末期Ⅰ}：细胞一分为二，成为{次级精母细胞}'],
+        [5.0, 10.0, '每个细胞只有 2 条染色体：数目{减半}'],
+        [10.2, 15.4, '减半发生在减数分裂Ⅰ：同源染色体分离'],
+      ],
+      ev: [[1.0, 'whoosh', .5], [5.2, 'ding', .7], [10.4, 'tick']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const p = msP(t, [[0.4, 4.0], [4.8, 5.0], [15.4, 5.08]]);
+        const g = meiosisCellP(ctx, CX, CY, CR, p);
+        tag(ctx, p < 5 ? '末期Ⅰ' : '减数分裂Ⅰ结束', CX, 150, { color: C.blue, size: 32 });
+        txt(ctx, p < 4.9 ? '初级精母细胞' : '两个次级精母细胞', CX, 790, { size: 30, bold: true });
+        if (t > 5.0) {
+          const a = seg(t, 5.2, 6.0);
+          g.daughters.forEach(d => label(ctx, '2 条染色体', d[0], d[1] - g.R.r2 - 30, { size: 28, bold: true, color: C.purple, alpha: a }));
+        }
+        msLegend(ctx, 120, 870);
+        msPanel(ctx, p);
+        if (t > 5.0) {
+          const X = q => 1160 + q / 9.4 * 670;
+          hlBox(ctx, X(5) - 30, 204, 60, 196, { color: C.blue, alpha: seg(t, 5.2, 6.0) });
+          if (t > 10.2) label(ctx, '4 → 2', X(5) + 80, 292, { size: 30, bold: true, color: C.blue, alpha: seg(t, 10.4, 11.0) });
+        }
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '减数分裂Ⅱ', dur: 32,
+      caps: [
+        [0.6, 5.2, '减数分裂Ⅱ之前，染色体{不再复制}'],
+        [5.4, 9.8, '{前期Ⅱ}：每个细胞中形成纺锤体'],
+        [10.0, 14.6, '{中期Ⅱ}：着丝粒排列在赤道板上'],
+        [14.8, 19.8, '{后期Ⅱ}：着丝粒分裂，姐妹染色单体分开'],
+        [20.0, 24.6, '移向两极，每个细胞的染色体暂时变为 4 条'],
+        [24.8, 29.2, '{末期Ⅱ}：形成 4 个{精细胞}，各有 2 条染色体'],
+        [29.4, 31.6, '精细胞再经过{变形}，形成精子'],
+      ],
+      ev: [[1.0, 'pop'], [5.6, 'swish', .6], [10.2, 'ding', .6], [15.0, 'click'], [20.2, 'swish', .5], [25.0, 'whoosh', .5], [29.6, 'success', .7]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const p = msP(t, [[0.6, 5.08], [5.4, 5.2], [9.8, 5.98], [14.6, 6.6], [14.8, 6.9], [19.8, 7.45], [24.6, 7.98], [29.2, 9.0]]);
+        const g = meiosisCellP(ctx, CX, CY, CR, p);
+        tag(ctx, p >= 9 ? '4 个精细胞' : meioStage(p), CX, 150, { color: C.blue, size: 32 });
+        txt(ctx, msCellName(p), CX, 790, { size: 30, bold: true });
+        if (t < 5.4) tag(ctx, '不再复制 DNA', CX, 230, { color: C.orange, size: 30, alpha: vis(t, 1.0, 5.4) });
+        if (t > 10.0 && t < 14.8) {
+          msPlate(ctx, g, { alpha: vis(t, 10.4, 14.8) });
+          leaderLabel(ctx, '赤道板', CX + 152 + g.R.r2 * 0.95, CY, 860, 330, { size: 30, color: C.teal, lineColor: C.teal, bold: true, alpha: vis(t, 10.8, 14.8) });
+        }
+        if (t > 14.8 && t < 20.0) {
+          const c = g.chromos.find(c => c.cell === 2 && c.pair === 0);
+          if (c) leaderLabel(ctx, '着丝粒分裂', c.x, c.y, 860, 250, { size: 30, bold: true, alpha: vis(t, 15.4, 20.0) });
+        }
+        if (t > 24.8 && t < 29.4) g.quads.forEach((q, i) => label(ctx, String(i + 1), q[0] + (i < 2 ? -1 : 1) * (g.R.r3 + 26), q[1], { size: 28, bold: true, border: C.gray, alpha: seg(t, 25.6 + i * 0.3, 26.0 + i * 0.3) }));
+        msLegend(ctx, 120, 870);
+        const sA = seg(t, 29.4, 30.0);
+        msPanel(ctx, p, { alpha: 1 - sA });
+        if (sA > 0) {
+          arrow(ctx, CX + 152 + g.R.r3 + 20, CY - 101, 920, CY - 101, { color: C.ink, w: 5, alpha: sA });
+          txt(ctx, '变形', 860, CY - 140, { size: 28, bold: true, alpha: sA });
+          sperm(ctx, 1160, CY - 101, { s: 80, t, alpha: sA, dir: -1, label: '精子（示意）' });
+        }
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '数量变化', dur: 28,
+      caps: [
+        [0.6, 4.6, '把各时期一个细胞中的数量画成曲线'],
+        [4.8, 9.4, '核 DNA：间期复制加倍，减数分裂Ⅰ结束减半'],
+        [9.6, 14.4, '减数分裂Ⅱ结束再减半：8 → 4 → 2'],
+        [14.6, 19.6, '染色体：减数分裂Ⅰ结束减半，后期Ⅱ暂时加倍'],
+        [19.8, 24.0, '染色单体：间期出现，后期Ⅱ着丝粒分裂后消失'],
+        [24.2, 27.6, '精细胞的染色体数是体细胞的{一半}'],
+      ],
+      ev: [[1.0, 'pop'], [5.0, 'tick'], [9.8, 'tick'], [14.8, 'ding', .6], [20.0, 'tick'], [24.4, 'chime', .6]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const ps = msP(t, [[0.6, 0], [4.6, 9.4]]);
+        const top = 210, gap = 225, h = 140, x0 = 380, x1 = 1800;
+        txt(ctx, '一个细胞中的数量（2N = 4，横轴不按实际时长）', 100, 118, { size: 30, bold: true, align: 'left' });
+        const order = [MS_KEYS[1], MS_KEYS[0], MS_KEYS[2]];
+        const ch = msChart(ctx, N0, ps, { x0, x1, top, gap, h, keys: order, marker: t < 4.6, values: false, size: 28 });
+        const X = ch.X, Yk = (j, v) => top + j * gap + h - v / 8 * h;
+        const box = (j, q0, q1, col, a) => hlBox(ctx, X(q0) - 10, top + j * gap - 20, X(q1) - X(q0) + 20, h + 36, { color: col, alpha: a });
+        if (t > 4.8 && t < 14.6) {
+          const a = vis(t, 4.8, 14.6);
+          box(0, 0, 1, C.orange, seg(t, 5.0, 5.6) * a); box(0, 4.6, 5.4, C.orange, seg(t, 7.0, 7.6) * a);
+          if (t > 9.6) box(0, 8.6, 9.4, C.orange, seg(t, 9.8, 10.4) * a);
+          [[2.5, 8], [7, 4], [9.2, 2]].forEach(([q, v], i) => label(ctx, String(v), X(q), Yk(0, v) - 30, { size: 30, bold: true, color: C.orange, alpha: seg(t, 10.4 + i * 0.6, 11.0 + i * 0.6) * a }));
+        }
+        if (t > 14.6 && t < 19.8) {
+          const a = vis(t, 14.6, 19.8);
+          box(1, 4.6, 5.4, C.blue, seg(t, 14.8, 15.4) * a); box(1, 6.6, 7.4, C.blue, seg(t, 16.4, 17.0) * a);
+          label(ctx, '暂时加倍', X(7.5), Yk(1, 4) - 34, { size: 28, bold: true, color: C.blue, alpha: seg(t, 17.0, 17.6) * a });
+        }
+        if (t > 19.8 && t < 24.2) {
+          const a = vis(t, 19.8, 24.2);
+          box(2, 0, 1, C.green, seg(t, 20.0, 20.6) * a); box(2, 6.6, 7.4, C.green, seg(t, 21.4, 22.0) * a);
+        }
+        if (t > 24.2) {
+          const a = seg(t, 24.4, 25.2);
+          box(1, 9, 9.4, C.purple, a);
+          label(ctx, '体细胞 4 → 精细胞 2', X(7.6), Yk(1, 8) - 6, { size: 30, bold: true, color: C.purple, border: C.purple, alpha: a });
+        }
+      },
+    },
+    /* 10 ------------------------------------------------------------ */
+    {
+      name: '例子检验', dur: 16,
+      caps: [
+        [0.6, 4.8, '检验：某动物精原细胞中 {2N=8}'],
+        [5.0, 9.6, '前期Ⅰ有几个四分体？中期Ⅱ有几条染色体？'],
+        [9.8, 15.4, `${EX8.tet} 个四分体；中期Ⅱ ${EX8.chr2} 条染色体、${EX8.dna2} 个核 DNA`],
+      ],
+      ev: [[1.0, 'pop'], [5.2, 'tick'], [10.0, 'ding', .7]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const a0 = seg(t, 0.4, 1.2);
+        meiosisCellP(ctx, 400, 460, 210, 2.4, { n: 8, alpha: a0 });
+        txt(ctx, '中期Ⅰ（初级精母细胞）', 400, 760, { size: 30, bold: true, alpha: a0 });
+        meiosisCellP(ctx, 1180, 460, 190, 6.5, { n: 8, alpha: seg(t, 1.0, 1.8) });
+        txt(ctx, '中期Ⅱ（次级精母细胞）', 1180, 760, { size: 30, bold: true, alpha: seg(t, 1.0, 1.8) });
+        const q = seg(t, 5.0, 5.8);
+        label(ctx, '四分体：？', 400, 190, { size: 32, bold: true, color: C.purple, border: C.purple, alpha: q * (1 - seg(t, 9.8, 10.2)) });
+        label(ctx, '染色体：？', 1180, 190, { size: 32, bold: true, color: C.blue, border: C.blue, alpha: q * (1 - seg(t, 9.8, 10.2)) });
+        if (t > 9.8) {
+          const a = seg(t, 10.0, 10.8), b = seg(t, 11.4, 12.2);
+          label(ctx, `四分体 ${EX8.tet} 个（= ${EX8.chr1 / 2} 对同源染色体）`, 400, 190, { size: 30, bold: true, color: C.purple, border: C.purple, alpha: a });
+          label(ctx, `染色体 ${EX8.chr2} 条`, 1180, 190, { size: 30, bold: true, color: C.blue, border: C.blue, alpha: b });
+          card(ctx, 1500, 300, 360, 330, { title: '中期Ⅱ', alpha: b });
+          [['染色体', EX8.chr2, C.blue], ['核 DNA', EX8.dna2, C.orange], ['染色单体', EX8.cht2, C.green]].forEach(([s, v, col], i) => {
+            txt(ctx, s, 1530, 410 + i * 72, { size: 30, align: 'left', alpha: b });
+            txt(ctx, String(v), 1820, 410 + i * 72, { size: 36, bold: true, color: col, align: 'right', alpha: b, font: 'math' });
+          });
+          txt(ctx, `精细胞：${EX8.sp} 条染色体`, 1180, 840, { size: 30, bold: true, color: C.purple, alpha: seg(t, 13.0, 13.8) });
+        }
+      },
+    },
+    /* 11 ------------------------------------------------------------ */
+    {
+      name: '比较与卵细胞', dur: 24,
+      caps: [
+        [0.6, 5.4, '和有丝分裂比：复制一次，却连续分裂两次'],
+        [5.6, 10.4, '同源染色体联会、分离，是减数分裂特有的'],
+        [10.6, 16.2, '卵细胞形成时，细胞质{不均等分裂}'],
+        [16.4, 23.4, '1 个初级卵母细胞 → 1 个{卵细胞} + 3 个极体'],
+      ],
+      ev: [[1.0, 'pop'], [5.8, 'tick'], [10.8, 'swish', .6], [16.6, 'ding', .6]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        if (t < 10.5) {
+          const al = vis(t, 0, 10.5);
+          ctx.save(); ctx.globalAlpha *= al;
+          const rows = [['', '有丝分裂', '减数分裂'], ['染色体复制', '1 次', '1 次'], ['细胞分裂', '1 次', '连续 2 次'], ['同源染色体', '不联会', '联会、分离'], ['子细胞', '2 个', '4 个'], ['子细胞染色体数', '与亲代相同', '减半']];
+          table(ctx, 70, 130, rows, { colW: [270, 250, 270], rowH: 92, size: 32, k: seg(t, 0.6, 2.4), hlRow: t > 5.6 ? 3 : null });
+          // 右侧：两种分裂的染色体数曲线（各自按时期等宽，查 mitoCurve / meioCurve）
+          const x0 = 1080, x1 = 1820, h = 150;
+          [['有丝分裂（2N = 4）', 140, 'mito'], ['减数分裂（2N = 4）', 500, 'meio']].forEach(([s, top, kind], j) => {
+            const b = seg(t, 1.6 + j * 1.2, 2.4 + j * 1.2);
+            const pMax = kind === 'mito' ? 5.3 : 9.4, Xq = q => x0 + q / pMax * (x1 - x0), Y = v => top + 60 + h - v / 8 * h;
+            txt(ctx, s, x0 - 60, top, { size: 30, bold: true, align: 'left', alpha: b });
+            line(ctx, x0, top + 60 + h, x1 + 6, top + 60 + h, { color: C.axis, w: 3, alpha: b });
+            line(ctx, x0, top + 48, x0, top + 60 + h, { color: C.axis, w: 3, alpha: b });
+            [2, 4, 8].forEach(v => { line(ctx, x0, Y(v), x1, Y(v), { color: C.grid, w: 2, dash: [6, 8], alpha: b }); txt(ctx, String(v), x0 - 14, Y(v), { size: 26, color: C.sub, align: 'right', alpha: b }); });
+            const pts = (kind === 'mito' ? mitoCurve(4, 'chr', pMax, pMax) : meioCurve(4, 'chr', pMax, pMax)).map(([q, v]) => [Xq(q), Y(v)]);
+            polyPart(ctx, pts, b, { color: C.blue, w: 6 });
+            const st = kind === 'mito' ? ['间', '前', '中', '后', '末'] : MEIO_SHORT;
+            st.forEach((ss, i) => txt(ctx, ss, Xq(i + 0.5), top + 60 + h + 28, { size: 24, color: C.sub, alpha: b }));
+            txt(ctx, kind === 'mito' ? '子细胞仍为 4' : '精细胞为 2', x1, top, { size: 28, bold: true, color: kind === 'mito' ? C.ink : C.purple, align: 'right', alpha: b });
+          });
+          ctx.restore();
+        } else {
+          const y = 470;
+          msEgg(ctx, 230, y, 120, { label: '初级卵母细胞', alpha: seg(t, 10.6, 11.4), nuc: true });
+          const k1 = seg(t, 11.8, 12.6), k2 = seg(t, 16.4, 17.4), k3 = seg(t, 18.4, 19.4);
+          arrow(ctx, 380, y, 510, y - 80, { color: C.ink, w: 5, alpha: k1 }); arrow(ctx, 380, y, 510, y + 140, { color: C.ink, w: 5, alpha: k1 });
+          txt(ctx, '减数分裂Ⅰ', 400, y - 120, { size: 26, bold: true, alpha: k1 });
+          msEgg(ctx, 640, y - 100, 105, { label: '次级卵母细胞', alpha: k1 });
+          msBall(ctx, 600, y + 190, 36, { alpha: k1, fill: C.pinkL, color: C.pink, nuc: false });
+          txt(ctx, '极体', 600, y + 260, { size: 28, bold: true, alpha: k1 });
+          if (t > 13.0) { const a = seg(t, 13.0, 13.8); label(ctx, '大', 640, y - 100, { size: 32, bold: true, color: C.pink, alpha: a }); label(ctx, '小', 550, y + 190, { size: 28, bold: true, color: C.pink, alpha: a, align: 'right' }); }
+          arrow(ctx, 770, y - 100, 900, y - 100, { color: C.ink, w: 5, alpha: k2 }); arrow(ctx, 770, y - 80, 900, y + 70, { color: C.ink, w: 5, alpha: k2 });
+          arrow(ctx, 650, y + 190, 900, y + 190, { color: C.ink, w: 4, alpha: k2 });
+          txt(ctx, '减数分裂Ⅱ', 835, y - 140, { size: 26, bold: true, alpha: k2 });
+          msEgg(ctx, 1030, y - 100, 95, { label: '卵细胞', alpha: k2, lcolor: C.pink });
+          [[960, y + 90], [960, y + 190], [1050, y + 190]].forEach(([xx, yy], i) => msBall(ctx, xx + (i ? 0 : 0), yy, 30, { alpha: k2, fill: C.pinkL, color: C.pink, nuc: false }));
+          txt(ctx, '3 个极体', 1005, y + 260, { size: 28, bold: true, alpha: k2 });
+          if (k3 > 0) {
+            card(ctx, 1260, 260, 600, 420, { fill: C.purpleL, color: C.purple, alpha: k3 });
+            lines(ctx, ['1 个精原细胞 → 4 个精细胞', '1 个卵原细胞 → 1 个卵细胞', '（另有 3 个极体，退化消失）', '卵细胞形成不需要变形'], 1300, 340, { size: 32, lh: 80, alpha: k3, align: 'left' });
+          }
+        }
+      },
+    },
+    /* 12 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 30,
+      caps: [
+        [0.6, 5.0, '错误一：减数分裂Ⅰ后期着丝粒分裂？'],
+        [5.2, 9.8, '不对！后期Ⅰ同源染色体分离，着丝粒{不分裂}'],
+        [10.0, 14.4, '错误二：同源染色体在减数分裂Ⅱ分离？'],
+        [14.6, 19.6, '次级精母细胞中已经{没有同源染色体}'],
+        [19.8, 24.2, '错误三：四分体数 = 染色体数？'],
+        [24.4, 29.6, '1 个四分体 = 1 对同源染色体 = 2 条染色体'],
+      ],
+      ev: [[0.8, 'pop'], [5.4, 'thud', .5], [10.2, 'pop'], [14.8, 'ding', .6], [20.0, 'pop'], [24.6, 'ding', .6]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        if (t < 9.95) {
+          const al = vis(t, 0, 9.95);
+          ctx.save(); ctx.globalAlpha *= al;
+          tag(ctx, '错误一', 160, 140, { color: C.red, size: 32 });
+          meiosisCellP(ctx, 520, 480, 210, 3.6);
+          txt(ctx, '后期Ⅰ', 520, 760, { size: 34, bold: true });
+          meiosisCellP(ctx, 1380, 480, 210, 7.6);
+          txt(ctx, '后期Ⅱ', 1380, 760, { size: 34, bold: true });
+          if (t > 5.2) {
+            const a = seg(t, 5.4, 6.2), b = seg(t, 6.8, 7.6);
+            label(ctx, '同源染色体分离（着丝粒不分裂）', 520, 820, { size: 30, bold: true, color: C.purple, border: C.purple, alpha: a });
+            label(ctx, '着丝粒分裂，姐妹染色单体分开', 1380, 820, { size: 30, bold: true, color: C.blue, border: C.blue, alpha: b });
+          }
+          ctx.restore();
+        } else if (t < 19.75) {
+          const al = vis(t, 10.0, 19.75);
+          ctx.save(); ctx.globalAlpha *= al;
+          tag(ctx, '错误二', 160, 140, { color: C.red, size: 32 });
+          const g = meiosisCellP(ctx, 560, 480, 260, 6.4);
+          txt(ctx, '中期Ⅱ：两个次级精母细胞', 560, 800, { size: 32, bold: true });
+          if (t > 14.6) {
+            const a = seg(t, 14.8, 15.6);
+            card(ctx, 1160, 220, 680, 480, { title: '左边这个细胞里', alpha: a });
+            const G = meioGametes(4, 0)[0];
+            msSet(ctx, 1500, 420, G, { s: 300, gap: 120, sis: true, w: 22, alpha: a });
+            txt(ctx, '一条长、一条短，形态大小不同', 1500, 560, { size: 30, bold: true, alpha: seg(t, 15.6, 16.4) });
+            txt(ctx, '→ 没有同源染色体，谈不上分离', 1500, 630, { size: 30, bold: true, color: C.purple, alpha: seg(t, 16.8, 17.6) });
+            hlBox(ctx, g.daughters[0][0] - g.R.r2 - 14, 480 - g.R.r2 - 14, g.R.r2 * 2 + 28, g.R.r2 * 2 + 28, { color: C.purple, alpha: a });
+          }
+          ctx.restore();
+        } else {
+          const al = seg(t, 19.8, 20.4);
+          ctx.save(); ctx.globalAlpha *= al;
+          tag(ctx, '错误三', 160, 140, { color: C.red, size: 32 });
+          msTetrad(ctx, 360, 470, { w: 30, a: 110, b: 150 });
+          txt(ctx, '1 个四分体', 360, 700, { size: 32, bold: true, color: C.purple });
+          const src = '1\\text{个四分体}=1\\text{对同源染色体}=2\\text{条染色体}=4\\text{条染色单体}';
+          const k = t < 24.4 ? 0 : 1 + (t - 24.4) * 3.5;
+          if (t < 24.4) txt(ctx, '四分体数 = 染色体数？', 1150, 330, { size: 44, bold: true, color: C.sub });
+          else fml(ctx, src, 1170, 330, { size: 42, align: 'center', show: Math.min(fmlCount(src), k) });
+          if (t > 26.4) {
+            const a = seg(t, 26.6, 27.4);
+            card(ctx, 760, 460, 840, 260, { title: '2N = 4 时', alpha: a });
+            [['四分体', '2 个', C.purple], ['染色体', '4 条', C.blue], ['染色单体', '8 条', C.green]].forEach(([s, v, col], i) => {
+              txt(ctx, s, 880 + i * 270, 580, { size: 30, alpha: a });
+              txt(ctx, v, 880 + i * 270, 650, { size: 38, bold: true, color: col, alpha: a });
+            });
+          }
+          ctx.restore();
+        }
+      },
+    },
+    /* 13 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 14,
+      caps: [
+        [0.6, 4.8, '减数分裂：染色体复制一次，细胞分裂两次'],
+        [5.0, 9.4, '减数分裂Ⅰ：同源染色体分离，数目减半'],
+        [9.6, 13.6, '减数分裂Ⅱ：着丝粒分裂，形成 4 个精细胞'],
+      ],
+      ev: [[0.8, 'chime']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const ps = [[0.6, '间期'], [2.5, '中期Ⅰ'], [3.7, '后期Ⅰ'], [6.5, '中期Ⅱ'], [9, '精细胞']];
+        ps.forEach(([p, s], i) => {
+          const a = seg(t, 0.6 + i * 0.5, 1.2 + i * 0.5);
+          if (a <= 0) return;
+          const x = 200 + i * 380;
+          meiosisCellP(ctx, x, 380, p < 4.2 ? 120 : 110, p, { alpha: a });
+          txt(ctx, s, x, 560, { size: 32, bold: true, alpha: a });
+          if (i < 4) arrow(ctx, x + (i >= 2 ? 160 : 140), 380, x + 230, 380, { color: C.sub, w: 4, alpha: a });
+        });
+        const k = seg(t, 5.0, 6.0);
+        if (k > 0) {
+          card(ctx, 200, 640, 1520, 230, { fill: C.purpleL, color: C.purple, alpha: k });
+          txt(ctx, '减数分裂Ⅰ：同源染色体分离 → 染色体数目减半', 960, 710, { size: 38, bold: true, alpha: k });
+          txt(ctx, '减数分裂Ⅱ：着丝粒分裂 → 4 个精细胞（N）', 960, 800, { size: 38, bold: true, color: C.purple, alpha: seg(t, 9.6, 10.4) });
+        }
+      },
+    },
+  ],
+  sandbox: {
+    title: '减数分裂沙盒', hint: '拖「时期」滑块从间期连续拖到末期Ⅱ；可切换 2N = 4 / 6；「换一种自由组合方式」改变中期Ⅰ同源染色体的排列，看精细胞的组合',
+    controls: [
+      { key: 'p', label: '时期', min: 0, max: 9, step: 0.01, value: 2.5, fmt: v => v >= 9 ? '末期Ⅱ结束' : meioStage(v) },
+      { key: 'n', label: '染色体数', type: 'select', options: [['4', '2N = 4'], ['6', '2N = 6']], value: 4 },
+      { key: 'lab', label: '结构名称', type: 'toggle', value: true },
+    ],
+    buttons: [
+      { label: '播放 / 暂停', action(P, S) { S.run = !S.run; if (S.run && P.p >= 9) P.p = 0; return S; } },
+      { label: '下一时期', action(P, S) { P.p = P.p >= 9 ? 0 : Math.min(9, Math.floor(P.p + 1e-6) + 1); S.run = false; return S; } },
+      { label: '换一种自由组合方式', action(P, S) { S.combo = (S.combo + 1) % meioCombos(+P.n || 4); return S; } },
+    ],
+    init(P) { return { run: false, combo: 0 }; },
+    update(P, S, dt) { if (S.run) { P.p = Math.min(9, P.p + dt * 0.25); if (P.p >= 9) S.run = false; } return S; },
+    draw(ctx, P, S) {
+      const p = P.p, n = +P.n || 4, nc = meioCombos(n), combo = S.combo % nc;
+      const g = meiosisCellP(ctx, CX, CY, CR, p, { n, combo });
+      schematic(ctx);
+      tag(ctx, p >= 9 ? '末期Ⅱ结束：4 个精细胞' : meioStage(p), CX, 130, { color: C.blue, size: 32 });
+      const tet = meioCount(p, n).tet;
+      txt(ctx, msCellName(p) + (tet ? `　四分体 ${tet} 个` : ''), CX, 790, { size: 30, bold: true, color: tet ? C.purple : C.ink });
+      if (P.lab) {
+        const L = (s, ax, ay, lx, ly, o = {}) => leaderLabel(ctx, s, ax, ay, lx, ly, { size: 28, ...o });
+        if (p < 1.5) L('核膜', CX - g.nuc.r * 0.87, CY + g.nuc.r * 0.5, 110, 700);
+        if (p < 1) { const c = g.chromos[0]; L('染色质', c.x, c.y, 800, 560); }
+        if (p >= 1.42 && p < 3 && g.tetrads.length) L('四分体', g.tetrads[0][0] + 40, g.tetrads[0][1], 800, 640, { color: C.purple, bold: true });
+        if (p >= 1.65 && p < 4) L('纺锤体', CX + CR * 0.32, CY - CR * 0.3, 800, 300);
+        if ((p >= 2 && p < 3) || (p >= 6 && p < 7)) msPlate(ctx, g);
+        if (p >= 2 && p < 3) L('赤道板', CX, CY - CR * 0.9, CX + 140, 200, { color: C.teal, lineColor: C.teal });
+        if (p >= 3 && p < 4) L('同源染色体分离', g.chromos[0].x, g.chromos[0].y, 340, 220);
+        if (p >= 7 && p < 8) { const c = g.chromos.find(c => c.cell === 2); if (c) L('姐妹染色单体分开', c.x, c.y, 800, 240); }
+      }
+      msLegend(ctx, 110, 880);
+      msPanel(ctx, p, { n });
+      // 本排列方式下精细胞的组成
+      const G = meioGametes(n, combo);
+      txt(ctx, `排列方式 ${combo + 1} / ${nc}　精细胞：`, 1080, 880, { size: 26, align: 'left', bold: true });
+      [G[0], G[2]].forEach((set, i) => { msSet(ctx, 1530 + i * 150, 880, set, { s: 150, gap: 22, w: 10 }); });
+      txt(ctx, '×2', 1590, 880, { size: 24, color: C.sub, align: 'left' }); txt(ctx, '×2', 1740, 880, { size: 24, color: C.sub, align: 'left' });
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

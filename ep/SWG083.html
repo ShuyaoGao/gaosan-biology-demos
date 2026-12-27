@@ -1,0 +1,611 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>协同进化与生物多样性的形成 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG083 协同进化与生物多样性的形成（高中生物学 · 必修 2《遗传与进化》）
+ * 结构：问题引入（长花距兰花与达尔文的推测）→ 兰花与天蛾相互选择（两种情况）→ 示意模型：花距与喙一起变长
+ *       → 猎豹与羚羊（含「收割理论」）→ 生物与无机环境（氧气）→ 规范表述 → 生物多样性三个层次
+ *       → 进化理论在发展 → 常见错误 → 小结
+ * 数字（原创示意模型，kit coevSeries，确定性逐代计算，数值不对应真实物种）：
+ *   花距 s、喙长 p 起始 4 cm、3 cm；每代 s += 0.05·(1−pol) − 0.0007·s，p += 0.045·pol − 0.0007·p，
+ *   pol = 1/(1+e^(−(s−p)))（花距比喙长 → 蛾头贴近花口 → 易传粉）。
+ *   3000 代后 s ≈ 30.2 cm、p ≈ 30.1 cm；若喙长固定 3 cm（对照），花距停在约 5.5 cm。 */
+
+/* ---------- 预计算 ---------- */
+const S83_N = 3000;
+const S83_M = coevSeries({ n: S83_N });
+const S83_FIX = coevSeries({ n: S83_N, fixP: true });
+(() => {
+  const ok = Math.round(S83_M.S[S83_N]) === 30 && Math.round(S83_M.P[S83_N]) === 30 && S83_FIX.S[S83_N].toFixed(1) === '5.5' && S83_FIX.P[S83_N] === 3;
+  if (!ok) throw new Error('SWG083 数字与字幕不符');
+})();
+const s83At = (arr, g) => { const i = Math.min(arr.length - 2, Math.floor(g)); return lerp(arr[i], arr[i + 1], clamp(g - i)); };
+
+/* ---------- 本集小工具 ---------- */
+function s83Axes(x, y, w, h) {
+  return axes({ x, y, w, h, xr: [0, S83_N], yr: [0, 35], xstep: 500, ystep: 5, xlabel: '', ylabel: '', numSize: 26, grid: true, origin: false });
+}
+function s83AxNames(ctx, ax, o = {}) {
+  txt(ctx, '代数', ax.x + ax.w + 10, ax.Y(0) + 62, { size: 28, color: C.sub, align: 'right', alpha: o.alpha });
+  txt(ctx, '长度 / cm（示意模型）', ax.X(0) + 18, ax.y - 32, { size: 28, color: C.sub, align: 'left', alpha: o.alpha });
+  txt(ctx, '0', ax.X(0) - 14, ax.Y(0) + 22, { size: 26, color: C.sub, align: 'right', font: 'math', alpha: o.alpha });
+}
+function s83Curve(ax, arr, g, step = 20) {
+  const pts = [], n = Math.min(arr.length - 1, Math.floor(g));
+  for (let i = 0; i <= n; i += step) pts.push([ax.X(i), ax.Y(arr[i])]);
+  if (g > 0) pts.push([ax.X(g), ax.Y(s83At(arr, g))]);
+  return pts;
+}
+function s83Legend(ctx, x, y, s, o = {}) {
+  line(ctx, x, y, x + 56, y, { color: o.color, w: o.w || 6, dash: o.dash, alpha: o.alpha });
+  txt(ctx, s, x + 68, y, { size: 28, align: 'left', color: o.color, bold: true, alpha: o.alpha });
+}
+// 兰花 + 天蛾：花距 sPx、喙 pPx（px），花口 (mx,my)。k：0~1 蛾从上方飞来（卷喙），1 时喙伸直插入
+function s83Visit(ctx, mx, my, sPx, pPx, ms, o = {}) {
+  const dir = o.dir || 1, k = o.k == null ? 1 : o.k, a = o.alpha == null ? 1 : o.alpha;
+  const R = o.R || 110;
+  coevOrchid(ctx, mx, my, { spur: sPx, R, nectar: o.nectar == null ? 36 : o.nectar, pollen: o.pollen == null ? 1 : o.pollen, alpha: a });
+  if (k <= 0) return null;
+  const gap = Math.max(0, pPx - sPx);
+  const hx = mx - dir * .06 * ms, hy1 = my - gap - .06 * ms - 4;
+  const hy = lerp(hy1 - 220, hy1, k), hxx = hx + dir * lerp(-160, 0, k);
+  const flap = .5 + .5 * Math.sin((o.t || 0) * 18);
+  const r = coevHawkMoth(ctx, hxx, hy, ms, { dir, prob: k >= 1 ? pPx : 0, flap, alpha: a * clamp(k * 3) });
+  if (o.dust > 0) {
+    // 头上沾的花粉块
+    ctx.save(); ctx.globalAlpha *= a * o.dust;
+    ctx.beginPath(); ctx.ellipse(hxx + dir * .02 * ms, hy + .07 * ms, 9, 7, 0, 0, Math.PI * 2); ctx.fillStyle = C.orange; ctx.fill();
+    ctx.beginPath(); ctx.ellipse(hxx + dir * .02 * ms + 14, hy + .07 * ms + 3, 8, 6, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+  return { head: [hxx, hy], r };
+}
+// 物种示意符号（色弱友好：颜色 + 形状）
+function s83Sp(ctx, kind, x, y, r, a) {
+  const o = { alpha: a };
+  if (kind === 0) circle(ctx, x, y, r, { fill: C.blueL, color: C.blue, w: 4, alpha: a });
+  else if (kind === 1) poly(ctx, [[x, y - r], [x + r, y + r * .8], [x - r, y + r * .8]], { close: true, fill: C.orangeL, color: C.orange, w: 4, alpha: a });
+  else if (kind === 2) rect(ctx, x - r * .85, y - r * .85, r * 1.7, r * 1.7, { fill: C.greenL, color: C.green, w: 4, r: 4, alpha: a });
+  else poly(ctx, [[x, y - r], [x + r, y], [x, y + r], [x - r, y]], { close: true, fill: C.purpleL, color: C.purple, w: 4, alpha: a });
+  return o;
+}
+const S83_MONO = [0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 3];
+const S83_MIX = [0, 1, 2, 0, 3, 1, 2, 0, 1, 3, 0, 2, 3, 0, 1, 2, 0, 3, 1, 0, 2, 3, 1, 0];
+function s83Field(ctx, x, y, list, a) {
+  list.forEach((kd, i) => {
+    const c = i % 6, rr = Math.floor(i / 6);
+    s83Sp(ctx, kd, x + 50 + c * 100 + (rr % 2) * 30, y + 50 + rr * 90, 26, a);
+  });
+}
+function s83Bubble(ctx, x, y, a) {
+  circle(ctx, x, y, 26, { fill: '#FFFFFF', color: C.blue, w: 3, alpha: a });
+  txt(ctx, 'O₂', x, y + 1, { size: 26, bold: true, color: C.blue, alpha: a });
+}
+
+const EPISODE = {
+  id: 'SWG083', title: '协同进化与生物多样性的形成', subtitle: '兰花与天蛾、猎豹与羚羊、生物与无机环境',
+  subject: '生物学', stage: '高中', grade: '高一·必修2', outline: 'SWG-12.5',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）·必修 2 遗传与进化 4.2：适应是自然选择的结果；概述现代生物进化理论以自然选择学说为核心，为地球上的生命进化史提供了科学的解释（条目编号与表述待核）',
+  music: { seed: 83 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 24,
+      caps: [
+        [0.6, 4.6, '马达加斯加岛上有一种兰花'],
+        [4.8, 9.4, '它的{花距}细长，可达二三十厘米'],
+        [9.6, 13.8, '花蜜藏在花距的最底部'],
+        [14.0, 18.6, '达尔文推测：一定有{喙}很长的昆虫'],
+        [18.8, 23.4, '四十多年后，人们真找到了这种天蛾'],
+      ],
+      ev: [[1, 'pop'], [5, 'tick'], [9.8, 'ding', .5], [14.2, 'chime', .5], [19, 'success', .6]],
+      draw(ctx, u, t) {
+        note(ctx, '（示意）');
+        const a0 = seg(t, .4, 1.4);
+        coevOrchid(ctx, 520, 250, { spur: 540, R: 140, alpha: a0 });
+        if (t > 4.8) leaderLabel(ctx, '花距', 528, 520, 680, 520, { size: 32, bold: true, color: C.green, alpha: seg(t, 4.8, 5.6) });
+        if (t > 4.8) {
+          const a = seg(t, 5.4, 6.2);
+          line(ctx, 440, 256, 440, 790, { color: C.green, w: 3, dash: [10, 8], alpha: a });
+          line(ctx, 425, 256, 455, 256, { color: C.green, w: 3, alpha: a }); line(ctx, 425, 790, 455, 790, { color: C.green, w: 3, alpha: a });
+          txt(ctx, '二三十厘米', 410, 600, { size: 28, color: C.green, bold: true, align: 'right', alpha: a });
+        }
+        if (t > 9.6) leaderLabel(ctx, '花蜜', 528, 772, 680, 772, { size: 32, bold: true, color: C.gold, alpha: seg(t, 9.6, 10.4) });
+        if (t > 14) {
+          const a = seg(t, 14, 14.8);
+          card(ctx, 960, 110, 860, 150, { alpha: a });
+          lines(ctx, ['达尔文推测：当地一定有一种昆虫，', '它的喙长得足以吸到花距底部的花蜜'], 990, 160, { size: 32, align: 'left', lh: 52, alpha: a });
+          if (t < 18.8) txt(ctx, '？', 1390, 520, { size: 120, bold: true, color: C.purple, alpha: a * (1 - seg(t, 18.4, 18.8)) });
+        }
+        if (t > 18.8) {
+          const a = seg(t, 18.8, 19.8);
+          coevHawkMoth(ctx, 1320, 480, 300, { dir: -1, prob: 330, flap: .5 + .5 * Math.sin(t * 16), alpha: a });
+          leaderLabel(ctx, '长长的喙', 1302, 700, 1460, 720, { size: 32, bold: true, color: C.ink, alpha: a });
+          tag(ctx, '长喙天蛾', 1520, 860, { color: C.brown, size: 32, alpha: seg(t, 19.6, 20.4) });
+        }
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '相互选择', dur: 40,
+      caps: [
+        [0.6, 4.8, '天蛾把喙伸进花距，吸食底部的花蜜'],
+        [5.0, 9.6, '情况一：喙比花距{长}'],
+        [9.8, 14.4, '轻松吸到花蜜，头却碰不到花粉'],
+        [14.6, 19.2, '情况二：喙比花距{短}'],
+        [19.4, 24.2, '头要贴到花口，就沾上了花粉'],
+        [24.4, 29.4, '所以花距更长的兰花，更容易{传粉}'],
+        [29.6, 34.4, '喙更长的天蛾，更容易{吸到花蜜}'],
+        [34.6, 39.4, '兰花和天蛾，互为对方的{选择}因素'],
+      ],
+      ev: [[1, 'whoosh', .4], [5.2, 'pop'], [10, 'tick'], [11, 'thud', .4], [14.8, 'pop'], [19.6, 'ding', .6], [24.6, 'tick'], [29.8, 'tick'], [34.8, 'chime', .6]],
+      draw(ctx, u, t) {
+        note(ctx, '（剖面示意）');
+        const MY = 450, SP = 340, MS = 240;
+        txt(ctx, '花距内部剖开画：喙伸到哪里，一看便知', 960, 112, { size: 28, color: C.sub, alpha: vis(t, .6, 5) });
+        // 情况一
+        const a1 = seg(t, 5, 5.8);
+        if (a1 > 0) {
+          card(ctx, 120, 150, 780, 670, { title: '情况一：喙比花距长', titleFill: C.blueL, alpha: a1 });
+          const k = seg(t, 5.4, 7.6);
+          s83Visit(ctx, 420, MY, SP, 440, MS, { k, t, alpha: a1, nectar: lerp(36, 8, seg(t, 9.8, 11)) });
+          if (t > 7.6) {
+            const a = seg(t, 7.8, 8.6);
+            line(ctx, 500, MY, 500, MY - 100, { color: C.blue, w: 3, alpha: a });
+            txt(ctx, '头离花口远', 520, MY - 50, { size: 28, color: C.blue, bold: true, align: 'left', alpha: a });
+          }
+          if (t > 9.8) {
+            checkMark(ctx, 620, 600, 40, { k: seg(t, 9.8, 10.4) });
+            txt(ctx, '吸到花蜜', 660, 600, { size: 30, bold: true, color: C.green, align: 'left', alpha: seg(t, 9.8, 10.4) });
+            crossMark(ctx, 620, 680, 40, { alpha: seg(t, 11, 11.6) });
+            txt(ctx, '没沾到花粉', 660, 680, { size: 30, bold: true, color: C.red, align: 'left', alpha: seg(t, 11, 11.6) });
+          }
+        }
+        // 情况二
+        const a2 = seg(t, 14.6, 15.4);
+        if (a2 > 0) {
+          card(ctx, 1020, 150, 780, 670, { title: '情况二：喙比花距短', titleFill: C.orangeL, alpha: a2 });
+          const k = seg(t, 15, 17.2), d = seg(t, 19.6, 20.6);
+          s83Visit(ctx, 1320, MY, SP, 260, MS, { k, t, alpha: a2, pollen: 1 - d, dust: d });
+          if (t > 17.4) {
+            const a = seg(t, 17.4, 18.2);
+            line(ctx, 1290, MY + 260, 1290, MY + SP - 4, { color: C.orange, w: 3, dash: [8, 6], alpha: a });
+            txt(ctx, '够不到底', 1270, MY + 300, { size: 28, color: C.orange, bold: true, align: 'right', alpha: a });
+          }
+          if (t > 19.6) {
+            checkMark(ctx, 1520, 600, 40, { k: seg(t, 20, 20.6) });
+            txt(ctx, '沾上花粉', 1560, 600, { size: 30, bold: true, color: C.green, align: 'left', alpha: seg(t, 20, 20.6) });
+            txt(ctx, '花蜜较难吸到', 1500, 680, { size: 30, bold: true, color: C.orange, align: 'left', alpha: seg(t, 21, 21.6) });
+          }
+        }
+        if (t > 24.4) tag(ctx, '花距更长 → 更易传粉 → 后代更多', 1410, 870, { color: C.green, size: 30, alpha: seg(t, 24.4, 25.2) });
+        if (t > 29.6) tag(ctx, '喙更长 → 更易吸蜜 → 后代更多', 510, 870, { color: C.brown, size: 30, alpha: seg(t, 29.6, 30.4) });
+        if (t > 34.6) {
+          const a = seg(t, 34.6, 35.4);
+          rect(ctx, 820, 330, 280, 110, { fill: C.purpleL, color: C.purple, w: 4, r: 16, alpha: a });
+          arrow(ctx, 840, 410, 1080, 410, { color: C.purple, w: 4, both: true, alpha: a });
+          txt(ctx, '互相选择', 960, 365, { size: 34, bold: true, color: C.purple, alpha: a });
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '一代代变长', dur: 38,
+      caps: [
+        [0.6, 5.0, '用一个示意模型，逐代算一算'],
+        [5.2, 9.8, '起初：花距 4 厘米，喙 3 厘米'],
+        [10.0, 15.0, '两者你追我赶，一起变长'],
+        [15.2, 20.2, '3000 代后，都长到了约 30 厘米'],
+        [20.4, 24.8, '如果天蛾的喙一直不变呢？'],
+        [25.0, 30.0, '花距只长到约 5.5 厘米就停住了'],
+        [30.2, 37.4, '没有对方的推动，就不会越变越长'],
+      ],
+      ev: [[1, 'pop'], [5.4, 'tick'], [10.2, 'whoosh', .4], [15.4, 'ding', .6], [20.6, 'pop'], [25.2, 'thud', .5], [30.4, 'chime', .5]],
+      draw(ctx, u, t) {
+        note(ctx, '（示意模型）');
+        const a0 = seg(t, .4, 1.2);
+        const ax = s83Axes(170, 170, 960, 560);
+        ctx.save(); ctx.globalAlpha *= a0; ax.draw(ctx); s83AxNames(ctx, ax); ctx.restore();
+        const g = lerp(0, S83_N, segL(t, 10.2, 15));
+        const fixK = t > 20.4, g2 = lerp(0, S83_N, segL(t, 25.2, 28.4));
+        ax.clip(ctx, () => {
+          if (t > 5.2) {
+            poly(ctx, s83Curve(ax, S83_M.S, g), { color: C.green, w: 7 });
+            poly(ctx, s83Curve(ax, S83_M.P, g), { color: C.brown, w: 5, dash: DASHES[1] });
+            ax.pt(ctx, g, s83At(S83_M.S, g), { color: C.green, r: 9 });
+          }
+          if (t > 25.2) {
+            poly(ctx, s83Curve(ax, S83_FIX.S, g2), { color: C.purple, w: 6 });
+            poly(ctx, s83Curve(ax, S83_FIX.P, g2), { color: C.gray, w: 5, dash: DASHES[2] });
+          }
+        });
+        s83Legend(ctx, 170, 830, '花距', { color: C.green, w: 7, alpha: seg(t, 5.2, 6) });
+        s83Legend(ctx, 360, 830, '喙长', { color: C.brown, w: 5, dash: DASHES[1], alpha: seg(t, 5.2, 6) });
+        s83Legend(ctx, 560, 830, '花距（喙不变）', { color: C.purple, w: 6, alpha: seg(t, 25, 25.8) });
+        s83Legend(ctx, 870, 830, '喙长保持 3 cm', { color: C.gray, w: 5, dash: DASHES[2], alpha: seg(t, 25, 25.8) });
+        if (t > 15.2) label(ctx, '约 ' + S83_M.S[S83_N].toFixed(0) + ' cm', ax.X(S83_N) - 90, ax.Y(S83_M.S[S83_N]) + 40, { size: 30, bold: true, color: C.green, alpha: seg(t, 15.2, 16) });
+        if (t > 28.4) label(ctx, '约 ' + S83_FIX.S[S83_N].toFixed(1) + ' cm', ax.X(S83_N) - 110, ax.Y(S83_FIX.S[S83_N]) - 40, { size: 30, bold: true, color: C.purple, alpha: seg(t, 28.4, 29.2) });
+        // 右栏：当前这一代的兰花与天蛾（1 cm = 12 px）
+        const useFix = fixK, gg = useFix ? g2 : g;
+        const sv = useFix ? s83At(S83_FIX.S, gg) : s83At(S83_M.S, gg), pv = useFix ? 3 : s83At(S83_M.P, gg);
+        const ka = seg(t, 5.2, 6) * (1 - seg(t, 20.2, 20.6)) + seg(t, 20.8, 21.4);
+        card(ctx, 1250, 110, 600, 700, { title: (useFix ? '对照：喙不变 · ' : '') + '第 ' + Math.round(gg) + ' 代', alpha: ka });
+        if (ka > 0) {
+          s83Visit(ctx, 1560, 300, sv * 12, pv * 12, 180, { dir: -1, t, alpha: ka, R: 100 });
+          txt(ctx, '花距 ' + sv.toFixed(1) + ' cm', 1290, 720, { size: 30, bold: true, color: useFix ? C.purple : C.green, align: 'left', alpha: ka });
+          txt(ctx, '喙长 ' + pv.toFixed(1) + ' cm', 1290, 770, { size: 30, bold: true, color: C.brown, align: 'left', alpha: ka });
+        }
+        if (t > 30.2) {
+          const a = seg(t, 30.2, 31);
+          label(ctx, '长结构也有代价', ax.X(1500), ax.Y(12), { size: 30, bold: true, color: C.purple, border: C.purple, alpha: a });
+        }
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '猎豹与羚羊', dur: 34,
+      caps: [
+        [0.6, 4.8, '再看捕食者与被捕食者'],
+        [5.0, 9.6, '跑得快的羚羊，更容易逃脱'],
+        [9.8, 14.4, '跑得快的猎豹，更容易捕到食物'],
+        [14.6, 19.4, '相互选择，双方的奔跑能力都在提高'],
+        [19.6, 24.4, '捕食者往往捕食{个体数量多}的物种'],
+        [24.6, 29.0, '避免少数物种占绝对优势，腾出空间'],
+        [29.2, 33.4, '有利于增加{物种多样性}'],
+      ],
+      ev: [[1, 'whoosh', .5], [5.2, 'pop'], [10, 'pop'], [14.8, 'ding', .5], [19.8, 'swish', .5], [24.8, 'tick'], [29.4, 'chime', .6]],
+      draw(ctx, u, t) {
+        note(ctx, '（示意）');
+        const A = 1 - seg(t, 19.2, 19.8);
+        if (A > 0) {
+          ctx.save(); ctx.globalAlpha *= A * seg(t, .4, 1.2);
+          line(ctx, 100, 630, 1820, 630, { color: C.brown, w: 4 });
+          for (let i = 0; i < 9; i++) { const x = 100 + ((i * 210 - t * 260) % 1720 + 1720) % 1720; line(ctx, x, 660, x + 60, 660, { color: C.gray, w: 3 }); }
+          const ph = t * 10;
+          coevRunner(ctx, 'antelope', 1240 + 30 * Math.sin(t * .8), 470, 300, { ph });
+          coevRunner(ctx, 'cheetah', 640 + 40 * Math.sin(t * .8 + 1), 492, 300, { ph: ph * 1.1 + 1 });
+          [[380, 430], [400, 500], [370, 570]].forEach(p => line(ctx, p[0] - 90, p[1], p[0], p[1], { color: C.gray, w: 3 }));
+          txt(ctx, '猎豹', 640, 760, { size: 32, bold: true, color: C.brown });
+          txt(ctx, '羚羊', 1240, 760, { size: 32, bold: true, color: C.brown });
+          ctx.restore();
+          if (t > 5) tag(ctx, '跑得快 → 易逃脱 → 留下后代', 1300, 170, { color: C.blue, size: 30, alpha: A * seg(t, 5, 5.8) });
+          if (t > 9.8) tag(ctx, '跑得快 → 易捕食 → 留下后代', 620, 250, { color: C.orange, size: 30, alpha: A * seg(t, 9.8, 10.6) });
+          if (t > 14.6) {
+            const a = A * seg(t, 14.6, 15.4);
+            label(ctx, '相互选择：奔跑能力都在提高', 960, 840, { size: 34, bold: true, color: C.purple, border: C.purple, alpha: a });
+          }
+        }
+        if (t > 19.6) {
+          const a = seg(t, 19.6, 20.6);
+          card(ctx, 140, 130, 760, 560, { title: '若一种生物占绝对优势', titleFill: C.grayL, alpha: a });
+          s83Field(ctx, 160, 230, S83_MONO, a);
+          card(ctx, 1020, 130, 760, 560, { title: '捕食者多吃数量多的物种', titleFill: C.greenL, alpha: seg(t, 24.6, 25.4) });
+          s83Field(ctx, 1040, 230, S83_MIX, seg(t, 25, 26));
+          arrow(ctx, 920, 410, 1000, 410, { color: C.ink, w: 5, alpha: seg(t, 24.6, 25.4) });
+          txt(ctx, '（不同形状代表不同物种）', 960, 740, { size: 28, color: C.sub, alpha: a });
+          tag(ctx, '“收割理论”', 520, 820, { color: C.orange, size: 30, alpha: seg(t, 20.4, 21.2) });
+          if (t > 29.2) tag(ctx, '物种多样性增加', 1400, 820, { color: C.green, size: 32, alpha: seg(t, 29.2, 30) });
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '生物与无机环境', dur: 31,
+      caps: [
+        [0.6, 5.0, '协同进化也发生在生物与{无机环境}之间'],
+        [5.2, 9.6, '地球早期的大气中没有氧气'],
+        [9.8, 14.0, '最早出现的生物是{厌氧}的'],
+        [14.2, 18.8, '能进行光合作用的生物出现后'],
+        [19.0, 23.4, '大气中才有了氧气'],
+        [23.6, 28.0, '这为{好氧生物}的出现创造了条件'],
+        [28.2, 30.6, '生物与环境相互影响'],
+      ],
+      ev: [[1, 'pop'], [5.4, 'tick'], [10, 'pop'], [14.4, 'pop'], [19.2, 'bubble', .6], [23.8, 'pop'], [28.4, 'chime', .5]],
+      draw(ctx, u, t) {
+        note(ctx, '（示意，不按时间比例）');
+        const P = [[90, 5.2, '原始大气'], [530, 9.8, '厌氧生物'], [970, 14.2, '光合生物'], [1410, 23.6, '好氧生物']];
+        const pw = 420;
+        P.forEach((p, i) => {
+          const a = seg(t, p[1], p[1] + .8);
+          if (a <= 0) return;
+          card(ctx, p[0], 120, pw, 470, { title: p[2], titleFill: [C.grayL, C.purpleL, C.greenL, C.blueL][i], alpha: a });
+          if (i < 3) arrow(ctx, p[0] + pw + 2, 360, p[0] + pw + 18, 360, { color: C.ink, w: 4, head: 14, alpha: seg(t, P[i + 1][1], P[i + 1][1] + .6) });
+        });
+        const cx = i => P[i][0] + pw / 2;
+        // 1 原始大气：没有 O₂
+        if (t > 5.2) {
+          const a = seg(t, 5.4, 6.2);
+          ['CO₂', 'N₂', 'H₂O', '……'].forEach((s, j) => txt(ctx, s, cx(0) - 120 + (j % 2) * 240, 250 + Math.floor(j / 2) * 90, { size: 34, bold: true, color: C.sub, alpha: a }));
+          txt(ctx, '没有 O₂', cx(0), 470, { size: 36, bold: true, color: C.red, alpha: a });
+        }
+        if (t > 9.8) {
+          const a = seg(t, 10, 10.8);
+          [[-100, 300], [60, 260], [100, 390], [-60, 430]].forEach(d => organism(ctx, 'bacteria', cx(1) + d[0], d[1], 90, { alpha: a }));
+          txt(ctx, '不需要氧气', cx(1), 530, { size: 30, bold: true, color: C.purple, alpha: a });
+        }
+        if (t > 14.2) {
+          const a = seg(t, 14.4, 15.2);
+          [[-110, 360], [30, 440], [130, 350]].forEach((d, j) => prkCyano(ctx, cx(2) + d[0], d[1], 44, { seed: j + 3, alpha: a }));
+          if (t > 19) for (let j = 0; j < 4; j++) {
+            const ph = ((t - 19) * .35 + j / 4) % 1;
+            s83Bubble(ctx, cx(2) - 150 + j * 100, lerp(250, 200, ph), seg(t, 19, 19.6) * (1 - ph * .6));
+          }
+          txt(ctx, '放出氧气', cx(2), 530, { size: 30, bold: true, color: C.green, alpha: seg(t, 19, 19.8) });
+        }
+        if (t > 23.6) {
+          const a = seg(t, 23.8, 24.6);
+          [[-100, 290], [80, 280]].forEach(d => organism(ctx, 'bacteria', cx(3) + d[0], d[1], 90, { alpha: a }));
+          organism(ctx, 'fish', cx(3), 420, 130, { alpha: a });
+          txt(ctx, '利用氧气', cx(3), 530, { size: 30, bold: true, color: C.blue, alpha: a });
+        }
+        // 大气中氧气含量（定性）
+        const lv = [0, 0, seg(t, 19, 22) * .55, .55 + seg(t, 24, 26) * .35];
+        const ab = seg(t, 5.2, 6);
+        if (ab > 0) {
+          txt(ctx, '大气中的氧气（定性示意）', 90, 640, { size: 28, color: C.sub, align: 'left', alpha: ab });
+          P.forEach((p, i) => {
+            if (t < p[1]) return;
+            rect(ctx, p[0] + 60, 680, pw - 120, 50, { fill: '#FFFFFF', color: C.gray, w: 3, r: 8, alpha: ab });
+            if (lv[i] > 0) rect(ctx, p[0] + 60, 680, (pw - 120) * lv[i], 50, { fill: C.blue, color: null, r: 8, alpha: ab });
+            if (lv[i] === 0) txt(ctx, '无', p[0] + pw / 2, 705, { size: 28, color: C.sub, alpha: ab });
+          });
+        }
+        if (t > 28.2) {
+          const a = seg(t, 28.2, 29);
+          rect(ctx, 560, 770, 800, 100, { fill: C.tealL, color: C.teal, w: 4, r: 18, alpha: a });
+          arrow(ctx, 790, 820, 1130, 820, { color: C.teal, w: 4, both: true, alpha: a });
+          txt(ctx, '生物', 700, 820, { size: 36, bold: true, color: C.teal, alpha: a });
+          txt(ctx, '无机环境', 1230, 820, { size: 36, bold: true, color: C.teal, alpha: a });
+        }
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '规范表述', dur: 26,
+      caps: [
+        [0.6, 5.2, '{不同物种之间}、{生物与无机环境之间}'],
+        [5.4, 10.0, '在相互影响中不断进化和发展'],
+        [10.2, 14.6, '这就是{协同进化}'],
+        [14.8, 20.0, '例：兰花与天蛾，猎豹与羚羊'],
+        [20.2, 25.4, '例：光合生物与大气中的氧气'],
+      ],
+      ev: [[.8, 'pop'], [5.6, 'pop'], [10.4, 'chime', .6], [15, 'tick'], [20.4, 'tick']],
+      draw(ctx, u, t) {
+        const a0 = seg(t, .4, 1.2);
+        card(ctx, 160, 120, 1600, 360, { title: '协同进化', titleFill: C.blueL, alpha: a0 });
+        rich(ctx, '{不同物种之间}、{生物与无机环境之间}', 960, 250, { size: 46, hl: C.blue, alpha: seg(t, .8, 1.6) });
+        rich(ctx, '在{相互影响}中不断进化和发展，', 960, 330, { size: 46, hl: C.blue, alpha: seg(t, 5.4, 6.2) });
+        rich(ctx, '这就是{协同进化}', 960, 410, { size: 46, hl: C.red, alpha: seg(t, 10.2, 11) });
+        if (t > 10.2) hlBox(ctx, 760, 375, 400, 70, { color: C.red, alpha: seg(t, 10.6, 11.4) });
+        const ex = [
+          ['兰花 ⇄ 天蛾', '不同物种之间', C.green, 360, 14.8],
+          ['猎豹 ⇄ 羚羊', '不同物种之间', C.orange, 960, 16],
+          ['光合生物 ⇄ 大气中的氧气', '生物与无机环境之间', C.teal, 1560, 20.2],
+        ];
+        ex.forEach(e => {
+          const a = seg(t, e[4], e[4] + .8);
+          if (a <= 0) return;
+          rect(ctx, e[3] - 270, 560, 540, 140, { fill: bioLight(e[2]), color: e[2], w: 4, r: 18, alpha: a });
+          txt(ctx, e[0], e[3], 630, { size: 36, bold: true, color: e[2], alpha: a, maxW: 510 });
+          txt(ctx, e[1], e[3], 750, { size: 30, color: C.sub, alpha: a });
+        });
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '生物多样性', dur: 36,
+      caps: [
+        [0.6, 5.0, '协同进化的结果，是{生物多样性}的形成'],
+        [5.2, 9.8, '生物多样性主要包括三个层次'],
+        [10.0, 15.0, '{遗传多样性}，也叫基因多样性'],
+        [15.2, 20.0, '{物种多样性}：生物的种类多种多样'],
+        [20.2, 25.2, '{生态系统多样性}：森林、草原、海洋……'],
+        [25.4, 30.4, '它经历了漫长的进化历程才逐渐形成'],
+        [30.6, 35.4, '{协同进化}导致了生物多样性的形成'],
+      ],
+      ev: [[.8, 'chime', .5], [5.4, 'pop'], [10.2, 'pop'], [15.4, 'pop'], [20.4, 'pop'], [30.8, 'success', .6]],
+      draw(ctx, u, t) {
+        note(ctx, '（示意）');
+        const a0 = seg(t, .4, 1.2);
+        rect(ctx, 560, 96, 800, 84, { fill: C.blueL, color: C.blue, w: 4, r: 18, alpha: a0 });
+        title(ctx, '协同进化 → 生物多样性', 960, 138, { size: 48, color: C.blue, alpha: a0 });
+        const cols = [[110, '遗传多样性', C.purple, 10], [710, '物种多样性', C.green, 15.2], [1310, '生态系统多样性', C.teal, 20.2]];
+        cols.forEach(c => {
+          const a = seg(t, c[3], c[3] + .8);
+          if (t > 5.2) {
+            const b = seg(t, 5.2, 6);
+            card(ctx, c[0], 230, 500, 560, { alpha: b });
+            arrow(ctx, 960, 184, c[0] + 250, 226, { color: C.blue, w: 4, alpha: b });
+          }
+          if (a > 0) tag(ctx, c[1], c[0] + 250, 290, { color: c[2], size: 34, alpha: a });
+        });
+        if (t > 10) {
+          const a = seg(t, 10.4, 11.2);
+          [.1, .5, .9].forEach((b, i) => swgFinch(ctx, 230 + i * 130, 460, 100, { beak: b, alpha: a, dir: i === 2 ? -1 : 1 }));
+          lines(ctx, ['同一物种的不同个体', '基因组成各不相同'], 360, 640, { size: 30, lh: 50, alpha: a });
+        }
+        if (t > 15.2) {
+          const a = seg(t, 15.6, 16.4);
+          ['tree', 'rabbit', 'hawk', 'frog', 'fish', 'fungus'].forEach((k, i) => organism(ctx, k, 840 + (i % 3) * 120, 420 + Math.floor(i / 3) * 140, 100, { alpha: stagger(t, 15.6, i, .15, .4) }));
+          lines(ctx, ['地球上的动物、植物、', '微生物种类繁多'], 960, 680, { size: 30, lh: 50, alpha: a });
+        }
+        if (t > 20.2) {
+          const a = seg(t, 20.6, 21.4);
+          const m = [[1400, '森林'], [1560, '草原'], [1720, '海洋']];
+          rect(ctx, 1336, 380, 128, 160, { fill: C.greenL, color: C.green, w: 3, r: 10, alpha: a });
+          organism(ctx, 'tree', 1400, 450, 90, { alpha: a });
+          rect(ctx, 1496, 380, 128, 160, { fill: C.goldL, color: C.gold, w: 3, r: 10, alpha: a });
+          organism(ctx, 'sheep', 1560, 470, 90, { alpha: a });
+          rect(ctx, 1656, 380, 128, 160, { fill: C.water, color: C.waterEdge, w: 3, r: 10, alpha: a });
+          organism(ctx, 'fish', 1720, 460, 90, { alpha: a });
+          m.forEach(q => txt(ctx, q[1], q[0], 580, { size: 30, bold: true, alpha: a }));
+          lines(ctx, ['不同的生态系统', '各有不同的群落和环境'], 1560, 680, { size: 30, lh: 50, alpha: a });
+        }
+        if (t > 25.4) txt(ctx, '从原核到真核，从水生到陆生……（漫长的进化历程）', 960, 850, { size: 30, color: C.sub, alpha: vis(t, 25.4, 30.6) });
+        if (t > 30.6) label(ctx, '协同进化导致生物多样性的形成', 960, 850, { size: 36, bold: true, color: C.blue, border: C.blue, alpha: seg(t, 30.6, 31.4) });
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '进化理论在发展', dur: 16,
+      caps: [
+        [0.6, 5.2, '现代生物进化理论以{自然选择学说}为核心'],
+        [5.4, 10.4, '也有中性突变学说、间断平衡学说等观点'],
+        [10.6, 15.4, '生物进化理论仍在不断发展'],
+      ],
+      ev: [[.8, 'pop'], [5.6, 'pop'], [10.8, 'chime', .5]],
+      draw(ctx, u, t) {
+        const a0 = seg(t, .4, 1.2);
+        rect(ctx, 610, 200, 700, 130, { fill: C.blueL, color: C.blue, w: 5, r: 20, alpha: a0 });
+        txt(ctx, '自然选择学说（核心）', 960, 265, { size: 44, bold: true, color: C.blue, alpha: a0 });
+        const a1 = seg(t, 5.4, 6.2);
+        [[560, '中性突变学说'], [1360, '间断平衡学说']].forEach(q => {
+          rect(ctx, q[0] - 230, 470, 460, 110, { fill: '#FFFFFF', color: C.purple, w: 4, r: 18, alpha: a1 });
+          txt(ctx, q[1], q[0], 525, { size: 38, bold: true, color: C.purple, alpha: a1 });
+          arrow(ctx, q[0] < 960 ? 760 : 1160, 340, q[0], 462, { color: C.purple, w: 4, dash: [10, 8], alpha: a1 });
+        });
+        txt(ctx, '……', 960, 525, { size: 44, bold: true, color: C.sub, alpha: a1 });
+        if (t > 10.6) label(ctx, '生物进化理论仍在不断发展', 960, 720, { size: 40, bold: true, color: C.green, border: C.green, alpha: seg(t, 10.6, 11.4) });
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 30,
+      caps: [
+        [0.6, 5.2, '误区一：协同进化只发生在生物之间？'],
+        [5.4, 10.0, '不对，还发生在生物与无机环境之间'],
+        [10.2, 14.8, '误区二：捕食者对被捕食者只有害处？'],
+        [15.0, 20.0, '它客观上促进了被捕食者种群的发展'],
+        [20.2, 24.6, '误区三：生物多样性就是物种多样性？'],
+        [24.8, 29.6, '还包括遗传多样性和生态系统多样性'],
+      ],
+      ev: [[.8, 'pop'], [5.6, 'tick'], [10.4, 'pop'], [15.2, 'tick'], [20.4, 'pop'], [25, 'tick']],
+      draw(ctx, u, t) {
+        const rows = [
+          ['误区一', '协同进化只发生在生物与生物之间？', '也发生在生物与无机环境之间（如光合生物与氧气）', .6, 5.4],
+          ['误区二', '捕食者对被捕食者的种群只有害处？', '客观上促进被捕食者种群发展，还有利于物种多样性', 10.2, 15],
+          ['误区三', '生物多样性就是物种多样性？', '三个层次：遗传多样性、物种多样性、生态系统多样性', 20.2, 24.8],
+        ];
+        rows.forEach((r, i) => {
+          const y = 110 + i * 262, a = seg(t, r[3], r[3] + .8);
+          if (a <= 0) return;
+          card(ctx, 100, y, 1720, 236, { alpha: a });
+          tag(ctx, r[0], 200, y + 60, { color: C.red, size: 30, alpha: a });
+          txt(ctx, r[1], 300, y + 60, { size: 36, bold: true, align: 'left', alpha: a });
+          crossMark(ctx, 1740, y + 60, 44, { alpha: seg(t, r[4], r[4] + .6) });
+          const b = seg(t, r[4], r[4] + .8);
+          checkMark(ctx, 200, y + 160, 40, { k: b });
+          txt(ctx, r[2], 250, y + 160, { size: 32, align: 'left', color: C.green, bold: true, alpha: b });
+        });
+      },
+    },
+    /* 10 ----------------------------------------------------------- */
+    {
+      name: '小结', dur: 20,
+      caps: [
+        [0.6, 5.0, '协同进化：物种之间、生物与无机环境之间'],
+        [5.2, 9.6, '在相互影响中不断进化和发展'],
+        [9.8, 14.6, '生物多样性：遗传、物种、生态系统三层次'],
+        [14.8, 19.4, '协同进化导致生物多样性的形成'],
+      ],
+      ev: [[.8, 'chime']],
+      draw(ctx, u, t) {
+        title(ctx, '协同进化与生物多样性的形成', 960, 160, { size: 60, color: C.blue, alpha: seg(t, .3, 1.1) });
+        const items = [
+          ['概念', '不同物种之间、生物与无机环境之间相互影响、共同进化', C.blue, .6],
+          ['实例', '兰花与长喙天蛾；猎豹与羚羊；光合生物与氧气', C.green, 5.2],
+          ['层次', '遗传多样性、物种多样性、生态系统多样性', C.purple, 9.8],
+          ['结论', '协同进化导致生物多样性的形成', C.red, 14.8],
+        ];
+        items.forEach((it, i) => {
+          const a = seg(t, it[3], it[3] + .8);
+          const y = 300 + i * 150;
+          tag(ctx, it[0], 230, y, { color: it[2], size: 34, alpha: a });
+          txt(ctx, it[1], 340, y, { size: 34, align: 'left', alpha: a });
+        });
+      },
+    },
+  ],
+  sandbox: {
+    title: '花距与喙的协同进化（示意模型）', hint: '拖「查看第几代」或点「逐代播放」；切换「谁在进化」看只有一方进化时会怎样；调「长结构的代价」和「选择强度」',
+    controls: [
+      { key: 'mode', label: '谁在进化', type: 'select', options: [['both', '兰花和天蛾都进化'], ['orchid', '只有兰花进化（喙不变）'], ['moth', '只有天蛾进化（花距不变）']], value: 'both' },
+      { key: 'g0', label: '选择强度', min: 0.02, max: 0.1, step: 0.01, value: 0.05 },
+      { key: 'c', label: '长结构的代价（×10⁻⁴）', min: 3, max: 20, step: 1, value: 7 },
+      { key: 'g', label: '查看第几代', min: 0, max: 3000, step: 10, value: 3000 },
+    ],
+    buttons: [
+      { label: '逐代播放 / 暂停', action(P, S) { S.play = !S.play; if (S.play && P.g >= 3000) P.g = 0; return S; } },
+      { label: '回到第 0 代', action(P, S) { P.g = 0; S.play = false; return S; } },
+    ],
+    init(P) { return { play: false }; },
+    update(P, S, dt) {
+      if (!S.play) return S;
+      P.g = Math.min(3000, P.g + Math.min(dt, .1) * 400);
+      if (P.g >= 3000) S.play = false;
+      return S;
+    },
+    draw(ctx, P, S) {
+      const ser = coevSeries({ n: 3000, gS: P.g0, gP: P.g0 * .9, c: P.c * 1e-4, fixP: P.mode === 'orchid', fixS: P.mode === 'moth' });
+      const g = Math.round(P.g);
+      const mx = Math.max(Math.max(...ser.S), Math.max(...ser.P));
+      const ymax = Math.max(10, Math.ceil(mx * 1.1 / 10) * 10), ystep = ymax <= 20 ? 5 : ymax <= 50 ? 10 : 20;
+      const ax = axes({ x: 150, y: 150, w: 1000, h: 600, xr: [0, 3000], yr: [0, Math.ceil(ymax / ystep) * ystep], xstep: 500, ystep, xlabel: '', ylabel: '', numSize: 26, grid: true, origin: false });
+      ax.draw(ctx); s83AxNames(ctx, ax);
+      ax.clip(ctx, () => {
+        poly(ctx, s83Curve(ax, ser.S, 3000), { color: C.green, w: 7 });
+        poly(ctx, s83Curve(ax, ser.P, 3000), { color: C.brown, w: 5, dash: DASHES[1] });
+      });
+      line(ctx, ax.X(g), ax.y, ax.X(g), ax.Y(0), { color: C.red, w: 3, dash: [10, 8] });
+      ax.pt(ctx, g, ser.S[g], { color: C.green, r: 10 });
+      ax.pt(ctx, g, ser.P[g], { color: C.brown, r: 10 });
+      s83Legend(ctx, 170, 830, '花距', { color: C.green, w: 7 });
+      s83Legend(ctx, 360, 830, '喙长', { color: C.brown, w: 5, dash: DASHES[1] });
+      // 右栏：这一代的兰花与天蛾（画面按比例缩放：最长约 360 px）
+      const sv = ser.S[g], pv = ser.P[g];
+      const sc = Math.min(12, 360 / Math.max(sv, pv, 1));
+      card(ctx, 1250, 110, 600, 730, { title: '第 ' + g + ' 代' });
+      s83Visit(ctx, 1560, 300, sv * sc, pv * sc, 180, { dir: -1, t: g * .01, R: 100 });
+      txt(ctx, '花距 ' + sv.toFixed(1) + ' cm', 1290, 690, { size: 30, bold: true, color: C.green, align: 'left' });
+      txt(ctx, '喙长 ' + pv.toFixed(1) + ' cm', 1290, 740, { size: 30, bold: true, color: C.brown, align: 'left' });
+      txt(ctx, '模型传粉成功率 ' + Math.round(ser.pol[g] * 100) + '%', 1290, 790, { size: 28, color: C.sub, align: 'left' });
+      txt(ctx, '示意模型：数值不对应真实物种', 1860, 880, { size: 26, color: C.sub, align: 'right' });
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

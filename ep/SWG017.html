@@ -1,0 +1,636 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>细胞的能量“货币”ATP · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG017 细胞的能量“货币”ATP（高中生物学 · 必修 1《分子与细胞》）
+ * 结构：问题引入 → ATP 的结构（A–P~P~P、特殊的化学键、转移势能）→ ATP 的水解（30.54 kJ）
+ *       → ATP 的合成与 ATP–ADP 相互转化（能量来源、动态平衡）→ 吸能反应与放能反应的偶联（Ca²⁺ 载体蛋白磷酸化）
+ *       → 算一算（借用细胞呼吸的数据）→ 常见错误 → 小结
+ * 术语按人教版 2019 版必修 1：腺苷三磷酸、腺苷、磷酸基团、特殊的化学键、转移势能、高能磷酸化合物、磷酸化。
+ * 数值：1 mol ATP 水解释放 30.54 kJ；1 mol 葡萄糖彻底氧化分解约 977.28 kJ 储存在 ATP 中，
+ *       分解成乳酸时 61.08 kJ 储存在 ATP 中（与 SWG014 同一来源）。
+ * 衔接：SWG013（酶）在前——本集的水解、合成都要酶催化；SWG014（细胞呼吸）在后——ATP 的主要来源。 */
+
+/* ---------- 预计算 ---------- */
+const S17_E_ATP = 30.54;                                   // kJ/mol
+const S17_E_AER = 977.28, S17_E_LAC = 61.08;               // kJ（每 1 mol 葡萄糖，储存在 ATP 中）
+const S17_N_AER = Math.round(S17_E_AER / S17_E_ATP * 100) / 100;   // 32
+const S17_N_LAC = Math.round(S17_E_LAC / S17_E_ATP * 100) / 100;   // 2
+if (S17_N_AER !== 32 || S17_N_LAC !== 2) throw new Error('SWG017 数字自检失败');
+
+// 字幕自动排时：每句停留 ≈ 字数 ÷ 4.8 + 0.55 秒（≥1.9 秒），句间 0.2 秒；项可写成 [句子, 额外停留秒数]
+function s17Caps(list, t0 = 0.6) {
+  let t = t0; const out = [];
+  list.forEach(it => {
+    const s = Array.isArray(it) ? it[0] : it, extra = Array.isArray(it) ? it[1] : 0;
+    const d = Math.max(1.9, capPlain(s).length / 4.8 + 0.55) + extra;
+    out.push([+t.toFixed(1), +(t + d).toFixed(1), s]); t += d + 0.2;
+  });
+  return out;
+}
+const s17End = c => c[c.length - 1][1] + .6;
+const s17T = (c, i) => c[i][0];
+
+const S17C1 = s17Caps([
+  '肌肉收缩、物质的主动运输，都需要能量',
+  '葡萄糖分子里储存着大量化学能',
+  '可这些能量，不能直接用于大多数生命活动',
+  '细胞里直接供能的，是一种叫 {ATP} 的物质',
+  'ATP 为什么能供能？它的能量又从哪里来？',
+]);
+const S17C2 = s17Caps([
+  'ATP 是{腺苷三磷酸}的英文名称缩写',
+  '腺嘌呤与核糖结合，构成{腺苷}',
+  '腺苷用字母 {A} 表示',
+  '腺苷再连着三个{磷酸基团}，用 {P} 表示',
+  ['结构简式写作 {A–P~P~P}', .6],
+  '「~」代表一种{特殊的化学键}，共有两个',
+  '相邻的磷酸基团都带负电荷，相互排斥',
+  '这种化学键不稳定，末端磷酸基团容易脱离',
+  '也就是说，它具有较高的{转移势能}',
+]);
+const S17C3 = s17Caps([
+  '在酶的催化下，ATP 发生{水解}',
+  '末端的特殊化学键断裂，磷酸基团脱离',
+  '它挟着能量，与其他分子结合',
+  '剩下的叫 {ADP}，腺苷二磷酸：A–P~P',
+  ['1 mol ATP 水解，释放能量高达 {30.54 kJ}', .4],
+  '所以说，ATP 是一种{高能磷酸化合物}',
+]);
+const S17C4 = s17Caps([
+  '反过来，ADP 也可以接受能量',
+  '在另一种酶催化下，与 Pi 结合成 ATP',
+  '合成 ATP 的能量从哪里来？',
+  '人、动物、真菌和大多数细菌：来自{呼吸作用}',
+  '绿色植物：来自呼吸作用和{光合作用}',
+  'ATP 水解释放的能量，用于各项生命活动',
+  'ATP 与 ADP 时刻不停地相互转化',
+  '并且处于{动态平衡}之中',
+  '细胞中 ATP 含量很少，但转化十分迅速',
+]);
+const S17C5 = s17Caps([
+  '细胞里的化学反应，有的吸能，有的放能',
+  '许多{放能反应}与 ATP 的合成相联系',
+  '许多{吸能反应}与 ATP 的水解相联系',
+  '看一个吸能的例子：Ca²⁺ 的主动运输',
+  '运输 Ca²⁺ 的载体蛋白，也是一种酶',
+  '膜内侧的 Ca²⁺ 结合上来，激活它的酶活性',
+  'ATP 末端磷酸基团转移到载体蛋白上',
+  '载体蛋白{磷酸化}，空间结构发生变化',
+  'Ca²⁺ 的结合位点转向膜外侧，Ca²⁺ 被释放',
+  '能量通过 ATP，在吸能反应和放能反应之间流通',
+  ['所以，ATP 是细胞内流通的能量{“货币”}', .4],
+]);
+const S17C6 = s17Caps([
+  '算一算：先借用下一节细胞呼吸的数据',
+  '1 mol 葡萄糖彻底氧化分解',
+  '约有 977.28 kJ 能量储存在 ATP 中',
+  '按 1 mol ATP 对应 30.54 kJ 来算',
+  ['977.28÷30.54=32，即 {32 mol} ATP', .4],
+  '分解成乳酸时，只有 61.08 kJ 储存在 ATP 中',
+  '61.08÷30.54=2，只有 {2 mol} ATP',
+]);
+const S17C7 = s17Caps([
+  '错误一：ATP 中的 A 就是腺嘌呤',
+  'A 是{腺苷}：腺嘌呤和核糖结合而成',
+  '错误二：ATP 里有三个特殊的化学键',
+  '只有两个「~」，在磷酸基团之间',
+  '错误三：ATP 与 ADP 转化，能量也循环使用',
+  '物质可以反复利用，{能量不能循环}',
+  '用掉的能量要靠呼吸作用、光合作用补充',
+]);
+const S17C8 = s17Caps([
+  'ATP：A–P~P~P，有两个特殊的化学键',
+  '末端磷酸基团转移势能高，水解释放能量',
+  'ATP 与 ADP 时刻相互转化，处于动态平衡',
+  '吸能反应连着水解，放能反应连着合成',
+  'ATP 是驱动细胞生命活动的{直接能源物质}',
+]);
+
+/* ---------- 本集小部件 ---------- */
+// 结构简式 A–P~P~P（n 个 P），逐项出现。返回各项中心 x。opts: size, show, hl（'A'|'bond'|'P'）, alpha
+function s17Struct(ctx, x, y, n, o = {}) {
+  const size = o.size || 72, show = o.show == null ? 99 : o.show;
+  const items = ['A'];
+  for (let i = 0; i < n; i++) { items.push(i === 0 ? '-' : '~'); items.push('P'); }
+  const wL = size * .72, wB = size * 1.25;
+  const ws = items.map(s => s === 'A' || s === 'P' ? wL : wB);
+  const W = ws.reduce((a, b) => a + b, 0);
+  let cx = (o.align === 'left' ? x : x - W / 2);
+  const out = [];
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  items.forEach((s, i) => {
+    const a = clamp(show - i), c = cx + ws[i] / 2; out.push(c); cx += ws[i];
+    if (a <= 0) return;
+    ctx.save(); ctx.globalAlpha *= a;
+    if (s === 'A') txt(ctx, 'A', c, y, { size, bold: true, color: C.purple });
+    else if (s === 'P') txt(ctx, 'P', c, y, { size, bold: true, color: C.orange });
+    else if (s === '-') line(ctx, c - wB * .3, y, c + wB * .3, y, { color: C.ink, w: 6 });
+    else {
+      const hb = o.hl === 'bond';
+      const pts = []; for (let k = 0; k <= 30; k++) { const u = k / 30; pts.push([c - wB * .32 + u * wB * .64, y - size * .1 * Math.sin(u * 2 * Math.PI)]); }
+      poly(ctx, pts, { color: hb ? C.red : C.ink, w: hb ? 8 : 6 });
+    }
+    ctx.restore();
+  });
+  ctx.restore();
+  return { xs: out, w: W, x0: (o.align === 'left' ? x : x - W / 2) };
+}
+// 生命活动小卡片
+function s17Act(ctx, s, x, y, o = {}) {
+  const w = txtW(ctx, s, 30, true) + 40;
+  rect(ctx, x - w / 2, y - 30, w, 60, { fill: o.fill || C.grayL, color: o.color || C.gray, w: 3, r: 12, alpha: o.alpha });
+  txt(ctx, s, x, y + 1, { size: 30, bold: true, color: o.color || C.ink, alpha: o.alpha });
+  return w;
+}
+// 红叉、绿勾
+function s17Cross(ctx, x, y, r, o = {}) {
+  line(ctx, x - r, y - r, x + r, y + r, { color: C.red, w: 7, alpha: o.alpha });
+  line(ctx, x - r, y + r, x + r, y - r, { color: C.red, w: 7, alpha: o.alpha });
+}
+function s17Tick(ctx, x, y, r, o = {}) {
+  poly(ctx, [[x - r, y], [x - r * .3, y + r * .7], [x + r, y - r * .8]], { color: C.green, w: 7, alpha: o.alpha });
+}
+// Ca²⁺ 离子
+function s17Ca(ctx, x, y, o = {}) {
+  circle(ctx, x, y, 34, { fill: C.tealL, color: C.teal, w: 4, alpha: o.alpha });
+  txt(ctx, 'Ca²⁺', x, y + 1, { size: 26, bold: true, color: C.teal, alpha: o.alpha });
+}
+// 吸能—放能偶联图：中间竖放 ATP（上）与 ADP + Pi（下）；左侧合成弧（向上），右侧水解弧（向下）
+function s17Couple(ctx, k1, k2, t, o = {}) {
+  const cx = 960, yA = 300, yD = 640;
+  const box = (s, y, col, fill) => { const w = fmlW(ctx, s, 40) + 50; rect(ctx, cx - w / 2, y - 36, w, 72, { fill, color: col, w: 4, r: 14 }); fml(ctx, s, cx, y, { size: 40, align: 'center', color: col }); };
+  box('\\rm{ATP}', yA, C.orange, C.orangeL);
+  box('\\rm{ADP}+\\rm{P_{i}}', yD, C.blue, C.blueL);
+  if (k1 > 0) {
+    ctx.save(); ctx.globalAlpha *= k1;
+    curveArrow(ctx, [cx - 90, yD - 40], [cx - 250, (yA + yD) / 2], [cx - 60, yA + 40], { color: C.green, w: 6, head: 22 });
+    label(ctx, '合成', cx - 80, (yA + yD) / 2, { size: 30, bold: true, color: C.green });
+    card(ctx, 90, 330, 520, 280, { title: '放能反应', titleFill: C.greenL });
+    txt(ctx, '如：葡萄糖的氧化分解', 350, 450, { size: 30, bold: true });
+    txt(ctx, '释放的能量 → 合成 ATP', 350, 520, { size: 30, bold: true, color: C.green });
+    arrow(ctx, 620, 470, cx - 175, (yA + yD) / 2, { color: C.green, w: 5, head: 20 });
+    txt(ctx, '能量', 700, 440, { size: 30, bold: true, color: C.green });
+    ctx.restore();
+  }
+  if (k2 > 0) {
+    ctx.save(); ctx.globalAlpha *= k2;
+    curveArrow(ctx, [cx + 60, yA + 40], [cx + 250, (yA + yD) / 2], [cx + 90, yD - 40], { color: C.red, w: 6, head: 22 });
+    label(ctx, '水解', cx + 80, (yA + yD) / 2, { size: 30, bold: true, color: C.red });
+    card(ctx, 1310, 330, 520, 280, { title: '吸能反应', titleFill: C.redL });
+    txt(ctx, '如：主动运输、肌肉收缩', 1570, 450, { size: 30, bold: true });
+    txt(ctx, 'ATP 水解提供能量', 1570, 520, { size: 30, bold: true, color: C.red });
+    arrow(ctx, cx + 175, (yA + yD) / 2, 1300, 470, { color: C.red, w: 5, head: 20 });
+    txt(ctx, '能量', 1220, 440, { size: 30, bold: true, color: C.red });
+    ctx.restore();
+  }
+  if (o.phase != null && k1 >= 1 && k2 >= 1) {
+    const qb = (p, c, q, u) => [(1 - u) * (1 - u) * p[0] + 2 * u * (1 - u) * c[0] + u * u * q[0], (1 - u) * (1 - u) * p[1] + 2 * u * (1 - u) * c[1] + u * u * q[1]];
+    for (let i = 0; i < 3; i++) {
+      const u = (o.phase * .4 + i / 3) % 1;
+      const a = qb([cx - 90, yD - 40], [cx - 250, (yA + yD) / 2], [cx - 60, yA + 40], .08 + u * .8);
+      const b = qb([cx + 60, yA + 40], [cx + 250, (yA + yD) / 2], [cx + 90, yD - 40], .08 + u * .8);
+      dot(ctx, a[0], a[1], 9, { fill: C.green }); dot(ctx, b[0], b[1], 9, { fill: C.red });
+    }
+  }
+}
+
+/* ---------- Ca²⁺ 泵动画的几何 ---------- */
+const S17_MY = 470, S17_PX = 960, S17_MW = 90;
+const S17_ATP0 = [560, 790];       // 小号 ATP 分子左端（细胞内一侧）
+
+const EPISODE = {
+  id: 'SWG017', title: '细胞的能量“货币”ATP', subtitle: 'ATP 的结构与 ATP–ADP 的相互转化',
+  subject: '生物学', stage: '高中', grade: '高一·必修1', outline: 'SWG-5.3',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）必修 1「分子与细胞」概念 2.2（细胞的功能绝大多数基于化学反应）：解释 ATP 是驱动细胞生命活动的直接能源物质（按通行表述摘要，条目编号与原文措辞待核）',
+  music: { seed: 17 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: s17End(S17C1), caps: S17C1,
+      ev: [[s17T(S17C1, 1) + .3, 'pop'], [s17T(S17C1, 2) + .6, 'thud', .5], [s17T(S17C1, 3) + .4, 'chime']],
+      draw(ctx, u, t) {
+        const c = S17C1;
+        const acts = [['肌肉收缩', 220], ['主动运输', 310], ['合成蛋白质', 400]];
+        const ax = 1560;
+        acts.forEach((a, i) => { const k = seg(t, .5 + i * .5, 1.3 + i * .5); if (k > 0) s17Act(ctx, a[0], ax, a[1], { alpha: k }); });
+        if (t > .5) txt(ctx, '需要能量的生命活动', ax, 130, { size: 30, bold: true, color: C.sub, alpha: seg(t, .5, 1.3) });
+        if (t > s17T(c, 1)) {
+          const k = seg(t, s17T(c, 1), s17T(c, 1) + .8);
+          respChip(ctx, 'glu', 330, 330, { size: 40, alpha: k });
+          txt(ctx, '葡萄糖', 330, 410, { size: 32, bold: true, color: C.gold, alpha: k });
+          // 「能量很多」：一排能量格
+          for (let i = 0; i < 8; i++) rect(ctx, 190 + i * 36, 450, 28, 60, { fill: C.gold, color: null, r: 4, alpha: k * seg(t, s17T(c, 1) + .4 + i * .1, s17T(c, 1) + .6 + i * .1) });
+          txt(ctx, '大量化学能', 330, 545, { size: 30, bold: true, color: C.sub, alpha: k });
+        }
+        if (t > s17T(c, 2)) {
+          const k = seg(t, s17T(c, 2), s17T(c, 2) + 1);
+          arrow(ctx, 520, 330, lerp(520, 1400, k), lerp(330, 310, k), { color: C.gray, w: 5, dash: [14, 10], head: 20 });
+          if (k >= 1) s17Cross(ctx, 960, 320, 26, { alpha: seg(t, s17T(c, 2) + 1, s17T(c, 2) + 1.4) });
+        }
+        if (t > s17T(c, 3)) {
+          const k = seg(t, s17T(c, 3), s17T(c, 3) + .8);
+          rect(ctx, 820, 600, 180, 90, { fill: C.orangeL, color: C.orange, w: 5, r: 18, alpha: k });
+          txt(ctx, 'ATP', 910, 646, { size: 48, bold: true, color: C.orange, alpha: k });
+          const k2 = seg(t, s17T(c, 3) + .6, s17T(c, 3) + 1.6);
+          if (k2 > 0) [220, 310, 400].forEach((yy, i) => arrow(ctx, 1010, 620 + i * 20, lerp(1010, 1420, k2), lerp(620 + i * 20, yy + 10, k2), { color: C.orange, w: 5, head: 20 }));
+          arrow(ctx, 330, 590, 800, 645, { color: C.gold, w: 4, head: 18, alpha: k, dash: [10, 8] });
+          txt(ctx, '先转移到 ATP 中', 560, 690, { size: 28, bold: true, color: C.sub, alpha: k });
+        }
+        if (t > s17T(c, 4)) {
+          const k = seg(t, s17T(c, 4), s17T(c, 4) + .8);
+          txt(ctx, '结构？', 760, 810, { size: 44, bold: true, color: C.purple, alpha: k });
+          txt(ctx, '怎样供能？', 1010, 810, { size: 44, bold: true, color: C.red, alpha: k });
+          txt(ctx, '能量从哪来？', 1300, 810, { size: 44, bold: true, color: C.green, alpha: k });
+        }
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: 'ATP 的结构', dur: s17End(S17C2), caps: S17C2,
+      ev: [[s17T(S17C2, 1) + .2, 'pop'], [s17T(S17C2, 3) + .2, 'pop'], [s17T(S17C2, 4) + .2, 'ding'], [s17T(S17C2, 6) + .3, 'zap', .4]],
+      draw(ctx, u, t) {
+        const c = S17C2;
+        note(ctx, '（示意）');
+        const kAll = seg(t, s17T(c, 1), s17T(c, 1) + 1);
+        const nP = t < s17T(c, 3) ? 0 : Math.min(3, Math.floor(segL(t, s17T(c, 3), s17T(c, 3) + 1.8) * 3 + 0.999));
+        if (t < s17T(c, 1)) {
+          title(ctx, 'ATP', 960, 330, { size: 120, color: C.orange, alpha: seg(t, .4, 1.2) });
+          txt(ctx, 'adenosine triphosphate', 960, 450, { size: 36, color: C.sub, alpha: seg(t, .8, 1.6), font: 'serif', italic: true });
+          txt(ctx, '腺苷三磷酸', 960, 530, { size: 48, bold: true, alpha: seg(t, 1.2, 2) });
+          return;
+        }
+        ctx.save(); ctx.globalAlpha *= kAll;
+        const M = atpMol(ctx, 560, 380, {
+          s: 1.2, n: nP, labels: 1,
+          bracketA: seg(t, s17T(c, 2), s17T(c, 2) + .8),
+          hlBond: t > s17T(c, 5) && t < s17T(c, 7) ? 1 : 0,
+          charges: seg(t, s17T(c, 6), s17T(c, 6) + .6), repel: seg(t, s17T(c, 6) + .6, s17T(c, 6) + 1.2),
+        });
+        ctx.restore();
+        if (nP === 0) {
+          // 磷酸基团尚未出现：盖住
+        }
+        // 结构简式
+        if (t > s17T(c, 4)) {
+          const sh = lerp(0, 7, seg(t, s17T(c, 4), s17T(c, 4) + 2.2));
+          const R = s17Struct(ctx, 960, 760, 3, { size: 76, show: sh, hl: t > s17T(c, 5) && t < s17T(c, 7) ? 'bond' : null });
+          if (t > s17T(c, 5)) {
+            const k = seg(t, s17T(c, 5), s17T(c, 5) + .6);
+            [3, 5].forEach((i, j) => { circle(ctx, R.xs[i], 760, 36, { color: C.red, w: 4, alpha: k }); txt(ctx, String(j + 1), R.xs[i], 840, { size: 32, bold: true, color: C.red, alpha: k }); });
+          }
+          if (t > s17T(c, 7)) {
+            const k = seg(t, s17T(c, 7), s17T(c, 7) + .6);
+            hlBox(ctx, R.xs[6] - 52, 700, 104, 120, { color: C.orange, alpha: k });
+            txt(ctx, '末端磷酸基团', R.xs[6] + 90, 760, { size: 30, bold: true, color: C.orange, align: 'left', alpha: k });
+          }
+          if (t > s17T(c, 8)) {
+            tag(ctx, '转移势能较高', 1560, 640, { color: C.red, size: 32, alpha: seg(t, s17T(c, 8), s17T(c, 8) + .6) });
+          }
+        }
+        // 第 3 个 P 在结构图上也框出
+        if (t > s17T(c, 7)) {
+          const P3 = M.P[2];
+          hlBox(ctx, P3[0] - 54, P3[1] - 54, 108, 108, { color: C.orange, alpha: seg(t, s17T(c, 7), s17T(c, 7) + .6) });
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: 'ATP 的水解', dur: s17End(S17C3), caps: S17C3,
+      ev: [[s17T(S17C3, 1) + .3, 'zap', .5], [s17T(S17C3, 2) + .8, 'pop'], [s17T(S17C3, 4) + .3, 'ding']],
+      draw(ctx, u, t) {
+        const c = S17C3;
+        note(ctx, '（示意）');
+        const det = segL(t, s17T(c, 1), s17T(c, 2) + 1.2);
+        // 酶（借用 SWG013 的团块）
+        const ek = vis(t, .3, s17T(c, 2) + 1.4);
+        if (ek > 0) { enzBlob(ctx, 1240, 540, 70, { label: '酶', alpha: ek, size: 30 }); }
+        const M = atpMol(ctx, 560, 380, { s: 1.2, n: 3, detach: easeIO(det), away: [210, -180] });
+        // 「其他分子」
+        if (t > s17T(c, 2)) {
+          const k = seg(t, s17T(c, 2), s17T(c, 2) + .6);
+          const P3 = M.P[2];
+          rect(ctx, 1580, 160, 220, 80, { fill: C.grayL, color: C.gray, w: 4, r: 16, alpha: k });
+          txt(ctx, '其他分子', 1690, 200, { size: 30, bold: true, color: C.ink, alpha: k });
+          // 能量随磷酸基团一起
+          if (det > .3) txt(ctx, '能量', P3[0], P3[1] - 62, { size: 30, bold: true, color: C.red, alpha: seg(det, .3, .6) });
+          if (t > s17T(c, 2) + 1.2) arrow(ctx, P3[0] + 42, P3[1], 1572, 200, { color: C.red, w: 4, head: 16, alpha: seg(t, s17T(c, 2) + 1.2, s17T(c, 2) + 1.8) });
+        } else if (det > .3) {
+          const P3 = M.P[2];
+          txt(ctx, '能量', P3[0], P3[1] - 62, { size: 30, bold: true, color: C.red, alpha: seg(det, .3, .6) });
+        }
+        // 断键处标记
+        if (t > s17T(c, 1) && t < s17T(c, 3)) {
+          const b = M.bonds[1];
+          txt(ctx, '断裂', b[0], b[1] + 80, { size: 30, bold: true, color: C.red, alpha: vis(t, s17T(c, 1), s17T(c, 3)) });
+        }
+        // ADP
+        if (t > s17T(c, 3)) {
+          const k = seg(t, s17T(c, 3), s17T(c, 3) + .7);
+          poly(ctx, [[M.aSpan[0], 560], [M.aSpan[0], 576], [M.P[1][0] + 40, 576], [M.P[1][0] + 40, 560]], { color: C.blue, w: 4, alpha: k });
+          txt(ctx, 'ADP（腺苷二磷酸）', (M.aSpan[0] + M.P[1][0] + 40) / 2, 612, { size: 32, bold: true, color: C.blue, alpha: k });
+          s17Struct(ctx, 1500, 600, 2, { size: 56, alpha: k });
+        }
+        // 方程式
+        if (t > s17T(c, 0)) {
+          const sh = lerp(0, 3, seg(t, s17T(c, 0), s17T(c, 0) + 1.2)) + lerp(0, 4, seg(t, s17T(c, 3), s17T(c, 3) + 1.6));
+          ceSteps(ctx, ['\\rm{ATP}', '\\ce{->[酶]}', '\\rm{ADP}', '+', '\\rm{P_{i}}', '+', '\\text{能量}'], 800, 760, { size: 52, show: sh });
+        }
+        if (t > s17T(c, 3) + 1) txt(ctx, 'Pi：磷酸', 1380, 762, { size: 28, color: C.sub, bold: true, align: 'left', alpha: seg(t, s17T(c, 3) + 1, s17T(c, 3) + 1.6) });
+        if (t > s17T(c, 4)) {
+          const k = seg(t, s17T(c, 4), s17T(c, 4) + .7);
+          fmlCard(ctx, '1\\,\\rm{mol}\\;\\rm{ATP}\\to 30.54\\,\\rm{kJ}', 800, 865, { size: 40, alpha: k });
+        }
+        if (t > s17T(c, 5)) tag(ctx, '高能磷酸化合物', 1560, 865, { color: C.orange, size: 34, alpha: seg(t, s17T(c, 5), s17T(c, 5) + .6) });
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: 'ATP 与 ADP 的相互转化', dur: s17End(S17C4), caps: S17C4,
+      ev: [[s17T(S17C4, 1) + .3, 'pop'], [s17T(S17C4, 3) + .2, 'tick'], [s17T(S17C4, 4) + .2, 'tick'], [s17T(S17C4, 7) + .3, 'chime']],
+      draw(ctx, u, t) {
+        const c = S17C4;
+        let k = 0;
+        k += 1 * seg(t, .4, 1.2);                               // 节点
+        k += 1 * seg(t, s17T(c, 1), s17T(c, 1) + 1);            // 合成弧
+        k += 1 * seg(t, s17T(c, 2) + .4, s17T(c, 2) + 1.2);     // 能量来源
+        k += 2 * seg(t, s17T(c, 5), s17T(c, 5) + 1.2);          // 水解弧 + 能量去向
+        const hl = t < s17T(c, 5) && t > s17T(c, 0) ? 'syn' : null;
+        const spin = t > s17T(c, 6);
+        atpCycle(ctx, 960, 480, { dx: 330, R: 110, k: k / 5, hl, phase: spin ? (t - s17T(c, 6)) * 2 : null });
+        if (t > s17T(c, 3)) {
+          const a = seg(t, s17T(c, 3), s17T(c, 3) + .6);
+          card(ctx, 60, 110, 560, 150, { title: '人、动物、真菌、大多数细菌', titleFill: C.greenL, alpha: a });
+          txt(ctx, '呼吸作用', 340, 215, { size: 34, bold: true, color: C.green, alpha: a });
+        }
+        if (t > s17T(c, 4)) {
+          const a = seg(t, s17T(c, 4), s17T(c, 4) + .6);
+          card(ctx, 1300, 110, 560, 150, { title: '绿色植物', titleFill: C.greenL, alpha: a });
+          txt(ctx, '呼吸作用 + 光合作用', 1580, 215, { size: 34, bold: true, color: C.green, alpha: a });
+        }
+        if (t > s17T(c, 7)) {
+          const a = seg(t, s17T(c, 7), s17T(c, 7) + .6);
+          tag(ctx, '时刻不停 · 动态平衡', 960, 830, { color: C.purple, size: 34, alpha: a });
+        }
+        if (t > s17T(c, 8)) {
+          const a = seg(t, s17T(c, 8), s17T(c, 8) + .6);
+          card(ctx, 1420, 640, 440, 170, { title: '细胞中的 ATP', titleFill: C.orangeL, alpha: a });
+          txt(ctx, '含量很少 · 转化迅速', 1640, 750, { size: 32, bold: true, color: C.orange, alpha: a });
+        }
+        if (t > s17T(c, 1) && t < s17T(c, 5)) {
+          ceSteps(ctx, ['\\rm{ADP}', '+', '\\rm{P_{i}}', '+', '\\text{能量}', '\\ce{->[酶]}', '\\rm{ATP}'], 960, 830, { size: 44, show: 7 * seg(t, s17T(c, 1) + .3, s17T(c, 1) + 1.6), alpha: 1 - seg(t, s17T(c, 5) - .4, s17T(c, 5)) });
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '吸能反应与放能反应', dur: s17End(S17C5), caps: S17C5,
+      ev: [[s17T(S17C5, 1) + .2, 'pop'], [s17T(S17C5, 2) + .2, 'pop'], [s17T(S17C5, 6) + .5, 'click'], [s17T(S17C5, 8) + .4, 'whoosh', .5], [s17T(S17C5, 10) + .2, 'chime']],
+      draw(ctx, u, t) {
+        const c = S17C5;
+        const pumpOn = t > s17T(c, 3) - .2 && t < s17T(c, 9);
+        if (!pumpOn) {
+          const back = t >= s17T(c, 9);
+          const k1 = back ? 1 : seg(t, s17T(c, 1), s17T(c, 1) + 1);
+          const k2 = back ? 1 : seg(t, s17T(c, 2), s17T(c, 2) + 1);
+          ctx.save(); ctx.globalAlpha *= back ? seg(t, s17T(c, 9), s17T(c, 9) + .6) : vis(t, 0, s17T(c, 3) - .2);
+          if (t < s17T(c, 1)) {
+            txt(ctx, '吸能反应', 640, 470, { size: 56, bold: true, color: C.red, alpha: seg(t, .6, 1.4) });
+            txt(ctx, '放能反应', 1280, 470, { size: 56, bold: true, color: C.green, alpha: seg(t, 1.2, 2) });
+          } else s17Couple(ctx, k1, k2, t, { phase: back ? t : null });
+          if (t > s17T(c, 10)) tag(ctx, '能量“货币”', 960, 820, { color: C.orange, size: 40, alpha: seg(t, s17T(c, 10), s17T(c, 10) + .6) });
+          ctx.restore();
+          return;
+        }
+        // Ca²⁺ 主动运输（示意）
+        note(ctx, '（示意）');
+        const a0 = vis(t, s17T(c, 3) - .2, s17T(c, 9));
+        ctx.save(); ctx.globalAlpha *= a0;
+        bilayer(ctx, 260, S17_MY, 1400, { mw: S17_MW, gaps: [[S17_PX - 60, S17_PX + 60]] });
+        txt(ctx, '细胞外', 330, 300, { size: 32, bold: true, color: C.sub });
+        txt(ctx, '细胞内', 330, 640, { size: 32, bold: true, color: C.sub });
+        // 时间节点
+        const tBind = s17T(c, 5), tP = s17T(c, 6), tFlip = s17T(c, 7), tRel = s17T(c, 8);
+        const ph = 1 - easeIO(segL(t, tFlip + .3, tFlip + 1.8));     // 1 口朝内 → 0 口朝外
+        carrierProt(ctx, S17_PX, S17_MY, { mw: S17_MW, w: 110, ph });
+        if (t > s17T(c, 4)) {
+          const k = seg(t, s17T(c, 4), s17T(c, 4) + .6);
+          leaderLabel(ctx, '载体蛋白（也是一种酶）', S17_PX + 50, S17_MY - 44, 1100, 330, { size: 30, color: C.purple, alpha: k });
+        }
+        // Ca²⁺：从细胞内下方进入口袋 → 随构象转到外侧 → 释放
+        const caIn = [S17_PX, 690], caSite = [S17_PX, S17_MY + 6], caOut = [S17_PX + 40, 220];
+        let caP = caIn;
+        if (t > tBind) caP = lerp2(caIn, caSite, easeIO(segL(t, tBind, tBind + 1.4)));
+        if (t > tRel) caP = lerp2(caSite, caOut, easeIO(segL(t, tRel, tRel + 1.6)));
+        s17Ca(ctx, caP[0], caP[1]);
+        // 其他 Ca²⁺（膜外浓度高：示意）
+        [[520, 220], [700, 330], [1420, 200], [1600, 320], [1300, 230]].forEach(p => s17Ca(ctx, p[0], p[1]));
+        // ATP → ADP，磷酸基团转移到载体蛋白
+        const target = [S17_PX + 92, S17_MY + 80];
+        const mol0 = S17_ATP0;
+        const preview = atpMol(ctx, -2000, 0, { s: .6, n: 3, alpha: 0 });      // 只为取得几何
+        const p3 = [preview.P[2][0] + 2000 + mol0[0], preview.P[2][1] + mol0[1]];
+        const det = segL(t, tP, tP + 1.6);
+        const attached = det >= 1;
+        atpMol(ctx, mol0[0], mol0[1], { s: .6, n: 3, detach: attached ? 0 : easeIO(det), away: [target[0] - p3[0], target[1] - p3[1]], ...(attached ? { n: 2 } : {}) });
+        txt(ctx, t > tP + 1.2 ? 'ADP' : 'ATP', mol0[0] - 60, mol0[1], { size: 34, bold: true, color: t > tP + 1.2 ? C.blue : C.orange, align: 'right' });
+        if (attached) {
+          line(ctx, S17_PX + 52, S17_MY + 60, target[0] - 20, target[1] - 4, { color: C.ink, w: 3 });
+          circle(ctx, target[0], target[1], 20, { fill: C.redL, color: C.red, w: 4 });
+          txt(ctx, 'P', target[0], target[1] + 1, { size: 26, bold: true, color: C.red });
+        }
+        if (t > tFlip) tag(ctx, '磷酸化 → 空间结构改变', 1450, 770, { color: C.red, size: 30, alpha: seg(t, tFlip, tFlip + .6) });
+        if (t > tBind && t < tP + .5) tag(ctx, '酶活性被激活', 1450, 770, { color: C.purple, size: 30, alpha: vis(t, tBind + .8, tP + .5) });
+        ctx.restore();
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '算一算', dur: s17End(S17C6), caps: S17C6,
+      ev: [[s17T(S17C6, 4) + .3, 'ding'], [s17T(S17C6, 6) + .3, 'ding']],
+      draw(ctx, u, t) {
+        const c = S17C6;
+        txt(ctx, '每 1 mol 葡萄糖', 120, 140, { size: 34, bold: true, align: 'left', alpha: seg(t, .4, 1.2) });
+        txt(ctx, '（细胞呼吸的数据，下一节学）', 400, 142, { size: 28, color: C.sub, align: 'left', alpha: seg(t, .8, 1.6) });
+        // 有氧
+        if (t > s17T(c, 1)) {
+          const k = seg(t, s17T(c, 1), s17T(c, 1) + .6);
+          tag(ctx, '彻底氧化分解', 240, 250, { color: C.blue, size: 32, alpha: k });
+        }
+        if (t > s17T(c, 2)) {
+          const k = seg(t, s17T(c, 2), s17T(c, 2) + .6);
+          txt(ctx, '储存在 ATP 中：977.28 kJ', 420, 250, { size: 32, bold: true, align: 'left', alpha: k });
+        }
+        if (t > s17T(c, 3)) {
+          const k = seg(t, s17T(c, 3), s17T(c, 3) + .6);
+          card(ctx, 1240, 100, 600, 110, { alpha: k });
+          fml(ctx, '1\\,\\rm{mol}\\;\\rm{ATP}\\to 30.54\\,\\rm{kJ}', 1540, 156, { size: 40, align: 'center', alpha: k });
+        }
+        if (t > s17T(c, 4)) {
+          fml(ctx, '977.28\\div30.54=32', 420, 340, { size: 48, show: lerp(0, fmlCount('977.28\\div30.54=32'), seg(t, s17T(c, 4), s17T(c, 4) + 1.4)) });
+          const n = Math.floor(lerp(0, 32, segL(t, s17T(c, 4) + .8, s17T(c, 4) + 3.2)));
+          for (let i = 0; i < n; i++) atpIcon(ctx, 1000 + (i % 8) * 106, 300 + Math.floor(i / 8) * 46, { s: 1 });
+          if (n >= 32) txt(ctx, '32 mol ATP', 1420, 500, { size: 34, bold: true, color: C.orange });
+        }
+        // 乳酸
+        if (t > s17T(c, 5)) {
+          const k = seg(t, s17T(c, 5), s17T(c, 5) + .6);
+          line(ctx, 120, 560, 1800, 560, { color: C.grid, w: 2, alpha: k });
+          tag(ctx, '分解成乳酸', 220, 640, { color: C.red, size: 32, alpha: k });
+          txt(ctx, '储存在 ATP 中：61.08 kJ', 420, 640, { size: 32, bold: true, align: 'left', alpha: k });
+        }
+        if (t > s17T(c, 6)) {
+          fml(ctx, '61.08\\div30.54=2', 420, 730, { size: 48, show: lerp(0, fmlCount('61.08\\div30.54=2'), seg(t, s17T(c, 6), s17T(c, 6) + 1.2)) });
+          const n = Math.floor(lerp(0, 2, segL(t, s17T(c, 6) + .8, s17T(c, 6) + 1.6)));
+          for (let i = 0; i < n; i++) atpIcon(ctx, 1000 + i * 106, 690, { s: 1 });
+          if (n >= 2) txt(ctx, '2 mol ATP', 1420, 760, { size: 34, bold: true, color: C.orange });
+        }
+        if (t > s17T(c, 6) + 2.4) txt(ctx, '（按 30.54 kJ/mol 换算，示意）', 960, 860, { size: 28, color: C.sub, alpha: seg(t, s17T(c, 6) + 2.4, s17T(c, 6) + 3) });
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: s17End(S17C7), caps: S17C7,
+      ev: [[.8, 'pop'], [s17T(S17C7, 2) + .2, 'pop'], [s17T(S17C7, 4) + .2, 'pop']],
+      draw(ctx, u, t) {
+        const c = S17C7;
+        const part = t < s17T(c, 2) - .1 ? 0 : t < s17T(c, 4) - .1 ? 1 : 2;
+        const t0 = [0, s17T(c, 2) - .1, s17T(c, 4) - .1][part], t1 = [s17T(c, 2) - .1, s17T(c, 4) - .1, 1e9][part];
+        const a = vis(t, t0, t1);
+        const claims = ['ATP 中的 A 就是腺嘌呤', 'ATP 里有三个特殊的化学键', 'ATP 与 ADP 转化，能量也循环使用'];
+        ctx.save(); ctx.globalAlpha *= a;
+        tag(ctx, '错误' + '一二三'[part], 170, 140, { color: C.red, size: 32 });
+        txt(ctx, claims[part], 300, 142, { size: 40, bold: true, align: 'left' });
+        s17Cross(ctx, 260 + txtW(ctx, claims[part], 40, true) + 90, 142, 22, { alpha: seg(t, t0 + 1.2, t0 + 1.6) });
+        const tc = [s17T(c, 1), s17T(c, 3), s17T(c, 5)][part];
+        if (part === 0) {
+          const M = atpMol(ctx, 560, 400, { s: 1.2, n: 3, labels: 1, bracketA: seg(t, tc, tc + .8) });
+          if (t > tc) { s17Tick(ctx, 1500, 800, 26); txt(ctx, 'A = 腺苷 = 腺嘌呤 + 核糖', 960, 800, { size: 40, bold: true, color: C.purple, alpha: seg(t, tc, tc + .8) }); }
+          void M;
+        } else if (part === 1) {
+          const R = s17Struct(ctx, 960, 440, 3, { size: 96, hl: t > tc ? 'bond' : null });
+          if (t > tc) {
+            const k = seg(t, tc, tc + .8);
+            [3, 5].forEach((i, j) => { circle(ctx, R.xs[i], 440, 46, { color: C.red, w: 5, alpha: k }); txt(ctx, String(j + 1), R.xs[i], 540, { size: 36, bold: true, color: C.red, alpha: k }); });
+            txt(ctx, '这一个不是', R.xs[1], 540, { size: 30, bold: true, color: C.sub, alpha: k });
+            s17Tick(ctx, 1460, 720, 26, { alpha: k });
+            txt(ctx, '特殊的化学键只有 2 个', 960, 720, { size: 40, bold: true, color: C.red, alpha: k });
+          }
+        } else {
+          atpCycle(ctx, 960, 480, { dx: 320, R: 100, k: 1, synName: true, hydName: true, srcText: '能量：来自呼吸作用、光合作用', useText: '能量：用于生命活动，不再回来' });
+          if (t > tc) {
+            const k = seg(t, tc, tc + .8);
+            tag(ctx, '物质：可反复利用', 360, 300, { color: C.blue, size: 32, alpha: k });
+            tag(ctx, '能量：不能循环', 1560, 300, { color: C.red, size: 32, alpha: k });
+          }
+        }
+        ctx.restore();
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: s17End(S17C8), caps: S17C8,
+      ev: [[.8, 'chime']],
+      draw(ctx, u, t) {
+        const c = S17C8;
+        s17Struct(ctx, 960, 200, 3, { size: 88, show: lerp(0, 7, seg(t, .4, 1.6)) });
+        const items = [['A–P~P~P：两个特殊的化学键', C.purple], ['末端磷酸基团转移势能高，水解放能', C.orange], ['ATP ⇌ ADP：时刻转化，动态平衡', C.blue], ['吸能连水解，放能连合成', C.red], ['ATP：直接能源物质', C.green]];
+        items.forEach((it, i) => {
+          const a = seg(t, s17T(c, i), s17T(c, i) + .7);
+          if (a <= 0) return;
+          const y = 360 + i * 105;
+          circle(ctx, 560, y, 26, { fill: it[1], color: null, alpha: a });
+          txt(ctx, String(i + 1), 560, y + 1, { size: 30, bold: true, color: '#FFFFFF', alpha: a });
+          txt(ctx, it[0], 610, y, { size: 42, align: 'left', alpha: a, bold: true });
+        });
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: 'ATP 与 ADP 的动态平衡', hint: '调「供能」和「耗能」，看细胞里 ATP 与 ADP 的数量怎样变化（示意模型，数量为相对值）',
+    controls: [
+      { key: 'syn', label: '呼吸作用供能', min: 0, max: 10, step: 1, value: 6 },
+      { key: 'use', label: '生命活动耗能', min: 0, max: 10, step: 1, value: 2 },
+    ],
+    buttons: [
+      { label: '剧烈运动', action(P, S) { P.use = 9; return S; } },
+      { label: '安静休息', action(P, S) { P.use = 2; return S; } },
+      { label: '停止供能', action(P, S) { P.syn = 0; return S; } },
+      { label: '恢复供能', action(P, S) { P.syn = 6; return S; } },
+    ],
+    init(P) { return { t: 0, a: .75, hist: [], acc: 0 }; },
+    update(P, S, dt) {
+      dt = Math.min(dt, .05);
+      const rs = .12 * P.syn, ru = .12 * P.use;
+      // da/dt = 合成（与 ADP 的比例成正比）− 水解（与 ATP 的比例成正比）
+      S.a = clamp(S.a + (rs * (1 - S.a) - ru * S.a) * dt);
+      S.t += dt; S.acc += dt;
+      if (S.acc >= .1) { S.acc = 0; S.hist.push(S.a); if (S.hist.length > 300) S.hist.shift(); }
+      return S;
+    },
+    draw(ctx, P, S) {
+      note(ctx, '（示意）');
+      const rs = .12 * P.syn * (1 - S.a), ru = .12 * P.use * S.a;
+      atpCycle(ctx, 520, 470, { dx: 280, R: 100, size: 34, phase: S.t * 1.5, vs: rs * 4, vu: ru * 4, srcText: '能量（来自呼吸作用）', useText: '能量（用于生命活动）' });
+      // 100 个分子
+      const nA = Math.round(S.a * 100);
+      card(ctx, 1020, 90, 840, 520, { title: '细胞里的 100 个「ATP / ADP」（相对值）' });
+      for (let i = 0; i < 100; i++) atpIcon(ctx, 1052 + (i % 10) * 80, 180 + Math.floor(i / 10) * 40, { s: .85, n: i < nA ? 3 : 2 });
+      txt(ctx, 'ATP：' + nA, 1160, 580, { size: 32, bold: true, color: C.orange });
+      txt(ctx, 'ADP：' + (100 - nA), 1440, 580, { size: 32, bold: true, color: C.blue });
+      txt(ctx, '平衡时 ATP：' + (P.syn + P.use > 0 ? Math.round(100 * P.syn / (P.syn + P.use)) : '—'), 1700, 580, { size: 28, bold: true, color: C.sub });
+      // ATP 数量—时间曲线
+      const X = 1080, Y = 680, Wc = 740, Hc = 200;
+      line(ctx, X, Y + Hc, X + Wc, Y + Hc, { color: C.axis, w: 3 }); line(ctx, X, Y, X, Y + Hc, { color: C.axis, w: 3 });
+      txt(ctx, 'ATP 数量', X, Y - 30, { size: 26, bold: true, color: C.orange, align: 'left' });
+      txt(ctx, '最近 30 秒', X + Wc, Y + Hc + 30, { size: 26, color: C.sub, align: 'right' });
+      const pts = S.hist.map((v, i) => [X + Wc * (i + 300 - S.hist.length) / 300, Y + Hc - v * Hc]);
+      if (pts.length > 1) poly(ctx, pts, { color: C.orange, w: 4 });
+      txt(ctx, '100', X - 16, Y + 2, { size: 24, color: C.sub, align: 'right', base: 'top' });
+      txt(ctx, '0', X - 16, Y + Hc, { size: 24, color: C.sub, align: 'right' });
+      if (P.syn === 0 && P.use === 0) tag(ctx, '既不合成也不水解（示意）', 520, 850, { color: C.gray, size: 30 });
+      else if (P.syn === 0 && S.a < .05) tag(ctx, 'ATP 耗尽，生命活动无法进行', 520, 850, { color: C.red, size: 32 });
+      else if (P.use > P.syn) tag(ctx, '消耗快于合成：ATP 减少', 520, 850, { color: C.red, size: 30 });
+      else tag(ctx, '合成与水解并存，保持动态平衡', 520, 850, { color: C.green, size: 30 });
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

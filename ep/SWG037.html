@@ -1,0 +1,695 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>细胞生活的环境 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG037 细胞生活的环境（高中生物学 · 选择性必修 1《稳态与调节》）
+ * 结构：问题引入 → 体液与内环境 → 走进一小块组织（观察） → 三者关系箭头图（规范表述） → 各细胞的直接生活环境
+ *       → 理化性质（渗透压、酸碱度、温度） → 例子检验（红细胞放入三种液体） → 内环境是物质交换的媒介 → 常见错误 → 小结
+ * 术语按人教版 2019 版选择性必修 1 第 1 章第 1 节：体液、细胞内液、细胞外液、血浆、组织液、淋巴液、内环境；
+ * 渗透压约 770 kPa（37 ℃）、血浆 pH 7.35～7.45、温度 37 ℃ 左右。
+ * 组织图、关系箭头图、红细胞都在 engine/kit/90-SWG037.js（ivn 前缀）；配色：血浆红、组织液蓝、淋巴液绿、细胞内液紫。 */
+
+/* ---------- 预计算 ---------- */
+// 渗透压示意：同体积的两侧，溶质微粒 5 个与 10 个（位置固定种子）
+const SWG37_SOL = (() => {
+  const r = rng(37), L = [], R = [];
+  const place = (arr, n, x0, x1, y0, y1) => {
+    let guard = 0;
+    while (arr.length < n && guard++ < 2000) {
+      const p = [lerp(x0, x1, r()), lerp(y0, y1, r())];
+      if (arr.every(q => Math.hypot(q[0] - p[0], q[1] - p[1]) > 62)) arr.push(p);
+    }
+  };
+  place(L, 5, 190, 450, 300, 520); place(R, 10, 550, 810, 300, 520);
+  return { L, R };
+})();
+const SWG37_G3 = ivnTissueGeo(150, 130, { s: .96 });
+const SWG37_G5 = ivnTissueGeo(90, 140, { s: .88 });
+const SWG37_G1 = ivnTissueGeo(1330, 210, { s: .5 });
+const SWG37_GSB = ivnTissueGeo(60, 120, { s: .86 });
+
+/* ---------- 本集小部件 ---------- */
+function swg37Ok(ctx, x, y, s = 22, o = {}) { poly(ctx, [[x - s, y], [x - s * .3, y + s * .7], [x + s, y - s * .8]], { color: o.color || C.green, w: 7, alpha: o.alpha }); }
+function swg37No(ctx, x, y, s = 18, o = {}) { const c = o.color || C.red; line(ctx, x - s, y - s, x + s, y + s, { color: c, w: 7, alpha: o.alpha }); line(ctx, x + s, y - s, x - s, y + s, { color: c, w: 7, alpha: o.alpha }); }
+function swg37Box(ctx, s, x, y, w, h, o = {}) {
+  const a = o.alpha == null ? 1 : o.alpha; if (a <= 0) return;
+  rect(ctx, x - w / 2, y - h / 2, w, h, { fill: o.fill || '#FFFFFF', color: o.color || C.gray, w: o.bw || 4, r: 14, dash: o.dash, alpha: a });
+  if (s) lines(ctx, String(s).split('\n'), x, y - (String(s).split('\n').length - 1) * (o.size || 32) * .65, { size: o.size || 32, bold: true, color: o.tcolor || o.color || C.ink, alpha: a, lh: (o.size || 32) * 1.3 });
+}
+// 沿直线移动的小圆点
+function swg37Dots(ctx, p, q, t, o = {}) {
+  const a = o.alpha == null ? 1 : o.alpha; if (a <= 0) return;
+  const n = o.n || 3, L = Math.hypot(q[0] - p[0], q[1] - p[1]), sp = o.speed || 120;
+  for (let i = 0; i < n; i++) {
+    const d = ((t * sp + i * L / n) % L + L) % L, k = d / L;
+    const f = clamp(Math.min(k, 1 - k) / .12);
+    circle(ctx, lerp(p[0], q[0], k), lerp(p[1], q[1], k), o.r || 9, { fill: o.color || C.ink, color: '#FFFFFF', w: 2, alpha: a * f });
+  }
+}
+// 单细胞生物（示意）：椭圆细胞 + 纤毛
+function swg37Protist(ctx, x, y, o = {}) {
+  const rx = o.rx || 150, ry = o.ry || 66, t = o.t || 0;
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  for (let i = 0; i < 36; i++) {
+    const a = i / 36 * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);
+    const p = [x + rx * c, y + ry * s], nx = c / rx, ny = s / ry, nl = Math.hypot(nx, ny);
+    const sw = Math.sin(t * 6 + i * .7) * .35;
+    const d = [nx / nl, ny / nl], e = [d[0] * Math.cos(sw) - d[1] * Math.sin(sw), d[0] * Math.sin(sw) + d[1] * Math.cos(sw)];
+    line(ctx, p[0], p[1], p[0] + e[0] * 20, p[1] + e[1] * 20, { color: C.purple, w: 3 });
+  }
+  ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+  ctx.fillStyle = C.purpleL; ctx.fill(); ctx.strokeStyle = C.purple; ctx.lineWidth = 4; ctx.stroke();
+  circle(ctx, x + 20, y, 30, { fill: '#FFFFFF', color: C.purple, w: 3 });
+  dot(ctx, x + 26, y - 4, 8, { fill: C.purple });
+  ctx.restore();
+}
+// 烧杯（示意）
+function swg37Beaker(ctx, cx, top, w, h, o = {}) {
+  const a = o.alpha == null ? 1 : o.alpha;
+  rect(ctx, cx - w / 2 + 4, top + h * .18, w - 8, h * .82 - 4, { fill: o.liquid || C.water, color: null, alpha: a });
+  poly(ctx, [[cx - w / 2 - 12, top], [cx - w / 2, top + 10], [cx - w / 2, top + h], [cx + w / 2, top + h], [cx + w / 2, top + 10], [cx + w / 2 + 12, top]], { color: C.gray, w: 5, alpha: a });
+  line(ctx, cx - w / 2 + 4, top + h * .18, cx + w / 2 - 4, top + h * .18, { color: C.waterEdge, w: 3, alpha: a });
+}
+
+const EPISODE = {
+  id: 'SWG037', title: '细胞生活的环境', subtitle: '体液、内环境及其理化性质',
+  subject: '生物学', stage: '高中', grade: '高二·选择性必修1', outline: 'SWG-13.1',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）选择性必修 1「稳态与调节」1.1：以血糖、体温、pH 和渗透压等为例，阐明机体通过调节作用保持内环境的相对稳定，以保证机体的正常生命活动；说明内环境为机体细胞提供适宜的生存环境，机体细胞通过内环境与外界环境进行物质交换（按通行表述摘要，原文措辞待核）',
+  music: { seed: 37 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '问题引入', dur: 18,
+      caps: [
+        [0.6, 4.4, '单细胞生物直接生活在水里'],
+        [4.6, 8.8, '从水里获取养料，把废物排到水里'],
+        [9.0, 13.2, '人体内的细胞，大多不与外界直接接触'],
+        [13.4, 17.6, '它们生活在什么环境中？'],
+      ],
+      ev: [[1.0, 'pop'], [5.0, 'swish', .5], [9.2, 'pop'], [13.6, 'chime']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const a1 = seg(t, .3, 1.1);
+        card(ctx, 120, 120, 760, 640, { title: '单细胞生物（示意）', titleFill: C.purpleL, alpha: a1 });
+        rect(ctx, 150, 200, 700, 530, { fill: C.water, color: null, r: 12, alpha: a1 });
+        txt(ctx, '水', 200, 240, { size: 30, bold: true, color: C.blue, alpha: a1 });
+        swg37Protist(ctx, 500, 470, { t, alpha: a1 });
+        if (t > 4.6) {
+          const a = seg(t, 4.6, 5.4);
+          arrow(ctx, 230, 330, 370, 420, { color: C.green, w: 5, alpha: a });
+          txt(ctx, '养料、氧气', 300, 300, { size: 30, bold: true, color: C.green, alpha: a });
+          arrow(ctx, 640, 520, 770, 620, { color: C.orange, w: 5, alpha: seg(t, 6, 6.8) });
+          txt(ctx, '废物', 700, 670, { size: 30, bold: true, color: C.orange, alpha: seg(t, 6, 6.8) });
+          swg37Dots(ctx, [230, 330], [370, 420], t, { color: C.green, alpha: a, speed: 60 });
+          swg37Dots(ctx, [640, 520], [770, 620], t, { color: C.orange, alpha: seg(t, 6, 6.8), speed: 60 });
+        }
+        const a2 = seg(t, 9.0, 9.8);
+        if (a2 > 0) {
+          card(ctx, 1000, 120, 800, 640, { title: '人体', titleFill: C.blueL, alpha: a2 });
+          person(ctx, 1150, 720, { h: 500, color: C.blue, pose: 'stand', alpha: a2 });
+          const zk = seg(t, 10, 11.4);
+          const cx = 1580, cy = 420, R = 230;
+          if (zk > 0) {
+            line(ctx, 1170, 400, cx - R * .9, cy - 40, { color: C.gray, w: 3, dash: [8, 8], alpha: zk });
+            line(ctx, 1170, 430, cx - R * .7, cy + 150, { color: C.gray, w: 3, dash: [8, 8], alpha: zk });
+            circle(ctx, 1170, 415, 22, { color: C.gray, w: 3, alpha: zk });
+            ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.clip();
+            ivnTissue(ctx, SWG37_G1, { t, alpha: zk });
+            ctx.restore();
+            circle(ctx, cx, cy, R, { color: C.gray, w: 5, alpha: zk });
+          }
+          if (t > 13.4) {
+            const a = seg(t, 13.4, 14.2);
+            label(ctx, '细胞周围是什么？', cx, cy + R + 50, { size: 34, bold: true, color: C.purple, alpha: a });
+          }
+        }
+        if (t > 13.4) title(ctx, '细胞生活的环境', 960, 850, { size: 60, color: C.purple, alpha: seg(t, 13.6, 14.6) });
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '体液与内环境', dur: 28,
+      caps: [
+        [0.6, 4.6, '人体内含有大量以水为基础的液体'],
+        [4.8, 8.0, '它们统称为{体液}'],
+        [8.2, 12.8, '存在于细胞内的，叫{细胞内液}，约占 2/3'],
+        [13.0, 17.6, '存在于细胞外的，叫{细胞外液}，约占 1/3'],
+        [17.8, 22.4, '细胞外液主要包括{血浆}、{组织液}和{淋巴液}'],
+        [22.6, 27.6, '由细胞外液构成的液体环境，叫作{内环境}'],
+      ],
+      ev: [[5.0, 'pop'], [8.4, 'pop'], [13.2, 'pop'], [18.0, 'tick'], [22.8, 'chime']],
+      draw(ctx, u, t) {
+        const B = [960, 170];
+        swg37Box(ctx, '体液', B[0], B[1], 240, 92, { fill: C.grayL, color: C.ink, size: 40, alpha: seg(t, 4.8, 5.6) });
+        const I = [560, 360], E = [1300, 360];
+        const ai = seg(t, 8.2, 9.0), ae = seg(t, 13, 13.8);
+        if (ai > 0) { poly(ctx, [[B[0], B[1] + 46], [B[0], 250], [I[0], 250], [I[0], I[1] - 46]], { color: C.gray, w: 4, alpha: ai }); swg37Box(ctx, '细胞内液', I[0], I[1], 280, 92, { fill: C.purpleL, color: C.purple, size: 38, alpha: ai }); }
+        if (ae > 0) { poly(ctx, [[B[0], 250], [E[0], 250], [E[0], E[1] - 46]], { color: C.gray, w: 4, alpha: ae }); swg37Box(ctx, '细胞外液', E[0], E[1], 280, 92, { fill: C.blueL, color: C.blue, size: 38, alpha: ae }); }
+        // 三种细胞外液
+        const kids = [['plasma', 1000], ['tf', 1300], ['lymph', 1600]];
+        kids.forEach(([key, x], i) => {
+          const a = seg(t, 17.8 + i * .6, 18.6 + i * .6); if (a <= 0) return;
+          const f = IVN_FLUID[key];
+          poly(ctx, [[E[0], E[1] + 46], [E[0], 450], [x, 450], [x, 500]], { color: C.gray, w: 4, alpha: a });
+          swg37Box(ctx, f.name, x, 546, 230, 88, { fill: f.fill, color: f.color, size: 36, alpha: a });
+        });
+        if (t > 19.6) txt(ctx, '等', 1760, 546, { size: 32, color: C.sub, bold: true, alpha: seg(t, 19.6, 20.2) });
+        // 内环境
+        if (t > 22.6) {
+          const a = seg(t, 22.6, 23.6);
+          rect(ctx, 850, 300, 950, 320, { color: C.orange, w: 5, dash: [16, 10], r: 20, alpha: a });
+          tag(ctx, '内环境', 1700, 300, { color: C.orange, size: 34, alpha: a });
+        }
+        // 比例条
+        const X0 = 360, BW = 1200, Y = 760, bh = 70;
+        if (ai > 0) {
+          rect(ctx, X0, Y, BW * 2 / 3 * ai, bh, { fill: C.purpleL, color: C.purple, w: 4 });
+          txt(ctx, '细胞内液 约 2/3', X0 + BW / 3, Y + bh / 2, { size: 32, bold: true, color: C.purple, alpha: seg(t, 9, 9.8) });
+        }
+        if (ae > 0) {
+          rect(ctx, X0 + BW * 2 / 3, Y, BW / 3 * ae, bh, { fill: C.blueL, color: C.blue, w: 4 });
+          txt(ctx, '细胞外液 约 1/3', X0 + BW * 5 / 6, Y + bh / 2, { size: 32, bold: true, color: C.blue, alpha: seg(t, 13.8, 14.6) });
+        }
+        if (ai > 0) txt(ctx, '体液总量', X0 - 30, Y + bh / 2, { size: 30, color: C.sub, align: 'right', alpha: ai });
+        if (t < 4.8) {
+          const a = vis(t, .4, 4.8);
+          [[700, 560], [960, 520], [1220, 560]].forEach(([x, y], i) => {
+            const k = seg(t, .6 + i * .4, 1.2 + i * .4);
+            ctx.save(); ctx.globalAlpha *= a * k;
+            ctx.beginPath(); ctx.moveTo(x, y - 90); ctx.bezierCurveTo(x + 70, y - 10, x + 60, y + 60, x, y + 60); ctx.bezierCurveTo(x - 60, y + 60, x - 70, y - 10, x, y - 90);
+            ctx.fillStyle = C.water; ctx.fill(); ctx.strokeStyle = C.waterEdge; ctx.lineWidth = 4; ctx.stroke(); ctx.restore();
+          });
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '走进一小块组织', dur: 42,
+      caps: [
+        [0.6, 4.4, '放大看一小块组织（示意）'],
+        [4.6, 8.8, '毛细血管里是血液：血细胞和{血浆}'],
+        [9.0, 13.0, '组织细胞之间的液体，叫{组织液}'],
+        [13.2, 17.2, '下方是一端封闭的{毛细淋巴管}'],
+        [17.4, 22.0, '血浆中的许多物质透过毛细血管壁'],
+        [22.2, 26.0, '进入组织细胞间隙，成为组织液'],
+        [26.2, 30.8, '大部分组织液又渗回毛细血管，回到血浆'],
+        [31.0, 35.8, '少部分渗入毛细淋巴管，成为{淋巴液}'],
+        [36.0, 41.4, '淋巴液经淋巴循环，最终汇入血浆'],
+      ],
+      ev: [[4.8, 'pop'], [9.2, 'pop'], [13.4, 'pop'], [17.6, 'swish', .5], [26.4, 'swish', .5], [31.2, 'swish', .5], [36.2, 'ding', .6]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const g = SWG37_G3;
+        const strong = { plasma: vis(t, 4.6, 8.8) , tf: vis(t, 9.0, 13.0), lymph: vis(t, 13.2, 17.2) + vis(t, 31, 41.6) * .6 };
+        const labs = [];
+        if (t > 4.6) labs.push('capwall', 'plasma');
+        if (t > 9.0) labs.push('tf', 'cell');
+        if (t > 13.2) labs.push('lymwall', 'lymph');
+        ivnTissue(ctx, g, { t, strong, labels: labs, labelX: 1150, size: 32, alpha: seg(t, .3, 1.2), ring: t > 4.6 && t < 9 ? 'rbc' : null, ringK: vis(t, 4.6, 8.8), flowArrow: seg(t, 1.2, 2) });
+        if (t > 4.6 && t < 9) {
+          const a = vis(t, 5.2, 8.8), p = g.P(600, 130);
+          label(ctx, '血细胞', p[0], p[1] - 100, { size: 30, bold: true, color: C.orange, alpha: a });
+        }
+        const k = {
+          out: vis(t, 17.6, 41.6) * (t < 26.2 ? 1 : .45),
+          back: vis(t, 26.4, 41.6) * (t < 31 ? 1 : .45),
+          lymph: vis(t, 31.2, 41.6),
+        };
+        ivnTissueFlow(ctx, g, t, { k, route: .6 });
+        const notes = [[17.6, 26.2, '渗出', C.red, 235, 470], [26.4, 31, '渗回', C.blue, 830, 470], [31.2, 36, '渗入', C.green, 380, 520]];
+        notes.forEach(([a0, a1, s, c, dx, dy]) => {
+          const a = vis(t, a0, Math.max(a1, 41.6)); if (a <= 0) return;
+          const p = g.P(dx, dy); label(ctx, s, p[0], p[1], { size: 30, bold: true, color: c, alpha: a, border: c });
+        });
+        if (t > 36) {
+          const a = seg(t, 36, 37);
+          const p = g.P(1000, 632);
+          arrow(ctx, p[0] + 6, p[1], p[0] + 70, p[1], { color: C.green, w: 6, alpha: a });
+          rich(ctx, '淋巴液 → 淋巴管 → … → {汇入血浆}', 1150, 830, { size: 30, hl: C.red, align: 'left', alpha: a });
+        }
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '三者的关系', dur: 32,
+      caps: [
+        [0.6, 4.2, '把这些过程画成箭头图'],
+        [4.4, 8.8, '血浆与组织液之间：{双向}渗透'],
+        [9.0, 12.8, '组织液 → 淋巴液：{单向}'],
+        [13.0, 16.8, '淋巴液 → 血浆：也是{单向}'],
+        [17.0, 21.6, '组织液与细胞内液之间，也能相互渗透'],
+        [21.8, 26.6, '三者成分相近，血浆中{蛋白质}较多'],
+        [26.8, 31.4, '记法：血浆组织液双向，淋巴液单进单出'],
+      ],
+      ev: [[4.6, 'tick'], [9.2, 'tick'], [13.2, 'tick'], [17.2, 'tick'], [22, 'pop'], [27, 'ding']],
+      draw(ctx, u, t) {
+        const k = segL(t, 4.4, 5.4) + segL(t, 6.4, 7.4) + segL(t, 9, 10) + segL(t, 13, 14) + segL(t, 17, 18);
+        const hl = t > 26.8 ? (t < 29 ? [1, 2] : [3, 4]) : t > 4.4 && t < 21.6 ? [Math.min(5, Math.ceil(k))] : [];
+        ivnTriad(ctx, 720, 470, { k, nodeK: seg(t, .4, 2.4) * 3 + seg(t, 17, 17.8), notes: seg(t, 4.6, 5.4), enclose: seg(t, 21.8, 22.8), hl });
+        if (t > 21.8) {
+          const a = seg(t, 22.4, 23.2);
+          tag(ctx, '主要差别：血浆中含有较多的蛋白质', 720, 800, { color: C.red, size: 32, alpha: a });
+        }
+        if (t > 26.8) {
+          const a = seg(t, 26.8, 27.6);
+          card(ctx, 1290, 560, 560, 230, { title: '记法', titleFill: C.goldL, alpha: a });
+          txt(ctx, '血浆 ⇄ 组织液：双向', 1570, 660, { size: 34, bold: true, color: t < 29 ? C.orange : C.ink, alpha: a });
+          txt(ctx, '淋巴液：单进单出', 1570, 730, { size: 34, bold: true, color: t >= 29 ? C.orange : C.ink, alpha: seg(t, 28.6, 29.4) });
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '直接生活环境', dur: 32,
+      caps: [
+        [0.6, 5.2, '细胞直接接触的液体，就是它的{直接生活环境}'],
+        [5.4, 9.2, '绝大多数{组织细胞}：组织液'],
+        [9.4, 12.6, '{血细胞}：血浆'],
+        [12.8, 17.4, '{毛细血管壁细胞}：血浆和组织液'],
+        [17.6, 22.4, '{毛细淋巴管壁细胞}：淋巴液和组织液'],
+        [22.6, 27.0, '管壁细胞一面朝管内，一面朝管外'],
+        [27.2, 31.4, '所以它们有{两种}直接生活环境'],
+      ],
+      ev: [[5.6, 'pop'], [9.6, 'pop'], [13.0, 'pop'], [17.8, 'pop'], [27.4, 'ding']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const g = SWG37_G5;
+        const ph = t < 5.4 ? -1 : t < 9.4 ? 0 : t < 12.8 ? 1 : t < 17.6 ? 2 : t < 22.6 ? 3 : 4;
+        const rings = ['tissue', 'rbc', 'capwall', 'lymwall'];
+        const envs = [{ tf: 1 }, { plasma: 1 }, { plasma: 1, tf: 1 }, { lymph: 1, tf: 1 }];
+        let ring = null, strong = {}, rk = 1;
+        if (ph >= 0 && ph <= 3) { ring = rings[ph]; strong = envs[ph]; rk = seg(t, [5.4, 9.4, 12.8, 17.6][ph], [6, 10, 13.4, 18.2][ph]); }
+        if (ph === 4) { ring = ['capwall', 'lymwall']; rk = 1; }
+        ivnTissue(ctx, g, { t: ph === 1 ? 0 : t, strong, ring, ringK: rk, alpha: seg(t, .3, 1.1), flowArrow: 1 });
+        // 管壁细胞两面
+        if (t > 22.6) {
+          const a = seg(t, 22.6, 23.4);
+          [[660, 192, 'capwall'], [430, 568, 'lymwall']].forEach(([dx, dy, key]) => {
+            const p = g.P(dx + 55, dy);
+            const up = key === 'capwall' ? [C.red, '血浆'] : [C.blue, '组织液'], dn = key === 'capwall' ? [C.blue, '组织液'] : [C.green, '淋巴液'];
+            arrow(ctx, p[0], p[1] - 12, p[0], p[1] - 62, { color: up[0], w: 5, head: 16, alpha: a });
+            arrow(ctx, p[0], p[1] + 12, p[0], p[1] + 62, { color: dn[0], w: 5, head: 16, alpha: a });
+            label(ctx, up[1], p[0] + 70, p[1] - 50, { size: 26, bold: true, color: up[0], alpha: a, align: 'left' });
+            label(ctx, dn[1], p[0] + 70, p[1] + 50, { size: 26, bold: true, color: dn[0], alpha: a, align: 'left' });
+          });
+        }
+        // 右侧表格
+        const X = 1060, Y = 170, cw = [380, 420], rh = 92;
+        const a0 = seg(t, .8, 1.6);
+        rect(ctx, X, Y, cw[0] + cw[1], rh, { fill: C.grayL, color: null, alpha: a0 });
+        txt(ctx, '细胞', X + cw[0] / 2, Y + rh / 2, { size: 32, bold: true, alpha: a0 });
+        txt(ctx, '直接生活环境', X + cw[0] + cw[1] / 2, Y + rh / 2, { size: 32, bold: true, alpha: a0 });
+        const rows = [['组织细胞（绝大多数）', ['tf']], ['血细胞', ['plasma']], ['毛细血管壁细胞', ['plasma', 'tf']], ['毛细淋巴管壁细胞', ['lymph', 'tf']]];
+        const t0s = [5.4, 9.4, 12.8, 17.6];
+        let shown = 1;
+        rows.forEach((r, i) => {
+          const a = seg(t, t0s[i], t0s[i] + .8); if (a <= 0) return;
+          shown = i + 2;
+          const yy = Y + (i + 1) * rh, cy = yy + rh / 2;
+          if (ph === i) rect(ctx, X, yy, cw[0] + cw[1], rh, { fill: C.orangeL, color: null, alpha: a });
+          txt(ctx, r[0], X + cw[0] / 2, cy, { size: 30, bold: true, alpha: a });
+          const n = r[1].length, bw = n === 1 ? 170 : 150;
+          r[1].forEach((key, j) => {
+            const f = IVN_FLUID[key], cx = X + cw[0] + cw[1] / 2 + (j - (n - 1) / 2) * (bw + 56);
+            rect(ctx, cx - bw / 2, cy - 30, bw, 60, { fill: f.fill, color: f.color, w: 3, r: 12, alpha: a });
+            txt(ctx, f.name, cx, cy, { size: 30, bold: true, color: f.color, alpha: a });
+          });
+          if (n === 2) txt(ctx, '和', X + cw[0] + cw[1] / 2, cy, { size: 26, color: C.sub, alpha: a });
+        });
+        if (a0 > 0) {
+          rect(ctx, X, Y, cw[0] + cw[1], shown * rh, { color: C.gray, w: 3, alpha: a0 });
+          for (let i = 1; i < shown; i++) line(ctx, X, Y + i * rh, X + cw[0] + cw[1], Y + i * rh, { color: '#AEB5BF', w: 2, alpha: a0 });
+          line(ctx, X + cw[0], Y, X + cw[0], Y + shown * rh, { color: '#AEB5BF', w: 2, alpha: a0 });
+        }
+        if (t > 27.2) {
+          const a = seg(t, 27.2, 28);
+          hlBox(ctx, X - 8, Y + 3 * rh - 6, cw[0] + cw[1] + 16, 2 * rh + 12, { color: C.orange, w: 6, alpha: a });
+          tag(ctx, '两种直接生活环境', X + (cw[0] + cw[1]) / 2, Y + 5 * rh + 70, { color: C.orange, size: 32, alpha: a });
+        }
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '理化性质', dur: 38,
+      caps: [
+        [0.6, 4.8, '内环境的理化性质：{渗透压}、{酸碱度}、{温度}'],
+        [5.0, 9.4, '渗透压：溶液中溶质微粒对水的吸引力'],
+        [9.6, 14.2, '单位体积中溶质微粒越多，渗透压越高'],
+        [14.4, 19.0, '血浆渗透压主要与{无机盐}、{蛋白质}有关'],
+        [19.2, 24.0, '细胞外液渗透压 90% 以上来自 Na⁺ 和 Cl⁻'],
+        [24.2, 28.6, '37 ℃ 时，血浆渗透压约为 {770 kPa}'],
+        [28.8, 33.4, '正常人血浆 pH 为 {7.35～7.45}'],
+        [33.6, 37.6, '温度一般维持在 {37 ℃} 左右'],
+      ],
+      ev: [[1.0, 'pop'], [5.2, 'tick'], [9.8, 'swish', .5], [24.4, 'ding'], [29.0, 'ding'], [33.8, 'ding']],
+      draw(ctx, u, t) {
+        // 右侧三张卡片
+        const RX = 1060, RW = 780;
+        const cards = [['渗透压', 150, C.teal], ['酸碱度', 410, C.green], ['温度', 670, C.red]];
+        cards.forEach(([s, y, c], i) => {
+          const a = seg(t, .8 + i * .8, 1.6 + i * .8); if (a <= 0) return;
+          card(ctx, RX, y, RW, 230, { alpha: a });
+          tag(ctx, s, RX + 90, y + 50, { color: c, size: 32, alpha: a });
+        });
+        if (t > 24.2) {
+          const a = seg(t, 24.2, 25);
+          fml(ctx, '\\approx 770\\,\\rm{kPa}', RX + 200, 290, { size: 56, color: C.teal, alpha: a });
+          txt(ctx, '（37 ℃ 时，血浆）', RX + 500, 296, { size: 28, color: C.sub, align: 'left', alpha: a });
+        }
+        if (t > 28.8) {
+          const a = seg(t, 28.8, 29.6);
+          const nl = numberLine({ x: RX + 90, y: 560, w: 560, from: 7.0, to: 7.8, step: .1, numSize: 26, fmt: v => v.toFixed(1) });
+          const x0 = nl.X(7.35), x1 = nl.X(7.45);
+          rect(ctx, x0, 528, x1 - x0, 64, { fill: C.greenL, color: C.green, w: 4, alpha: a });
+          nl.draw(ctx, { alpha: a });
+          txt(ctx, 'pH 7.35～7.45', RX + 500, 460, { size: 40, bold: true, color: C.green, alpha: a, font: 'math' });
+        }
+        if (t > 33.6) {
+          const a = seg(t, 33.6, 34.4);
+          // 简笔温度计
+          const tx = RX + 320, ty0 = 700, ty1 = 860;
+          rect(ctx, tx - 14, ty0, 28, ty1 - ty0 - 30, { fill: '#FFFFFF', color: C.gray, w: 3, r: 14, alpha: a });
+          circle(ctx, tx, ty1 - 22, 24, { fill: C.red, color: C.gray, w: 3, alpha: a });
+          rect(ctx, tx - 7, ty0 + 40, 14, ty1 - ty0 - 60, { fill: C.red, color: null, alpha: a });
+          txt(ctx, '约 37 ℃', RX + 540, 785, { size: 56, bold: true, color: C.red, alpha: a });
+        }
+        // 左侧：渗透压示意
+        const LX = 140, LY = 250, LW = 720, LH = 320;
+        const al = seg(t, 5, 5.8);
+        if (al > 0) {
+          rect(ctx, LX, LY, LW, LH, { fill: C.water, color: C.waterEdge, w: 4, r: 8, alpha: al });
+          line(ctx, LX + LW / 2, LY + 6, LX + LW / 2, LY + LH - 6, { color: C.gray, w: 5, dash: [12, 10], alpha: al });
+          label(ctx, '半透膜（示意）', LX + LW / 2, LY - 30, { size: 28, color: C.sub, alpha: al });
+          const r = 22;
+          const pk = seg(t, 9.6, 10.6);
+          SWG37_SOL.L.forEach(p => circle(ctx, p[0], p[1], r, { fill: C.goldL, color: C.gold, w: 4, alpha: al }));
+          SWG37_SOL.R.forEach(p => circle(ctx, p[0], p[1], r, { fill: C.goldL, color: C.gold, w: 4, alpha: al }));
+          if (pk > 0) {
+            txt(ctx, '5 个溶质微粒', LX + LW / 4, LY + LH + 40, { size: 30, bold: true, alpha: pk });
+            txt(ctx, '10 个溶质微粒', LX + LW * 3 / 4, LY + LH + 40, { size: 30, bold: true, alpha: pk });
+            txt(ctx, '渗透压较低', LX + LW / 4, LY + LH + 86, { size: 30, bold: true, color: C.blue, alpha: seg(t, 11, 11.8) });
+            txt(ctx, '渗透压较高', LX + LW * 3 / 4, LY + LH + 86, { size: 30, bold: true, color: C.orange, alpha: seg(t, 11, 11.8) });
+            const wa = seg(t, 11.6, 12.4);
+            arrow(ctx, LX + LW / 2 - 90, LY + LH / 2 - 20, LX + LW / 2 + 90, LY + LH / 2 - 20, { color: C.blue, w: 7, head: 26, alpha: wa });
+            arrow(ctx, LX + LW / 2 + 50, LY + LH / 2 + 40, LX + LW / 2 - 50, LY + LH / 2 + 40, { color: C.blue, w: 3, head: 16, alpha: wa });
+            label(ctx, '水', LX + LW / 2, LY + LH / 2 - 60, { size: 28, bold: true, color: C.blue, alpha: wa });
+          }
+          txt(ctx, '两侧体积相同', LX + LW / 2, LY + 30, { size: 26, color: C.sub, alpha: al * (1 - seg(t, 11.6, 12)) });
+        }
+        if (t > 14.4) {
+          const a = seg(t, 14.4, 15.2);
+          card(ctx, 140, 720, 720, 160, { title: '血浆渗透压的来源', titleFill: C.tealL, alpha: a });
+          tag(ctx, '无机盐', 260, 820, { color: C.teal, size: 32, alpha: seg(t, 15, 15.8) });
+          tag(ctx, '蛋白质', 460, 820, { color: C.teal, size: 32, alpha: seg(t, 16, 16.8) });
+          if (t > 19.2) {
+            const b = seg(t, 19.2, 20);
+            hlBox(ctx, 170, 790, 180, 60, { color: C.orange, w: 5, alpha: b });
+            fml(ctx, '\\ce{Na+}\\,\\text{、}\\,\\ce{Cl-}', 700, 828, { size: 40, align: 'center', color: C.orange, alpha: b });
+            txt(ctx, '其中 90% 以上来自', 700, 778, { size: 26, bold: true, color: C.orange, alpha: b });
+          }
+        }
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '例子检验', dur: 24,
+      caps: [
+        [0.6, 4.6, '检验：把红细胞放入三种液体（示意）'],
+        [4.8, 9.0, '0.9% NaCl 溶液：形态基本不变'],
+        [9.2, 13.4, '清水：红细胞吸水膨胀，甚至涨破'],
+        [13.6, 17.8, '浓盐水：红细胞失水皱缩'],
+        [18.0, 23.4, '渗透压相对稳定，细胞才能维持正常形态'],
+      ],
+      ev: [[1.0, 'pop'], [5.0, 'tick'], [12.2, 'pop'], [13.8, 'tick'], [18.2, 'ding']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const xs = [360, 960, 1560], names = ['0.9% NaCl 溶液', '清水', '浓盐水'];
+        const res = ['形态基本不变', '吸水膨胀，甚至涨破', '失水皱缩'], cols = [C.green, C.blue, C.orange];
+        const t0 = [4.8, 9.2, 13.6];
+        xs.forEach((x, i) => {
+          const a = seg(t, .6 + i * .4, 1.4 + i * .4); if (a <= 0) return;
+          txt(ctx, names[i], x, 190, { size: 36, bold: true, alpha: a });
+          swg37Beaker(ctx, x, 240, 400, 400, { alpha: a, liquid: i === 2 ? C.goldL : C.water });
+          const k = segL(t, t0[i] + .4, t0[i] + 3.2);
+          const o = { alpha: a, hb: 0 };
+          if (i === 1) { o.swell = clamp(k / .8); o.burst = seg(t, t0[i] + 3, t0[i] + 3.8); }
+          if (i === 2) o.shrink = k;
+          ivnRBC(ctx, x, 470, 70, o);
+          if (t > t0[i]) {
+            const b = seg(t, t0[i], t0[i] + .8);
+            if (i > 0) {
+              [0, 1, 2, 3].forEach(j => {
+                const ang = j * Math.PI / 2 + Math.PI / 4, r0 = 170, r1 = 115;
+                const p = [x + Math.cos(ang) * (i === 1 ? r0 : r1), 470 + Math.sin(ang) * (i === 1 ? r0 : r1)];
+                const q = [x + Math.cos(ang) * (i === 1 ? r1 : r0), 470 + Math.sin(ang) * (i === 1 ? r1 : r0)];
+                arrow(ctx, p[0], p[1], q[0], q[1], { color: C.blue, w: 5, head: 18, alpha: b * (1 - (i === 1 ? seg(t, t0[i] + 3, t0[i] + 3.6) : 0) * .6) });
+              });
+              label(ctx, i === 1 ? '水进入细胞' : '水流出细胞', x, 600, { size: 28, bold: true, color: C.blue, alpha: b });
+            }
+            txt(ctx, res[i], x, 710, { size: 34, bold: true, color: cols[i], alpha: b });
+            if (i === 0) txt(ctx, '（与血浆渗透压相当）', x, 760, { size: 28, color: C.sub, alpha: seg(t, 5.6, 6.4) });
+          }
+        });
+        if (t > 18) {
+          const a = seg(t, 18, 18.8);
+          hlBox(ctx, 130, 150, 460, 640, { color: C.green, w: 6, alpha: a });
+          tag(ctx, '内环境渗透压稳定 → 细胞形态正常', 960, 840, { color: C.green, size: 34, alpha: seg(t, 18.6, 19.4) });
+        }
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '物质交换的媒介', dur: 32,
+      caps: [
+        [0.6, 4.6, '细胞需要的养料和氧气从哪来？'],
+        [4.8, 9.0, '养料经{消化系统}吸收，进入血液'],
+        [9.2, 13.0, '氧气经{呼吸系统}进入血液'],
+        [13.2, 17.6, '{循环系统}运到组织处，经组织液进入细胞'],
+        [17.8, 22.4, '细胞产生的 CO₂、尿素等，反向进入血液'],
+        [22.6, 27.0, '经{呼吸系统}、{泌尿系统}和皮肤排出'],
+        [27.2, 31.6, '内环境是细胞与外界环境进行物质交换的{媒介}'],
+      ],
+      ev: [[5.0, 'pop'], [9.4, 'pop'], [13.4, 'swish', .5], [18.0, 'swish', .5], [22.8, 'pop'], [27.4, 'chime']],
+      draw(ctx, u, t) {
+        const a0 = seg(t, .3, 1.2);
+        // 外界环境
+        swg37Box(ctx, '外\n界\n环\n境', 200, 500, 150, 640, { fill: C.grayL, color: C.gray, tcolor: C.ink, size: 36, alpha: a0 });
+        // 系统
+        const SX = 590, sys = [['消化系统', 250, 4.8], ['呼吸系统', 500, 9.2], ['泌尿系统\n和皮肤', 750, 22.6]];
+        sys.forEach(([s, y, t0]) => swg37Box(ctx, s, SX, y, 260, 120, { fill: '#FFFFFF', color: C.brown, size: 32, alpha: seg(t, t0, t0 + .8) }));
+        // 内环境
+        const EX = 1110;
+        rect(ctx, EX - 210, 180, 420, 640, { fill: C.blueL, color: C.blue, w: 4, r: 20, alpha: a0 * .9 });
+        txt(ctx, '内环境', EX, 220, { size: 36, bold: true, color: C.blue, alpha: a0 });
+        swg37Box(ctx, '血浆', EX, 340, 220, 84, { fill: C.redL, color: C.red, size: 34, alpha: a0 });
+        swg37Box(ctx, '组织液', EX, 620, 220, 84, { fill: '#FFFFFF', color: C.blue, size: 34, alpha: a0 });
+        swg37Box(ctx, '淋巴液', EX - 140, 760, 130, 64, { fill: C.greenL, color: C.green, size: 28, alpha: a0 * .9 });
+        arrow(ctx, EX - 30, 384, EX - 30, 576, { color: C.ink, w: 4, head: 16, alpha: a0 });
+        arrow(ctx, EX + 30, 576, EX + 30, 384, { color: C.ink, w: 4, head: 16, alpha: a0 });
+        arrow(ctx, EX - 40, 664, EX - 100, 726, { color: C.ink, w: 3, head: 14, alpha: a0 * .8 });
+        arrow(ctx, EX - 175, 728, EX - 60, 386, { color: C.ink, w: 3, head: 14, alpha: a0 * .8 });
+        // 细胞
+        swg37Box(ctx, '组织细胞', 1660, 620, 260, 130, { fill: C.purpleL, color: C.purple, size: 36, alpha: a0 });
+        if (t > 13.2) tag(ctx, '循环系统运输', EX + 116, 480, { color: C.red, size: 24, alpha: seg(t, 13.2, 14) });
+        // 箭头
+        const A = (p, q, t0, col, s, lx, ly, back) => {
+          const a = seg(t, t0, t0 + .8); if (a <= 0) return;
+          arrow(ctx, p[0], p[1], q[0], q[1], { color: col, w: 5, head: 20, alpha: a });
+          swg37Dots(ctx, p, q, t, { color: col, alpha: a, speed: 90, n: 2, r: 8 });
+          if (s) txt(ctx, s, lx, ly, { size: 26, bold: true, color: col, alpha: a });
+        };
+        A([275, 250], [455, 250], 4.8, C.green, '食物', 365, 222);
+        A([725, 250], [EX - 115, 320], 5.6, C.green, '营养物质', 800, 212);
+        A([275, 480], [455, 480], 9.2, C.blue, 'O₂', 365, 452);
+        A([725, 480], [EX - 115, 360], 9.8, C.blue, 'O₂', 810, 400);
+        A([EX + 115, 600], [1525, 600], 13.6, C.green, 'O₂、养料', 1410, 570);
+        A([1525, 650], [EX + 115, 650], 17.8, C.orange, 'CO₂、代谢废物', 1400, 690);
+        A([EX - 115, 375], [725, 520], 22.6, C.orange, 'CO₂', 830, 545);
+        A([455, 520], [275, 520], 23.0, C.orange, 'CO₂', 365, 552);
+        A([EX - 115, 395], [725, 740], 23.6, C.orange, '尿素等', 860, 640);
+        A([455, 750], [275, 750], 24.0, C.orange, '', 0, 0);
+        if (t > 27.2) {
+          const a = seg(t, 27.2, 28);
+          hlBox(ctx, EX - 222, 168, 444, 664, { color: C.orange, w: 7, alpha: a });
+          tag(ctx, '媒介', EX, 870, { color: C.orange, size: 36, alpha: a });
+        }
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 28,
+      caps: [
+        [0.6, 4.2, '错误一：血液属于内环境'],
+        [4.4, 8.8, '血液含血细胞；属于内环境的是{血浆}'],
+        [9.0, 12.8, '错误二：血红蛋白是内环境的成分'],
+        [13.0, 17.4, '血红蛋白在红细胞内，属于细胞内的物质'],
+        [17.6, 21.6, '错误三：消化液、尿液属于内环境'],
+        [21.8, 27.4, '消化道、膀胱与外界相通，其中液体不属于内环境'],
+      ],
+      ev: [[0.8, 'pop'], [4.6, 'ding', .6], [9.2, 'pop'], [13.2, 'ding', .6], [17.8, 'pop'], [22, 'ding', .6]],
+      draw(ctx, u, t) {
+        const xs = [340, 960, 1580], tt = [0.6, 9.0, 17.6], tf = [4.4, 13.0, 21.8];
+        const wrong = ['血液属于内环境', '血红蛋白是内环境成分', '消化液、尿液是内环境'];
+        const right = ['血浆属于内环境', '血红蛋白在细胞内', '与外界相通，不属于'];
+        xs.forEach((x, i) => {
+          const a = seg(t, tt[i], tt[i] + .8); if (a <= 0) return;
+          card(ctx, x - 290, 130, 580, 760, { alpha: a });
+          tag(ctx, ['错误一', '错误二', '错误三'][i], x, 180, { color: C.red, size: 30, alpha: a });
+          swg37No(ctx, x - 230, 250, 16, { alpha: a });
+          txt(ctx, wrong[i], x + 20, 250, { size: 32, bold: true, color: C.red, alpha: a });
+          const b = seg(t, tf[i], tf[i] + .8);
+          if (b > 0) { swg37Ok(ctx, x - 230, 820, 20, { alpha: b }); txt(ctx, right[i], x + 20, 820, { size: 32, bold: true, color: C.green, alpha: b }); }
+        });
+        // 一：试管分层
+        if (t > .6) {
+          const a = seg(t, .8, 1.6), x = 340;
+          rect(ctx, x - 50, 330, 100, 400, { fill: '#FFFFFF', color: C.gray, w: 4, r: 0, alpha: a });
+          rect(ctx, x - 46, 390, 92, 140, { fill: C.goldL, color: null, alpha: a });
+          rect(ctx, x - 46, 530, 92, 196, { fill: '#E9A3A7', color: null, alpha: a });
+          line(ctx, x - 46, 530, x + 46, 530, { color: C.red, w: 3, alpha: a });
+          txt(ctx, '（静置分层，示意）', x, 760, { size: 26, color: C.sub, alpha: a });
+          const b = seg(t, 4.4, 5.2);
+          leaderLabel(ctx, '血浆', x + 40, 460, x + 120, 430, { size: 30, bold: true, color: C.red, alpha: b, align: 'left' });
+          leaderLabel(ctx, '血细胞', x + 40, 620, x + 120, 640, { size: 30, bold: true, color: C.purple, alpha: b, align: 'left' });
+          if (b > 0) { swg37Ok(ctx, x + 228, 430, 14, { alpha: b }); swg37No(ctx, x + 250, 640, 12, { alpha: b }); }
+          if (t < 4.4) txt(ctx, '血液', x, 300, { size: 32, bold: true, alpha: a });
+        }
+        // 二：红细胞与血红蛋白
+        if (t > 9) {
+          const a = seg(t, 9.2, 10), x = 960;
+          ivnRBC(ctx, x, 520, 140, { hb: 1, alpha: a });
+          const b = seg(t, 13, 13.8);
+          leaderLabel(ctx, '血红蛋白', x + 40, 560, x + 110, 700, { size: 30, bold: true, color: C.red, alpha: b, align: 'left' });
+          txt(ctx, '红细胞', x, 340, { size: 32, bold: true, color: C.red, alpha: a });
+          tag(ctx, '细胞内', x - 150, 700, { color: C.purple, size: 28, alpha: b });
+        }
+        // 三：与外界相通的管道
+        if (t > 17.6) {
+          const a = seg(t, 17.8, 18.6), x = 1580;
+          rect(ctx, x - 200, 360, 400, 360, { fill: C.blueL, color: C.blue, w: 4, r: 40, alpha: a });
+          txt(ctx, '人体（示意）', x, 395, { size: 26, color: C.blue, bold: true, alpha: a });
+          rect(ctx, x - 270, 520, 540, 70, { fill: C.grayL, color: C.gray, w: 4, r: 0, alpha: a });
+          txt(ctx, '消化道', x, 555, { size: 30, bold: true, alpha: a });
+          txt(ctx, '外界', x - 250, 490, { size: 26, color: C.sub, alpha: a });
+          txt(ctx, '外界', x + 250, 490, { size: 26, color: C.sub, alpha: a });
+          const b = seg(t, 21.8, 22.6);
+          txt(ctx, '组织液、血浆在这里', x, 670, { size: 26, color: C.blue, bold: true, alpha: b });
+          txt(ctx, '管腔与外界相通', x, 455, { size: 26, color: C.orange, bold: true, alpha: b });
+        }
+      },
+    },
+    /* 10 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 18,
+      caps: [
+        [0.6, 4.6, '体液包括细胞内液和细胞外液'],
+        [4.8, 9.0, '细胞外液构成{内环境}'],
+        [9.2, 13.4, '血浆与组织液双向，淋巴液单进单出'],
+        [13.6, 17.6, '理化性质相对稳定；内环境是交换的媒介'],
+      ],
+      ev: [[0.8, 'chime']],
+      draw(ctx, u, t) {
+        ivnTriad(ctx, 600, 470, { dx: 230, bw: 190, bh: 84, size: 34, icf: false, k: lerp(0, 4, seg(t, 9.2, 11)), nodeK: 3 * seg(t, 4.8, 5.6), enclose: seg(t, 4.8, 5.6), alpha: seg(t, .3, 1) });
+        const items = [['体液 = 细胞内液 + 细胞外液', C.purple, .6], ['细胞外液构成内环境', C.blue, 4.8], ['血浆 ⇄ 组织液；淋巴液单进单出', C.red, 9.2], ['渗透压、酸碱度、温度', C.teal, 13.6], ['内环境是物质交换的媒介', C.orange, 14.6]];
+        items.forEach(([s, c, t0], i) => {
+          const a = seg(t, t0, t0 + .8); if (a <= 0) return;
+          const y = 260 + i * 110;
+          circle(ctx, 1110, y, 24, { fill: c, color: null, alpha: a });
+          txt(ctx, String(i + 1), 1110, y + 1, { size: 28, bold: true, color: '#FFFFFF', alpha: a });
+          txt(ctx, s, 1150, y, { size: 36, bold: true, align: 'left', alpha: a });
+        });
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: '内环境沙盒', hint: '选一种细胞，看它的直接生活环境；或选一种物质，看它在组织里怎样移动',
+    controls: [
+      { key: 'mode', label: '模式', type: 'select', options: [['cell', '直接生活环境'], ['flow', '物质的去向']], value: 'cell' },
+      { key: 'cell', label: '细胞', type: 'select', options: [['tissue', '组织细胞'], ['rbc', '血细胞'], ['capwall', '毛细血管壁细胞'], ['lymwall', '毛细淋巴管壁细胞']], value: 'tissue', hidden: P => P.mode !== 'cell' },
+      { key: 'sub', label: '物质', type: 'select', options: [['o2', '氧气、葡萄糖'], ['co2', '二氧化碳等代谢废物'], ['fluid', '血浆渗出与回流']], value: 'o2', hidden: P => P.mode !== 'flow' },
+      { key: 'speed', label: '流速', min: 0, max: 2, step: .1, value: 1, hidden: P => P.mode !== 'flow' },
+      { key: 'labels', label: '结构标注', type: 'toggle', value: true },
+    ],
+    init(P) { return { t: 0 }; },
+    update(P, S, dt) { S.t += dt * (P.mode === 'flow' ? P.speed : 1); },
+    draw(ctx, P, S) {
+      schematic(ctx);
+      const g = SWG37_GSB;
+      const X = 1270, W = 590;
+      if (P.mode === 'cell') {
+        const env = { tissue: ['tf'], rbc: ['plasma'], capwall: ['plasma', 'tf'], lymwall: ['lymph', 'tf'] }[P.cell];
+        const names = { tissue: '组织细胞', rbc: '血细胞', capwall: '毛细血管壁细胞', lymwall: '毛细淋巴管壁细胞' };
+        const strong = {}; env.forEach(k => { strong[k] = 1; });
+        ivnTissue(ctx, g, { t: P.cell === 'rbc' ? 0 : S.t, strong, ring: P.cell, labels: P.labels, labelX: 960, size: 28, flowArrow: 1 });
+        card(ctx, X, 140, W, 600, { title: '直接生活环境', titleFill: C.orangeL });
+        txt(ctx, names[P.cell], X + W / 2, 270, { size: 40, bold: true, color: C.orange });
+        txt(ctx, '直接接触：', X + W / 2, 350, { size: 30, color: C.sub });
+        env.forEach((k, j) => {
+          const f = IVN_FLUID[k], cy = 440 + j * 100;
+          rect(ctx, X + 145, cy - 38, 300, 76, { fill: f.fill, color: f.color, w: 4, r: 14 });
+          txt(ctx, f.name, X + W / 2, cy, { size: 36, bold: true, color: f.color });
+        });
+        const why = { tissue: '浸在组织液中', rbc: '悬浮在血浆中', capwall: '管内是血浆，管外是组织液', lymwall: '管内是淋巴液，管外是组织液' }[P.cell];
+        txt(ctx, why, X + W / 2, 680, { size: 28, bold: true });
+      } else {
+        ivnTissue(ctx, g, { t: S.t, labels: P.labels, labelX: 960, size: 28, flowArrow: 1 });
+        const K = { o2: { out: 1, cellIn: 1 }, co2: { cellOut: 1, back: 1 }, fluid: { out: 1, back: 1, lymph: 1 } }[P.sub];
+        ivnTissueFlow(ctx, g, S.t, { k: K, route: .7 });
+        card(ctx, X, 140, W, 600, { title: '移动路线', titleFill: C.tealL });
+        const chain = { o2: [['plasma'], ['tf'], ['icf']], co2: [['icf'], ['tf'], ['plasma']], fluid: [['plasma'], ['tf'], ['plasma', 'lymph']] }[P.sub];
+        chain.forEach((step, i) => {
+          const cy = 260 + i * 160;
+          step.forEach((k, j) => {
+            const f = IVN_FLUID[k], n = step.length, bw = n === 1 ? 260 : 220, cx = X + W / 2 + (j - (n - 1) / 2) * (bw + 30);
+            rect(ctx, cx - bw / 2, cy - 38, bw, 76, { fill: f.fill, color: f.color, w: 4, r: 14 });
+            txt(ctx, f.name, cx, cy, { size: 34, bold: true, color: f.color });
+          });
+          if (i < chain.length - 1) arrow(ctx, X + W / 2, cy + 44, X + W / 2, cy + 116, { color: C.ink, w: 5, head: 20 });
+        });
+        if (P.sub === 'fluid') {
+          txt(ctx, '大部分渗回', X + 150, 680, { size: 26, color: C.sub });
+          txt(ctx, '少部分 → 淋巴液 → 血浆', X + 410, 680, { size: 26, color: C.sub });
+        }
+      }
+      txt(ctx, '颜色：血浆红、组织液蓝、淋巴液绿、细胞内液紫（示意）', 60 + 430, 800, { size: 26, color: C.sub });
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

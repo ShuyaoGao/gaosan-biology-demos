@@ -1,0 +1,788 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>植物细胞的吸水和失水 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG016 渗透作用与植物细胞的吸水和失水（高中生物学 · 必修 1《分子与细胞》）
+ * 结构：生活现象 → 渗透装置（液面上升，模拟） → 放大看半透膜（粒子模拟，真实计数） → 渗透的条件
+ *       → 植物细胞是一个渗透系统（原生质层） → 实验：质壁分离 → 质壁分离复原 → 规范表述
+ *       → 用一用：估测细胞液浓度 → 常见错误 → 小结
+ * 与 SWG007（物质跨膜运输的方式）衔接：那一集讲水分子的运输方式（自由扩散、水通道蛋白），本集讲水往哪边走、为什么。
+ * 模型（全部为示意模型，画面已标注）：
+ *  · 渗透装置：dΔh/dt = k·(c内 − β·Δh)，c内 = c₀·L₀/(L₀+Δh)（漏斗内溶质总量不变、被稀释）；烧杯内为清水，c外 = 0。
+ *  · 植物细胞：dV/dt = k·(c细胞液 − c外)，c细胞液 = c₀/V（细胞液中溶质总量不变）；V ≤ 1（细胞壁限制）。
+ *    细胞液浓度 c₀ 取「相当于 0.15 g/mL 蔗糖溶液」，是为演示设定的假设值，各细胞 ±12% 差异（种子 16）。
+ *  · 半透膜粒子模拟：种子 4（试过 1–8，8 颗终了时都是「清水→蔗糖溶液」更多，4 号过程中一直领先、较好看），固定步长 1/120 s；穿膜次数是模拟里真实数出来的。 */
+
+/* ---------- 预计算：渗透装置 ---------- */
+const S16_L0 = 600, S16_HS = 250;                                   // 稀释长度、平衡高度（px）
+const S16_BETA = (S16_L0 / (S16_L0 + S16_HS)) / S16_HS;             // 使平衡高度 = 250 px
+const S16_KH = 68;
+const S16_H = (() => {                                              // Δh(t)，30 帧/秒，0~30 s
+  const out = [0]; let h = 0; const dt = 1 / 240;
+  for (let i = 1; i <= 30 * 30; i++) { for (let j = 0; j < 8; j++) h += S16_KH * (S16_L0 / (S16_L0 + h) - S16_BETA * h) * dt; out.push(h); }
+  return out;
+})();
+const S16_hAt = t => S16_H[clamp(Math.round(t * 30), 0, S16_H.length - 1)];
+const S16_cIn = h => S16_L0 / (S16_L0 + h);                         // 漏斗内相对浓度（开始为 1）
+const S16_CEQ = S16_cIn(S16_HS);                                    // 平衡时 ≈ 0.71
+
+/* ---------- 预计算：半透膜粒子模拟 ---------- */
+const S16_PB = { x0: 140, y0: 170, w: 900, h: 620, my: 480, pore: 13, gap: 90, rw: 8, rs: 20 };
+const S16_PORES = []; for (let x = S16_PB.x0 + 50; x < S16_PB.x0 + S16_PB.w; x += S16_PB.gap) S16_PORES.push(x);
+const S16_PS = (() => {
+  const B = S16_PB, r = rng(4), ps = [];
+  const add = (n, top, sug) => {
+    for (let i = 0; i < n; i++) {
+      const rad = sug ? B.rs : B.rw, sp = sug ? 80 : 150, a = r.range(0, Math.PI * 2);
+      ps.push({ x: r.range(B.x0 + rad + 2, B.x0 + B.w - rad - 2), y: top ? r.range(B.y0 + rad + 2, B.my - rad - 6) : r.range(B.my + rad + 6, B.y0 + B.h - rad - 2), vx: sp * Math.cos(a), vy: sp * Math.sin(a), s: sug, rad });
+    }
+  };
+  add(36, true, false); add(12, true, true); add(66, false, false);
+  const frames = [], up = [], down = []; let nu = 0, nd = 0; const dt = 1 / 120;
+  for (let f = 0; f <= 28 * 30; f++) {
+    frames.push(ps.map(p => [p.x, p.y])); up.push(nu); down.push(nd);
+    for (let k = 0; k < 4; k++) for (const p of ps) {
+      const ny = p.y + p.vy * dt; let nx = p.x + p.vx * dt;
+      if (nx < B.x0 + p.rad) { nx = 2 * (B.x0 + p.rad) - nx; p.vx = -p.vx; }
+      if (nx > B.x0 + B.w - p.rad) { nx = 2 * (B.x0 + B.w - p.rad) - nx; p.vx = -p.vx; }
+      let yy = ny;
+      if (yy < B.y0 + p.rad) { yy = 2 * (B.y0 + p.rad) - yy; p.vy = -p.vy; }
+      if (yy > B.y0 + B.h - p.rad) { yy = 2 * (B.y0 + B.h - p.rad) - yy; p.vy = -p.vy; }
+      const wasTop = p.y < B.my, isTop = yy < B.my;
+      if (wasTop !== isTop) {
+        const inPore = !p.s && S16_PORES.some(px => Math.abs(nx - px) < B.pore - 2);
+        if (inPore) { if (isTop) nu++; else nd++; }
+        else { yy = wasTop ? B.my - p.rad - 4 : B.my + p.rad + 4; p.vy = -p.vy; }
+      } else if (p.s || !S16_PORES.some(px => Math.abs(nx - px) < B.pore - 2)) {
+        // 碰到膜面（非孔处）反弹
+        if (isTop && yy > B.my - p.rad - 3) { yy = B.my - p.rad - 4; p.vy = -Math.abs(p.vy); }
+        if (!isTop && yy < B.my + p.rad + 3) { yy = B.my + p.rad + 4; p.vy = Math.abs(p.vy); }
+      }
+      p.x = nx; p.y = yy;
+    }
+  }
+  return { frames, up, down, kinds: ps.map(p => p.s) };
+})();
+const S16_psAt = t => clamp(Math.round(t * 30), 0, S16_PS.frames.length - 1);
+
+/* ---------- 预计算：洋葱外表皮组织（显微镜视野）与各细胞的质壁分离过程 ---------- */
+const S16_K = 0.6, S16_C0 = 0.15;
+const S16_CELLS = (() => {
+  const r = rng(16), cs = [], cw = 250, chh = 100;
+  for (let row = -4; row <= 4; row++) for (let c = -4; c <= 4; c++) {
+    const x = c * cw + (Math.abs(row) % 2 ? cw / 2 : 0), y = row * chh;
+    const c0 = S16_C0 * (1 + 0.24 * (r() - 0.5)), nuc = r.range(-.6, .6), pig = r.range(.26, .32);
+    if (Math.hypot(x, y) < 520) cs.push({ x, y, c0, nuc, pig, center: row === 0 && c === 0 });
+  }
+  return cs;
+})();
+// 积分一个细胞：cout(t) 为外界溶液浓度；返回 30 帧/秒的 V 数组
+function S16_cellRun(c0, cout, v0, T) {
+  const out = [v0]; let v = v0; const dt = 1 / 240;
+  for (let i = 1; i <= T * 30; i++) {
+    for (let j = 0; j < 8; j++) { const t = (i - 1) / 30 + j * dt; v += S16_K * (c0 / v - cout(t)) * dt; v = clamp(v, .25, 1); }
+    out.push(v);
+  }
+  return out;
+}
+const S16_at = (arr, t) => arr[clamp(Math.round(t * 30), 0, arr.length - 1)];
+const S16_T6 = [19.5, 23.5], S16_T7 = [5.0, 9.0];
+const S16_SIM6 = S16_CELLS.map(c => S16_cellRun(c.c0, t => .3 * segL(t, S16_T6[0], S16_T6[1]), 1, 38));
+const S16_SIM7 = S16_CELLS.map((c, i) => S16_cellRun(c.c0, t => .3 * (1 - segL(t, S16_T7[0], S16_T7[1])), S16_SIM6[i][S16_SIM6[i].length - 1], 24));
+const S16_G9 = [0.10, 0.20, 0.40];
+const S16_SIM9 = S16_G9.map(cc => S16_CELLS.map(c => S16_cellRun(c.c0, t => cc * segL(t, 4, 6), 1, 23)));
+const S16_mean = arr => arr.reduce((s, x) => s + x, 0) / arr.length;
+const S16_V9 = S16_SIM9.map(g => S16_mean(g.map(a => a[a.length - 1])));   // 三组终了时原生质层平均体积比
+
+/* ---------- 共用绘图 ---------- */
+// 显微镜视野中的组织：vs[i] 为第 i 个细胞的 V；返回中心细胞的锚点（屏幕坐标）
+function S16_tissue(ctx, cx, cy, r, vs, o = {}) {
+  const s = o.scale || 1; let anc = null;
+  microscopeView(ctx, cx, cy, r, c => {
+    c.save(); c.translate(cx, cy); c.scale(s, s);
+    S16_CELLS.forEach((cell, i) => {
+      const a = swgPlasmoCell(c, cell.x, cell.y, 250, 100, { v: vs[i], pig: cell.pig, nuc: cell.nuc, tw: 7, ct: 13, lw: 3, gap: o.gap });
+      if (cell.center) anc = a;
+    });
+    c.restore();
+  }, { label: o.label });
+  const T = p => [cx + p[0] * s, cy + p[1] * s];
+  return { wall: T(anc.wall), membrane: T(anc.membrane), gap: T(anc.gap), vacuole: T(anc.vacuole), cytoplasm: T(anc.cytoplasm) };
+}
+// 载玻片 + 盖玻片（俯视，示意）。mode: null | 'drop' | 'paper'，liquid: 滴加液体名
+function S16_slide(ctx, t, o) {
+  const a = o.alpha == null ? 1 : o.alpha;
+  ctx.save(); ctx.globalAlpha *= a;
+  rect(ctx, 110, 400, 660, 230, { fill: '#FFFFFF', color: C.gray, w: 4, r: 6 });
+  txt(ctx, '载玻片', 160, 660, { size: 28, color: C.sub, align: 'left' });
+  rect(ctx, 340, 410, 210, 210, { fill: C.grayL, color: C.ink, w: 3 });
+  txt(ctx, '盖玻片', 445, 660, { size: 28, color: C.sub });
+  rect(ctx, 395, 470, 100, 80, { fill: C.purpleL, color: C.purple, w: 3, r: 6 });
+  const kd = o.drop || 0, kp = o.paper || 0;
+  if (kd > 0) { // 滴管 + 液滴（盖玻片左侧）
+    const yb = lerp(180, 230, kd);
+    rect(ctx, 296, yb, 28, 150, { fill: '#FFFFFF', color: C.ink, w: 3 });
+    circle(ctx, 310, yb - 24, 30, { fill: C.grayL, color: C.ink, w: 3 });
+    circle(ctx, 318, 515, 26 * kd, { fill: o.liquidFill || C.goldL, color: o.liquidEdge || C.gold, w: 3 });
+    txt(ctx, o.liquid, 350, 260, { size: 28, bold: true, color: o.liquidColor || C.gold, align: 'left', alpha: seg(kd, .3, 1) });
+  }
+  if (kp > 0) { // 吸水纸（盖玻片右侧）+ 液体流向
+    rect(ctx, lerp(700, 552, kp), 450, 120, 130, { fill: C.brownL, color: C.brown, w: 3, r: 4 });
+    txt(ctx, '吸水纸', 640, 370, { size: 28, bold: true, color: C.brown, alpha: kp });
+    const ka = seg(kp, .5, 1);
+    if (ka > 0) arrow(ctx, 360, 600, lerp(360, 530, ka), 600, { color: C.blue, w: 5, head: 20 });
+  }
+  ctx.restore();
+}
+// 简单曲线图：pts=[[t,y]…]
+function S16_chart(ctx, x, y, w, h, pts, o = {}) {
+  line(ctx, x, y + h, x + w + 20, y + h, { color: C.axis, w: 3 });
+  line(ctx, x, y + h, x, y - 20, { color: C.axis, w: 3 });
+  arrow(ctx, x + w, y + h, x + w + 30, y + h, { color: C.axis, w: 3, head: 16 });
+  arrow(ctx, x, y, x, y - 30, { color: C.axis, w: 3, head: 16 });
+  if (o.ylabel) txt(ctx, o.ylabel, x + 14, y - 34, { size: 28, align: 'left', color: C.ink });
+  if (o.xlabel) txt(ctx, o.xlabel, x + w + 30, y + h + 36, { size: 28, align: 'right', color: C.ink });
+  if (o.ref != null) { const ry = y + h - o.ref * h; line(ctx, x, ry, x + w, ry, { color: C.gray, w: 3, dash: [12, 8] }); if (o.refLabel) txt(ctx, o.refLabel, x + w - 6, ry - 22, { size: 26, color: C.sub, align: 'right' }); }
+  if (pts.length > 1) poly(ctx, pts.map(p => [x + p[0] * w, y + h - p[1] * h]), { color: o.color || C.blue, w: 5 });
+}
+// 小植物（第 1 段）：k=0 萎蔫 → 1 挺立
+function S16_plant(ctx, x, y, k) {
+  const tip = [lerp(x + 210, x, k), lerp(y - 140, y - 380, k)], ctl = [lerp(x + 40, x, k), lerp(y - 300, y - 200, k)];
+  const pts = []; for (let i = 0; i <= 30; i++) { const s = i / 30, a = (1 - s) * (1 - s), b = 2 * s * (1 - s), c = s * s; pts.push([a * x + b * ctl[0] + c * tip[0], a * y + b * ctl[1] + c * tip[1]]); }
+  poly(ctx, pts, { color: C.green, w: 9 });
+  const leaf = (i, side) => {
+    const p = pts[i], q = pts[Math.min(30, i + 2)], ang = Math.atan2(q[1] - p[1], q[0] - p[0]) + side * lerp(1.4, .7, k);
+    ctx.save(); ctx.translate(p[0], p[1]); ctx.rotate(ang);
+    ctx.beginPath(); ctx.ellipse(48, 0, 50, 20, 0, 0, Math.PI * 2); ctx.fillStyle = C.greenL; ctx.fill(); ctx.strokeStyle = C.green; ctx.lineWidth = 4; ctx.stroke();
+    ctx.restore();
+  };
+  leaf(12, -1); leaf(18, 1); leaf(26, -1); leaf(30, 1);
+}
+// 错误对比行
+function S16_errRow(ctx, y, wrong, right, ka, kb) {
+  if (ka > 0) {
+    rect(ctx, 100, y, 760, 170, { fill: C.redL, color: C.red, w: 4, r: 14, alpha: ka });
+    txt(ctx, '✗', 140, y + 85, { size: 48, bold: true, color: C.red, alpha: ka });
+    lines(ctx, wrong, 190, y + 85 - (wrong.length - 1) * 21, { size: 30, align: 'left', lh: 42, alpha: ka });
+  }
+  if (kb > 0) {
+    rect(ctx, 900, y, 920, 170, { fill: C.greenL, color: C.green, w: 4, r: 14, alpha: kb });
+    txt(ctx, '✓', 940, y + 85, { size: 48, bold: true, color: C.green, alpha: kb });
+    lines(ctx, right, 990, y + 85 - (right.length - 1) * 21, { size: 30, align: 'left', lh: 42, alpha: kb });
+  }
+}
+
+/* 渗透装置（第 2 段）几何 */
+const S16_D = { x: 560, y: 860, bw: 520, bh: 330, level: .62, fw: 280, ch: 120, sw: 32 };
+S16_D.waterY = S16_D.y - S16_D.bh * S16_D.level;
+S16_D.mouthY = S16_D.y - 50;
+S16_D.stemTop = S16_D.mouthY - S16_D.ch - 470;
+
+const EPISODE = {
+  id: 'SWG016', title: '植物细胞的吸水和失水', subtitle: '渗透作用与质壁分离',
+  subject: '生物学', stage: '高中', grade: '高一·必修1', outline: 'SWG-4.1,SWG-E5',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）必修 1 概念 2「细胞的生存需要能量和营养物质，并通过分裂实现增殖」2.1 物质通过被动运输、主动运输等方式进出细胞：阐明质膜具有选择透过性；教学提示中的实验活动：观察植物细胞的质壁分离和复原（要点摘要，原文待核）',
+  music: { seed: 23 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '生活中的现象', dur: 20,
+      caps: [
+        [0.6, 4.4, '黄瓜片撒上盐，过一会儿渗出不少水'],
+        [4.6, 8.6, '蔫了的青菜泡进清水，又变得硬挺'],
+        [8.8, 12.8, '上一集说过：水能进出细胞'],
+        [13.0, 16.6, '水往哪边走？由什么决定？'],
+        [16.8, 19.6, '先从一个简单的装置说起'],
+      ],
+      ev: [[1.2, 'tick', .5], [2.4, 'bubble', .4], [5.2, 'swish', .5], [13.2, 'chime']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const a0 = seg(t, .3, 1.2);
+        // 左：撒盐的黄瓜片
+        ctx.save(); ctx.globalAlpha *= a0;
+        ctx.beginPath(); ctx.ellipse(500, 620, 330, 110, 0, 0, Math.PI * 2); ctx.fillStyle = C.grayL; ctx.fill(); ctx.strokeStyle = C.gray; ctx.lineWidth = 4; ctx.stroke();
+        const SL = [[380, 580], [520, 560], [640, 610], [430, 660], [570, 670]];
+        const kw = seg(t, 2.2, 4.4, easeOut), r = rng(4);
+        SL.forEach(([x, y]) => {
+          circle(ctx, x, y, 62, { fill: C.greenL, color: C.green, w: 6 });
+          circle(ctx, x, y, 40, { fill: '#FFFFFF', color: C.green, w: 2 });
+          for (let i = 0; i < 6; i++) { const an = i / 6 * Math.PI * 2; dot(ctx, x + 22 * Math.cos(an), y + 22 * Math.sin(an), 4, { fill: C.green }); }
+        });
+        const ks = seg(t, 1, 2);
+        for (let i = 0; i < 26; i++) { const x = r.range(330, 690), y = r.range(520, 700); if (ks > i / 26) rect(ctx, x, y, 7, 7, { fill: '#FFFFFF', color: C.gray, w: 2 }); }
+        if (kw > 0) SL.forEach(([x, y], i) => { const an = 2.2 + i; circle(ctx, x + 70 * Math.cos(an), y + 40 * Math.sin(an), 12 * kw, { fill: C.water, color: C.waterEdge, w: 3 }); circle(ctx, x - 56, y + 30, 9 * kw, { fill: C.water, color: C.waterEdge, w: 3 }); });
+        txt(ctx, '撒了盐的黄瓜片', 500, 790, { size: 32, bold: true });
+        if (kw > .5) leaderLabel(ctx, '渗出的水', 712, 650, 790, 470, { size: 28, color: C.blue, alpha: seg(t, 3.2, 4) });
+        ctx.restore();
+        // 右：清水中的青菜
+        const a1 = seg(t, 4.6, 5.4);
+        if (a1 > 0) {
+          ctx.save(); ctx.globalAlpha *= a1;
+          beaker(ctx, 1400, 790, { w: 240, h: 260, level: .7 });
+          S16_plant(ctx, 1400, 720, seg(t, 5.6, 8.6));
+          txt(ctx, '泡在清水里的青菜', 1400, 840, { size: 32, bold: true });
+          ctx.restore();
+        }
+        if (t > 8.8) {
+          const a = seg(t, 8.8, 9.6);
+          tag(ctx, '上一集：水能进出细胞', 960, 170, { size: 30, color: C.blue, alpha: a });
+        }
+        if (t > 13) bubble(ctx, '水往哪边走？', 960, 290, 960, 400, { size: 40, alpha: seg(t, 13, 13.8) });
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '渗透装置', dur: 32,
+      caps: [
+        [0.6, 4.6, '长颈漏斗口封上一层{半透膜}，倒过来'],
+        [4.8, 8.8, '漏斗里装蔗糖溶液，浸在清水中'],
+        [9.0, 13.2, '开始时，管内液面与烧杯液面相平'],
+        [13.4, 17.6, '水分子能透过半透膜，蔗糖分子不能'],
+        [17.8, 22.4, '过一段时间，管内液面{上升}了'],
+        [22.6, 27.0, '上升到一定高度后，就不再升高'],
+        [27.2, 31.4, '这时水分子进出漏斗达到{动态平衡}'],
+      ],
+      ev: [[1, 'pop'], [5, 'bubble', .4], [15, 'whoosh', .4], [23, 'ding'], [27.4, 'chime']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const D = S16_D, ts = 15, h = t > ts ? S16_hAt(t - ts) : 0;
+        const a0 = seg(t, .3, 1.3), a1 = seg(t, 4.8, 5.8);
+        const R = swgOsmoDevice(ctx, D.x, D.y, { bw: D.bw, bh: D.bh, level: D.level, fw: D.fw, ch: D.ch, sw: D.sw, mouthY: D.mouthY, stemTop: D.stemTop, colTop: D.waterY - h, inLiquid: a1 > .5 ? C.goldL : '#FFFFFF', alpha: a0 });
+        leaderLabel(ctx, '半透膜', D.x - 110, D.mouthY, 270, 720, { size: 30, bold: true, color: C.teal, align: 'right', alpha: a0 });
+        txt(ctx, '（如玻璃纸）', 270, 762, { size: 26, color: C.teal, align: 'right', alpha: a0 });
+        if (a1 > 0) {
+          leaderLabel(ctx, '蔗糖溶液', D.x - 50, D.mouthY - 50, 270, 560, { size: 30, bold: true, color: C.gold, align: 'right', alpha: a1 });
+          txt(ctx, '清水', D.x + 190, D.y - 40, { size: 30, bold: true, color: C.blue, alpha: a1 });
+        }
+        if (t > 9 && t < 17.8) { // 两液面相平：虚线
+          const a = vis(t, 9, 17.8);
+          line(ctx, D.x - 300, D.waterY, D.x + 60, D.waterY, { color: C.red, w: 3, dash: [12, 8], alpha: a });
+          label(ctx, '相平', D.x - 260, D.waterY - 34, { size: 28, bold: true, color: C.red, alpha: a });
+        }
+        if (t > 13.4) { // 水分子穿膜的小箭头（向上多、向下少）
+          const ka = seg(t, 13.4, 14.4);
+          for (let i = 0; i < 4; i++) {
+            const x = D.x - 90 + i * 60, ph = ((t * .8 + i * .27) % 1);
+            arrow(ctx, x, D.mouthY + 44 - ph * 40, x, D.mouthY - 6 - ph * 40, { color: C.blue, w: 4, head: 14, alpha: ka * (1 - ph) });
+          }
+          arrow(ctx, D.x + 150, D.mouthY - 40, D.x + 150, D.mouthY + 24, { color: C.blue, w: 3, head: 12, alpha: ka * .7 });
+        }
+        if (h > 6) { // Δh 标注
+          const xx = D.x + 60;
+          line(ctx, D.x + 22, R.colTop, xx + 10, R.colTop, { color: C.red, w: 3, dash: [8, 6] });
+          line(ctx, D.x + 22, D.waterY, xx + 10, D.waterY, { color: C.red, w: 3, dash: [8, 6] });
+          arrow(ctx, xx, D.waterY, xx, R.colTop, { color: C.red, w: 4, head: 14, both: true });
+          if (h > 40) fml(ctx, '\\Delta h', xx + 50, (D.waterY + R.colTop) / 2, { size: 44, color: C.red });
+        }
+        // 右：Δh–时间（示意）
+        if (t > 17.8) {
+          const a = seg(t, 17.8, 18.8), gx = 1150, gy = 260, gw = 620, gh = 380, T = 15;
+          ctx.save(); ctx.globalAlpha *= a;
+          const pts = []; for (let s = 0; s <= Math.min(T, t - ts); s += 1 / 15) pts.push([s / T, S16_hAt(s) / 300]);
+          S16_chart(ctx, gx, gy, gw, gh, pts, { ylabel: '液面高度差 Δh', xlabel: '时间', ref: t > 22.6 ? S16_HS / 300 : null, refLabel: '不再升高', color: C.red });
+          txt(ctx, '（示意）', gx + gw, gy - 40, { size: 26, color: C.sub, align: 'right' });
+          ctx.restore();
+          readout(ctx, '漏斗内溶液相对浓度', fmtFixed(S16_cIn(h), 2), 1150, 760, { size: 30, minW: 460, alpha: a });
+          txt(ctx, '（开始时记为 1.00；烧杯中为清水）', 1150, 820, { size: 26, color: C.sub, align: 'left', alpha: a });
+        }
+        if (t > 27.2) {
+          const a = seg(t, 27.2, 28.2);
+          tag(ctx, '进入 = 流出', D.x + 330, 330, { size: 30, color: C.green, alpha: a });
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '放大看半透膜', dur: 28,
+      caps: [
+        [0.6, 4.6, '把半透膜附近放大来看（示意）'],
+        [4.8, 9.0, '膜上的小孔：水分子能过，蔗糖分子过不去'],
+        [9.2, 13.6, '水分子两个方向都在穿过半透膜'],
+        [13.8, 18.2, '清水一侧，单位体积中水分子更多'],
+        [18.4, 22.8, '所以从清水进入蔗糖溶液的{更多}'],
+        [23.0, 27.4, '总的看，水从低浓度溶液流向高浓度溶液'],
+      ],
+      ev: [[1, 'swish', .5], [5, 'pop'], [18.6, 'ding'], [23.2, 'chime']],
+      draw(ctx, u, t) {
+        note(ctx, '（示意）模拟 · 挑选的种子');
+        const B = S16_PB, a0 = seg(t, .3, 1.2), f = S16_psAt(Math.max(0, t - 1));
+        ctx.save(); ctx.globalAlpha *= a0;
+        rect(ctx, B.x0, B.y0, B.w, B.my - B.y0, { fill: C.goldL });
+        rect(ctx, B.x0, B.my, B.w, B.y0 + B.h - B.my, { fill: C.blueL });
+        // 膜：孔处留空
+        let xs = B.x0;
+        for (const px of [...S16_PORES, B.x0 + B.w + B.pore]) { if (px - B.pore > xs) rect(ctx, xs, B.my - 8, px - B.pore - xs, 16, { fill: C.teal }); xs = px + B.pore; }
+        S16_PS.frames[f].forEach(([x, y], i) => {
+          if (S16_PS.kinds[i]) {
+            const pts = []; for (let k = 0; k < 6; k++) { const an = k / 6 * Math.PI * 2 + .5; pts.push([x + B.rs * Math.cos(an), y + B.rs * Math.sin(an)]); }
+            poly(ctx, pts, { close: true, fill: C.orangeL, color: C.orange, w: 4 });
+          } else dot(ctx, x, y, B.rw, { fill: C.blue });
+        });
+        rect(ctx, B.x0, B.y0, B.w, B.h, { color: C.ink, w: 4 });
+        label(ctx, '漏斗内：蔗糖溶液', B.x0 + 16, B.y0 + 34, { size: 28, bold: true, color: C.gold, align: 'left' });
+        label(ctx, '烧杯中：清水', B.x0 + 16, B.y0 + B.h - 34, { size: 28, bold: true, color: C.blue, align: 'left' });
+        label(ctx, '半透膜', B.x0 + B.w - 16, B.my - 40, { size: 28, bold: true, color: C.teal, align: 'right' });
+        ctx.restore();
+        // 图例
+        const lx = 1130;
+        if (t > 4.8) {
+          const a = seg(t, 4.8, 5.8);
+          ctx.save(); ctx.globalAlpha *= a;
+          dot(ctx, lx + 20, 210, B.rw, { fill: C.blue }); txt(ctx, '水分子：能通过小孔', lx + 50, 210, { size: 30, align: 'left' });
+          const pts = []; for (let k = 0; k < 6; k++) { const an = k / 6 * Math.PI * 2 + .5; pts.push([lx + 20 + B.rs * Math.cos(an), 280 + B.rs * Math.sin(an)]); }
+          poly(ctx, pts, { close: true, fill: C.orangeL, color: C.orange, w: 4 });
+          txt(ctx, '蔗糖分子：不能通过', lx + 50, 280, { size: 30, align: 'left' });
+          ctx.restore();
+        }
+        if (t > 9.2) {
+          const a = seg(t, 9.2, 10.2), up = S16_PS.up[f], dn = S16_PS.down[f];
+          readout(ctx, '清水 → 蔗糖溶液', up + ' 次', lx, 390, { size: 30, minW: 560, alpha: a, color: C.blue });
+          readout(ctx, '蔗糖溶液 → 清水', dn + ' 次', lx, 470, { size: 30, minW: 560, alpha: a, color: C.gold });
+          txt(ctx, '（模拟中水分子穿过半透膜的累计次数）', lx, 530, { size: 26, color: C.sub, align: 'left', alpha: a });
+        }
+        if (t > 13.8) {
+          const a = seg(t, 13.8, 14.8);
+          card(ctx, lx, 580, 680, 120, { alpha: a, fill: C.blueL, color: C.blue });
+          txt(ctx, '单位体积中的水分子：清水一侧多', lx + 340, 640, { size: 30, bold: true, alpha: a });
+        }
+        if (t > 18.4) {
+          const a = seg(t, 18.4, 19.4);
+          arrow(ctx, B.x0 + B.w + 40, B.my + 160, B.x0 + B.w + 40, B.my - 160, { color: C.blue, w: 8, head: 30, alpha: a });
+          txt(ctx, '净', B.x0 + B.w + 40, B.my + 200, { size: 30, bold: true, color: C.blue, alpha: a });
+        }
+        if (t > 23) {
+          const a = seg(t, 23, 24);
+          fmlCard(ctx, '\\text{水：低浓度溶液}\\to\\text{高浓度溶液}', lx + 340, 800, { size: 38, alpha: a, color: C.blue });
+        }
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '发生渗透的条件', dur: 28,
+      caps: [
+        [0.6, 4.8, '把半透膜换成纱布，蔗糖分子也能通过'],
+        [5.0, 8.6, '液面不会升高，不发生渗透作用'],
+        [8.8, 12.8, '若膜两侧是同样浓度的蔗糖溶液'],
+        [13.0, 15.6, '液面也不上升'],
+        [15.8, 19.8, '条件一：要有{半透膜}'],
+        [20.0, 23.6, '条件二：膜两侧溶液有{浓度差}'],
+        [23.8, 27.6, '水通过半透膜的这种扩散叫{渗透作用}'],
+      ],
+      ev: [[1, 'pop'], [9, 'pop'], [16, 'ding'], [20.2, 'ding'], [24, 'chime']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const X = [330, 960, 1590], yb = 680, rise = 160;
+        const box = { bw: 380, bh: 250, level: .62, fw: 200, ch: 90, sw: 26, glassW: 4 };
+        const wy = yb - box.bh * box.level, my = yb - 40, st = my - box.ch - 280;
+        const ttl = ['A 半透膜，内外有浓度差', 'B 换成纱布', 'C 两侧同浓度蔗糖溶液'];
+        const res = ['液面上升', '液面不上升', '液面不上升'];
+        const app = [seg(t, .3, 1.2), seg(t, .6, 1.6), seg(t, 8.8, 9.8)];
+        X.forEach((x, i) => {
+          if (app[i] <= 0) return;
+          const kr = i === 0 ? 1 : 0;
+          const o = { ...box, mouthY: my, stemTop: st, colTop: wy - rise * kr, alpha: app[i], membrane: i === 1 ? 'gauze' : 'semi', stand: false };
+          if (i === 1) { o.inLiquid = C.goldL; o.outLiquid = C.goldL; o.outEdge = C.gold; }
+          if (i === 2) { o.outLiquid = C.goldL; o.outEdge = C.gold; }
+          swgOsmoDevice(ctx, x, yb, o);
+          txt(ctx, ttl[i], x, 150, { size: 30, bold: true, alpha: app[i] });
+          const ar = i === 1 ? seg(t, 5, 6) : i === 2 ? seg(t, 13, 14) : app[0];
+          txt(ctx, res[i], x, 718, { size: 30, bold: true, color: i === 0 ? C.green : C.gray, alpha: ar });
+          if (i === 1) txt(ctx, '纱布', x + 150, my + 2, { size: 26, color: C.gray, alpha: app[i] });
+          if (i === 1) txt(ctx, '（蔗糖进出后两侧浓度变得一样）', x, 196, { size: 26, color: C.sub, alpha: seg(t, 2.5, 3.5) });
+          if (i === 0) txt(ctx, '内：蔗糖溶液　外：清水', x, 196, { size: 26, color: C.sub, alpha: app[i] });
+        });
+        if (t > 15.8) {
+          const a = seg(t, 15.8, 16.8);
+          hlBox(ctx, X[0] - 130, my - 26, 260, 52, { color: C.teal, alpha: a });
+          tag(ctx, '条件① 有半透膜', 560, 785, { size: 32, color: C.teal, alpha: a });
+        }
+        if (t > 20) {
+          const a = seg(t, 20, 21);
+          tag(ctx, '条件② 膜两侧溶液有浓度差', 1260, 785, { size: 32, color: C.orange, alpha: a });
+        }
+        if (t > 23.8) {
+          const a = seg(t, 23.8, 24.8);
+          card(ctx, 260, 830, 1400, 76, { alpha: a, fill: C.blueL, color: C.blue });
+          rich(ctx, '{渗透作用}：水分子（或其他溶剂分子）通过半透膜的扩散', 960, 868, { size: 32, bold: true, hl: C.blue, alpha: a });
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '植物细胞：一个渗透系统', dur: 30,
+      caps: [
+        [0.6, 4.6, '成熟的植物细胞有一个大液泡'],
+        [4.8, 9.0, '液泡里的液体叫{细胞液}'],
+        [9.2, 14.2, '细胞膜、液泡膜和两层膜之间的细胞质'],
+        [14.4, 18.4, '合称{原生质层}，相当于一层半透膜'],
+        [18.6, 23.0, '细胞壁是全透性的，水和溶质都能通过'],
+        [23.2, 29.2, '细胞液与外界溶液有浓度差，就会发生渗透'],
+      ],
+      ev: [[1, 'pop'], [5, 'tick'], [9.4, 'swish', .5], [14.6, 'ding'], [23.4, 'chime']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const cx = 560, cy = 330, cw = 760, chh = 300, a0 = seg(t, .3, 1.3);
+        const A = swgPlasmoCell(ctx, cx, cy, cw, chh, { v: 1, tw: 20, ct: 34, lw: 5, pig: .3, nuc: -.5, alpha: a0 });
+        if (t > 0.8) leaderLabel(ctx, '细胞壁', cx - cw / 2 + 10, cy + 110, 120, 560, { size: 28, color: C.brown, bold: true, alpha: seg(t, .8, 1.6), align: 'center' });
+        if (t > 1.6) leaderLabel(ctx, '大液泡', cx + 200, cy - 20, 1040, 220, { size: 28, color: C.purple, bold: true, alpha: seg(t, 1.6, 2.4) });
+        if (t > 4.8) leaderLabel(ctx, '细胞液', cx + 120, cy + 40, 1040, 330, { size: 28, color: C.purple, bold: true, alpha: seg(t, 4.8, 5.6) });
+        if (t > 2.4) leaderLabel(ctx, '细胞核', A.nucleus[0], A.nucleus[1], 330, 120, { size: 28, bold: true, alpha: seg(t, 2.4, 3.2) });
+        // 局部放大：壁 | 膜 | 细胞质 | 液泡膜 | 细胞液
+        if (t > 9.2) {
+          const a = seg(t, 9.2, 10.4), y0 = 600, y1 = 780, xs = [120, 220, 226, 400, 406, 900];
+          ctx.save(); ctx.globalAlpha *= a;
+          hlBox(ctx, cx - cw / 2 - 6, cy - 50, 96, 100, { color: C.orange, w: 4, r: 6 });
+          rect(ctx, xs[0], y0, xs[1] - xs[0], y1 - y0, { fill: C.brownL, color: C.brown, w: 3 });
+          rect(ctx, xs[1], y0, xs[2] - xs[1], y1 - y0, { fill: C.orange });
+          rect(ctx, xs[2], y0, xs[3] - xs[2], y1 - y0, { fill: C.goldL });
+          rect(ctx, xs[3], y0, xs[4] - xs[3], y1 - y0, { fill: C.purple });
+          rect(ctx, xs[4], y0, xs[5] - xs[4], y1 - y0, { fill: C.purpleL });
+          rect(ctx, xs[0], y0, xs[5] - xs[0], y1 - y0, { color: C.ink, w: 3 });
+          txt(ctx, '细胞壁', 170, y0 + 70, { size: 28, bold: true, color: C.brown });
+          txt(ctx, '细胞质', 313, y0 + 90, { size: 28, bold: true, color: C.gold });
+          txt(ctx, '细胞液', 650, y0 + 90, { size: 28, bold: true, color: C.purple });
+          leaderLabel(ctx, '细胞膜', xs[1] + 3, y0 + 20, 250, 560, { size: 28, color: C.orange, bold: true, align: 'left' });
+          leaderLabel(ctx, '液泡膜', xs[3] + 3, y0 + 20, 430, 560, { size: 28, color: C.purple, bold: true, align: 'left' });
+          txt(ctx, '方框处局部放大（示意）', 900, 560, { size: 26, color: C.sub, align: 'right' });
+          ctx.restore();
+        }
+        if (t > 14.4) {
+          const a = seg(t, 14.4, 15.4), y = 805;
+          ctx.save(); ctx.globalAlpha *= a;
+          poly(ctx, [[220, y - 10], [220, y + 6], [406, y + 6], [406, y - 10]], { color: C.orange, w: 4 });
+          txt(ctx, '原生质层', 313, y + 34, { size: 30, bold: true, color: C.orange });
+          ctx.restore();
+        }
+        if (t > 18.6) txt(ctx, '全透性', 170, 730, { size: 28, bold: true, color: C.red, alpha: seg(t, 18.6, 19.6) });
+        // 右：对应关系
+        if (t > 14.4) {
+          const tx = 1180, ty = 440, rw = [300, 340], rh = 84;
+          const rows = [['半透膜', '原生质层', 14.4], ['漏斗内的溶液', '细胞液', 23.2], ['烧杯中的液体', '外界溶液', 24.6]];
+          const a = seg(t, 14.4, 15.4);
+          ctx.save(); ctx.globalAlpha *= a;
+          rect(ctx, tx, ty, rw[0] + rw[1], rh, { fill: C.grayL, color: C.gray, w: 3 });
+          txt(ctx, '渗透装置', tx + rw[0] / 2, ty + rh / 2, { size: 30, bold: true });
+          txt(ctx, '成熟植物细胞', tx + rw[0] + rw[1] / 2, ty + rh / 2, { size: 30, bold: true });
+          ctx.restore();
+          rows.forEach((r, i) => {
+            const k = seg(t, r[2], r[2] + 1); if (k <= 0) return;
+            const y = ty + rh * (i + 1);
+            rect(ctx, tx, y, rw[0] + rw[1], rh, { fill: '#FFFFFF', color: C.gray, w: 3, alpha: k });
+            line(ctx, tx + rw[0], y, tx + rw[0], y + rh, { color: C.gray, w: 3, alpha: k });
+            txt(ctx, r[0], tx + rw[0] / 2, y + rh / 2, { size: 30, alpha: k });
+            txt(ctx, r[1], tx + rw[0] + rw[1] / 2, y + rh / 2, { size: 30, bold: true, color: i === 0 ? C.orange : i === 1 ? C.purple : C.blue, alpha: k });
+          });
+        }
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '实验：质壁分离', dur: 38,
+      caps: [
+        [0.6, 5.0, '材料：{紫色洋葱鳞片叶外表皮}'],
+        [5.2, 9.4, '液泡呈紫色，便于观察'],
+        [9.6, 13.8, '先用低倍镜观察：原生质层紧贴细胞壁'],
+        [14.0, 18.4, '在盖玻片一侧滴 0.3 g/mL 蔗糖溶液'],
+        [18.6, 22.8, '另一侧用吸水纸吸引，重复几次'],
+        [23.0, 27.4, '中央液泡逐渐{变小}，颜色{变深}'],
+        [27.6, 32.0, '原生质层与细胞壁逐渐分离'],
+        [32.2, 37.4, '这就是{质壁分离}：细胞失水了'],
+      ],
+      ev: [[1, 'pop'], [14.4, 'bubble', .5], [19, 'swish', .5], [27.8, 'ding'], [32.4, 'chime']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        // 左：材料 → 装片
+        if (t < 10.2) {
+          const a = vis(t, .3, 10.2);
+          ctx.save(); ctx.globalAlpha *= a;
+          ctx.beginPath(); ctx.arc(440, 820, 380, deg(205), deg(335)); ctx.arc(440, 900, 330, deg(330), deg(210), true); ctx.closePath();
+          ctx.fillStyle = C.grayL; ctx.fill(); ctx.strokeStyle = C.gray; ctx.lineWidth = 4; ctx.stroke();
+          ctx.beginPath(); ctx.arc(440, 820, 380, deg(205), deg(335)); ctx.strokeStyle = C.purple; ctx.lineWidth = 12; ctx.stroke();
+          txt(ctx, '洋葱鳞片叶（示意）', 440, 640, { size: 28, color: C.sub });
+          leaderLabel(ctx, '外表皮（紫色）', 300, 480, 150, 330, { size: 30, bold: true, color: C.purple, align: 'left' });
+          ctx.restore();
+        } else {
+          const a = seg(t, 10.2, 11);
+          S16_slide(ctx, t, { alpha: a, drop: seg(t, 14, 15.2), paper: seg(t, 18.6, 20), liquid: '0.3 g/mL 蔗糖溶液' });
+        }
+        // 右：显微镜视野
+        const vx = 1300, vy = 470, vr = 330;
+        const vs = S16_SIM6.map(arr => S16_at(arr, t));
+        const av = t < 5.2 ? 0 : seg(t, 5.2, 6.2);
+        if (av > 0) {
+          ctx.save(); ctx.globalAlpha *= av;
+          const A = S16_tissue(ctx, vx, vy, vr, vs, {});
+          txt(ctx, '低倍镜视野（示意）', vx, vy + vr + 40, { size: 28, color: C.sub });
+          if (t > 9.6 && t < 23) leaderLabel(ctx, '原生质层紧贴细胞壁', A.membrane[0], A.membrane[1] - 30, 1660, 150, { size: 28, bold: true, color: C.orange, alpha: vis(t, 9.6, 23) });
+          if (t > 27.6) {
+            const k = seg(t, 27.6, 28.6);
+            leaderLabel(ctx, '细胞壁', A.wall[0], A.wall[1] - 18, 1680, 220, { size: 28, bold: true, color: C.brown, alpha: k });
+            leaderLabel(ctx, '原生质层', A.membrane[0] + 2, A.membrane[1], 1680, 330, { size: 28, bold: true, color: C.orange, alpha: k });
+            leaderLabel(ctx, '外界溶液', A.gap[0], A.gap[1] + 10, 1680, 760, { size: 28, bold: true, color: C.gold, alpha: k });
+          }
+          ctx.restore();
+          if (t > 23) {
+            const k = seg(t, 23, 24), m = S16_mean(vs);
+            readout(ctx, '原生质层体积（模型平均）', Math.round(m * 100) + '%', 110, 760, { size: 28, minW: 600, alpha: k });
+          }
+        }
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '质壁分离复原', dur: 24,
+      caps: [
+        [0.6, 4.6, '再从盖玻片一侧滴入清水'],
+        [4.8, 8.8, '另一侧同样用吸水纸吸引'],
+        [9.0, 13.4, '液泡逐渐{变大}，颜色{变浅}'],
+        [13.6, 18.0, '原生质层又贴回细胞壁'],
+        [18.2, 23.4, '这叫{质壁分离复原}：细胞吸水了'],
+      ],
+      ev: [[1, 'bubble', .5], [5, 'swish', .5], [13.8, 'ding'], [18.4, 'chime']],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        S16_slide(ctx, t, { drop: seg(t, .6, 1.8), paper: seg(t, 4.8, 6.2), liquid: '清水', liquidFill: C.water, liquidEdge: C.waterEdge, liquidColor: C.blue });
+        const vx = 1300, vy = 470, vr = 330;
+        const vs = S16_SIM7.map(arr => S16_at(arr, t));
+                const A = S16_tissue(ctx, vx, vy, vr, vs, {});
+        txt(ctx, '低倍镜视野（示意）', vx, vy + vr + 40, { size: 28, color: C.sub });
+        const m = S16_mean(vs);
+        readout(ctx, '原生质层体积（模型平均）', Math.round(m * 100) + '%', 110, 760, { size: 28, minW: 600 });
+        if (t > 13.6) leaderLabel(ctx, '原生质层贴回细胞壁', A.membrane[0], A.membrane[1] - 30, 1660, 150, { size: 28, bold: true, color: C.orange, alpha: seg(t, 13.6, 14.6) });
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '规律', dur: 26,
+      caps: [
+        [0.6, 4.8, '外界溶液浓度大于细胞液浓度：细胞失水'],
+        [5.0, 9.4, '原生质层比细胞壁的伸缩性大'],
+        [9.6, 13.6, '于是原生质层与细胞壁分离'],
+        [13.8, 18.0, '外界溶液浓度小于细胞液浓度：细胞吸水'],
+        [18.2, 22.0, '发生质壁分离的细胞会复原'],
+        [22.2, 25.6, '两者浓度相等时，水进出平衡'],
+      ],
+      ev: [[1, 'pop'], [5.2, 'tick'], [9.8, 'ding'], [14, 'pop'], [22.4, 'chime']],
+      draw(ctx, u, t) {
+        const f1 = 'c_{\\text{外界溶液}}>c_{\\text{细胞液}}', f2 = 'c_{\\text{外界溶液}}<c_{\\text{细胞液}}';
+        const n1 = fmlCount(f1);
+        const w1 = fmlW(ctx, f1, 56), fx = 120;
+        fml(ctx, f1, fx, 220, { size: 56, align: 'left', show: clamp(seg(t, .6, 3, x => x) * n1, 0, n1) });
+        if (t > 3) { arrow(ctx, fx + w1 + 30, 220, 830, 220, { color: C.ink, w: 5, head: 20, alpha: seg(t, 3, 3.8) }); tag(ctx, '细胞失水', 940, 220, { size: 34, color: C.red, alpha: seg(t, 3.4, 4.2) }); }
+        if (t > 9.6) {
+          const k = seg(t, 9.6, 10.6);
+          swgPlasmoCell(ctx, 1500, 220, 420, 170, { v: .5, tw: 12, ct: 20, lw: 4, alpha: k });
+          txt(ctx, '质壁分离', 1500, 345, { size: 30, bold: true, color: C.red, alpha: k });
+        }
+        if (t > 5) {
+          const k = seg(t, 5, 6);
+          card(ctx, 120, 400, 1000, 110, { alpha: k, fill: C.orangeL, color: C.orange });
+          rich(ctx, '原生质层的伸缩性 {大于} 细胞壁的伸缩性', 620, 455, { size: 34, bold: true, hl: C.orange, alpha: k });
+        }
+        if (t > 13.8) {
+          const n2 = fmlCount(f2);
+          fml(ctx, f2, fx, 640, { size: 56, align: 'left', show: clamp(seg(t, 13.8, 15.8, x => x) * n2, 0, n2) });
+          if (t > 16) { arrow(ctx, fx + w1 + 30, 640, 830, 640, { color: C.ink, w: 5, head: 20, alpha: seg(t, 16, 16.8) }); tag(ctx, '细胞吸水', 940, 640, { size: 34, color: C.blue, alpha: seg(t, 16.4, 17.2) }); }
+        }
+        if (t > 18.2) {
+          const k = seg(t, 18.2, 19.2);
+          swgPlasmoCell(ctx, 1500, 640, 420, 170, { v: 1, tw: 12, ct: 20, lw: 4, alpha: k });
+          txt(ctx, '质壁分离复原', 1500, 765, { size: 30, bold: true, color: C.blue, alpha: k });
+        }
+        if (t > 22.2) {
+          const k = seg(t, 22.2, 23.2);
+          card(ctx, 120, 790, 1000, 90, { alpha: k, fill: C.grayL, color: C.gray });
+          txt(ctx, '两者相等：水分子进出细胞达到动态平衡', 620, 835, { size: 30, bold: true, alpha: k });
+        }
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '用一用：估测细胞液浓度', dur: 23,
+      caps: [
+        [0.6, 4.8, '同一洋葱的外表皮，分成三组'],
+        [5.0, 9.4, '放入 0.10、0.20、0.40 g/mL 蔗糖溶液'],
+        [9.6, 13.8, '0.10 组没有发生质壁分离'],
+        [14.0, 18.2, '0.20 组发生了，0.40 组更明显'],
+        [18.4, 22.6, '细胞液浓度介于 0.10 与 0.20 g/mL 之间'],
+      ],
+      ev: [[1, 'pop'], [5.2, 'bubble', .4], [9.8, 'tick'], [14.2, 'ding'], [18.6, 'chime']],
+      draw(ctx, u, t) {
+        note(ctx, '（示意）模型');
+        const X = [360, 960, 1560], nm = ['甲', '乙', '丙'];
+        const res = ['未发生质壁分离', '发生质壁分离', '质壁分离更明显'], rt = [9.6, 14, 14.8];
+        X.forEach((x, g) => {
+          const a = seg(t, .4 + g * .3, 1.3 + g * .3);
+          if (a <= 0) return;
+          ctx.save(); ctx.globalAlpha *= a;
+          const vs = S16_SIM9[g].map(arr => S16_at(arr, t));
+          S16_tissue(ctx, x, 400, 210, vs, { scale: .62 });
+          ctx.restore();
+          txt(ctx, nm[g] + '组', x - 120, 140, { size: 32, bold: true, alpha: a });
+          if (t > 5) fml(ctx, fmtFixed(S16_G9[g], 2) + '\\,\\rm{g/mL}', x + 40, 140, { size: 40, alpha: seg(t, 5 + g * .6, 6 + g * .6) });
+          const kr = seg(t, rt[g], rt[g] + 1);
+          if (kr > 0) {
+            txt(ctx, res[g], x, 660, { size: 30, bold: true, color: g === 0 ? C.gray : C.red, alpha: kr });
+            txt(ctx, '原生质层体积约 ' + Math.round(S16_V9[g] * 100) + '%', x, 712, { size: 28, color: C.sub, alpha: kr });
+          }
+        });
+        if (t > 18.4) {
+          const k = seg(t, 18.4, 19.4);
+          fmlCard(ctx, '0.10\\,\\rm{g/mL}<c_{\\text{细胞液}}<0.20\\,\\rm{g/mL}', 960, 820, { size: 44, alpha: k, color: C.purple, fill: C.purpleL });
+        }
+      },
+    },
+    /* 10 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 28,
+      caps: [
+        [0.6, 4.8, '错误一：细胞壁相当于半透膜'],
+        [5.0, 9.4, '细胞壁是全透性的，原生质层才相当于半透膜'],
+        [9.6, 13.8, '错误二：分离后，壁与原生质层间是空的'],
+        [14.0, 18.4, '那里充满了外界溶液（蔗糖溶液）'],
+        [18.6, 22.8, '错误三：液面不再上升时，两侧浓度相等'],
+        [23.0, 27.6, '漏斗内浓度仍大于烧杯，是液柱压力阻止再上升'],
+      ],
+      ev: [[1, 'thud', .5], [5.2, 'ding'], [9.8, 'thud', .5], [14.2, 'ding'], [18.8, 'thud', .5], [23.2, 'ding']],
+      draw(ctx, u, t) {
+        S16_errRow(ctx, 110, ['细胞壁相当于半透膜'], ['细胞壁是全透性的；原生质层（细胞膜、', '液泡膜及两膜间的细胞质）相当于半透膜'], seg(t, .6, 1.4), seg(t, 5, 5.8));
+        S16_errRow(ctx, 360, ['质壁分离后，细胞壁与', '原生质层之间是空的'], ['其间充满外界溶液（如蔗糖溶液），', '因为细胞壁是全透性的'], seg(t, 9.6, 10.4), seg(t, 14, 14.8));
+        S16_errRow(ctx, 610, ['漏斗液面不再上升时，', '膜两侧溶液浓度相等'], ['漏斗内浓度仍大于烧杯（模型中相对浓度', '1.00 → ' + fmtFixed(S16_CEQ, 2) + '，烧杯为 0）；Δh 液柱的', '压力阻止液面继续上升'], seg(t, 18.6, 19.4), seg(t, 23, 23.8));
+      },
+    },
+    /* 11 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 18,
+      caps: [
+        [0.6, 4.6, '渗透作用：需要半透膜和浓度差'],
+        [4.8, 9.0, '原生质层相当于半透膜'],
+        [9.2, 13.4, '外界浓度高，细胞失水，质壁分离'],
+        [13.6, 17.4, '外界浓度低，细胞吸水，质壁分离复原'],
+      ],
+      ev: [[1, 'pop'], [5, 'pop'], [9.4, 'pop'], [13.8, 'success', .6]],
+      draw(ctx, u, t) {
+        title(ctx, '植物细胞的吸水和失水', 960, 140, { size: 60, alpha: seg(t, .2, 1) });
+        const rows = [
+          ['渗透作用', '半透膜 + 浓度差；水从低浓度溶液流向高浓度溶液', C.teal, .6],
+          ['原生质层', '细胞膜 + 液泡膜 + 两膜间的细胞质，相当于半透膜', C.orange, 4.8],
+          ['外界浓度 > 细胞液', '细胞失水 → 质壁分离', C.red, 9.2],
+          ['外界浓度 < 细胞液', '细胞吸水 → 质壁分离复原', C.blue, 13.6],
+        ];
+        rows.forEach((r, i) => {
+          const k = seg(t, r[3], r[3] + .8); if (k <= 0) return;
+          const y = 270 + i * 150;
+          rect(ctx, 160, y, 1600, 120, { fill: '#FFFFFF', color: r[2], w: 4, r: 14, alpha: k });
+          txt(ctx, r[0], 200, y + 60, { size: 34, bold: true, color: r[2], align: 'left', alpha: k });
+          txt(ctx, r[1], 640, y + 60, { size: 32, align: 'left', alpha: k });
+        });
+      },
+    },
+  ],
+
+  sandbox: {
+    title: '洋葱表皮细胞的吸水和失水', hint: '改变外界蔗糖溶液浓度，看原生质层怎样变化；细胞液浓度、速度均为示意模型',
+    controls: [
+      { key: 'cout', label: '外界蔗糖溶液浓度（g/mL）', min: 0, max: .5, step: .01, value: .3 },
+      { key: 'c0', label: '细胞液浓度（示意，g/mL）', min: .08, max: .25, step: .01, value: .15, reset: true },
+      { key: 'labels', label: '显示结构名称', type: 'toggle', value: true },
+    ],
+    buttons: [
+      { label: '滴清水', action(P, S) { P.cout = 0; return S; } },
+      { label: '滴 0.3 g/mL 蔗糖溶液', action(P, S) { P.cout = .3; return S; } },
+      { label: '换一个新细胞', action(P, S) { return S16_sbInit(P); } },
+    ],
+    init(P) { return S16_sbInit(P); },
+    update(P, S, dt) {
+      dt = Math.min(dt, .05);
+      if (!S.dead) {
+        const n = 4;
+        for (let i = 0; i < n; i++) { S.v += S16_K * (P.c0 / S.v - P.cout) * dt / n; S.v = clamp(S.v, .25, 1); }
+        if (S.v < .34) S.low += dt; else S.low = Math.max(0, S.low - dt);
+        if (S.low > 3) S.dead = true;
+      }
+      S.t += dt;
+      if (S.t - S.last > .2) { S.hist.push([S.t, S.v]); S.last = S.t; }
+      while (S.hist.length && S.t - S.hist[0][0] > 40) S.hist.shift();
+      return S;
+    },
+    draw(ctx, P, S) {
+      const cx = 560, cy = 430, w = 860, h = 340;
+      rect(ctx, 80, 160, 960, 540, { fill: '#FFFFFF', color: C.gray, w: 3, r: 12 });
+      txt(ctx, P.cout > 0 ? '外界溶液：' + fmtFixed(P.cout, 2) + ' g/mL 蔗糖溶液' : '外界溶液：清水', 100, 192, { size: 28, bold: true, align: 'left', color: P.cout > 0 ? C.gold : C.blue });
+      const A = swgPlasmoCell(ctx, cx, cy, w, h, { v: S.v, tw: 18, ct: 30, lw: 5 });
+      const flux = S.dead ? 0 : S16_K * (P.c0 / S.v - P.cout);
+      const eff = S.v >= .999 && flux > 0 ? 0 : flux;
+      if (Math.abs(eff) > .004) {
+        const inw = eff > 0, L = 50;
+        [[cx, cy - A.b], [cx, cy + A.b], [cx - A.a, cy], [cx + A.a, cy]].forEach(([x, y], i) => {
+          const dx = i === 2 ? -1 : i === 3 ? 1 : 0, dy = i === 0 ? -1 : i === 1 ? 1 : 0;
+          const p0 = [x + dx * (inw ? L + 10 : 10), y + dy * (inw ? L + 10 : 10)], p1 = [x + dx * (inw ? 10 : L + 10), y + dy * (inw ? 10 : L + 10)];
+          if (i < 2 && Math.abs(A.b) < 40) return;
+          arrow(ctx, p0[0], p0[1], p1[0], p1[1], { color: C.blue, w: 5, head: 16 });
+        });
+        txt(ctx, inw ? '水进入细胞（多于流出）' : '水流出细胞（多于进入）', 1020, 192, { size: 28, bold: true, color: C.blue, align: 'right' });
+      }
+      if (P.labels) {
+        leaderLabel(ctx, '细胞壁', cx - w / 2 + 9, cy + h / 2 - 30, 160, 760, { size: 28, color: C.brown, bold: true, align: 'center' });
+        leaderLabel(ctx, '原生质层', A.cytoplasm[0], cy + A.b - 6, 470, 760, { size: 28, color: C.orange, bold: true, align: 'center' });
+        leaderLabel(ctx, '细胞液', cx + 120, cy, 820, 760, { size: 28, color: C.purple, bold: true, align: 'center' });
+      }
+      const cs = P.c0 / S.v;
+      readout(ctx, '细胞液浓度（当前）', fmtFixed(cs, 2) + ' g/mL', 80, 840, { size: 28, minW: 470 });
+      readout(ctx, '原生质层体积', Math.round(S.v * 100) + '%', 590, 840, { size: 28, minW: 450 });
+      // 右：曲线
+      const gx = 1180, gy = 200, gw = 620, gh = 300;
+      const t0 = S.hist.length ? S.hist[0][0] : 0;
+      S16_chart(ctx, gx, gy, gw, gh, S.hist.map(p => [(p[0] - t0) / 40, p[1]]), { ylabel: '原生质层体积', xlabel: '时间（最近 40 秒）', ref: 1, refLabel: '紧贴细胞壁', color: C.purple });
+      let st, col = C.ink;
+      if (S.dead) { st = ['细胞失水过多而死亡（示意）', '原生质层失去选择透过性，', '滴清水也不能复原']; col = C.red; }
+      else if (eff < -.004) { st = ['外界浓度 > 细胞液浓度', '细胞失水，发生质壁分离']; col = C.red; }
+      else if (eff > .004) { st = ['外界浓度 < 细胞液浓度', '细胞吸水，质壁分离复原']; col = C.blue; }
+      else if (S.v >= .999 && P.cout < P.c0) { st = ['外界浓度 < 细胞液浓度', '细胞吸水，紧贴细胞壁', '（细胞壁限制，体积几乎不再变大）']; col = C.blue; }
+      else { st = ['外界浓度 ≈ 细胞液浓度', '水分子进出达到动态平衡']; col = C.green; }
+      card(ctx, 1160, 600, 680, 230, { title: '状态', titleFill: C.grayL });
+      lines(ctx, st, 1190, 690, { size: 28, align: 'left', lh: 44, color: col });
+    },
+  },
+};
+
+/* 沙盒初始化 */
+function S16_sbInit(P) {
+  return { v: Math.min(1, P.c0 / Math.max(P.c0, 1e-6)), dead: false, low: 0, t: 0, last: 0, hist: [[0, 1]] };
+}
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

@@ -1,0 +1,767 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>传统发酵技术的应用 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG043 传统发酵技术的应用：泡菜、果酒、果醋（高中生物学 · 选择性必修 3《生物技术与工程》）
+ * 结构：问题引入 → 发酵与传统发酵技术 → 泡菜（乳酸菌，无氧）→ 亚硝酸盐含量变化（示意曲线）
+ *       → 果酒（酵母菌，先有氧繁殖、后无氧产酒精）→ 果醋（醋酸菌，有氧）→ 三者对比表 → 例子检验 → 常见错误 → 小结
+ * 术语、反应式、温度范围按人教版 2019 版选择性必修 3 第 1 章第 1 节；只讲原理层面，不给超出教材的操作参数。
+ * 与 SWG014（细胞呼吸的原理）衔接：乳酸发酵、酒精发酵就是那里讲过的两种无氧呼吸。
+ * 曲线与沙盒用一个很简单的「相对量」模型真积分（sw43Sim），只表示趋势，不代表真实测量值，画面标「示意」。
+ * 微生物图标、泡菜坛、发酵瓶在图库 90-SWG043.js。 */
+
+/* ---------- 字幕自动排时 ---------- */
+// 每句停留 ≈ 字数 ÷ 4.8 + 0.55 秒（≥1.9 秒），句间留 0.2 秒；项可写成 [句子, 额外停留秒数]
+function sw43Caps(list, t0 = 0.6) {
+  let t = t0; const out = [];
+  list.forEach(it => {
+    const s = Array.isArray(it) ? it[0] : it, extra = Array.isArray(it) ? it[1] : 0;
+    const d = Math.max(1.9, capPlain(s).length / 4.8 + 0.55) + extra;
+    out.push([+t.toFixed(1), +(t + d).toFixed(1), s]); t += d + 0.2;
+  });
+  return out;
+}
+const sw43End = c => c[c.length - 1][1] + 0.7;
+const sw43T = (c, i) => c[i][0];
+
+/* ---------- 示意模型（相对量，按天积分；只表示趋势） ----------
+ * 乳酸菌 N、乳酸 P、其他微生物 M、亚硝酸盐 X：
+ *   dN = 0.95·a·N(1−N)（a：密封 1，坛沿未注水 0.15——乳酸菌是厌氧菌）
+ *   dP = 0.32·N(1−P)；dM = 0.9·M(1−M) − 3.2·P·M·a（乳酸积累、pH 下降，抑制其他微生物）
+ *   dX = 0.9·M − 0.55·P·X − 0.05·X（其他微生物把硝酸盐还原成亚硝酸盐；随后被分解而下降）
+ * 酵母菌：O 为瓶内氧气（密封时被消耗），生长率 f(T)·(1.6·O + 0.25·(1−O))，酒精生成率 0.6·f(T)·(1−O)·N·S/(S+0.15)
+ * 醋酸菌：起始为果酒（乙醇 0.8），生长率 1.3·f(T)·O − 0.5·(1−O)，乙酸生成率 0.6·f(T)·O·N·E/(E+0.1)
+ * 温度系数 f(T)：酵母菌 18～30 ℃ 为 1，醋酸菌 30～35 ℃ 为 1，向两侧线性减小（示意）。 */
+function sw43fY(T) { return T < 18 ? lerp(.25, 1, clamp((T - 10) / 8)) : T <= 30 ? 1 : clamp(1 - (T - 30) / 10); }
+function sw43fA(T) { return T < 30 ? lerp(.15, 1, clamp((T - 10) / 20)) : T <= 35 ? 1 : clamp(1 - (T - 35) / 8); }
+const SW43_D = 12, SW43_DT = 0.005, SW43_EVERY = 10;     // 12 天，步长 0.005 天，每 0.05 天存一个点
+function sw43Sim(sp, air, T = 25) {
+  const out = [];
+  let N = sp === 'lac' ? .03 : .04, P = 0, O = air ? 1 : (sp === 'yeast' ? 1 : sp === 'aceto' ? .35 : 0), X = 0, M = .06, S = 1, E = .8;
+  const f = sp === 'yeast' ? sw43fY(T) : sp === 'aceto' ? sw43fA(T) : 1;
+  const n = Math.round(SW43_D / SW43_DT);
+  for (let i = 0; i <= n; i++) {
+    if (i % SW43_EVERY === 0) out.push({ d: i * SW43_DT, N, P, O, X, M });
+    let dN, dP = 0, dO = 0, dX = 0, dM = 0;
+    if (sp === 'lac') {
+      const a = air ? .15 : 1;
+      dN = .95 * a * N * (1 - N); dP = .32 * N * (1 - P); dM = .9 * M * (1 - M) - 3.2 * P * M * a; dX = .9 * M - .55 * P * X - .05 * X;
+    } else if (sp === 'yeast') {
+      const g = f * (1.6 * O + .25 * (1 - O)) * (S > .03 ? 1 : .1);
+      dN = g * N * (1 - N);
+      const r = f * .6 * (1 - O) * N * S / (S + .15);
+      dP = r; S += (-r - .3 * f * O * N * S / (S + .15)) * SW43_DT;
+      if (!air) dO = -2.5 * N * O * (1 + N);
+    } else {
+      const g = f * 1.3 * O * (E > .02 ? 1 : .2) - .5 * (1 - O);
+      dN = g > 0 ? g * N * (1 - N) : g * N;
+      const r = .6 * f * O * N * E / (E + .1);
+      dP = r / .8; E -= r * SW43_DT;
+      if (!air) dO = -3 * N * O;
+    }
+    N += dN * SW43_DT; P += dP * SW43_DT; O = clamp(O + dO * SW43_DT); X += dX * SW43_DT; M += dM * SW43_DT;
+  }
+  return out;
+}
+const sw43At = (sim, d) => sim[Math.max(0, Math.min(sim.length - 1, Math.round(d / (SW43_DT * SW43_EVERY))))];
+const SW43_LAC = sw43Sim('lac', false);
+const SW43_XMAX = Math.max(...SW43_LAC.map(s => s.X));                  // 亚硝酸盐峰值（归一化用）
+const SW43_XPEAK = SW43_LAC.find(s => s.X === SW43_XMAX).d;              // 峰值出现的「天」（模型里约 5 天，只作示意）
+const SW43_YEAST = sw43Sim('yeast', false, 25);
+const SW43_YEAST_AIR = sw43Sim('yeast', true, 25);
+
+/* ---------- 字幕 ---------- */
+const SW43_C1 = sw43Caps([
+  '酸爽的泡菜、香甜的果酒、清香的果醋',
+  '我们的祖先，很早就会做这些食物',
+  '坛子和瓶子里，是谁在悄悄干活？',
+  '答案是：看不见的{微生物}',
+  '今天学习：{传统发酵技术的应用}',
+]);
+const SW43_C2 = sw43Caps([
+  '{发酵}：人们利用微生物，在适宜的条件下',
+  '将原料通过微生物的代谢，转化为所需的产物',
+  '传统发酵：直接利用原料中{天然存在}的微生物',
+  '或利用前一次发酵保存下来的发酵物',
+  '多是混合菌种，以固体、半固体发酵为主',
+  '通常是家庭式或作坊式的生产',
+  '回忆细胞呼吸：无氧时可产生{乳酸}或{酒精}',
+]);
+const SW43_C3 = sw43Caps([
+  '先看泡菜：主角是{乳酸菌}',
+  '乳酸菌是{厌氧}细菌，常见乳酸链球菌、乳酸杆菌',
+  '在无氧条件下，把葡萄糖分解成{乳酸}',
+  '蔬菜表面，本来就附着天然的乳酸菌',
+  '盐水先煮沸杀灭杂菌，冷却后再倒入坛中',
+  '盐水要{没过}全部菜料',
+  '盖好坛盖，在坛沿的水槽里{注满水}',
+  '水把坛口封住，坛内形成{无氧环境}',
+  ['乳酸越积越多，泡菜就有了酸味', .4],
+]);
+const SW43_C4 = sw43Caps([
+  '腌制时还要关注一种物质：{亚硝酸盐}',
+  '腌制初期，有些微生物把硝酸盐还原成亚硝酸盐',
+  '亚硝酸盐的含量逐渐{增加}',
+  '乳酸积累，pH 下降，这些微生物受到抑制',
+  '亚硝酸盐的含量随后{下降}',
+  '亚硝酸盐在特定条件下会转变成致癌物',
+  '所以泡菜要腌制到含量降下来以后再食用',
+  '曲线只表示变化趋势，不代表具体数值',
+]);
+const SW43_C5 = sw43Caps([
+  '再看果酒：主角是{酵母菌}',
+  '葡萄皮上就附着着野生的酵母菌',
+  '酵母菌是单细胞真菌，属于{兼性厌氧}型',
+  '有氧时进行有氧呼吸，{大量繁殖}',
+  '无氧时进行{酒精发酵}',
+  '葡萄糖分解成酒精和 CO₂，释放能量',
+  '葡萄汁装瓶，要留大约 {1/3} 的空间',
+  '开始瓶中有氧，酵母菌先大量繁殖',
+  ['氧气耗尽后转入无氧，产生{酒精}', .6],
+  '发酵产生 CO₂，要定期{拧松}瓶盖排气',
+  '温度一般控制在 {18～30 ℃}',
+  '缺氧、呈酸性的发酵液，抑制多数其他微生物',
+  '检测酒精：酸性重铬酸钾由橙色变成灰绿色',
+]);
+const SW43_C6 = sw43Caps([
+  '最后是果醋：主角是{醋酸菌}',
+  '醋酸菌是{好氧}细菌，需要充足的氧气',
+  'O₂、糖源都充足时，把糖分解成{乙酸}',
+  '缺少糖源时，把乙醇变为乙醛，再变为乙酸',
+  '这就是用果酒制作果醋的原理',
+  '打开瓶盖，盖上纱布，让空气进入',
+  '温度提高到 {30～35 ℃}',
+  '酒味渐淡、酸味渐浓，果醋就做成了',
+]);
+const SW43_C7 = sw43Caps([
+  '把三种发酵放在一张表里比一比',
+  '乳酸菌、醋酸菌是细菌，酵母菌是真菌',
+  '乳酸菌厌氧，醋酸菌需氧，酵母菌兼性厌氧',
+  '所以泡菜要密封，果醋要通气',
+  '果酒先有氧繁殖，再无氧产生酒精',
+  ['产物分别是乳酸、酒精、乙酸', .4],
+]);
+const SW43_C8 = sw43Caps([
+  '想一想：一瓶果酒没盖严，放在温暖处',
+  '几天后酒味变淡，有了酸味，为什么？',
+  ['空气进入，醋酸菌把乙醇变成了乙酸', .4],
+]);
+const SW43_C9 = sw43Caps([
+  '错误一：果酒发酵一直通气，酒精更多',
+  '一直有氧，酵母菌主要在繁殖，几乎不产酒精',
+  '错误二：排气时，把瓶盖完全打开',
+  '只需拧松瓶盖，防止杂菌污染',
+  '错误三：乳酸发酵也会产生 CO₂',
+  '乳酸菌的无氧呼吸只产生乳酸，不产生 CO₂',
+]);
+const SW43_C10 = sw43Caps([
+  '泡菜：乳酸菌，无氧，产生乳酸',
+  '果酒：酵母菌，先有氧繁殖，后无氧产生酒精',
+  '果醋：醋酸菌，始终有氧，产生乙酸',
+  '控制好氧气和温度，就是在管理微生物',
+]);
+
+/* ---------- 本集小部件 ---------- */
+const SW43_K2CR = chemMix(C.orange, '#FFFFFF', .35), SW43_CRG = chemMix(chemMix(C.green, C.gray, .45), '#FFFFFF', .3);
+// 放大圈：圆框 + 里面一个或几个微生物 + 下方名称
+function sw43Zoom(ctx, kind, x, y, r, o = {}) {
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  circle(ctx, x, y, r, { fill: '#FFFFFF', color: FERM_MICROBE[kind].color, w: 5 });
+  ctx.restore();
+  const s = r * (kind === 'lac' ? 1.0 : .7);
+  if (kind === 'lac') { fermMicrobe(ctx, 'lac', x - r * .08, y - r * .3, s * .9, { rot: -.2, alpha: o.alpha }); fermMicrobe(ctx, 'lac', x + r * .1, y + r * .3, s * .7, { rot: .3, n: 2, alpha: o.alpha }); }
+  else if (kind === 'yeast') fermMicrobe(ctx, 'yeast', x - r * .1, y, s * 1.1, { bud: o.bud == null ? .8 : o.bud, alpha: o.alpha });
+  else { fermMicrobe(ctx, 'aceto', x - r * .3, y - r * .25, s * .8, { rot: -.4, alpha: o.alpha }); fermMicrobe(ctx, 'aceto', x + r * .25, y + r * .1, s * .8, { rot: .5, alpha: o.alpha }); fermMicrobe(ctx, 'aceto', x - r * .15, y + r * .45, s * .6, { rot: .1, alpha: o.alpha }); }
+  if (o.name) txt(ctx, o.name, x, y + r + 34, { size: o.size || 30, bold: true, color: FERM_MICROBE[kind].color, alpha: o.alpha });
+}
+// 水平进度条：名称 + 条 + 文字
+function sw43Bar(ctx, name, v, x, y, o = {}) {
+  const w = o.w || 380, a = o.alpha == null ? 1 : o.alpha;
+  txt(ctx, name, x, y, { size: 30, bold: true, align: 'right', color: o.color || C.ink, alpha: a });
+  rect(ctx, x + 20, y - 18, w, 36, { fill: '#FFFFFF', color: C.gray, w: 2, r: 6, alpha: a });
+  if (v > .005) rect(ctx, x + 20, y - 18, w * clamp(v), 36, { fill: o.fill || C.blue, color: null, r: 6, alpha: a });
+}
+// 错误卡：错的说法 + 叉，正确的说法 + 勾
+function sw43ErrRow(ctx, y, t, t0, t1, tagS, bad, good) {
+  const a = seg(t, t0, t0 + .6); if (a <= 0) return;
+  ctx.save(); ctx.globalAlpha *= a; card(ctx, 100, y, 1720, 220, {}); ctx.restore();
+  tag(ctx, tagS, 200, y + 58, { color: C.red, size: 30, alpha: a });
+  txt(ctx, bad, 300, y + 58, { size: 36, bold: true, align: 'left', alpha: a });
+  okMark(ctx, 1740, y + 58, false, { alpha: a });
+  const b = seg(t, t1, t1 + .6); if (b <= 0) return;
+  okMark(ctx, 210, y + 158, true, { alpha: b });
+  txt(ctx, good, 300, y + 158, { size: 34, color: C.green, bold: true, align: 'left', alpha: b });
+}
+// 方程式：逐项出现
+const SW43_EQ_LAC = '{\\ce{C6H12O6}}{\\ce{->[酶]}}{\\ce{2C3H6O3}}+{\\text{能量}}';
+const SW43_EQ_ETH = '{\\ce{C6H12O6}}{\\ce{->[酶]}}{\\ce{2C2H5OH}}+{\\ce{2CO2}}+{\\text{能量}}';
+const SW43_EQ_ACE = '{\\ce{C2H5OH}}+{\\ce{O2}}{\\ce{->[酶]}}{\\ce{CH3COOH}}+{\\ce{H2O}}+{\\text{能量}}';
+
+/* ---------- 沙盒 ---------- */
+function sw43SbInit(P) {
+  const air = P.o2 === 'air';
+  return { sim: sw43Sim(P.sp, air, P.temp), d: 0, run: true, air };
+}
+function sw43Verdict(P) {
+  const air = P.o2 === 'air';
+  if (P.sp === 'lac') return air ? ['坛沿没注水：有氧，乳酸菌受抑制', '其他微生物大量繁殖，泡菜容易腐败', C.red]
+    : ['密封无氧：乳酸菌繁殖，乳酸积累', '亚硝酸盐先增加后减少', C.green];
+  if (P.sp === 'yeast') {
+    const t = P.temp < 18 || P.temp > 30 ? '温度偏离 18～30 ℃，发酵变慢' : '';
+    return air ? ['一直通气：酵母菌大量繁殖', '几乎不产生酒精' + (t ? '；' + t : ''), C.red]
+      : ['先用瓶内氧气大量繁殖，再无氧产生酒精', t || '温度适宜（18～30 ℃）', t ? C.orange : C.green];
+  }
+  const t = P.temp < 30 || P.temp > 35 ? '温度偏离 30～35 ℃，产乙酸变慢' : '';
+  return air ? ['通气有氧：醋酸菌把乙醇变为乙酸', t || '温度适宜（30～35 ℃）', t ? C.orange : C.green]
+    : ['密封缺氧：醋酸菌不能正常工作', '几乎不产生乙酸', C.red];
+}
+
+const EPISODE = {
+  id: 'SWG043', title: '传统发酵技术的应用', subtitle: '泡菜、果酒与果醋',
+  subject: '生物学', stage: '高中', grade: '高二·选择性必修3', outline: 'SWG-22.1,SWG-E27',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）选择性必修 3「生物技术与工程」·发酵工程：举例说明日常生活中的某些食品是运用传统发酵技术生产的（按通行表述摘要，条目编号与原文措辞待核）',
+  music: { seed: 43 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '生活中的问题', dur: sw43End(SW43_C1), caps: SW43_C1,
+      ev: [[1.0, 'pop'], [sw43T(SW43_C1, 2) + .2, 'tick'], [sw43T(SW43_C1, 3) + .2, 'ding', .6], [sw43T(SW43_C1, 4) + .1, 'chime']],
+      draw(ctx, u, t) {
+        const c = SW43_C1, XS = [420, 960, 1500], BY = 800;
+        const a = [0, 1, 2].map(i => seg(t, .4 + i * .5, 1.2 + i * .5));
+        fermPickleJar(ctx, XS[0], BY, { w: 300, h: 290, veg: 1, brine: .72, water: 1, alpha: a[0] });
+        fermBottle(ctx, XS[1], BY, { w: 200, h: 330, level: .7, liquid: C.purpleL, edge: C.purple, alpha: a[1] });
+        fermBottle(ctx, XS[2], BY, { w: 200, h: 330, level: .7, liquid: C.goldL, edge: C.gold, alpha: a[2] });
+        ['泡菜', '果酒', '果醋'].forEach((s, i) => txt(ctx, s, XS[i], BY + 50, { size: 40, bold: true, alpha: a[i] }));
+        const q = vis(t, sw43T(c, 2), sw43T(c, 3) + .3);
+        if (q > 0) XS.forEach((x, i) => txt(ctx, '？', x, 330, { size: 96, bold: true, color: C.orange, alpha: q * seg(t, sw43T(c, 2) + i * .3, sw43T(c, 2) + i * .3 + .5) }));
+        const z = seg(t, sw43T(c, 3), sw43T(c, 3) + 1.2);
+        if (z > 0) {
+          ['lac', 'yeast', 'aceto'].forEach((k, i) => {
+            const zi = seg(t, sw43T(c, 3) + i * .3, sw43T(c, 3) + i * .3 + .7);
+            sw43Zoom(ctx, k, XS[i], 300, 90, { alpha: zi, name: FERM_MICROBE[k].name, size: 30 });
+          });
+          note(ctx, '（示意，微生物已放大）');
+        }
+        if (t > sw43T(c, 4) - .2) {
+          const b = seg(t, sw43T(c, 4) - .2, sw43T(c, 4) + .6);
+          title(ctx, '传统发酵技术的应用', 960, 130, { size: 64, alpha: b, color: C.blue });
+        }
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '发酵与传统发酵技术', dur: sw43End(SW43_C2), caps: SW43_C2,
+      ev: [[sw43T(SW43_C2, 0) + .3, 'pop'], [sw43T(SW43_C2, 2) + .2, 'tick'], [sw43T(SW43_C2, 4) + .2, 'tick'], [sw43T(SW43_C2, 6) + .2, 'ding', .6]],
+      draw(ctx, u, t) {
+        const c = SW43_C2;
+        // 上：定义流程
+        const k0 = seg(t, .5, 1.5), k1 = seg(t, sw43T(c, 1), sw43T(c, 1) + 1.4);
+        const box = (s, x, col, fill, al) => { rect(ctx, x - 190, 170, 380, 110, { fill, color: col, w: 4, r: 16, alpha: al }); txt(ctx, s, x, 225, { size: 36, bold: true, color: col, alpha: al }); };
+        box('原料', 360, C.brown, C.brownL, k0);
+        box('微生物的代谢', 960, C.green, C.greenL, k0);
+        if (k0 > 0) fermMicrobe(ctx, 'lac', 1110, 300, 60, { alpha: k0 }), fermMicrobe(ctx, 'yeast', 810, 300, 50, { alpha: k0 });
+        arrow(ctx, 560, 225, lerp(560, 760, k1), 225, { color: C.ink, w: 5, alpha: k1 });
+        arrow(ctx, 1160, 225, lerp(1160, 1360, k1), 225, { color: C.ink, w: 5, alpha: k1 });
+        box('人类所需的产物', 1560, C.blue, C.blueL, k1);
+        txt(ctx, '适宜的条件', 960, 140, { size: 30, color: C.sub, bold: true, alpha: k0 });
+        // 中：两种菌种来源
+        const s1 = seg(t, sw43T(c, 2), sw43T(c, 2) + .8), s2 = seg(t, sw43T(c, 3), sw43T(c, 3) + .8);
+        const fade = 1 - seg(t, sw43T(c, 6) - .3, sw43T(c, 6) + .3);
+        if (s1 > 0) {
+          const al = s1 * fade;
+          ctx.save(); ctx.globalAlpha *= al; card(ctx, 160, 360, 760, 330, { title: '原料中天然存在的微生物', titleFill: C.greenL }); ctx.restore();
+          // 一串葡萄 + 一段白菜，上面有小微生物点
+          for (let i = 0; i < 10; i++) { const row = [0, 0, 0, 0, 1, 1, 1, 2, 2, 3][i], col = [0, 1, 2, 3, 0, 1, 2, 0, 1, 0][i]; circle(ctx, 330 + col * 46 + row * 23, 470 + row * 40, 24, { fill: C.purpleL, color: C.purple, w: 3, alpha: al }); }
+          line(ctx, 400, 440, 410, 410, { color: C.brown, w: 5, alpha: al });
+          rect(ctx, 600, 450, 220, 150, { fill: C.greenL, color: C.green, w: 4, r: 40, alpha: al });
+          line(ctx, 610, 525, 810, 525, { color: C.green, w: 3, alpha: al });
+          fermMicrobeField(ctx, 'yeast', 300, 440, 220, 190, 4, { s: 26, seed: 3, alpha: al });
+          fermMicrobeField(ctx, 'lac', 610, 455, 200, 140, 4, { s: 34, seed: 8, alpha: al });
+        }
+        if (s2 > 0) {
+          const al = s2 * fade;
+          ctx.save(); ctx.globalAlpha *= al; card(ctx, 1000, 360, 760, 330, { title: '前一次发酵保存下来的发酵物', titleFill: C.goldL }); ctx.restore();
+          fermPickleJar(ctx, 1240, 660, { w: 190, h: 170, brine: .8, veg: .4, water: 1, alpha: al });
+          arrow(ctx, 1370, 560, 1480, 560, { color: C.ink, w: 4, alpha: al });
+          fermPickleJar(ctx, 1600, 660, { w: 190, h: 170, brine: .8, veg: .8, water: 1, alpha: al });
+          txt(ctx, '老卤', 1240, 455, { size: 28, bold: true, color: C.brown, alpha: al });
+          txt(ctx, '新一坛', 1600, 455, { size: 28, bold: true, color: C.brown, alpha: al });
+        }
+        // 下：特点
+        const tags = ['混合菌种', '固体、半固体发酵', '家庭式、作坊式'];
+        tags.forEach((s, i) => {
+          const tt = i < 2 ? sw43T(c, 4) + i * .8 : sw43T(c, 5);
+          const al = seg(t, tt, tt + .5) * fade; if (al > 0) tag(ctx, s, 520 + i * 440, 780, { color: C.teal, size: 32, alpha: al });
+        });
+        // 衔接细胞呼吸
+        const r = seg(t, sw43T(c, 6), sw43T(c, 6) + .8);
+        if (r > 0) {
+          ctx.save(); ctx.globalAlpha *= r; card(ctx, 260, 400, 1400, 400, { title: '回忆：细胞呼吸（必修 1）', titleFill: C.grayL }); ctx.restore();
+          fml(ctx, '\\text{无氧呼吸：}\\ce{C6H12O6 ->[酶] 2C3H6O3}+\\text{少量能量}', 960, 530, { size: 44, align: 'center', alpha: r });
+          fml(ctx, '\\text{无氧呼吸：}\\ce{C6H12O6 ->[酶] 2C2H5OH + 2CO2}+\\text{少量能量}', 960, 650, { size: 44, align: 'center', alpha: r });
+          txt(ctx, '乳酸', 1610, 530, { size: 30, bold: true, color: C.green, alpha: r, align: 'left' });
+          txt(ctx, '酒精', 1610, 650, { size: 30, bold: true, color: C.gold, alpha: r, align: 'left' });
+          txt(ctx, '（与 SWG014 衔接）', 960, 750, { size: 26, color: C.sub, alpha: r });
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '泡菜：乳酸菌', dur: sw43End(SW43_C3), caps: SW43_C3,
+      ev: [[sw43T(SW43_C3, 0) + .3, 'pop'], [sw43T(SW43_C3, 2) + .4, 'tick'], [sw43T(SW43_C3, 4) + .3, 'bubble', .5], [sw43T(SW43_C3, 6) + .4, 'click'], [sw43T(SW43_C3, 7) + .3, 'ding', .6]],
+      draw(ctx, u, t) {
+        const c = SW43_C3, JX = 470, JY = 860;
+        const veg = seg(t, sw43T(c, 3), sw43T(c, 3) + 2.4);
+        const brine = .78 * seg(t, sw43T(c, 4) + .4, c[5][1]);
+        const lid = seg(t, sw43T(c, 6), sw43T(c, 6) + 1.2), water = seg(t, sw43T(c, 6) + 1.2, c[6][1]);
+        const ja = seg(t, .3, 1.0);
+        const J = fermPickleJar(ctx, JX, JY, { w: 400, h: 420, veg, brine, water, lid, alpha: ja, t, bubble: 0 });
+        // 坛内乳酸菌：注水封口后越来越多
+        const nL = 3 + 30 * seg(t, sw43T(c, 7), c[8][1]);
+        if (veg > .5) J.inside(() => {
+          ctx.save(); ctx.beginPath(); ctx.rect(JX - 220, J.liquidY + 10, 440, JY - J.liquidY - 20); ctx.clip();
+          fermMicrobeField(ctx, 'lac', JX - 170, Math.max(J.liquidY, JY - 360) + 10, 340, JY - Math.max(J.liquidY, JY - 360) - 30, nL, { s: 34, seed: 31, t, alpha: veg });
+          ctx.restore();
+        });
+        if (ja > 0) note(ctx, '（剖面示意）');
+        // 引线标注
+        if (brine > .3 && t < sw43T(c, 6)) leaderLabel(ctx, '盐水没过菜料', JX + 130, J.liquidY + 30, JX + 300, J.liquidY - 50, { size: 30, color: C.blue, bold: true, alpha: seg(t, sw43T(c, 5), sw43T(c, 5) + .6) });
+        if (water > .2) {
+          const wa = seg(t, sw43T(c, 6) + 1.2, sw43T(c, 6) + 2);
+          leaderLabel(ctx, '坛沿水槽（注满水）', J.groove[1] - 10, J.groove[2] - 16, JX + 110, J.gTop - 190, { size: 30, color: C.blue, bold: true, alpha: wa });
+        }
+        if (t > sw43T(c, 7)) {
+          const h = seg(t, sw43T(c, 7), sw43T(c, 7) + .6);
+          hlBox(ctx, J.groove[0] - 20, J.gTop - 60, J.groove[1] - J.groove[0] + 40, 110, { color: C.orange, alpha: h * (1 - seg(t, c[7][1], c[7][1] + .5)) });
+          tag(ctx, '无氧环境', JX, JY - 120, { color: C.green, size: 32, alpha: h });
+        }
+        // 右：乳酸菌放大 + 方程式
+        const za = seg(t, sw43T(c, 0), sw43T(c, 0) + .8);
+        sw43Zoom(ctx, 'lac', 1060, 290, 120, { alpha: za });
+        if (za > 0) {
+          txt(ctx, '乳酸菌', 1260, 230, { size: 40, bold: true, color: C.green, align: 'left', alpha: za });
+          const b = seg(t, sw43T(c, 1), sw43T(c, 1) + .6);
+          tag(ctx, '厌氧细菌', 1260, 300, { color: C.green, size: 30, align: 'left', alpha: b });
+          txt(ctx, '乳酸链球菌、乳酸杆菌等', 1260, 370, { size: 30, color: C.ink, align: 'left', alpha: b });
+        }
+        const ek = segL(t, sw43T(c, 2), sw43T(c, 2) + 2.2);
+        if (ek > 0) {
+          const r = fml(ctx, SW43_EQ_LAC, 1260, 560, { size: 52, align: 'center', show: lerp(0, fmlCount(SW43_EQ_LAC), ek) });
+          if (ek >= .9) {
+            const it = r.items[2];
+            txt(ctx, '葡萄糖', r.items[0].x + r.items[0].w / 2, 630, { size: 28, color: C.sub });
+            txt(ctx, '乳酸', it.x + it.w / 2, 630, { size: 30, bold: true, color: C.green });
+          }
+          txt(ctx, '（无氧条件）', 1260, 480, { size: 30, color: C.sub, alpha: ek });
+        }
+        // 乳酸积累 → 变酸
+        const p = seg(t, sw43T(c, 8), sw43T(c, 8) + 2.5);
+        if (p > 0) { sw43Bar(ctx, '乳酸', p * .85, 1090, 760, { fill: C.green, color: C.green, w: 440, alpha: seg(t, sw43T(c, 8), sw43T(c, 8) + .5) }); txt(ctx, '越来越酸', 1340, 820, { size: 30, color: C.green, bold: true, alpha: seg(t, sw43T(c, 8) + 1, sw43T(c, 8) + 1.6) }); }
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '亚硝酸盐含量的变化', dur: sw43End(SW43_C4), caps: SW43_C4,
+      ev: [[sw43T(SW43_C4, 0) + .3, 'pop'], [sw43T(SW43_C4, 2) + .3, 'tick'], [sw43T(SW43_C4, 4) + .3, 'tick'], [sw43T(SW43_C4, 6) + .3, 'ding', .6]],
+      draw(ctx, u, t) {
+        const c = SW43_C4;
+        const A = axes({ x: 170, y: 170, w: 1040, h: 610, xr: [0, SW43_D], yr: [0, 1.15], grid: false, ticks: false, nums: false, origin: false, xlabel: '腌制时间', ylabel: '相对含量' });
+        A.draw(ctx, { k: seg(t, .3, 1.3) });
+        fml(ctx, 'O', A.X(0) - 24, A.Y(0) + 24, { size: 28, align: 'center', alpha: seg(t, .8, 1.3) });
+        note(ctx, '（示意：只表示趋势）');
+        // 光标：随字幕推进的「天数」
+        const dd = SW43_D * segL(t, sw43T(c, 1), c[4][1]);
+        const c4b = seg(t, sw43T(c, 6), sw43T(c, 6) + .6);
+        if (c4b > 0) rect(ctx, A.X(9.5), A.y + 20, A.X(SW43_D) - A.X(9.5), A.h - 20, { fill: C.greenL, color: null, alpha: .6 * c4b });
+        const pts = (key, sc) => SW43_LAC.filter(s => s.d <= dd + 1e-9).map(s => A.P([s.d, s[key] * sc]));
+        const XS = 1 / SW43_XMAX;
+        if (dd > 0) {
+          A.clip(ctx, () => {
+            poly(ctx, pts('P', .95), { color: C.blue, w: 5, dash: [16, 10] });
+            poly(ctx, pts('X', XS), { color: C.red, w: 6 });
+          });
+          const s = sw43At(SW43_LAC, dd);
+          dot(ctx, A.X(dd), A.Y(s.X * XS), 9, { fill: C.red });
+          line(ctx, A.X(dd), A.Y(0), A.X(dd), A.y, { color: C.gray, w: 3, dash: [6, 8] });
+        }
+        if (dd > SW43_D * .6) {
+          const al = seg(dd, SW43_D * .6, SW43_D * .75);
+          label(ctx, '亚硝酸盐', A.X(SW43_XPEAK), A.Y(1) - 40, { size: 32, color: C.red, bold: true, alpha: al });
+          label(ctx, '乳酸', A.X(SW43_D) - 60, A.Y(sw43At(SW43_LAC, SW43_D).P * .95) + 40, { size: 32, color: C.blue, bold: true, alpha: al });
+        }
+        // 阶段区分：上升段 / 下降段
+        if (t > sw43T(c, 2)) {
+          const al = seg(t, sw43T(c, 2), sw43T(c, 2) + .6);
+          arrow(ctx, A.X(1.2), A.Y(.38), A.X(3.6), A.Y(.86), { color: C.red, w: 5, alpha: al });
+          txt(ctx, '增加', A.X(1.3), A.Y(.62), { size: 32, bold: true, color: C.red, alpha: al });
+        }
+        if (t > sw43T(c, 4)) {
+          const al = seg(t, sw43T(c, 4), sw43T(c, 4) + .6);
+          arrow(ctx, A.X(6.9), A.Y(.86), A.X(9.3), A.Y(.38), { color: C.red, w: 5, alpha: al });
+          txt(ctx, '下降', A.X(9.4), A.Y(.7), { size: 32, bold: true, color: C.red, alpha: al });
+        }
+        // 右侧说明卡
+        const RX = 1420, RW = 450;
+        const c1 = seg(t, sw43T(c, 1), sw43T(c, 1) + .6);
+        if (c1 > 0) {
+          ctx.save(); ctx.globalAlpha *= c1; card(ctx, RX, 140, RW, 200, { title: '腌制初期', titleFill: C.redL }); ctx.restore();
+          txt(ctx, '有些微生物：', RX + 24, 230, { size: 28, align: 'left', alpha: c1 });
+          txt(ctx, '硝酸盐 → 亚硝酸盐', RX + 24, 290, { size: 32, bold: true, align: 'left', color: C.red, alpha: c1 });
+        }
+        const c2 = seg(t, sw43T(c, 3), sw43T(c, 3) + .6);
+        if (c2 > 0) {
+          ctx.save(); ctx.globalAlpha *= c2; card(ctx, RX, 370, RW, 200, { title: '乳酸积累以后', titleFill: C.blueL }); ctx.restore();
+          txt(ctx, 'pH 下降，', RX + 24, 460, { size: 30, align: 'left', alpha: c2 });
+          txt(ctx, '这些微生物受到抑制', RX + 24, 515, { size: 30, bold: true, align: 'left', color: C.blue, alpha: c2 });
+        }
+        const c3 = seg(t, sw43T(c, 5), sw43T(c, 5) + .6);
+        if (c3 > 0) {
+          ctx.save(); ctx.globalAlpha *= c3; card(ctx, RX, 600, RW, 220, { title: '食用提示', titleFill: C.orangeL, color: C.orange, w: 4 }); ctx.restore();
+          txt(ctx, '特定条件下可转变成致癌物', RX + 24, 690, { size: 28, align: 'left', alpha: c3 });
+          const c4 = seg(t, sw43T(c, 6), sw43T(c, 6) + .6);
+          txt(ctx, '含量降下来以后再食用', RX + 24, 760, { size: 30, bold: true, align: 'left', color: C.orange, alpha: c4 });
+          if (c4 > 0) txt(ctx, '宜食用', (A.X(9.5) + A.X(SW43_D)) / 2, A.Y(.22), { size: 30, bold: true, color: C.green, alpha: c4 });
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '果酒：酵母菌', dur: sw43End(SW43_C5), caps: SW43_C5,
+      ev: [[sw43T(SW43_C5, 0) + .3, 'pop'], [sw43T(SW43_C5, 5) + .3, 'tick'], [sw43T(SW43_C5, 7) + .3, 'bubble', .5], [sw43T(SW43_C5, 9) + .3, 'swish', .5], [sw43T(SW43_C5, 12) + 1.5, 'ding', .6]],
+      draw(ctx, u, t) {
+        const c = SW43_C5, BX = 360, BY = 860;
+        // 发酵过程：字幕 7–8 期间对应模型里的 0～8 天
+        const dd = 8 * segL(t, sw43T(c, 7), c[8][1]);
+        const s = sw43At(SW43_YEAST, dd);
+        const ba = seg(t, sw43T(c, 6), sw43T(c, 6) + .8);
+        const lev = .66 * seg(t, sw43T(c, 6) + .2, sw43T(c, 6) + 1.8);
+        const loose = t > sw43T(c, 9) && t < c[9][1] + .3;
+        const B = fermBottle(ctx, BX, BY, { w: 260, h: 470, level: lev, liquid: C.purpleL, edge: C.purple, cap: loose ? 'loose' : 'closed', vent: loose ? seg(t, sw43T(c, 9) + .3, sw43T(c, 9) + .8) : 0, t, bubble: dd > 1.5 ? clamp((dd - 1.5) / 2) * (1 - s.O) : 0, alpha: ba });
+        if (ba > 0) {
+          B.inside(() => { ctx.save(); ctx.beginPath(); ctx.rect(BX - 140, B.liquidY + 6, 280, BY - B.liquidY); ctx.clip();
+            fermMicrobeField(ctx, 'yeast', BX - 120, B.liquidY + 8, 240, BY - B.liquidY - 20, 3 + 34 * s.N, { s: 30, seed: 17, t, alpha: lev > .3 ? 1 : 0 }); ctx.restore(); });
+          // 1/3 空间
+          const ka = seg(t, sw43T(c, 6) + 1.6, sw43T(c, 6) + 2.2);
+          if (ka > 0 && t < sw43T(c, 9)) {
+            const xL = BX + 150, y0 = B.body.top - 40, y1 = B.liquidY;
+            line(ctx, xL, y0, xL, y1, { color: C.orange, w: 4, alpha: ka }); line(ctx, xL - 10, y0, xL + 10, y0, { color: C.orange, w: 4, alpha: ka }); line(ctx, xL - 10, y1, xL + 10, y1, { color: C.orange, w: 4, alpha: ka });
+            txt(ctx, '约 1/3 空间', xL + 18, (y0 + y1) / 2, { size: 30, bold: true, color: C.orange, align: 'left', alpha: ka });
+          }
+          note(ctx, '（示意）');
+        }
+        // 右上：酵母菌放大
+        const za = seg(t, sw43T(c, 0), sw43T(c, 0) + .8);
+        sw43Zoom(ctx, 'yeast', 860, 270, 115, { alpha: za, bud: .9 });
+        if (za > 0) {
+          txt(ctx, '酵母菌', 860, 430, { size: 40, bold: true, color: C.gold, alpha: za });
+          const b = seg(t, sw43T(c, 1), sw43T(c, 1) + .6);
+          txt(ctx, '（葡萄皮上的野生酵母菌）', 860, 485, { size: 28, color: C.sub, alpha: b * (1 - seg(t, sw43T(c, 2), sw43T(c, 2) + .4)) });
+          const b2 = seg(t, sw43T(c, 2), sw43T(c, 2) + .6);
+          tag(ctx, '单细胞真菌 · 兼性厌氧', 860, 490, { color: C.gold, size: 28, alpha: b2 });
+        }
+        // 右：有氧 / 无氧 两条路
+        const RX = 1120;
+        const p1 = seg(t, sw43T(c, 3), sw43T(c, 3) + .6), p2 = seg(t, sw43T(c, 4), sw43T(c, 4) + .6);
+        const curO = dd > 0 && dd < 8 ? s.O : -1;
+        if (p1 > 0) {
+          ctx.save(); ctx.globalAlpha *= p1; card(ctx, RX, 150, 740, 140, { color: curO > .5 ? C.blue : '#AEB5BF', w: curO > .5 ? 6 : 3 }); ctx.restore();
+          tag(ctx, '有氧', RX + 70, 220, { color: C.blue, size: 32, alpha: p1 });
+          txt(ctx, '有氧呼吸 → 大量繁殖', RX + 140, 220, { size: 34, bold: true, align: 'left', alpha: p1 });
+        }
+        if (p2 > 0) {
+          ctx.save(); ctx.globalAlpha *= p2; card(ctx, RX, 320, 740, 140, { color: curO >= 0 && curO < .5 ? C.purple : '#AEB5BF', w: curO >= 0 && curO < .5 ? 6 : 3 }); ctx.restore();
+          tag(ctx, '无氧', RX + 70, 390, { color: C.purple, size: 32, alpha: p2 });
+          txt(ctx, '酒精发酵 → 酒精 + CO₂', RX + 140, 390, { size: 34, bold: true, align: 'left', alpha: p2 });
+        }
+        const ek = segL(t, sw43T(c, 5), sw43T(c, 5) + 2.4);
+        if (ek > 0) {
+          const r = fml(ctx, SW43_EQ_ETH, 1250, 580, { size: 50, align: 'center', show: lerp(0, fmlCount(SW43_EQ_ETH), ek) });
+          if (ek >= .95) txt(ctx, '酒精', r.items[2].x + r.items[2].w / 2, 645, { size: 30, bold: true, color: C.purple });
+        }
+        // 下：瓶内状态（随模型）
+        if (t > sw43T(c, 7) - .3 && t < c[11][1] + .3) {
+          const al = vis(t, sw43T(c, 7) - .3, c[11][1] + .3);
+          sw43Bar(ctx, 'O₂', dd > 0 ? s.O : 1, 860, 720, { fill: C.teal, color: C.teal, w: 360, alpha: al });
+          sw43Bar(ctx, '酵母菌', s.N, 860, 785, { fill: C.gold, color: C.gold, w: 360, alpha: al });
+          sw43Bar(ctx, '酒精', s.P, 860, 850, { fill: C.purple, color: C.purple, w: 360, alpha: al });
+        }
+        // 右下：温度 / 抑菌 / 检测
+        const q1 = vis(t, sw43T(c, 10), c[11][1] + .3);
+        if (q1 > 0) {
+          tag(ctx, '18～30 ℃', 1490, 740, { color: C.orange, size: 36, alpha: q1 });
+          const q2 = seg(t, sw43T(c, 11), sw43T(c, 11) + .6);
+          txt(ctx, '缺氧、酸性 → 抑制多数其他微生物', 1530, 830, { size: 28, bold: true, color: C.ink, alpha: q1 * q2 });
+        }
+        const q3 = seg(t, sw43T(c, 12), sw43T(c, 12) + .6);
+        if (q3 > 0) {
+          const k = seg(t, sw43T(c, 12) + 1.2, sw43T(c, 12) + 3);
+          [[1400, false, '对照'], [1640, true, '发酵液']].forEach(([x, ch, nm]) => {
+            const col = ch ? chemMix(SW43_K2CR, SW43_CRG, k) : SW43_K2CR;
+            testTube(ctx, x, 690, { len: 160, w: 50, level: .55, liquid: col, edge: ch && k > .5 ? C.green : C.orange, alpha: q3 });
+            txt(ctx, nm, x, 885, { size: 28, bold: true, alpha: q3 });
+          });
+          txt(ctx, k > .5 ? '橙色 → 灰绿色' : '酸性重铬酸钾（橙色）', 1520, 670, { size: 30, bold: true, color: k > .5 ? C.green : C.orange, alpha: q3 });
+        }
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '果醋：醋酸菌', dur: sw43End(SW43_C6), caps: SW43_C6,
+      ev: [[sw43T(SW43_C6, 0) + .3, 'pop'], [sw43T(SW43_C6, 2) + .3, 'tick'], [sw43T(SW43_C6, 3) + .3, 'tick'], [sw43T(SW43_C6, 5) + .3, 'whoosh', .5], [sw43T(SW43_C6, 7) + .3, 'ding', .6]],
+      draw(ctx, u, t) {
+        const c = SW43_C6, BX = 360, BY = 860;
+        const ba = seg(t, .3, 1.0);
+        const open = t > sw43T(c, 5);
+        const air = open ? seg(t, sw43T(c, 5) + .5, sw43T(c, 5) + 1.2) : 0;
+        const prog = segL(t, sw43T(c, 5) + .5, c[7][1]);
+        const liq = chemMix(C.purpleL, C.goldL, prog), edge = prog > .5 ? C.gold : C.purple;
+        const B = fermBottle(ctx, BX, BY, { w: 260, h: 470, level: .66, liquid: liq, edge, cap: open ? 'gauze' : 'closed', airIn: air * (1 - seg(t, c[7][1] - .8, c[7][1])), alpha: ba });
+        if (ba > 0) {
+          B.inside(() => { ctx.save(); ctx.beginPath(); ctx.rect(BX - 140, B.liquidY + 4, 280, 150); ctx.clip();
+            fermMicrobeField(ctx, 'aceto', BX - 120, B.liquidY + 6, 240, 120, 2 + 26 * prog, { s: 30, seed: 29, t }); ctx.restore(); });
+          txt(ctx, prog > .6 ? '果醋' : '果酒', BX, BY + 40, { size: 32, bold: true, color: prog > .6 ? C.gold : C.purple, alpha: ba });
+          note(ctx, '（示意）');
+        }
+        // 醋酸菌放大
+        const za = seg(t, sw43T(c, 0), sw43T(c, 0) + .8);
+        sw43Zoom(ctx, 'aceto', 860, 270, 115, { alpha: za });
+        if (za > 0) {
+          txt(ctx, '醋酸菌', 860, 430, { size: 40, bold: true, color: C.blue, alpha: za });
+          tag(ctx, '好氧细菌', 860, 490, { color: C.blue, size: 30, alpha: seg(t, sw43T(c, 1), sw43T(c, 1) + .6) });
+        }
+        // 两条路
+        const RX = 1120;
+        const p1 = seg(t, sw43T(c, 2), sw43T(c, 2) + .6), p2 = seg(t, sw43T(c, 3), sw43T(c, 3) + .6);
+        if (p1 > 0) {
+          ctx.save(); ctx.globalAlpha *= p1; card(ctx, RX, 150, 740, 150, { title: 'O₂、糖源都充足', titleFill: C.blueL }); ctx.restore();
+          txt(ctx, '糖 → 乙酸', RX + 370, 252, { size: 36, bold: true, alpha: p1 });
+        }
+        if (p2 > 0) {
+          const hl = t > sw43T(c, 4);
+          ctx.save(); ctx.globalAlpha *= p2; card(ctx, RX, 330, 740, 150, { title: '缺少糖源（O₂ 充足）', titleFill: C.goldL, color: hl ? C.gold : '#AEB5BF', w: hl ? 6 : 3 }); ctx.restore();
+          txt(ctx, '乙醇 → 乙醛 → 乙酸', RX + 370, 432, { size: 36, bold: true, alpha: p2 });
+        }
+        const ek = segL(t, sw43T(c, 4), sw43T(c, 4) + 2.4);
+        if (ek > 0) {
+          const r = fml(ctx, SW43_EQ_ACE, 1250, 590, { size: 48, align: 'center', show: lerp(0, fmlCount(SW43_EQ_ACE), ek) });
+          if (ek >= .95) {
+            txt(ctx, '乙醇', r.items[0].x + r.items[0].w / 2, 655, { size: 28, color: C.purple, bold: true });
+            txt(ctx, '乙酸', r.items[4].x + r.items[4].w / 2, 655, { size: 28, color: C.gold, bold: true });
+          }
+        }
+        // 下：条件
+        const q1 = seg(t, sw43T(c, 5), sw43T(c, 5) + .6);
+        if (q1 > 0) tag(ctx, '打开瓶盖 · 盖纱布 · 通入空气', 1040, 780, { color: C.teal, size: 32, alpha: q1 });
+        const q2 = seg(t, sw43T(c, 6), sw43T(c, 6) + .6);
+        if (q2 > 0) tag(ctx, '30～35 ℃', 1600, 780, { color: C.orange, size: 36, alpha: q2 });
+        if (t > sw43T(c, 7)) {
+          const al = seg(t, sw43T(c, 7), sw43T(c, 7) + .6);
+          sw43Bar(ctx, '乙醇', 1 - prog * .9, 900, 860, { fill: C.purple, color: C.purple, w: 300, alpha: al });
+          sw43Bar(ctx, '乙酸', prog * .9, 1440, 860, { fill: C.gold, color: C.gold, w: 300, alpha: al });
+        }
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '三者对比', dur: sw43End(SW43_C7), caps: SW43_C7,
+      ev: [[sw43T(SW43_C7, 0) + .3, 'pop'], [sw43T(SW43_C7, 1) + .2, 'tick'], [sw43T(SW43_C7, 2) + .2, 'tick'], [sw43T(SW43_C7, 3) + .2, 'tick'], [sw43T(SW43_C7, 5) + .2, 'ding', .6]],
+      draw(ctx, u, t) {
+        const c = SW43_C7;
+        const rows = [
+          ['', '泡菜', '果酒', '果醋'],
+          ['菌种', '乳酸菌', '酵母菌', '醋酸菌'],
+          ['生物类型', '原核生物（细菌）', '真核生物（真菌）', '原核生物（细菌）'],
+          ['代谢类型', '异养厌氧型', '异养兼性厌氧型', '异养需氧型'],
+          ['氧气条件', '无氧（坛沿注水）', '先有氧，后无氧', '始终有氧'],
+          ['发酵温度', '—', '18～30 ℃', '30～35 ℃'],
+          ['主要产物', '乳酸', '酒精（和 CO₂）', '乙酸'],
+        ];
+        const X0 = 150, Y0 = 150, CW = [270, 500, 500, 350], RH = 100;
+        let hl = null;
+        if (t > sw43T(c, 1)) hl = 2; if (t > sw43T(c, 2)) hl = 3; if (t > sw43T(c, 3)) hl = 4; if (t > sw43T(c, 5)) hl = 6;
+        const kk = seg(t, .4, sw43T(c, 1) - .2);
+        table(ctx, X0, Y0, rows, { colW: CW, rowH: RH, size: 34, k: kk, hlRow: hl });
+        // 表头上的微生物小图标
+        if (kk > .2) ['lac', 'yeast', 'aceto'].forEach((m, i) => {
+          const x = X0 + CW[0] + CW.slice(1, i + 1).reduce((a, b) => a + b, 0) + 34;
+          fermMicrobe(ctx, m, x, Y0 + RH * 1.5, 46, { alpha: seg(kk, .2, .4) });
+        });
+        // 第 4 句：泡菜密封、果醋通气 —— 圈出来
+        if (t > sw43T(c, 3) && t < sw43T(c, 4)) {
+          const a = seg(t, sw43T(c, 3), sw43T(c, 3) + .5);
+          hlBox(ctx, X0 + CW[0] + 6, Y0 + RH * 4 + 6, CW[1] - 12, RH - 12, { color: C.green, alpha: a });
+          hlBox(ctx, X0 + CW[0] + CW[1] + CW[2] + 6, Y0 + RH * 4 + 6, CW[3] - 12, RH - 12, { color: C.blue, alpha: a });
+        }
+        if (t > sw43T(c, 4) && t < sw43T(c, 5)) {
+          const a = seg(t, sw43T(c, 4), sw43T(c, 4) + .5);
+          hlBox(ctx, X0 + CW[0] + CW[1] + 6, Y0 + RH * 4 + 6, CW[2] - 12, RH - 12, { color: C.gold, alpha: a });
+        }
+        if (kk > .9) txt(ctx, '（泡菜：本集不讨论温度）', X0 + CW[0] + CW[1] / 2, Y0 + RH * 7 + 36, { size: 26, color: C.sub, alpha: seg(t, sw43T(c, 1), sw43T(c, 1) + .6) });
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '例子检验', dur: sw43End(SW43_C8), caps: SW43_C8,
+      ev: [[sw43T(SW43_C8, 0) + .3, 'pop'], [sw43T(SW43_C8, 2) + .3, 'ding', .6]],
+      draw(ctx, u, t) {
+        const c = SW43_C8, BX = 520, BY = 840;
+        const k = segL(t, sw43T(c, 1), sw43T(c, 1) + 3);
+        const liq = chemMix(C.purpleL, C.goldL, k);
+        const ba = seg(t, .3, 1);
+        const B = fermBottle(ctx, BX, BY, { w: 240, h: 420, level: .6, liquid: liq, edge: k > .5 ? C.gold : C.purple, cap: 'loose', airIn: seg(t, sw43T(c, 2), sw43T(c, 2) + .6), alpha: ba });
+        B.inside(() => { ctx.save(); ctx.beginPath(); ctx.rect(BX - 130, B.liquidY + 4, 260, 130); ctx.clip(); fermMicrobeField(ctx, 'aceto', BX - 110, B.liquidY + 6, 220, 110, 1 + 18 * k, { s: 28, seed: 41, t }); ctx.restore(); });
+        tag(ctx, '温暖', BX + 230, 470, { color: C.orange, size: 32, alpha: ba });
+        tag(ctx, '没盖严', BX - 230, 470, { color: C.red, size: 32, alpha: ba });
+        if (ba > 0) note(ctx, '（示意）');
+        const q = seg(t, sw43T(c, 1), sw43T(c, 1) + .6);
+        if (q > 0) {
+          sw43Bar(ctx, '酒味', 1 - k * .8, 1100, 300, { fill: C.purple, color: C.purple, w: 420, alpha: q });
+          sw43Bar(ctx, '酸味', k * .8, 1100, 380, { fill: C.gold, color: C.gold, w: 420, alpha: q });
+          txt(ctx, '为什么？', 1330, 200, { size: 44, bold: true, color: C.orange, alpha: q * (1 - seg(t, sw43T(c, 2), sw43T(c, 2) + .4)) });
+        }
+        const a = seg(t, sw43T(c, 2), sw43T(c, 2) + .8);
+        if (a > 0) {
+          ctx.save(); ctx.globalAlpha *= a; card(ctx, 920, 500, 900, 260, { color: C.green, w: 4 }); ctx.restore();
+          txt(ctx, 'O₂ 进入 + 温度较高', 1370, 570, { size: 34, bold: true, color: C.teal, alpha: a });
+          fml(ctx, '\\text{醋酸菌：}\\ce{C2H5OH ->[酶] CH3COOH}', 1370, 670, { size: 44, align: 'center', alpha: a });
+        }
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: sw43End(SW43_C9), caps: SW43_C9,
+      ev: [[sw43T(SW43_C9, 0) + .2, 'thud', .5], [sw43T(SW43_C9, 1) + .2, 'ding', .5], [sw43T(SW43_C9, 2) + .2, 'thud', .5], [sw43T(SW43_C9, 3) + .2, 'ding', .5], [sw43T(SW43_C9, 4) + .2, 'thud', .5], [sw43T(SW43_C9, 5) + .2, 'ding', .5]],
+      draw(ctx, u, t) {
+        const c = SW43_C9;
+        sw43ErrRow(ctx, 110, t, sw43T(c, 0), sw43T(c, 1), '错误一', '果酒发酵全程通气，酒精会更多', '一直有氧：酵母菌主要繁殖，几乎不产生酒精');
+        sw43ErrRow(ctx, 380, t, sw43T(c, 2), sw43T(c, 3), '错误二', '排出 CO₂ 时，把瓶盖完全打开', '只拧松瓶盖排气，防止杂菌污染');
+        sw43ErrRow(ctx, 650, t, sw43T(c, 4), sw43T(c, 5), '错误三', '乳酸发酵也会产生 CO₂', '乳酸菌无氧呼吸只产生乳酸，不产生 CO₂');
+      },
+    },
+    /* 10 ----------------------------------------------------------- */
+    {
+      name: '小结', dur: sw43End(SW43_C10), caps: SW43_C10,
+      ev: [[sw43T(SW43_C10, 0) + .2, 'pop'], [sw43T(SW43_C10, 1) + .2, 'pop'], [sw43T(SW43_C10, 2) + .2, 'pop'], [sw43T(SW43_C10, 3) + .2, 'success', .6]],
+      draw(ctx, u, t) {
+        const c = SW43_C10;
+        const items = [['lac', '泡菜', '乳酸菌', '无氧', '乳酸', C.green, C.greenL], ['yeast', '果酒', '酵母菌', '先有氧繁殖，后无氧', '酒精', C.gold, C.goldL], ['aceto', '果醋', '醋酸菌', '始终有氧', '乙酸', C.blue, C.blueL]];
+        items.forEach(([m, nm, mic, cond, prod, col, fill], i) => {
+          const a = seg(t, sw43T(c, i), sw43T(c, i) + .6); if (a <= 0) return;
+          const x = 150 + i * 560;
+          ctx.save(); ctx.globalAlpha *= a; card(ctx, x, 140, 500, 560, { title: nm, titleFill: fill, color: col, w: 4 }); ctx.restore();
+          fermMicrobe(ctx, m, x + 250, 290, 110, { alpha: a });
+          txt(ctx, mic, x + 250, 400, { size: 40, bold: true, color: col, alpha: a });
+          txt(ctx, cond, x + 250, 490, { size: 32, alpha: a });
+          arrow(ctx, x + 250, 530, x + 250, 590, { color: C.ink, w: 4, alpha: a });
+          txt(ctx, prod, x + 250, 640, { size: 40, bold: true, alpha: a });
+        });
+        const b = seg(t, sw43T(c, 3), sw43T(c, 3) + .8);
+        if (b > 0) fmlCard(ctx, '\\text{控制氧气和温度 = 管理微生物}', 960, 800, { size: 44, alpha: b });
+        if (t > .5) note(ctx, '（微生物为示意）');
+      },
+    },
+  ],
+
+  /* ---------- 沙盒：选菌种、氧气、温度，看发酵怎么走 ---------- */
+  sandbox: {
+    title: '发酵条件模拟（示意模型）', hint: '选一种发酵、选「密封 / 通气」、调温度，看微生物数量和产物怎么变；曲线只表示趋势',
+    controls: [
+      { key: 'sp', label: '发酵', type: 'select', options: [['lac', '泡菜（乳酸菌）'], ['yeast', '果酒（酵母菌）'], ['aceto', '果醋（醋酸菌）']], value: 'yeast', reset: true },
+      { key: 'o2', label: '氧气', type: 'select', options: [['seal', '密封'], ['air', '通气']], value: 'seal', reset: true },
+      { key: 'temp', label: '温度 ℃', min: 10, max: 40, step: 1, value: 25, reset: true, hidden: P => P.sp === 'lac' },
+      { key: 'spd', label: '速度', min: 0.5, max: 4, step: 0.5, value: 2 },
+    ],
+    buttons: [
+      { label: '开始 / 暂停', action(P, S) { S.run = !S.run; return S; } },
+      { label: '重新开始', action(P, S) { return sw43SbInit(P); } },
+    ],
+    init(P) { return sw43SbInit(P); },
+    update(P, S, dt) {
+      if (S.run && S.d < SW43_D) S.d = Math.min(SW43_D, S.d + Math.min(dt, .1) * P.spd);
+      return S;
+    },
+    draw(ctx, P, S) {
+      const sp = P.sp, air = P.o2 === 'air', s = sw43At(S.sim, S.d), k = S.d / SW43_D;
+      const MK = { lac: 'lac', yeast: 'yeast', aceto: 'aceto' }[sp];
+      // 左：容器
+      const X = 330, Y = 820;
+      if (sp === 'lac') {
+        const J = fermPickleJar(ctx, X, Y, { w: 400, h: 420, veg: 1, brine: .78, water: air ? 0 : 1, lid: 1 });
+        J.inside(() => { ctx.save(); ctx.beginPath(); ctx.rect(X - 220, J.liquidY + 10, 440, Y - J.liquidY - 20); ctx.clip();
+          fermMicrobeField(ctx, 'lac', X - 170, Y - 340, 340, 300, 2 + 40 * s.N, { s: 32, seed: 31, t: S.d * 3 });
+          if (air) fermMicrobeField(ctx, 'aceto', X - 170, Y - 340, 340, 300, 2 + 30 * clamp(s.M), { s: 26, seed: 52, t: S.d * 3, alpha: 1 });
+          ctx.restore(); });
+        txt(ctx, air ? '坛沿水槽未注水' : '坛沿水槽注满水', X, Y + 40, { size: 30, bold: true, color: air ? C.red : C.blue });
+        if (air) txt(ctx, '（蓝色短杆示意其他微生物）', X, Y + 80, { size: 24, color: C.sub });
+      } else {
+        const prod = sp === 'aceto' ? s.P : 0;
+        const liq = sp === 'yeast' ? C.purpleL : chemMix(C.purpleL, C.goldL, prod);
+        const B = fermBottle(ctx, X, Y, { w: 260, h: 470, level: .66, liquid: liq, edge: sp === 'aceto' && prod > .5 ? C.gold : C.purple, cap: air ? 'gauze' : 'closed', airIn: air ? 1 : 0, t: S.d * 3, bubble: sp === 'yeast' ? clamp(s.N * (s.O < .5 ? 1 : .4)) : 0 });
+        B.inside(() => { ctx.save(); ctx.beginPath(); ctx.rect(X - 140, B.liquidY + 6, 280, Y - B.liquidY); ctx.clip();
+          fermMicrobeField(ctx, MK, X - 120, B.liquidY + 8, 240, sp === 'aceto' ? 130 : Y - B.liquidY - 20, 2 + 36 * s.N, { s: 30, seed: 17, t: S.d * 3 }); ctx.restore(); });
+        txt(ctx, air ? '通气（盖纱布）' : '密封（瓶盖拧紧）', X, Y + 40, { size: 30, bold: true, color: air ? C.teal : C.ink });
+      }
+      // 右：曲线
+      const A = axes({ x: 760, y: 150, w: 1000, h: 470, xr: [0, SW43_D], yr: [0, 1.25], grid: false, ticks: false, nums: false, origin: false, xlabel: '时间', ylabel: '相对量（示意）' });
+      A.draw(ctx);
+      const pts = key => S.sim.filter(q => q.d <= S.d + 1e-9).map(q => A.P([q.d, Math.min(1.2, key(q))]));
+      const series = [];
+      series.push([FERM_MICROBE[MK].name + '数量', q => q.N, FERM_MICROBE[MK].color, []]);
+      if (sp === 'lac') { series.push(['乳酸', q => q.P, C.blue, [16, 10]]); series.push(['亚硝酸盐', q => q.X / SW43_XMAX, C.red, [4, 8]]); }
+      if (sp === 'yeast') { series.push(['酒精', q => q.P, C.purple, [16, 10]]); series.push(['O₂', q => q.O, C.teal, [4, 8]]); }
+      if (sp === 'aceto') { series.push(['乙酸', q => q.P, C.gold, [16, 10]]); series.push(['O₂', q => q.O, C.teal, [4, 8]]); }
+      A.clip(ctx, () => series.forEach(([, f, col, dash]) => poly(ctx, pts(f), { color: col, w: 5, dash })));
+      series.forEach(([nm, , col, dash], i) => {
+        const lx = 820 + i * 330, ly = 680;
+        line(ctx, lx, ly, lx + 70, ly, { color: col, w: 5, dash });
+        txt(ctx, nm, lx + 84, ly, { size: 28, bold: true, color: col, align: 'left' });
+      });
+      line(ctx, A.X(S.d), A.Y(0), A.X(S.d), A.y, { color: C.gray, w: 2, dash: [6, 8] });
+      // 结论
+      const v = sw43Verdict(P);
+      if (k > .5) {
+        rect(ctx, 760, 740, 1000, 140, { fill: '#FFFFFF', color: v[2], w: 4, r: 14 });
+        txt(ctx, v[0], 1260, 790, { size: 32, bold: true, color: v[2] });
+        txt(ctx, v[1], 1260, 840, { size: 28, color: C.ink });
+      } else txt(ctx, '发酵进行中……', 1260, 800, { size: 30, color: C.sub });
+      note(ctx, '（示意模型：只表示趋势）');
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

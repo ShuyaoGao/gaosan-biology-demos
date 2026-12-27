@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>群落的主要类型 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG132 群落的主要类型（高中生物学 · 选择性必修 2《生物与环境》）
+ * 结构：问题引入（沿海→内陆：森林、草原、荒漠）→ 荒漠 → 草原 → 森林（分布、结构、生物的适应特征）
+ *       → 降水、温度两轴上的群落类型分布图 → 规范表述 → 五个地点判断 → 常见错误 → 小结
+ * 与 SWG096（空间结构）、SWG042（演替）衔接：植物部件复用 sucTree/sucShrub/sucHerb，画风一致。
+ * 数字：分布图的分界线是编的简化曲线（示意），见 engine/kit/90-SWG132.js 文件头；
+ *       五个地点、误区举例的气温/降水都是编的，类型由 sg132Classify 真算并在载入时自检。 */
+
+/* ---------- 预计算与自检 ---------- */
+const S132_SITES = [['甲', 27, 2900], ['乙', 9, 450], ['丙', 22, 120], ['丁', 12, 900], ['戊', 1, 550]]
+  .map(([n, T, P]) => ({ n, T, P, key: sg132Classify(T, P) }));
+const S132_SAME_T = [150, 450, 1000].map(P => ({ T: 10, P, key: sg132Classify(10, P) }));
+const S132_SAME_P = [0, 25].map(T => ({ T, P: 1500, key: sg132Classify(T, 1500) }));
+(() => {
+  const want = ['rain', 'grass', 'desert', 'broad', 'conifer'];
+  S132_SITES.forEach((s, i) => { if (s.key !== want[i]) throw new Error('SWG132 地点 ' + s.n + ' 类型不符：' + s.key); });
+  if (S132_SAME_T.map(s => SG132_TYPES[s.key].group).join() !== 'desert,grass,forest') throw new Error('SWG132 误区一举例不符');
+  if (S132_SAME_P[0].key !== 'conifer' || S132_SAME_P[1].key !== 'savanna') throw new Error('SWG132 误区二举例不符');
+  // 第 6 段动点各停留处的类型
+  const chk = [[12, 120, 'desert'], [12, 450, 'grass'], [12, 1500, 'broad'], [-3, 2600, 'conifer'], [12, 2600, 'broad'], [26, 2600, 'rain'], [25, 1200, 'savanna']];
+  chk.forEach(([T, P, k]) => { if (sg132Classify(T, P) !== k) throw new Error('SWG132 动点 ' + T + ',' + P + ' 应为 ' + k); });
+})();
+const S132_CAP_SITE = S132_SITES.map(s => `${s.n}：${s.T} ℃，${s.P} 毫米——${SG132_TYPES[s.key].name}`);
+
+// 第 6 段动点（数据坐标）：[时刻, T, P]，相邻关键帧间线性移动；null 表示不显示
+const S132_PATH = [[9.4, 12, 120], [17.4, 12, 120], [19.2, 12, 450], [21.4, 12, 450], [23.2, 12, 1500], [29.4, 12, 1500],
+  [29.8, -3, 2600], [37.8, -3, 2600], [39.6, 12, 2600], [41.8, 12, 2600], [43.6, 26, 2600], [50.6, 26, 2600], [52.4, 25, 1200], [99, 25, 1200]];
+function s132DotAt(t) {
+  if (t < S132_PATH[0][0]) return null;
+  for (let i = 0; i < S132_PATH.length - 1; i++) {
+    const [t0, T0, P0] = S132_PATH[i], [t1, T1, P1] = S132_PATH[i + 1];
+    if (t <= t1) {
+      if (i === 5) return t < (t0 + t1) / 2 ? [T0, P0] : [T1, P1];   // 换一组：直接跳过去
+      const k = easeIO((t - t0) / (t1 - t0)); return [lerp(T0, T1, k), lerp(P0, P1, k)];
+    }
+  }
+  return S132_PATH[S132_PATH.length - 1].slice(1);
+}
+
+/* ---------- 三类群落的要点 ---------- */
+const S132_FACTS = {
+  desert: { key: 'desert', title: '荒漠生物群落', water: '水分：极度干旱', col: 'gold',
+    rows: [['分布', '极度干旱区，降水稀少且不均匀'], ['结构', '物种少，群落结构非常简单'], ['植物', '仙人掌：肉质茎，叶呈针状'], ['', '气孔夜间才开放，减少水分散失'], ['动物', '蜥蜴、蛇：表皮外有角质鳞片'], ['', '含氮废物以固态尿酸盐形式排出']],
+    tt: [4.6, 9.0, 13.0, 17.4, 21.8, 26.2], hl: [null, null, 'plant', 'plant', 'animal', 'animal'] },
+  grass: { key: 'grass', title: '草原生物群落', water: '水分：半干旱', col: 'orange',
+    rows: [['分布', '半干旱地区'], ['', '不同年份或季节雨量不均匀'], ['植物', '耐寒的旱生多年生草本占优势'], ['', '乔木非常少见，有的有少量灌木丛'], ['', '叶片狭窄，表面有茸毛或蜡质层'], ['动物', '大都有挖洞或快速奔跑的特点']],
+    tt: [4.6, 9.0, 13.4, 17.8, 22.0, 26.2], hl: [null, null, 'plant', 'plant', 'plant', 'animal'] },
+  forest: { key: 'broad', title: '森林生物群落', water: '水分：湿润或较湿润', col: 'green',
+    rows: [['分布', '湿润或较湿润的地区'], ['结构', '非常复杂且相对稳定'], ['植物', '阳生植物多居上层'], ['', '阴生植物在林下：茎细长、叶薄'], ['', '叶绿体颗粒大、深绿色，适应弱光'], ['动物', '树栖和攀缘生活的种类特别多']],
+    tt: [4.6, 9.0, 13.2, 17.6, 22.0, 26.6], hl: [null, null, 'plant', null, null, 'animal'] },
+};
+// 一类群落的整段画面：左小景 + 右要点卡
+function s132TypePage(ctx, t, F) {
+  const col = C[F.col], a0 = seg(t, .4, 1.2);
+  const sc = sg132Scene(ctx, F.key, 80, 140, 800, 560, { t, alpha: a0 });
+  tag(ctx, F.water, 480, 760, { color: col, size: 30, alpha: seg(t, 4.6, 5.4) });
+  // 突出植物/动物
+  let cur = -1; F.tt.forEach((s, i) => { if (t >= s) cur = i; });
+  const hk = cur >= 0 ? F.hl[cur] : null;
+  if (hk) { const r = sc[hk], a = vis(t, F.tt[cur], cur + 1 < F.tt.length ? F.tt[cur + 1] : 99); hlBox(ctx, r[0], r[1], r[2], r[3], { color: C.orange, alpha: a }); }
+  card(ctx, 940, 140, 900, 700, { color: col, w: 4, alpha: a0 });
+  txt(ctx, F.title, 1390, 200, { size: 44, bold: true, color: col, alpha: a0 });
+  F.rows.forEach(([h, s], i) => {
+    const a = seg(t, F.tt[i], F.tt[i] + .6); if (a <= 0) return;
+    const y = 290 + i * 88;
+    if (i === cur) rect(ctx, 960, y - 38, 860, 76, { fill: bioLight(col), color: null, r: 10, alpha: a });
+    if (h) txt(ctx, h, 990, y, { size: 32, bold: true, color: col, align: 'left', alpha: a });
+    txt(ctx, s, 1100, y, { size: 32, color: C.ink, align: 'left', alpha: a });
+  });
+  note(ctx, '（示意，不按比例）');
+}
+
+/* ---------- 沙盒用 ---------- */
+const S132_SB_BOX = { x: 180, y: 170, w: 860, h: 610 };
+const S132_SB_A = axes({ x: S132_SB_BOX.x, y: S132_SB_BOX.y, w: S132_SB_BOX.w, h: S132_SB_BOX.h, xr: [-5, 30], yr: [0, 3000] });
+const S132_SB_FEAT = {
+  desert: ['极度干旱，物种少，结构非常简单', '仙人掌肉质茎、叶呈针状；爬行类有角质鳞片'],
+  grass: ['半干旱，耐寒的旱生多年生草本占优势', '乔木少见；动物善于挖洞或快速奔跑'],
+  savanna: ['炎热、雨量不均，以草本植物为主', '只散生少量乔木（属草原，细分为拓展）'],
+  conifer: ['寒冷而较湿润，以针叶树为主', '属森林（细分为拓展）'],
+  broad: ['温和湿润，以冬季落叶的阔叶树为主', '属森林；分层明显（细分为拓展）'],
+  rain: ['炎热多雨，群落结构最复杂', '树栖、攀缘生活的动物特别多（属森林）'],
+};
+
+const EPISODE = {
+  id: 'SWG132', title: '群落的主要类型', subtitle: '荒漠、草原、森林与水分、温度',
+  subject: '生物学', stage: '高中', grade: '高二·选择性必修2', outline: 'SWG-19.3',
+  std: '《普通高中生物学课程标准（2017 年版 2025 年修订）》选择性必修 2 概念 2.1：不同种群的生物在长期适应环境和彼此相互适应的过程中形成动态的生物群落（按通行表述摘要，逐字原文待核）',
+  music: { seed: 132 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '从沿海到内陆', dur: 32,
+      caps: [
+        [0.6, 4.6, '从湿润的沿海，一路走向干旱的内陆'],
+        [4.8, 8.8, '先是茂密的{森林}'],
+        [9.0, 12.8, '渐渐变成一望无际的{草原}'],
+        [13.0, 16.8, '最后是稀稀落落的{荒漠}'],
+        [17.0, 21.4, '为什么不同地方，群落面貌差这么多？'],
+        [21.6, 26.0, '依据群落的{外貌}和{物种组成}等差异'],
+        [26.2, 31.4, '陆地群落大致分为荒漠、草原、森林等类型'],
+      ],
+      ev: [[1, 'whoosh', .5], [5, 'pop'], [9.2, 'pop'], [13.2, 'pop'], [17.2, 'ding', .6], [26.4, 'chime']],
+      draw(ctx, u, t) {
+        const L = [['broad', 4.8, '森林', 'green'], ['grass', 9.0, '草原', 'orange'], ['desert', 13.0, '荒漠', 'gold']];
+        L.forEach(([k, s, nm, col], i) => {
+          const a = seg(t, s, s + .8), x = 80 + i * 600;
+          if (a <= 0) return;
+          sg132Scene(ctx, k, x, 150, 560, 400, { t, alpha: a });
+          tag(ctx, nm + (t > 26.2 ? '生物群落' : ''), x + 280, 600, { color: C[col], size: 34, alpha: a });
+        });
+        // 湿润 → 干旱
+        const ak = seg(t, 1, 3.6);
+        if (ak > 0) {
+          arrow(ctx, 160, 680, lerp(160, 1760, ak), 680, { color: C.blue, w: 5, head: 22 });
+          txt(ctx, '湿润（沿海）', 160, 730, { size: 30, color: C.blue, align: 'left', alpha: seg(t, 1, 1.8) });
+          txt(ctx, '干旱（内陆）', 1760, 730, { size: 30, color: C.blue, align: 'right', alpha: seg(t, 3, 3.8) });
+        }
+        if (t > 21.6) {
+          const a = seg(t, 21.6, 22.4);
+          card(ctx, 560, 770, 800, 120, { color: C.purple, w: 4, alpha: a });
+          rich(ctx, '分类依据：群落的{外貌}和{物种组成}等', 960, 830, { size: 36, bold: true, hl: C.purple, alpha: a });
+        }
+        note(ctx, '（示意）');
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '荒漠生物群落', dur: 32,
+      caps: [
+        [0.6, 4.4, '先看{荒漠生物群落}'],
+        [4.6, 8.8, '分布在极度干旱区，降水稀少且不均匀'],
+        [9.0, 12.8, '物种少，群落结构非常简单'],
+        [13.0, 17.2, '仙人掌：{肉质茎}，叶呈{针状}'],
+        [17.4, 21.6, '气孔在夜间才开放，减少水分散失'],
+        [21.8, 26.0, '蜥蜴和蛇的表皮外有{角质鳞片}'],
+        [26.2, 31.4, '含氮废物以固态尿酸盐形式排出，节约水分'],
+      ],
+      ev: [[0.8, 'whoosh', .4], [4.8, 'pop'], [13.2, 'pop'], [17.6, 'tick'], [22, 'pop'], [26.4, 'ding', .6]],
+      draw(ctx, u, t) {
+        s132TypePage(ctx, t, S132_FACTS.desert);
+        // 夜间开放的气孔：小月亮
+        if (t > 17.4 && t < 22) {
+          const a = vis(t, 17.4, 21.8), mx = 760, my = 240;
+          ctx.save(); ctx.globalAlpha *= a;
+          ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.arc(mx + 16, my - 10, 30, 0, Math.PI * 2); ctx.clip('evenodd');
+          circle(ctx, mx, my, 34, { fill: C.goldL, color: C.gold, w: 3 });
+          ctx.restore();
+          ctx.save(); ctx.globalAlpha *= a; ctx.beginPath(); ctx.arc(mx, my, 34, 0, Math.PI * 2); ctx.clip();
+          circle(ctx, mx + 16, my - 10, 30, { color: C.gold, w: 3 }); ctx.restore();
+          txt(ctx, '夜间', mx, my + 62, { size: 28, bold: true, color: C.gold, alpha: a });
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '草原生物群落', dur: 30,
+      caps: [
+        [0.6, 4.4, '再看{草原生物群落}'],
+        [4.6, 8.8, '主要分布在半干旱地区'],
+        [9.0, 13.2, '不同年份或季节，雨量很不均匀'],
+        [13.4, 17.6, '耐寒的旱生多年生草本植物占优势'],
+        [17.8, 21.8, '乔木非常少见，有的有少量灌木丛'],
+        [22.0, 26.0, '叶片狭窄，表面有茸毛或蜡质层，能抗旱'],
+        [26.2, 29.6, '动物大都有{挖洞}或{快速奔跑}的特点'],
+      ],
+      ev: [[0.8, 'whoosh', .4], [4.8, 'pop'], [13.6, 'pop'], [22.2, 'tick'], [26.4, 'ding', .6]],
+      draw(ctx, u, t) { s132TypePage(ctx, t, S132_FACTS.grass); },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '森林生物群落', dur: 32,
+      caps: [
+        [0.6, 4.4, '最后看{森林生物群落}'],
+        [4.6, 8.8, '分布在湿润或较湿润的地区'],
+        [9.0, 13.0, '群落结构非常复杂且相对稳定'],
+        [13.2, 17.4, '{阳生植物}多居上层，能吸收比较强的阳光'],
+        [17.6, 21.8, '{阴生植物}生活在林下：茎细长、叶薄'],
+        [22.0, 26.4, '叶绿体颗粒大、呈深绿色，适应弱光'],
+        [26.6, 31.0, '树栖和攀缘生活的动物种类特别多'],
+      ],
+      ev: [[0.8, 'whoosh', .4], [4.8, 'pop'], [13.4, 'pop'], [17.8, 'pop'], [26.8, 'ding', .6]],
+      draw(ctx, u, t) {
+        s132TypePage(ctx, t, S132_FACTS.forest);
+        // 林下阴生植物：标出位置
+        if (t > 17.6 && t < 26.6) {
+          const a = vis(t, 17.6, 26.6);
+          hlBox(ctx, 80 + 800 * .3, 580, 120, 110, { color: C.orange, alpha: a });
+          txt(ctx, '林下', 80 + 800 * .3 + 60, 548, { size: 28, bold: true, color: C.orange, alpha: a });
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '降水与温度', dur: 56,
+      caps: [
+        [0.6, 4.6, '把这些群落放到两条坐标轴上看看'],
+        [4.8, 9.0, '横轴是年平均气温，纵轴是年降水量'],
+        [9.2, 13.0, '先固定气温，让降水从少到多'],
+        [13.2, 17.0, '降水很少，是{荒漠}'],
+        [17.2, 21.0, '降水多一些，出现{草原}'],
+        [21.2, 25.0, '降水充足，才能长成{森林}'],
+        [25.2, 29.4, '可见，{水分}决定了大致是哪一类'],
+        [29.6, 33.6, '再固定降水，让气温从低到高'],
+        [33.8, 37.6, '寒冷处是{北方针叶林}'],
+        [37.8, 41.6, '温和处是{温带落叶阔叶林}'],
+        [41.8, 45.6, '炎热多雨处是{热带雨林}'],
+        [45.8, 50.4, '越热蒸发越强，长成森林需要的降水越多'],
+        [50.6, 55.4, '所以炎热少雨处，是{热带稀树草原}'],
+      ],
+      ev: [[0.8, 'whoosh', .4], [9.4, 'pop'], [13.4, 'tick'], [17.4, 'tick'], [21.4, 'tick'], [25.4, 'ding', .6], [29.8, 'pop'], [46, 'chime'], [50.8, 'tick']],
+      draw(ctx, u, t) {
+        const sub = seg(t, 33.8, 34.8);
+        const dp = s132DotAt(t), dk = dp ? sg132Classify(dp[0], dp[1]) : null;
+        const A = sg132Chart(ctx, {
+          box: { x: 220, y: 150, w: 860, h: 640 }, axisK: seg(t, .6, 2.4),
+          show: { desert: seg(t, 13.2, 14), grass: seg(t, 17.2, 18), forest: seg(t, 21.2, 22), sub },
+          labels: t < 33.8 ? (t > 25.2 ? 'group' : null) : 'sub', labelA: t < 33.8 ? seg(t, 25.2, 26) : sub,
+          hl: t > 33.8 ? dk : null, dimTo: .55, edge: t > 45.8 && t < 50.6 ? 'Pf' : null,
+        });
+        // 两轴名突出
+        if (t > 4.8 && t < 9.2) {
+          const a = vis(t, 4.8, 9.2);
+          hlBox(ctx, 870, 820, 230, 64, { color: C.orange, alpha: a });
+          hlBox(ctx, 210, 92, 200, 56, { color: C.blue, alpha: a });
+        }
+        if (dp) {
+          const [x, y] = A.P(dp), a = seg(t, 9.4, 10);
+          // 移动方向提示
+          if (t > 9.2 && t < 25.2) arrow(ctx, A.X(12) + 40, A.Y(200), A.X(12) + 40, A.Y(1700), { color: C.blue, w: 4, dash: [10, 8], alpha: .7 * a });
+          if (t > 29.8 && t < 45.6) arrow(ctx, A.X(-3), A.Y(2600) - 40, A.X(27), A.Y(2600) - 40, { color: C.red, w: 4, dash: [10, 8], alpha: .7 * seg(t, 29.8, 30.6) });
+          circle(ctx, x, y, 16, { fill: '#FFFFFF', color: C.ink, w: 5, alpha: a });
+          dot(ctx, x, y, 7, { fill: C.ink, alpha: a });
+          // 右侧小景
+          const tp = SG132_TYPES[dk], col = C[SG132_GROUP[tp.group][1]];
+          sg132Scene(ctx, dk, 1240, 160, 600, 420, { t, alpha: a });
+          tag(ctx, t < 33.8 ? SG132_GROUP[tp.group][0] : tp.name, 1540, 630, { color: col, size: 36, alpha: a });
+          txt(ctx, `气温 ${Math.round(dp[0])} ℃   降水 ${Math.round(dp[1] / 10) * 10} mm`, 1540, 710, { size: 30, color: C.ink, alpha: a, font: 'sans' });
+        }
+        if (t > 45.8) {
+          const a = seg(t, 45.8, 46.6);
+          txt(ctx, '草原/森林分界：越热越往上抬', 1540, 790, { size: 30, bold: true, color: C.orange, alpha: a });
+        }
+        if (t > 33.8) txt(ctx, '森林、草原的细分为拓展', 1540, 850, { size: 26, color: C.sub, alpha: sub });
+        note(ctx, '（示意：分界线为简化曲线）');
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '规范表述', dur: 20,
+      caps: [
+        [0.6, 4.8, '归纳一下：陆地群落主要有三大类型'],
+        [5.0, 9.6, '群落类型受{水分}、{温度}等因素影响很大'],
+        [9.8, 14.4, '不同群落中的生物，都有适应环境的特征'],
+        [14.6, 19.4, '每种生物都有自己适宜的生存环境'],
+      ],
+      ev: [[0.8, 'pop'], [5.2, 'pop'], [10, 'pop'], [14.8, 'success']],
+      draw(ctx, u, t) {
+        const R = [
+          [0.6, '陆地群落：', [['荒漠', 'gold'], ['草原', 'orange'], ['森林', 'green']], C.purple],
+          [5.0, '影响因素：', [['水分', 'blue'], ['温度', 'red'], ['……', 'gray']], C.blue],
+          [9.8, '群落中的生物：具有与所处环境相适应的形态结构、生理特征', null, C.green],
+          [14.6, '每种生物：都有自己适宜的生存环境', null, C.orange],
+        ];
+        R.forEach(([s, head, tags, col], i) => {
+          const a = seg(t, s, s + .7); if (a <= 0) return;
+          const y = 150 + i * 180;
+          card(ctx, 200, y, 1520, 140, { color: col, w: 4, alpha: a });
+          if (tags) {
+            txt(ctx, head, 260, y + 70, { size: 40, bold: true, color: col, align: 'left', alpha: a });
+            tags.forEach(([nm, c], j) => tag(ctx, nm, 600 + j * 240, y + 70, { color: C[c], size: 38, alpha: seg(t, s + .3 + j * .5, s + .9 + j * .5) }));
+          } else {
+            const [h1, h2] = head.split('：');
+            txt(ctx, h1 + '：', 260, y + 70, { size: 38, bold: true, color: col, align: 'left', alpha: a });
+            txt(ctx, h2, 260 + txtW(ctx, h1 + '：', 38, true) + 10, y + 70, { size: 38, color: C.ink, align: 'left', alpha: a });
+          }
+        });
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '例子检验', dur: 34,
+      caps: [
+        [0.6, 4.8, '试一试：五个地点（数据是编的）'],
+        [5.0, 9.4, S132_CAP_SITE[0]],
+        [9.6, 14.0, S132_CAP_SITE[1]],
+        [14.2, 18.6, S132_CAP_SITE[2]],
+        [18.8, 23.2, S132_CAP_SITE[3]],
+        [23.4, 27.8, S132_CAP_SITE[4]],
+        [28.0, 32.6, '先看{水分}定大类，再看{温度}分细类'],
+      ],
+      ev: [[0.8, 'pop'], [5.4, 'tick'], [10, 'tick'], [14.6, 'tick'], [19.2, 'tick'], [23.8, 'tick'], [28.2, 'success']],
+      draw(ctx, u, t) {
+        const T0 = [5.0, 9.6, 14.2, 18.8, 23.4];
+        let cur = -1; T0.forEach((s, i) => { if (t >= s) cur = i; });
+        const curKey = cur >= 0 && t < 28 ? S132_SITES[cur].key : null;
+        const A = sg132Chart(ctx, { box: { x: 1080, y: 160, w: 740, h: 620 }, labels: 'sub', labelA: .9, hl: curKey, dimTo: .6, size: 26, alpha: seg(t, .3, 1) });
+        // 表格
+        const cx = [80, 200, 410, 640], cw = [120, 210, 230, 300], y0 = 200, rh = 100;
+        const a0 = seg(t, .3, 1);
+        rect(ctx, 80, y0 - 45, 860, 90, { fill: C.grayL, color: null, alpha: a0 });
+        ['地点', '年均气温/℃', '年降水量/mm', '群落类型'].forEach((s, j) => txt(ctx, s, cx[j] + cw[j] / 2, y0, { size: 30, bold: true, color: C.ink, alpha: a0 }));
+        S132_SITES.forEach((s, i) => {
+          const y = y0 + (i + 1) * rh, a = seg(t, .6 + i * .2, 1.2 + i * .2);
+          if (i === cur && t < 28) rect(ctx, 80, y - 45, 860, 90, { fill: C.blueL, color: null, alpha: a });
+          line(ctx, 80, y + 50, 940, y + 50, { color: C.grid, w: 2, alpha: a });
+          txt(ctx, s.n, cx[0] + cw[0] / 2, y, { size: 34, bold: true, color: C.ink, alpha: a });
+          txt(ctx, String(s.T), cx[1] + cw[1] / 2, y, { size: 34, color: C.ink, alpha: a, font: 'math' });
+          txt(ctx, String(s.P), cx[2] + cw[2] / 2, y, { size: 34, color: C.ink, alpha: a, font: 'math' });
+          const b = seg(t, T0[i] + 1.6, T0[i] + 2.2);
+          if (b > 0) { const tp = SG132_TYPES[s.key]; txt(ctx, tp.name, cx[3] + cw[3] / 2, y, { size: 32, bold: true, color: C[SG132_GROUP[tp.group][1]], alpha: b }); }
+          // 图上的点
+          const p = seg(t, T0[i] + .5, T0[i] + 1.2);
+          if (p > 0) {
+            const [x, yy] = A.P([s.T, s.P]);
+            circle(ctx, x, yy, 15, { fill: '#FFFFFF', color: C.ink, w: 4, alpha: p });
+            txt(ctx, s.n, x + 30, yy - 22, { size: 30, bold: true, color: C.ink, alpha: p });
+          }
+        });
+        if (t > 28) {
+          const a = seg(t, 28, 28.8);
+          card(ctx, 80, 760, 860, 120, { color: C.purple, w: 4, alpha: a });
+          rich(ctx, '先看{水分}定大类，再看{温度}分细类', 510, 820, { size: 34, bold: true, hl: C.purple, alpha: a });
+        }
+        note(ctx, '（示意数据）');
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 34,
+      caps: [
+        [0.6, 4.6, '误区一：气温相同，群落类型就相同'],
+        [4.8, 9.4, '都是 10 ℃：降水 150、450、1000 毫米'],
+        [9.6, 13.8, '分别是荒漠、草原、森林，并不相同'],
+        [14.0, 18.2, '误区二：降水一样多，类型就一样'],
+        [18.4, 23.0, '都是 1500 毫米：0 ℃ 针叶林，25 ℃ 稀树草原'],
+        [23.2, 27.4, '误区三：林下阴生植物叶片厚、颜色浅'],
+        [27.6, 32.4, '其实叶片薄，叶绿体颗粒大、呈深绿色'],
+      ],
+      ev: [[0.8, 'pop'], [9.8, 'ding', .5], [14.2, 'pop'], [18.6, 'ding', .5], [23.4, 'pop'], [27.8, 'ding', .5]],
+      draw(ctx, u, t) {
+        const part = t < 14 ? 0 : t < 23.2 ? 1 : 2;
+        const pa = part === 0 ? vis(t, 0, 14) : part === 1 ? vis(t, 14, 23.2) : seg(t, 23.2, 24);
+        if (part < 2) {
+          const A = sg132Chart(ctx, { box: { x: 200, y: 160, w: 780, h: 600 }, labels: part === 0 ? null : 'group', show: { sub: 0 }, size: 30, alpha: pa });
+          const pts = part === 0 ? S132_SAME_T : S132_SAME_P, t0 = part === 0 ? 4.8 : 18.4;
+          if (part === 0) line(ctx, A.X(10), A.Y(0), A.X(10), A.Y(3000), { color: C.red, w: 4, dash: [12, 8], alpha: pa * seg(t, 1, 2) });
+          else line(ctx, A.X(-5), A.Y(1500), A.X(30), A.Y(1500), { color: C.blue, w: 4, dash: [12, 8], alpha: pa * seg(t, 15, 16) });
+          pts.forEach((s, i) => {
+            const a = pa * seg(t, t0 + i * .8, t0 + .6 + i * .8); if (a <= 0) return;
+            const [x, y] = A.P([s.T, s.P]);
+            circle(ctx, x, y, 15, { fill: '#FFFFFF', color: C.ink, w: 4, alpha: a });
+            const tp = SG132_TYPES[s.key], nm = part === 0 ? SG132_GROUP[tp.group][0] : tp.short;
+            const lx = part === 0 ? x + 34 : (s.T > 15 ? x - 30 : x + 30);
+            txt(ctx, nm, lx, y - 26, { size: 28, bold: true, color: C.ink, align: part === 1 && s.T > 15 ? 'right' : 'left', alpha: a * seg(t, (part === 0 ? 9.6 : 19.4), (part === 0 ? 10.2 : 20)) });
+          });
+        } else {
+          // 林下阴生植物（示意）：细长茎、薄而深绿的叶，放大看叶绿体
+          ctx.save(); ctx.globalAlpha *= pa;
+          rect(ctx, 160, 160, 820, 600, { fill: C.grayL, color: null, r: 8 });
+          txt(ctx, '林下：光弱', 570, 200, { size: 30, bold: true, color: C.sub });
+          line(ctx, 160, 700, 980, 700, { color: C.brown, w: 4 });
+          const sx = 360;
+          ctx.beginPath(); ctx.moveTo(sx, 700); ctx.quadraticCurveTo(sx + 20, 520, sx + 6, 300); ctx.strokeStyle = C.green; ctx.lineWidth = 4; ctx.stroke();
+          [[340, 0.5], [420, -0.4], [520, 0.45], [600, -0.35]].forEach(([y, r], i) => {
+            const s = i % 2 ? 1 : -1, cx = sx + 10 + s * 70;
+            ctx.beginPath(); ctx.ellipse(cx, y, 74, 14, r, 0, Math.PI * 2); ctx.fillStyle = C.green; ctx.fill(); ctx.strokeStyle = C.ink; ctx.lineWidth = 2.5; ctx.stroke();
+          });
+          txt(ctx, '茎细长', sx + 40, 660, { size: 28, color: C.ink, align: 'left' });
+          txt(ctx, '叶薄、深绿色', sx + 110, 290, { size: 28, color: C.ink, align: 'left' });
+          // 放大圈：叶肉细胞里大颗粒叶绿体
+          const mx = 780, my = 480, mr = 150;
+          const ka = seg(t, 27.6, 28.4);
+          ctx.globalAlpha *= 1;
+          if (ka > 0) {
+            ctx.save(); ctx.globalAlpha *= ka;
+            line(ctx, sx + 90, 520, mx - mr, my, { color: C.gray, w: 3, dash: [8, 6] });
+            circle(ctx, mx, my, mr, { fill: '#FFFFFF', color: C.gray, w: 4 });
+            rect(ctx, mx - 100, my - 70, 200, 140, { fill: C.greenL, color: C.green, w: 3, r: 18 });
+            [[-55, -30], [10, -38], [60, -10], [-40, 30], [30, 34]].forEach(([dx, dy]) => { ctx.beginPath(); ctx.ellipse(mx + dx, my + dy, 30, 17, 0.3, 0, Math.PI * 2); ctx.fillStyle = C.green; ctx.fill(); });
+            txt(ctx, '叶绿体颗粒大', mx, my + mr + 36, { size: 28, bold: true, color: C.green });
+            ctx.restore();
+          }
+          ctx.restore();
+          note(ctx, '（示意）');
+        }
+        // 右侧：误区与纠正
+        const Wr = [
+          ['气温相同，群落类型就相同', '还要看降水：水分决定大类'],
+          ['降水一样多，类型就一样', '还要看温度：越热蒸发越强'],
+          ['林下阴生植物叶片厚、颜色浅', '叶片薄，叶绿体颗粒大、深绿色'],
+        ][part];
+        const tw = [[0.6, 9.6], [14, 19.4], [23.2, 27.6]][part];
+        const a1 = seg(t, tw[0], tw[0] + .6) * (part < 2 ? pa : 1), a2 = seg(t, tw[1], tw[1] + .6) * (part < 2 ? pa : 1);
+        card(ctx, 1080, 220, 760, 200, { color: C.red, w: 4, alpha: a1 });
+        txt(ctx, '误区' + '一二三'[part], 1140, 270, { size: 30, bold: true, color: C.red, align: 'left', alpha: a1 });
+        if (a1 > 0) crossMark(ctx, 1780, 280, 44, { alpha: a1 });
+        txt(ctx, Wr[0], 1140, 350, { size: 34, color: C.ink, align: 'left', alpha: a1 });
+        card(ctx, 1080, 480, 760, 200, { color: C.green, w: 4, alpha: a2 });
+        txt(ctx, '正确', 1140, 530, { size: 30, bold: true, color: C.green, align: 'left', alpha: a2 });
+        if (a2 > 0) checkMark(ctx, 1780, 540, 44, { alpha: a2 });
+        txt(ctx, Wr[1], 1140, 610, { size: 34, color: C.ink, align: 'left', alpha: a2 });
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 16,
+      caps: [
+        [0.6, 4.8, '陆地群落：荒漠、草原、森林等'],
+        [5.0, 9.4, '分布主要受{水分}和{温度}影响'],
+        [9.6, 15.0, '群落中的生物，形态结构与生活方式都适应环境'],
+      ],
+      ev: [[0.8, 'pop'], [5.2, 'pop'], [9.8, 'success']],
+      draw(ctx, u, t) {
+        const L = [['desert', '荒漠', 'gold', '极度干旱'], ['grass', '草原', 'orange', '半干旱'], ['broad', '森林', 'green', '湿润']];
+        L.forEach(([k, nm, col, w], i) => {
+          const a = seg(t, .6 + i * .5, 1.3 + i * .5), x = 120 + i * 580;
+          sg132Scene(ctx, k, x, 140, 520, 340, { t, alpha: a });
+          tag(ctx, nm, x + 260, 530, { color: C[col], size: 36, alpha: a });
+          txt(ctx, w, x + 260, 600, { size: 30, color: C.sub, alpha: seg(t, 5, 5.8) });
+        });
+        const a = seg(t, 9.6, 10.4);
+        card(ctx, 260, 680, 1400, 150, { color: C.purple, w: 4, alpha: a });
+        rich(ctx, '生物的{形态结构}和{生活方式}与所处环境相适应', 960, 755, { size: 40, bold: true, hl: C.purple, alpha: a });
+        note(ctx, '（示意）');
+      },
+    },
+  ],
+
+  sandbox: {
+    title: '气温、降水与群落类型（示意模型）',
+    hint: '拖动图上的圆点，或拉「年平均气温」「年降水量」滑块，看这里会是哪种群落；分界线是简化示意曲线',
+    controls: [
+      { key: 'T', label: '年平均气温/℃', min: -5, max: 30, step: 1, value: 12 },
+      { key: 'P', label: '年降水量/mm', min: 0, max: 3000, step: 50, value: 900 },
+      { key: 'sub', label: '显示细分类型（拓展）', type: 'toggle', value: true },
+    ],
+    buttons: [
+      { label: '例：甲地', action(P, S) { P.T = 27; P.P = 2900; return S; } },
+      { label: '例：丙地', action(P, S) { P.T = 22; P.P = 120; return S; } },
+      { label: '例：戊地', action(P, S) { P.T = 1; P.P = 550; return S; } },
+    ],
+    handles: [{ key: 'pt', x: S132_SB_A.X(12), y: S132_SB_A.Y(900), r: 40,
+      constrain(x, y) { const A = S132_SB_A; return [clamp(x, A.x, A.x + A.w), clamp(y, A.y, A.y + A.h)]; } }],
+    init(P) { return { t: 0, last: null, lT: P.T, lP: P.P }; },
+    update(P, S, dt) {
+      S.t += dt;
+      const A = S132_SB_A, pt = P.pt;
+      const moved = S.last && (Math.abs(pt[0] - S.last[0]) > .5 || Math.abs(pt[1] - S.last[1]) > .5);
+      if (moved) {
+        const [T, Pp] = A.inv(pt);
+        P.T = clamp(Math.round(T), -5, 30); P.P = clamp(Math.round(Pp / 50) * 50, 0, 3000);
+      } else if (!S.last || P.T !== S.lT || P.P !== S.lP) {
+        P.pt = [A.X(P.T), A.Y(P.P)];
+      }
+      S.last = P.pt.slice(); S.lT = P.T; S.lP = P.P;
+      return S;
+    },
+    draw(ctx, P, S) {
+      const key = sg132Classify(P.T, P.P), tp = SG132_TYPES[key], col = C[SG132_GROUP[tp.group][1]];
+      const A = sg132Chart(ctx, { box: S132_SB_BOX, labels: P.sub ? 'sub' : 'group', hl: P.sub ? key : tp.group, dimTo: .6, show: { sub: P.sub ? 1 : 0 } });
+      const [x, y] = [A.X(P.T), A.Y(P.P)];
+      line(ctx, x, A.Y(0), x, y, { color: C.gray, w: 3, dash: [8, 6] });
+      line(ctx, A.X(-5), y, x, y, { color: C.gray, w: 3, dash: [8, 6] });
+      circle(ctx, x, y, 14, { fill: '#FFFFFF', color: C.ink, w: 5 });
+      sg132Scene(ctx, key, 1180, 160, 660, 420, { t: S.t });
+      tag(ctx, P.sub ? tp.name : SG132_GROUP[tp.group][0], 1510, 630, { color: col, size: 38 });
+      txt(ctx, `气温 ${P.T} ℃    降水 ${P.P} mm`, 1510, 700, { size: 30, color: C.ink });
+      const F = S132_SB_FEAT[key];
+      txt(ctx, F[0], 1510, 770, { size: 28, color: C.ink });
+      txt(ctx, F[1], 1510, 820, { size: 28, color: C.sub });
+      note(ctx, '（示意模型）');
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

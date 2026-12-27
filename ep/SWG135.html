@@ -1,0 +1,580 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>尝试利用乙烯利催熟水果 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG135 尝试利用乙烯利催熟水果（高中生物学 · 选择性必修 1《稳态与调节》）
+ * 结构：问题引入（一袋青柿子；乙烯利放出乙烯，一句带过）→ 设计实验（自变量、对照、因变量、无关变量、单一变量）
+ *       → 动手做（分组、浸泡、装袋；安全）→ 观察记录（色级 1~5，逐日表格）→ 算一算（第 4 天两组平均级数）
+ *       → 发现规律（折线 + 规范表述）→ 常见错误（不浸清水、同装一袋、每组 1 个）→ 小结
+ * 衔接：SWG092（乙烯的作用、袋里的青柿子）、SWG093（乙烯利 pH 升高分解放出乙烯、施用注意事项）只各一句带过；
+ *       SWG057（插条生根）已讲预实验与浓度梯度，本集不涉及浓度梯度。
+ * 数字真算：每个柿子的「转色中点」d50 = 基准 + 0.55 × 标准正态（rng(135) 固定种子，未挑选），
+ *   色级 g(d) = 1 + 4 / (1 + e^{−(d − d50)/0.8})，每天四舍五入记成整数级；表格、均值、折线都由此算出。
+ *   基准：对照组 6.2 天、实验组 2.4 天（假设数据，示意）。不给任何乙烯利浓度数字：「浓度按教材要求（示意）」。
+ * 部件：90-SWG092.js 的 sw92Fruit（柿子 ripe 青→橙）、sw92Bag（塑料袋）、sw92HTag（乙烯紫）。 */
+
+/* ---------- 字幕自动排时 ---------- */
+function s135Caps(list, t0 = 0.6) {
+  let t = t0; const out = [];
+  list.forEach(it => {
+    const s = Array.isArray(it) ? it[0] : it, extra = Array.isArray(it) ? it[1] : 0;
+    const d = Math.max(1.9, capPlain(s).length / 4.6 + 0.6) + extra;
+    out.push([+t.toFixed(1), +(t + d).toFixed(1), s]); t += d + 0.2;
+  });
+  return out;
+}
+const s135End = caps => +(caps[caps.length - 1][1] + 0.7).toFixed(1);
+const s135T0 = (caps, i) => caps[i][0];
+
+/* ---------- 预计算：两组柿子的转色（示意模型） ---------- */
+const S135_BASE = [6.2, 2.4], S135_SD = 0.55, S135_W = 0.8, S135_MIX = 2.6, S135_MAXN = 8;
+// 每组固定生成 8 个 d50（先对照组 8 个，再实验组 8 个），取前 n 个：改 n 不会打乱已有果实
+function s135Gen(seed) {
+  const r = rng(seed), g = [[], []];
+  for (let k = 0; k < 2; k++) for (let i = 0; i < S135_MAXN; i++) g[k].push(S135_BASE[k] + S135_SD * r.normal());
+  return g;
+}
+const s135G = (d50, d) => 1 + 4 / (1 + Math.exp(-(d - d50) / S135_W));      // 连续色级
+const s135Rec = (d50, d) => clamp(Math.round(s135G(d50, d)), 1, 5);           // 记录的整数级
+const S135_D50 = s135Gen(135).map(a => a.slice(0, 6));
+const S135_DAYS = 7;
+// S135_REC[k][d] = 6 个整数级；S135_MEAN[k][d] = 平均级数
+const S135_REC = S135_D50.map(a => { const o = []; for (let d = 0; d <= S135_DAYS; d++) o.push(a.map(x => s135Rec(x, d))); return o; });
+const S135_SUM = S135_REC.map(g => g.map(r => r.reduce((p, q) => p + q, 0)));
+const S135_MEAN = S135_SUM.map(g => g.map(s => s / 6));
+const s135F1 = x => (Math.round(x * 10) / 10).toFixed(1);
+// 例子：第 4 天
+const S135_EXD = 4;
+const S135_EX = [0, 1].map(k => ({
+  rec: S135_REC[k][S135_EXD], sum: S135_SUM[k][S135_EXD], mean: S135_MEAN[k][S135_EXD],
+}));
+const S135_DIFF = s135F1(S135_EX[1].mean - S135_EX[0].mean);
+const s135ExF = k => {
+  const e = S135_EX[k], exact = Math.abs(e.mean * 10 - Math.round(e.mean * 10)) < 1e-9;
+  return '\\text{' + (k ? '实验组平均' : '对照组平均') + '}=\\frac{' + e.rec.join('+') + '}{6}=\\frac{' + e.sum + '}{6}' + (exact ? '=' : '\\approx') + s135F1(e.mean);
+};
+// 实验组平均级数首次 ≥4 的天数、对照组首次 >1.5 的天数（字幕用，载入时自检）
+const S135_E4 = S135_MEAN[1].findIndex(m => m >= 4), S135_C15 = S135_MEAN[0].findIndex(m => m > 1.5);
+if (S135_E4 !== 4 || S135_C15 !== 5 || S135_EX[1].sum !== 27 || S135_EX[0].sum !== 7) throw new Error('SWG135 数据与字幕不一致');
+
+/* ---------- 配色与小部件 ---------- */
+const S135_COL = [C.blue, C.purple], S135_COLL = [C.blueL, C.purpleL];
+const S135_NAME = ['对照组（清水）', '实验组（乙烯利）'];
+const S135_GRADE = ['青绿', '绿多橙少', '半绿半橙', '橙多绿少', '全橙'];
+const s135Ripe = g => clamp((g - 1) / 4);
+
+// 一组柿子装在袋里：(x,y) 袋左上角，宽 w、高 h；grades 连续色级数组；nums 显示整数级
+function s135BagGroup(ctx, x, y, w, h, grades, o = {}) {
+  const n = grades.length, cols = o.cols || 3, rows = Math.ceil(n / cols);
+  const r = o.r || 50, a = o.alpha == null ? 1 : o.alpha;
+  if (o.bag !== false) sw92Bag(ctx, x, y, w, h, { alpha: a, color: o.bagColor });
+  const gx = w / cols, gy = (h - 40) / rows;
+  grades.forEach((g, i) => {
+    const cx = x + gx * (i % cols + .5), cy = y + 40 + gy * (Math.floor(i / cols) + .5) - 12;
+    sw92Fruit(ctx, cx, cy, r, { kind: 'persimmon', ripe: s135Ripe(g), soft: s135Ripe(g) * .6, alpha: a });
+    if (o.nums) txt(ctx, String(o.nums[i]), cx, cy + r + 22, { size: 28, bold: true, color: C.ink, alpha: a });
+    if (o.mark) o.mark(cx, cy, i);
+  });
+}
+// 组名标签（颜色 + 形状：对照组方块、实验组圆点）
+function s135GroupTag(ctx, k, x, y, o = {}) {
+  const a = o.alpha == null ? 1 : o.alpha, s = o.size || 30;
+  const w = tag(ctx, o.text || S135_NAME[k], x, y, { color: S135_COL[k], size: s, fill: S135_COLL[k], alpha: a });
+  return w;
+}
+function s135Marker(ctx, k, x, y, r = 11, o = {}) {
+  if (k === 0) rect(ctx, x - r, y - r, 2 * r, 2 * r, { fill: S135_COL[0], color: null, alpha: o.alpha });
+  else circle(ctx, x, y, r, { fill: S135_COL[1], color: null, alpha: o.alpha });
+}
+// 试剂瓶（示意）
+function s135Bottle(ctx, x, y, o = {}) {
+  const a = o.alpha == null ? 1 : o.alpha, col = o.color || C.purple;
+  ctx.save(); ctx.globalAlpha *= a;
+  rect(ctx, x - 55, y - 190, 110, 190, { fill: '#FFFFFF', color: C.ink, w: 5, r: 14 });
+  rect(ctx, x - 51, y - 110, 102, 106, { fill: o.fill || C.purpleL, color: null, r: 10 });
+  rect(ctx, x - 26, y - 230, 52, 42, { fill: C.grayL, color: C.ink, w: 4, r: 6 });
+  ctx.restore();
+  if (o.label) txt(ctx, o.label, x, y + 38, { size: 28, bold: true, color: col, alpha: a });
+}
+// 乙烯小点（示意）：从一圈点向外飘
+const S135_GAS = (() => { const r = rng(1351), a = []; for (let i = 0; i < 18; i++) a.push([r(), r() * 6.283, r() * 6.283]); return a; })();
+function s135Gas(ctx, cx, cy, R, k, t, o = {}) {
+  if (k <= 0) return;
+  S135_GAS.forEach(([d, ang, ph], i) => {
+    if (i / S135_GAS.length > k) return;
+    const f = (d + t * .2) % 1, rr = R * (.35 + .65 * f);
+    dot(ctx, cx + Math.cos(ang) * rr + Math.sin(t * 1.6 + ph) * 6, cy + Math.sin(ang) * rr * .7, 8, { color: C.purple, alpha: (o.alpha == null ? 1 : o.alpha) * (1 - f * .55) });
+  });
+}
+// 色级卡：1~5 级柿子 + 名称
+function s135GradeCard(ctx, x, y, o = {}) {
+  const a = o.alpha == null ? 1 : o.alpha, gap = o.gap || 170, r = o.r || 40;
+  for (let i = 0; i < 5; i++) {
+    const al = o.k == null ? a : a * clamp(o.k * 5 - i);
+    if (al <= 0) continue;
+    const cx = x + i * gap;
+    sw92Fruit(ctx, cx, y, r, { kind: 'persimmon', ripe: i / 4, soft: i / 4 * .6, alpha: al });
+    txt(ctx, (i + 1) + ' 级', cx, y + r + 30, { size: 28, bold: true, alpha: al });
+    txt(ctx, S135_GRADE[i], cx, y + r + 66, { size: 26, color: C.sub, alpha: al });
+  }
+}
+// 平均级数折线图
+function s135Chart(ctx, x, y, w, h, means, upto, o = {}) {
+  const A = axes({ x, y, w, h, xr: [0, o.xmax || S135_DAYS], yr: [0, 5], xstep: 1, ystep: 1, xlabel: '天', ylabel: '平均级数', numSize: 26, origin: false });
+  A.draw(ctx, { alpha: o.alpha });
+  [1, 0].forEach(k => {
+    const m = means[k]; if (!m) return;
+    const last = Math.min(upto, m.length - 1);
+    if (last < 0) return;
+    const pts = [];
+    for (let d = 0; d <= Math.floor(last); d++) pts.push(A.P([d, m[d]]));
+    const fr = last - Math.floor(last);
+    if (fr > 0 && Math.floor(last) + 1 < m.length) {
+      const d0 = Math.floor(last); pts.push(A.P([d0 + fr, lerp(m[d0], m[d0 + 1], fr)]));
+    }
+    if (pts.length > 1) poly(ctx, pts, { color: S135_COL[k], w: 5, dash: k === 0 ? [16, 10] : null, alpha: o.alpha });
+    for (let d = 0; d <= Math.floor(last); d++) s135Marker(ctx, k, A.X(d), A.Y(m[d]), 10, { alpha: o.alpha });
+  });
+  return A;
+}
+
+/* ---------- 字幕 ---------- */
+const CAP1 = s135Caps([
+  '买回一袋{青柿子}，又硬又涩',
+  '想让它们早点成熟，有什么办法？',
+  '前面学过：可以用{乙烯利}催熟',
+  '乙烯利在 pH 升高时分解，{释放出乙烯}',
+  '它真能催熟吗？我们自己设计实验来验证',
+]);
+const CAP2 = s135Caps([
+  '要验证：乙烯利能否{促进果实成熟}',
+  '自变量：是否用{乙烯利}处理',
+  '实验组：用乙烯利溶液浸泡',
+  '对照组：用等量{清水}浸泡相同时间',
+  '因变量：果实成熟程度，看{果皮颜色}',
+  '也可以记录果实的软硬',
+  '无关变量要相同：品种、大小、成熟度',
+  '果实数量、浸泡时间、温度也都相同',
+  '只让一个因素不同：{单一变量}原则',
+]);
+const CAP3 = s135Caps([
+  '选 12 个大小、青熟程度相近的柿子',
+  '随机平均分成两组，每组 6 个',
+  '乙烯利溶液的浓度按教材要求配制',
+  '两组分别浸泡相同时间，取出晾干',
+  '分别装袋扎口，放在同一处，温度相同',
+  '注意：戴手套，药液{勿入口}、勿溅入眼睛',
+  '实验后洗手，处理过的果实不要食用',
+]);
+const CAP4 = s135Caps([
+  '每天同一时间观察，给果皮颜色{评级}',
+  '1 级青绿，到 5 级全橙（自定标准）',
+  '逐个记录，再算出每组的{平均级数}',
+  '第 0 天，两组都是 1 级',
+  '第 1 天，实验组就有果实开始{转色}',
+  '第 4 天，实验组平均已达 4.5 级',
+  '对照组到第 5 天，才开始明显转色',
+]);
+const CAP5 = s135Caps([
+  '以第 4 天为例，算两组的平均级数',
+  '实验组：6 个果实一共 27 级',
+  '平均 27 ÷ 6 = {4.5} 级',
+  '对照组：一共 7 级，平均约 {1.2} 级',
+  '实验组比对照组平均高出约 ' + S135_DIFF + ' 级',
+  '每组用多个果实取平均，能减小偶然误差',
+]);
+const CAP6 = s135Caps([
+  '把每天的平均级数画成折线',
+  '实验组的折线{上升得更早、更快}',
+  '对照组也会慢慢转色',
+  '因为果实自身也能合成乙烯',
+  '在其他条件相同时',
+  '乙烯利处理的果实成熟得更快',
+  '说明：乙烯利能{促进果实成熟}',
+]);
+const CAP7 = s135Caps([
+  '错误一：对照组什么都不处理',
+  '应用等量清水浸泡，排除浸泡本身的影响',
+  '错误二：两组装进同一个袋子',
+  '乙烯是气体，会扩散到对照组的果实',
+  '错误三：每组只放一个果实',
+  '个体差异大，结果偶然，应多个取平均',
+]);
+const CAP8 = s135Caps([
+  '自变量：是否用乙烯利；对照：等量清水',
+  '无关变量相同，遵循单一变量原则',
+  '逐日给果皮颜色评级，算平均级数',
+  '乙烯利释放乙烯，能促进果实成熟',
+]);
+
+const EPISODE = {
+  id: 'SWG135', title: '尝试利用乙烯利催熟水果', subtitle: '对照实验设计与逐日记录',
+  subject: '生物学', stage: '高中', grade: '高二·选择性必修1', outline: 'SWG-E23',
+  std: '《普通高中生物学课程标准（2017 年版 2025 年修订）》选择性必修 1「稳态与调节」1.6 植物生命活动的调节，教学提示所列学生实验/活动：尝试利用乙烯利催熟水果（按大纲转录，原文措辞与编号待核）',
+  music: { seed: 135 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '一袋青柿子', dur: s135End(CAP1), caps: CAP1,
+      ev: [[s135T0(CAP1, 0) + .3, 'pop'], [s135T0(CAP1, 2) + .3, 'ding', .6], [s135T0(CAP1, 3) + .3, 'bubble', .5], [s135T0(CAP1, 4) + .3, 'chime']],
+      draw(ctx, u, t) {
+        const c = CAP1, T = i => s135T0(c, i); note(ctx, '（示意）');
+        const a0 = seg(t, .3, 1);
+        s135BagGroup(ctx, 260, 330, 520, 380, [1, 1, 1, 1, 1, 1], { alpha: a0, r: 54 });
+        txt(ctx, '青、硬、涩', 520, 780, { size: 34, bold: true, color: C.green, alpha: a0 });
+        if (t > T(1) && t < T(4)) bubble(ctx, '怎样让它们早点熟？', 1100, 260, 800, 380, { size: 34, alpha: vis(t, T(1), T(4)) });
+        if (t > T(2)) {
+          const a = seg(t, T(2), T(2) + .7);
+          s135Bottle(ctx, 1080, 700, { alpha: a, label: '乙烯利溶液' });
+          sw92HTag(ctx, 'eth', 1420, 480, { text: '释放乙烯', alpha: seg(t, T(3), T(3) + .6) });
+          if (t > T(3)) {
+            const b = seg(t, T(3), T(3) + .8);
+            arrow(ctx, 1160, 560, 1330, 500, { color: C.purple, w: 5, alpha: b });
+            txt(ctx, 'pH 升高时分解', 1230, 460, { size: 28, color: C.sub, alpha: b });
+            s135Gas(ctx, 1420, 600, 130, b, t, { alpha: b });
+            txt(ctx, '（见「植物生长调节剂的应用」）', 1420, 760, { size: 26, color: C.sub, alpha: b });
+          }
+        }
+        if (t > T(4)) title(ctx, '{对照实验}：乙烯利能催熟吗？', 960, 170, { size: 56, hl: C.purple, alpha: seg(t, T(4), T(4) + .8) });
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '设计实验', dur: s135End(CAP2), caps: CAP2,
+      ev: [[s135T0(CAP2, 1) + .2, 'pop'], [s135T0(CAP2, 3) + .2, 'pop'], [s135T0(CAP2, 4) + .2, 'tick'], [s135T0(CAP2, 6) + .2, 'tick'], [s135T0(CAP2, 8) + .2, 'ding', .7]],
+      draw(ctx, u, t) {
+        const c = CAP2, T = i => s135T0(c, i), kA = i => seg(t, T(i), T(i) + .6);
+        const a0 = seg(t, .3, 1);
+        rich(ctx, '探究问题：乙烯利能否{促进果实成熟}？', 960, 125, { size: 40, bold: true, hl: C.orange, alpha: a0 });
+        // 自变量
+        if (kA(1) > 0) {
+          card(ctx, 140, 175, 1640, 330, { title: '自变量：是否用乙烯利处理', titleFill: C.goldL, alpha: kA(1) });
+          // 两组
+          [0, 1].forEach(k => {
+            const ka = kA(k ? 2 : 3); if (ka <= 0) return;
+            const bx = k ? 1060 : 260;
+            s135GroupTag(ctx, k, bx + 140, 280, { alpha: ka, text: k ? '实验组' : '对照组' });
+            beaker(ctx, bx + 140, 480, { w: 150, h: 130, level: .6, liquid: k ? C.purpleL : C.blueL, alpha: ka });
+            sw92Fruit(ctx, bx + 140, 420, 34, { kind: 'persimmon', ripe: 0, alpha: ka });
+            txt(ctx, k ? '乙烯利溶液浸泡' : '等量清水浸泡', bx + 300, 380, { size: 34, bold: true, align: 'left', color: S135_COL[k], alpha: ka });
+            txt(ctx, '浸泡相同时间', bx + 300, 440, { size: 30, align: 'left', color: C.sub, alpha: ka });
+          });
+          if (kA(3) > 0) txt(ctx, 'VS', 960, 410, { size: 44, bold: true, color: C.sub, alpha: kA(3) });
+        }
+        // 因变量
+        if (kA(4) > 0) {
+          card(ctx, 140, 535, 760, 330, { title: '因变量：果实成熟程度', titleFill: C.orangeL, alpha: kA(4) });
+          txt(ctx, '● 果皮颜色（青 → 橙）', 180, 640, { size: 34, bold: true, align: 'left', alpha: kA(4) });
+          [0, .5, 1].forEach((r, i) => sw92Fruit(ctx, 300 + i * 150, 740, 40, { kind: 'persimmon', ripe: r, soft: r * .6, alpha: kA(4) }));
+          if (kA(5) > 0) txt(ctx, '● 也可记录软硬', 670, 740, { size: 30, bold: true, align: 'left', color: C.sub, alpha: kA(5) });
+        }
+        // 无关变量
+        if (kA(6) > 0) {
+          card(ctx, 940, 535, 840, 330, { title: '无关变量：两组相同', titleFill: C.greenL, alpha: kA(6) });
+          ['品种', '大小', '成熟度'].forEach((s, i) => tag(ctx, s, 1060 + i * 200, 640, { color: C.green, size: 32, alpha: stagger(t, T(6), i, .3) }));
+          ['果实数量', '浸泡时间', '温度'].forEach((s, i) => tag(ctx, s, 1060 + i * 220, 730, { color: C.green, size: 32, alpha: stagger(t, T(7), i, .3) }));
+          if (kA(8) > 0) txt(ctx, '→ 单一变量原则', 1360, 815, { size: 34, bold: true, color: C.green, alpha: kA(8) });
+        }
+        if (kA(8) > 0) hlBox(ctx, 150, 245, 1620, 250, { color: C.gold, w: 5, alpha: pulse(t, T(8), T(8) + 2.4) });
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '动手做', dur: s135End(CAP3), caps: CAP3,
+      ev: [[s135T0(CAP3, 1) + .3, 'swish'], [s135T0(CAP3, 3) + .3, 'bubble', .5], [s135T0(CAP3, 4) + .3, 'pop'], [s135T0(CAP3, 5) + .2, 'ding', .6]],
+      draw(ctx, u, t) {
+        const c = CAP3, T = i => s135T0(c, i); note(ctx, '（示意）');
+        const a0 = seg(t, .3, 1);
+        // 步骤 1：12 个柿子 → 两组
+        const sp = seg(t, T(1), T(1) + 1.6);
+        const fruitXY = i => {
+          const x0 = 260 + (i % 6) * 100, y0 = 220 + Math.floor(i / 6) * 100;     // 原始一排
+          const k = i % 2, j = Math.floor(i / 2);                                   // 随机平均分（交替抽取示意）
+          const x1 = (k ? 1120 : 260) + (j % 3) * 150 + 75, y1 = 450 + Math.floor(j / 3) * 120;
+          return [lerp(x0, x1, sp), lerp(y0, y1, sp), k];
+        };
+        if (t < T(3)) {
+          for (let i = 0; i < 12; i++) {
+            const [x, y, k] = fruitXY(i);
+            sw92Fruit(ctx, x, y, 40, { kind: 'persimmon', ripe: 0, alpha: a0 * (1 - seg(t, T(3) - .6, T(3))) });
+            if (sp > .9) s135Marker(ctx, k, x + 34, y - 30, 9, { alpha: seg(t, T(1) + 1.4, T(1) + 1.8) * (1 - seg(t, T(3) - .6, T(3))) });
+          }
+          txt(ctx, '12 个：大小、青熟程度相近', 560, 140, { size: 32, bold: true, alpha: a0 * (1 - sp) });
+          if (sp > 0) {
+            [0, 1].forEach(k => s135GroupTag(ctx, k, (k ? 1120 : 260) + 225, 370, { alpha: sp * (1 - seg(t, T(3) - .6, T(3))) }));
+            txt(ctx, '每组 6 个', 960, 650, { size: 32, bold: true, color: C.sub, alpha: sp * (1 - seg(t, T(3) - .6, T(3))) });
+          }
+        }
+        if (t > T(2) && t < T(3)) {
+          const a = vis(t, T(2), T(3));
+          s135Bottle(ctx, 960, 420, { alpha: a, label: '' });
+          txt(ctx, '浓度按教材要求（示意）', 960, 720, { size: 30, bold: true, color: C.purple, alpha: a });
+        }
+        // 步骤 2~3：浸泡、装袋
+        if (t > T(3)) {
+          const a = seg(t, T(3), T(3) + .6), bagK = seg(t, T(4), T(4) + .8);
+          [0, 1].forEach(k => {
+            const bx = k ? 1060 : 260;
+            if (bagK < 1) {
+              const al = a * (1 - bagK);
+              beaker(ctx, bx + 300, 560, { w: 420, h: 230, level: .55, liquid: k ? C.purpleL : C.blueL, alpha: al });
+              for (let j = 0; j < 6; j++) sw92Fruit(ctx, bx + 160 + (j % 3) * 140, 430 + Math.floor(j / 3) * 70 + 40, 32, { kind: 'persimmon', ripe: 0, alpha: al });
+              txt(ctx, k ? '乙烯利溶液' : '等量清水', bx + 300, 620, { size: 30, bold: true, color: S135_COL[k], alpha: al });
+            }
+            if (bagK > 0) s135BagGroup(ctx, bx + 40, 300, 520, 360, [1, 1, 1, 1, 1, 1], { alpha: bagK, r: 46 });
+            s135GroupTag(ctx, k, bx + 300, 200, { alpha: a });
+          });
+          if (t < T(4)) txt(ctx, '浸泡相同时间 → 取出晾干', 960, 730, { size: 32, bold: true, color: C.ink, alpha: a * (1 - bagK) });
+          if (bagK > 0) txt(ctx, '分别装袋扎口 · 同一处 · 温度相同', 960, 745, { size: 32, bold: true, color: C.ink, alpha: bagK });
+        }
+        if (t > T(5)) safety(ctx, '戴手套；药液勿入口、勿溅入眼睛', 960, 830, { alpha: seg(t, T(5), T(5) + .6) });
+        if (t > T(6)) safety(ctx, '实验后洗手；处理过的果实不食用', 960, 120, { alpha: seg(t, T(6), T(6) + .6) });
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '观察记录', dur: s135End(CAP4), caps: CAP4,
+      ev: [[s135T0(CAP4, 1) + .3, 'tick'], [s135T0(CAP4, 3) + .2, 'click'], [s135T0(CAP4, 4) + .2, 'click'], [s135T0(CAP4, 5) + .2, 'ding', .6]],
+      draw(ctx, u, t) {
+        const c = CAP4, T = i => s135T0(c, i); note(ctx, '（示意）');
+        // 前段：色级卡
+        if (t < T(3)) {
+          const a = vis(t, .3, T(3));
+          txt(ctx, '果皮颜色评级（自定标准）', 960, 170, { size: 40, bold: true, alpha: a });
+          s135GradeCard(ctx, 620, 380, { alpha: a, k: seg(t, T(1), T(1) + 1.6) });
+          if (t > T(2)) {
+            const b = seg(t, T(2), T(2) + .6);
+            txt(ctx, '每个果实逐个记级 → 每组求平均级数', 960, 650, { size: 34, bold: true, color: C.orange, alpha: b * a });
+          }
+          return;
+        }
+        // 后段：逐日
+        // 天数：第 3 句 0 天；第 4 句 → 1 天；第 5 句 → 4 天；第 6 句 → 7 天
+        const day = t < T(4) ? 0 : t < T(5) ? lerp(0, 1, seg(t, T(4), T(4) + .8)) : t < T(6) ? lerp(1, 4, seg(t, T(5), T(5) + 2.2)) : lerp(4, 7, seg(t, T(6), T(6) + 2.2));
+        const dI = Math.floor(day + 1e-6), fr = day - dI;
+        const a = seg(t, T(3), T(3) + .6);
+        readout(ctx, '第', dI + ' 天', 870, 130, { size: 36, alpha: a });
+        [0, 1].forEach(k => {
+          const bx = k ? 1020 : 140;
+          const grades = S135_REC[k][dI].map((g, i) => dI < S135_DAYS && fr > 0 ? lerp(g, S135_REC[k][dI + 1][i], fr) : g);
+          s135BagGroup(ctx, bx + 40, 215, 680, 380, grades, { alpha: a, r: 46, nums: S135_REC[k][dI] });
+          s135GroupTag(ctx, k, bx + 380, 155, { alpha: a, size: 28 });
+        });
+        // 记录表
+        const rows = [['天数'].concat([...Array(S135_DAYS + 1).keys()].map(String))];
+        [0, 1].forEach(k => rows.push([k ? '实验组' : '对照组'].concat(S135_MEAN[k].map((m, d) => d <= dI ? s135F1(m) : ''))));
+        ctx.save(); ctx.globalAlpha *= a;
+        table(ctx, 260, 650, rows, { colW: [200].concat(Array(S135_DAYS + 1).fill(175)), rowH: 64, size: 30, hlCol: dI + 1 });
+        ctx.restore();
+        txt(ctx, '平均级数', 160, 682, { size: 26, color: C.sub, alpha: a });
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '算一算', dur: s135End(CAP5), caps: CAP5,
+      ev: [[s135T0(CAP5, 1) + .3, 'tick'], [s135T0(CAP5, 2) + .3, 'ding', .6], [s135T0(CAP5, 3) + .3, 'ding', .6], [s135T0(CAP5, 4) + .3, 'chime']],
+      draw(ctx, u, t) {
+        const c = CAP5, T = i => s135T0(c, i);
+        const a0 = seg(t, .3, 1);
+        readout(ctx, '第', S135_EXD + ' 天', 870, 130, { size: 36, alpha: a0 });
+        // 上方两排果实（带级数）
+        [1, 0].forEach((k, row) => {
+          const y = 230 + row * 300, al = row === 0 ? a0 : seg(t, T(3), T(3) + .6);
+          if (al <= 0) return;
+          s135GroupTag(ctx, k, 270, y, { alpha: al, text: k ? '实验组' : '对照组' });
+          S135_EX[k].rec.forEach((g, i) => {
+            const x = 470 + i * 120;
+            sw92Fruit(ctx, x, y, 40, { kind: 'persimmon', ripe: s135Ripe(g), soft: s135Ripe(g) * .6, alpha: al });
+            txt(ctx, String(g), x, y + 66, { size: 30, bold: true, alpha: al });
+          });
+          const src = s135ExF(k), n = fmlCount(src);
+          const t0 = row === 0 ? T(1) : T(3) + .4, show = segL(t, t0, t0 + 2.6) * n;
+          if (show > 0) fml(ctx, src, 430, y + 150, { size: 46, show, alpha: al });
+        });
+        if (t > T(4)) {
+          const a = seg(t, T(4), T(4) + .6);
+          fmlCard(ctx, '\\text{实验组平均}-\\text{对照组平均}\\approx ' + S135_DIFF + '\\,\\text{级}', 960, 820, { size: 46, color: C.purple, alpha: a });
+        }
+        if (t > T(5)) tag(ctx, '多个果实取平均 → 减小偶然误差', 1480, 230, { color: C.orange, size: 30, alpha: seg(t, T(5), T(5) + .5) });
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '发现规律', dur: s135End(CAP6), caps: CAP6,
+      ev: [[s135T0(CAP6, 0) + .4, 'whoosh', .5], [s135T0(CAP6, 1) + .3, 'pop'], [s135T0(CAP6, 4) + .2, 'tick'], [s135T0(CAP6, 6) + .2, 'success', .7]],
+      draw(ctx, u, t) {
+        const c = CAP6, T = i => s135T0(c, i), kA = i => seg(t, T(i), T(i) + .6);
+        const a0 = seg(t, .3, 1), up = segL(t, T(0) + .3, T(1) + 1.5) * S135_DAYS;
+        note(ctx, '（数据为示意）');
+        const A = s135Chart(ctx, 170, 180, 680, 560, S135_MEAN, up, { alpha: a0 });
+        if (up >= S135_DAYS - .01) {
+          [0, 1].forEach(k => {
+            const yy = k ? A.Y(S135_MEAN[1][S135_DAYS]) + 40 : A.Y(S135_MEAN[0][S135_DAYS]) + 40;
+            label(ctx, k ? '实验组' : '对照组', A.X(S135_DAYS) + 14, yy, { size: 28, bold: true, color: S135_COL[k], align: 'left' });
+          });
+        }
+        if (kA(1) > 0) {
+          const d = 3; hlBox(ctx, A.X(d) - 30, A.Y(S135_MEAN[1][d]) - 30, 60, A.Y(S135_MEAN[0][d]) - A.Y(S135_MEAN[1][d]) + 60, { color: C.purple, w: 4, alpha: kA(1) * (1 - kA(4)) });
+        }
+        if (kA(2) > 0) {
+          txt(ctx, '对照组也慢慢转色', 1020, 230, { size: 34, bold: true, align: 'left', color: C.blue, alpha: kA(2) });
+          if (kA(3) > 0) {
+            txt(ctx, '← 果实自身也能合成乙烯', 1020, 290, { size: 30, align: 'left', color: C.sub, alpha: kA(3) });
+            s135Gas(ctx, 1560, 290, 60, kA(3), t, { alpha: kA(3) * .8 });
+          }
+        }
+        // 规范表述：逐块出现
+        if (kA(4) > 0) {
+          card(ctx, 990, 360, 790, 420, { title: '结论', titleFill: C.purpleL, alpha: kA(4) });
+          txt(ctx, '在其他条件相同时，', 1030, 470, { size: 36, bold: true, align: 'left', alpha: kA(4) });
+          if (kA(5) > 0) txt(ctx, '乙烯利处理的果实成熟更快；', 1030, 550, { size: 36, bold: true, align: 'left', color: C.purple, alpha: kA(5) });
+          if (kA(6) > 0) {
+            rich(ctx, '说明乙烯利能{促进果实成熟}', 1030, 640, { size: 38, bold: true, align: 'left', hl: C.orange, alpha: kA(6) });
+            txt(ctx, '（起作用的是它释放的乙烯）', 1030, 715, { size: 28, align: 'left', color: C.sub, alpha: kA(6) });
+          }
+        }
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: s135End(CAP7), caps: CAP7,
+      ev: [[s135T0(CAP7, 0) + .2, 'thud', .5], [s135T0(CAP7, 2) + .2, 'thud', .5], [s135T0(CAP7, 4) + .2, 'thud', .5]],
+      draw(ctx, u, t) {
+        const c = CAP7, T = i => s135T0(c, i);
+        const row = (y, i, wrong, right, icon) => {
+          const a = seg(t, T(2 * i), T(2 * i) + .6); if (a <= 0) return;
+          tag(ctx, '错误' + '一二三'[i], 210, y, { color: C.red, size: 30, alpha: a });
+          txt(ctx, '✗ ' + wrong, 320, y, { size: 34, bold: true, align: 'left', color: C.red, alpha: a });
+          const b = seg(t, T(2 * i + 1), T(2 * i + 1) + .6);
+          if (b > 0) txt(ctx, '✓ ' + right, 320, y + 66, { size: 32, bold: true, align: 'left', color: C.green, alpha: b });
+          icon(a, b);
+        };
+        row(170, 0, '对照组什么都不处理', '用等量清水浸泡相同时间（排除浸泡本身的影响）', (a) => {
+          beaker(ctx, 1640, 250, { w: 120, h: 110, level: .6, liquid: C.blueL, alpha: a });
+          txt(ctx, '清水', 1640, 285, { size: 26, color: C.blue, bold: true, alpha: a });
+        });
+        row(420, 1, '两组装进同一个袋子', '乙烯是气体，会扩散 → 两组分开装袋', (a, b) => {
+          sw92Bag(ctx, 1500, 400, 300, 170, { alpha: a, color: C.red });
+          sw92Fruit(ctx, 1580, 500, 34, { kind: 'persimmon', ripe: .2, alpha: a });
+          sw92Fruit(ctx, 1720, 500, 34, { kind: 'persimmon', ripe: .7, alpha: a });
+          s135Marker(ctx, 0, 1580, 450, 8, { alpha: a }); s135Marker(ctx, 1, 1720, 450, 8, { alpha: a });
+          s135Gas(ctx, 1650, 500, 90, a, t, { alpha: a * .8 });
+        });
+        row(670, 2, '每组只放一个果实', '个体差异大、结果偶然 → 每组多个，取平均', (a) => {
+          sw92Fruit(ctx, 1650, 710, 44, { kind: 'persimmon', ripe: .1, alpha: a });
+          txt(ctx, '？', 1720, 650, { size: 48, bold: true, color: C.red, alpha: a });
+        });
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: s135End(CAP8), caps: CAP8,
+      ev: [[s135T0(CAP8, 0) + .2, 'pop'], [s135T0(CAP8, 3) + .2, 'success', .7]],
+      draw(ctx, u, t) {
+        const c = CAP8, T = i => s135T0(c, i);
+        title(ctx, '尝试利用乙烯利催熟水果', 960, 150, { size: 60, color: C.purple, alpha: seg(t, .3, 1) });
+        const items = [
+          ['设计', '自变量：是否用乙烯利；对照组：等量清水', C.gold],
+          ['控制', '无关变量相同：单一变量原则', C.green],
+          ['记录', '逐日给果皮颜色评级，每组算平均级数', C.orange],
+          ['结论', '乙烯利释放乙烯，能促进果实成熟', C.purple],
+        ];
+        items.forEach(([tg, s, col], i) => {
+          const a = seg(t, T(i), T(i) + .6); if (a <= 0) return;
+          const y = 290 + i * 135;
+          tag(ctx, tg, 330, y, { color: col, size: 34, alpha: a });
+          txt(ctx, s, 430, y, { size: 38, bold: true, align: 'left', alpha: a });
+        });
+        if (t > T(3) + .5) {
+          const a = seg(t, T(3) + .5, T(3) + 1.1);
+          [0, .5, 1].forEach((r, i) => sw92Fruit(ctx, 1500 + i * 110, 850, 38, { kind: 'persimmon', ripe: r, soft: r * .6, alpha: a }));
+        }
+      },
+    },
+  ],
+
+  /* ---------- 沙盒：两组柿子逐日转色 ---------- */
+  sandbox: {
+    title: '乙烯利催熟：对照实验模拟', hint: '拖动「天数」或点「从第 0 天播放」；改「每组果实数」、点「换一批果实」看偶然性；打开「两组同装一袋」看错误做法（示意模型）',
+    controls: [
+      { key: 'day', label: '天数', min: 0, max: 8, step: 1, value: 4 },
+      { key: 'n', label: '每组果实数', min: 1, max: 8, step: 1, value: 6 },
+      { key: 'mix', label: '两组同装一袋（错误做法）', type: 'toggle', value: false },
+    ],
+    buttons: [
+      { label: '从第 0 天播放', action(P, S) { P.day = 0; S.play = true; S.acc = 0; return S; } },
+      { label: '换一批果实', action(P, S) { S.seed += 1; return S; } },
+    ],
+    init(P) { return { seed: 135, play: false, acc: 0 }; },
+    update(P, S, dt) {
+      if (S.play) {
+        S.acc += Math.min(dt, .05);
+        if (S.acc >= .8) { S.acc = 0; if (P.day < 8) P.day = +P.day + 1; else S.play = false; }
+      }
+      return S;
+    },
+    draw(ctx, P, S) {
+      note(ctx, '（示意模型）');
+      const day = +P.day, n = +P.n, mix = !!P.mix;
+      const g = s135Gen(S.seed).map((a, k) => a.slice(0, n).map(x => x - (mix && k === 0 ? S135_MIX : 0)));
+      const rec = g.map(a => { const o = []; for (let d = 0; d <= 8; d++) o.push(a.map(x => s135Rec(x, d))); return o; });
+      const mean = rec.map(r => r.map(v => v.reduce((p, q) => p + q, 0) / n));
+      readout(ctx, '第', day + ' 天', 120, 110, { size: 34 });
+      txt(ctx, '换批次：第 ' + (S.seed - 134) + ' 批', 520, 110, { size: 28, color: C.sub, align: 'left' });
+      // 左：两组果实
+      const cols = 4, r = 34;
+      [0, 1].forEach(k => {
+        const y0 = k ? 585 : 200;
+        s135GroupTag(ctx, k, 300, y0 - 45, { size: 28 });
+        txt(ctx, '平均 ' + s135F1(mean[k][day]) + ' 级', 640, y0 - 45, { size: 30, bold: true, color: S135_COL[k] });
+        s135BagGroup(ctx, 120, y0, 700, 300, rec[k][day], { r, cols, nums: rec[k][day], bag: !mix });
+      });
+      if (mix) {
+        sw92Bag(ctx, 100, 200, 740, 690, { color: C.red });
+        txt(ctx, '同一袋：乙烯扩散到对照组', 470, 930, { size: 30, bold: true, color: C.red });
+      }
+      // 右：折线
+      s135Chart(ctx, 1010, 200, 760, 520, mean, day, { xmax: 8 });
+      [0, 1].forEach(k => { s135Marker(ctx, k, 1080 + k * 300, 820, 11); txt(ctx, k ? '实验组' : '对照组', 1100 + k * 300, 820, { size: 30, bold: true, align: 'left', color: S135_COL[k] }); });
+      const dd = mean[1][day] - mean[0][day];
+      txt(ctx, '两组相差 ' + s135F1(dd) + ' 级', 1620, 820, { size: 30, bold: true, color: C.ink });
+      if (n === 1) txt(ctx, '每组 1 个：结果受个体差异影响大', 1390, 880, { size: 28, bold: true, color: C.orange });
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

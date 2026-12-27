@@ -1,0 +1,740 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>微生物的纯培养 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG044 微生物的纯培养：培养基、无菌技术与平板划线法（高中生物学 · 选择性必修3）
+ * 结构：问题引入（菌液里混着多种微生物 → 纯培养物）→ 培养基（成分、特殊要求、液体与固体）→ 无菌技术（消毒与灭菌，模型对比）
+ *       → 平板划线法怎么划 → 为什么能得到单菌落（真模拟）→ 例子：分 5 区要灼烧几次 → 常见错误 → 小结
+ * 划线模型（示意，不是实测，见 engine/kit/90-SWG044.js pcuStreakSim）：环上细胞数 L 沿划线按 dL/ds = −0.5L 留在培养基上；
+ *   灼烧把 L 清零；下一区起划时只从上一区末端蘸到少量菌。每步留下的细胞数 ~ 泊松（固定种子），每个细胞长成一个菌落。 */
+
+/* ---------------- 预计算 ---------------- */
+const SWG44_SIM = pcuStreakSim({ n: 4, seed: 11 });                       // 正确操作（种子 11：单菌落共 12 个，200 个种子平均 12.3 个）
+const SWG44_NB = pcuStreakSim({ n: 4, seed: 5, noBurn: [2] });             // 划 2 区前没灼烧（种子 5：单菌落共 9 个，200 个种子平均 10.0 个）
+const SWG44_HOT = pcuStreakSim({ n: 4, seed: 11, L0: 0 });                 // 没冷却就蘸菌液：菌种被烫死（示意：全部死亡）
+const SWG44_5 = pcuStreakSim({ n: 5, seed: 11 });                          // 例题：分 5 区
+const SWG44_PICK = SWG44_SIM.cols.find(c => c.zone === 4 && c.single && c.tag === 'A');
+const SWG44_SINGLE_N = SWG44_SIM.singles.reduce((a, b) => a + b, 0);
+const SWG44_NB_SINGLE = SWG44_NB.singles.reduce((a, b) => a + b, 0);
+// 各区接收的菌数：1 区 = 蘸取的一环菌液，其后 = 从上一区起划处蘸到的
+const swg44Recv = sim => sim.zones.map((z, k) => k === 0 ? z.Lstart : z.Lpick + z.Lstart);
+const SWG44_RECV = swg44Recv(SWG44_SIM), SWG44_NB_RECV = swg44Recv(SWG44_NB);
+// 杂菌（培养基只消毒、不灭菌时残存的芽孢和孢子长出来的，示意）
+const SWG44_CONTAM = mbcPlateSim(4407, [
+  { tag: 'c', n: 7, type: 'bact', d0: [.6, 1.1], rough: .6 },
+  { tag: 'c', n: 2, type: 'mold', d0: [.8, 1.2] },
+], { rF: [.1, .13], rB: [.03, .045] });
+// 纯培养物的平板（只有甲种）
+const SWG44_PURE = mbcPlateSim(4409, [{ tag: 'p', n: 16, type: 'bact', d0: [.5, .9], rough: 0 }], { rB: [.05, .07] });
+
+function swg44Num(n) {
+  n = Math.round(n);
+  if (n >= 10000) return (Math.round(n / 1000) / 10).toString() + ' 万';
+  if (n >= 100) { const p = Math.pow(10, Math.floor(Math.log10(n)) - 1); return String(Math.round(n / p) * p); }
+  return String(n);
+}
+
+/* 第 1 段：一滴菌液里的细胞（示意） */
+const SWG44_DROP = (() => {
+  const r = rng(4401), out = [];
+  const kinds = ['yeast', 'yeast', 'yeast', 'rod', 'rod', 'coccus'];
+  let tries = 0;
+  while (out.length < 26 && tries < 3000) {
+    tries++;
+    const a = r() * 6.283, q = Math.sqrt(r()) * .82, x = Math.cos(a) * q, y = Math.sin(a) * q;
+    if (out.some(c => Math.hypot(c.x - x, c.y - y) < .2)) continue;
+    out.push({ x, y, kind: kinds[Math.floor(r() * kinds.length)], rot: r() * 3.14, bud: r() < .4 });
+  }
+  return out;
+})();
+const SWG44_YEAST = (() => {
+  const r = rng(4402), out = [];
+  let tries = 0;
+  while (out.length < 13 && tries < 3000) {
+    tries++;
+    const a = r() * 6.283, q = Math.sqrt(r()) * .8, x = Math.cos(a) * q, y = Math.sin(a) * q;
+    if (out.some(c => Math.hypot(c.x - x, c.y - y) < .3)) continue;
+    out.push({ x, y, rot: r() * 3.14, bud: r() < .4 });
+  }
+  return out;
+})();
+
+/* 第 3 段：消毒与灭菌模型（示意）：26 个营养细胞 + 4 个芽孢；消毒后营养细胞约九成死亡、芽孢全部存活；灭菌后全部死亡 */
+const SWG44_GERM = (() => {
+  const r = rng(4403), out = [];
+  let tries = 0;
+  while (out.length < 30 && tries < 5000) {
+    tries++;
+    const x = r(), y = r();
+    if (out.some(c => Math.hypot((c.x - x) * 1.6, c.y - y) < .17)) continue;
+    const i = out.length, spore = i % 7 === 3;
+    out.push({ x, y, kind: spore ? 'spore' : (r() < .6 ? 'rod' : 'coccus'), rot: r() * 3.14, surviveD: spore || r() < .1 });
+  }
+  return out;
+})();
+const SWG44_GERM_D = SWG44_GERM.filter(c => c.surviveD).length;
+
+/* 第 4 段：接种环的动作（段内时间） */
+const SWG44_PL = { x: 1300, y: 500, R: 330 };
+const SWG44_FL = [300, 655], SWG44_COOL = [440, 600], SWG44_REST = [560, 760], SWG44_TUBE = [660, 590];
+function swg44PS(p) { const k = SWG44_PL.R - 12; return [SWG44_PL.x + p[0] * k, SWG44_PL.y + p[1] * k]; }
+const swg44ZS = k => swg44PS(SWG44_SIM.zones[k].pts[0]);
+const swg44ZE = k => { const p = SWG44_SIM.zones[k].pts; return swg44PS(p[p.length - 1]); };
+const SWG44_PH = [
+  [0, 9.8, SWG44_REST, SWG44_REST, 0, 0], [9.8, 11.0, SWG44_REST, SWG44_FL, 0, 0], [11.0, 13.8, SWG44_FL, SWG44_FL, 0, 1], [13.8, 14.4, SWG44_FL, SWG44_FL, 1, 1],
+  [14.4, 15.4, SWG44_FL, SWG44_COOL, 1, .5], [15.4, 16.4, SWG44_COOL, SWG44_COOL, .5, 0], [16.4, 17.2, SWG44_COOL, SWG44_TUBE, 0, 0],
+  [17.2, 17.8, SWG44_TUBE, SWG44_TUBE, 0, 0, 1], [17.8, 18.8, SWG44_TUBE, swg44ZS(0), 0, 0, 1],
+  [18.8, 23.0, 'tr', 0, 1], [23.0, 23.6, 'tr', 1, 1],
+  [23.6, 24.6, swg44ZE(0), SWG44_FL, 0, 0], [24.6, 26.0, SWG44_FL, SWG44_FL, 0, 1], [26.0, 27.2, SWG44_FL, SWG44_COOL, 1, 0], [27.2, 28.4, SWG44_COOL, swg44ZS(1), 0, 0],
+  [28.4, 32.8, 'tr', 1, 2], [32.8, 33.4, 'tr', 2, 2],
+  [33.4, 34.2, swg44ZE(1), SWG44_FL, 0, 0], [34.2, 35.0, SWG44_FL, SWG44_FL, 0, 1], [35.0, 35.6, SWG44_FL, SWG44_COOL, 1, 0], [35.6, 36.2, SWG44_COOL, swg44ZS(2), 0, 0],
+  [36.2, 37.8, 'tr', 2, 3],
+  [37.8, 38.3, swg44ZE(2), SWG44_FL, 0, 0], [38.3, 38.9, SWG44_FL, SWG44_FL, 0, 1], [38.9, 39.3, SWG44_FL, SWG44_COOL, 1, 0], [39.3, 39.7, SWG44_COOL, swg44ZS(3), 0, 0],
+  [39.7, 41.6, 'tr', 3, 4], [41.6, 43.4, 'tr', 4, 4],
+  [43.4, 44.4, swg44ZE(3), SWG44_FL, 0, 0], [44.4, 46.4, SWG44_FL, SWG44_FL, 0, 1], [46.4, 99, SWG44_FL, SWG44_FL, 1, 1],
+];
+const SWG44_BURN_T = [11.0, 24.6, 34.2, 38.3, 44.4];
+function swg44Loop(t) {
+  const ph = SWG44_PH.find(p => t >= p[0] && t < p[1]) || SWG44_PH[SWG44_PH.length - 1];
+  const k = easeIO(clamp((t - ph[0]) / (ph[1] - ph[0])));
+  if (ph[2] === 'tr') return { tr: lerp(ph[3], ph[4], k), heat: 0 };
+  return { pos: lerp2(ph[2], ph[3], k), heat: lerp(ph[4], ph[5], k), film: !!ph[6] };
+}
+function swg44Trace(t) { let tr = 0; SWG44_PH.forEach(p => { if (p[2] === 'tr' && t >= p[0]) tr = Math.max(tr, lerp(p[3], p[4], easeIO(clamp((t - p[0]) / (p[1] - p[0]))))); }); return tr; }
+
+/* 第 5 段：划线进度与环上菌数 */
+const SWG44_S5 = [[5.2, 9.6, 0, 1], [14.8, 19.6, 1, 2], [20.0, 22.2, 2, 3], [22.4, 24.4, 3, 4]];
+function swg44Tr5(t) { let tr = 0; SWG44_S5.forEach(([a, b, f0, f1]) => { if (t >= a) tr = lerp(f0, f1, easeIO(clamp((t - a) / (b - a)))); }); return tr; }
+function swg44LoadAt(sim, tr, t) {
+  // 正在划的区：查环上细胞数；两区之间（已灼烧）为 0
+  const inZone = SWG44_S5.some(([a, b]) => t >= a && t <= b + .3);
+  if (!inZone) return t < 5.2 ? sim.zones[0].Lstart : 0;
+  const k = Math.min(sim.zones.length - 1, Math.floor(tr - 1e-6)), z = sim.zones[k], f = clamp(tr - k);
+  return z.loads[Math.round(f * (z.loads.length - 1))];
+}
+
+/* 小工具 */
+function swg44Cross(ctx, x, y, s, o = {}) {
+  line(ctx, x - s, y - s, x + s, y + s, { color: o.color || C.red, w: o.w || 6, alpha: o.alpha });
+  line(ctx, x - s, y + s, x + s, y - s, { color: o.color || C.red, w: o.w || 6, alpha: o.alpha });
+}
+function swg44Check(ctx, x, y, s, o = {}) { poly(ctx, [[x - s, y], [x - s * .3, y + s * .7], [x + s, y - s * .8]], { color: o.color || C.green, w: o.w || 6, alpha: o.alpha }); }
+// 一个小火焰图标
+function swg44Flame(ctx, x, y, o = {}) { gasFlame(ctx, x, y, { h: o.h || 50, w: o.w || 18, color: C.orange, fill: C.orangeL, inner: C.gold, t: o.t, alpha: o.alpha }); }
+
+/* 沙盒：模拟缓存 */
+let SWG44_SB_KEY = '', SWG44_SB_SIM = null;
+function swg44SbSim(P, seed) {
+  const key = [P.mode, P.n, P.conc, seed].join('|');
+  if (key !== SWG44_SB_KEY) {
+    SWG44_SB_KEY = key;
+    const o = { n: +P.n, seed: 100 + seed, L0: 30000 * P.conc };
+    if (P.mode === 'noburn') o.noBurn = [2];
+    if (P.mode === 'mid') o.start = { 2: .25 };
+    if (P.mode === 'hot') o.L0 = 0;
+    SWG44_SB_SIM = pcuStreakSim(o);
+  }
+  return SWG44_SB_SIM;
+}
+
+const EPISODE = {
+  id: 'SWG044', title: '微生物的纯培养', subtitle: '培养基、无菌技术与平板划线法',
+  subject: '生物学', stage: '高中', grade: '高二·选择性必修3', outline: 'SWG-22.2',
+  std: '《普通高中生物学课程标准（2017 年版 2025 年修订）》选择性必修 3 概念 3 发酵工程 · 3.1：获得纯净的微生物培养物是发酵工程的基础——阐明在发酵工程中灭菌和无菌操作的重要性；概述平板划线法是实验室中进行微生物分离和纯化的常用方法（按通行表述摘要，修订版原文措辞待核）',
+  music: { seed: 44 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '想要「纯」的一群', dur: 24,
+      caps: [
+        [0.6, 4.4, '一滴菌液里，常常混着好几种微生物'],
+        [4.6, 8.8, '想专门研究其中一种，比如{酵母菌}'],
+        [9.0, 13.4, '就得让它单独长成一群，不掺别的'],
+        [13.6, 18.4, '由单一个体繁殖所获得的群体：{纯培养物}'],
+        [18.6, 23.4, '获得纯培养物的过程，就是{纯培养}'],
+      ],
+      ev: [[1.0, 'pop'], [9.2, 'whoosh', .5], [13.8, 'ding'], [18.8, 'chime', .6]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const cx = 520, cy = 400, R = 230, a0 = seg(t, .3, 1.2);
+        ctx.save(); ctx.globalAlpha *= a0;
+        circle(ctx, cx, cy, R, { fill: C.goldL, color: C.gray, w: 5 });
+        const focus = seg(t, 4.6, 5.6);
+        SWG44_DROP.forEach((c, i) => {
+          const a = stagger(t, .6, i, .06, .4), isY = c.kind === 'yeast';
+          pcuMicrobe(ctx, cx + c.x * R, cy + c.y * R, { kind: c.kind, rot: c.rot, bud: c.bud, alpha: a * (isY ? 1 : 1 - .7 * focus) });
+        });
+        ctx.restore();
+        txt(ctx, '一滴菌液（放大）', cx, cy + R + 40, { size: 32, bold: true, alpha: a0 });
+        if (t > 4.6) {
+          const a = seg(t, 4.6, 5.4);
+          pcuMicrobe(ctx, 860, 200, { kind: 'yeast', bud: true, alpha: a }); txt(ctx, '酵母菌', 900, 200, { size: 30, align: 'left', color: C.blue, bold: true, alpha: a });
+          pcuMicrobe(ctx, 860, 260, { kind: 'rod', alpha: a * .6 }); txt(ctx, '杆菌', 900, 260, { size: 28, align: 'left', color: C.sub, alpha: a });
+          pcuMicrobe(ctx, 860, 320, { kind: 'coccus', alpha: a * .6 }); txt(ctx, '球菌', 900, 320, { size: 28, align: 'left', color: C.sub, alpha: a });
+        }
+        if (t > 9.0) {
+          const a = seg(t, 9.0, 10.2), x2 = 1420;
+          arrow(ctx, 1050, 400, 1150, 400, { color: C.ink, w: 5, alpha: a });
+          ctx.save(); ctx.globalAlpha *= a;
+          circle(ctx, x2, cy, 200, { fill: C.goldL, color: C.blue, w: 5 });
+          SWG44_YEAST.forEach(c => pcuMicrobe(ctx, x2 + c.x * 200, cy + c.y * 200, { kind: 'yeast', rot: c.rot, bud: c.bud }));
+          ctx.restore();
+          txt(ctx, '只有酵母菌', x2, cy + 240, { size: 32, bold: true, color: C.blue, alpha: a });
+        }
+        if (t > 13.6) { const a = seg(t, 13.6, 14.4); tag(ctx, '纯培养物', 1420, 150, { size: 34, color: C.blue, fill: C.blueL, alpha: a }); }
+        if (t > 18.6) {
+          const steps = ['配制培养基', '灭菌', '接种', '分离', '培养'], x0 = 250, gap = 300;
+          txt(ctx, '纯培养的步骤', 960, 730, { size: 32, bold: true, color: C.sub, alpha: seg(t, 18.6, 19.2) });
+          steps.forEach((s, i) => {
+            const a = stagger(t, 19.0, i, .45, .4), x = x0 + i * gap;
+            tag(ctx, s, x + 60, 810, { size: 32, color: C.green, fill: C.greenL, alpha: a });
+            if (i < steps.length - 1) arrow(ctx, x + 60 + txtW(ctx, s, 32, true) / 2 + 34, 810, x + gap + 60 - txtW(ctx, steps[i + 1], 32, true) / 2 - 34, 810, { color: C.gray, w: 4, alpha: stagger(t, 19.2, i, .45, .4) });
+          });
+        }
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '培养基', dur: 39.5,
+      caps: [
+        [0.6, 4.8, '先给微生物准备「食物」：{培养基}'],
+        [5.0, 9.6, '按微生物对营养的需求，配制的营养基质'],
+        [9.8, 14.4, '一般都含有{水}、{碳源}、{氮源}和{无机盐}'],
+        [14.6, 19.2, '还要满足 pH、特殊营养物质和氧气的要求'],
+        [19.4, 24.0, '霉菌常调至酸性，细菌调至中性或弱碱性'],
+        [24.2, 28.8, '按物理状态分：{液体}培养基和{固体}培养基'],
+        [29.0, 33.4, '加入{琼脂}等凝固剂，培养基就凝固了'],
+        [33.6, 38.4, '液体的常用于生产，固体的用于分离和鉴定'],
+      ],
+      ev: [[1.0, 'pop'], [10.0, 'tick'], [11.2, 'tick'], [12.4, 'tick'], [13.6, 'tick'], [24.4, 'whoosh', .5], [29.4, 'ding']],
+      draw(ctx, u, t) {
+        const A = 1 - seg(t, 23.8, 24.4);
+        if (A > 0) {
+          ctx.save(); ctx.globalAlpha *= A;
+          const a0 = seg(t, .3, 1.2);
+          flask(ctx, 330, 800, { w: 300, h: 360, level: .42, liquid: C.goldL, edge: C.gold, alpha: a0 });
+          txt(ctx, '培养基', 330, 360, { size: 40, bold: true, color: C.gold, alpha: a0 });
+          if (t > 5.0) { const a = seg(t, 5, 5.8); lines(ctx, ['按需求配制的', '营养基质'], 330, 250, { size: 30, color: C.sub, lh: 40, alpha: a }); }
+          // 四种营养成分
+          const items = [
+            ['水', '', C.blue, C.blueL], ['碳源', '提供碳元素', C.green, C.greenL],
+            ['氮源', '提供氮元素', C.purple, C.purpleL], ['无机盐', '', C.gray, C.grayL],
+          ];
+          items.forEach(([nm, sub, col, fl], i) => {
+            const a = seg(t, 9.8 + i * 1.2, 10.4 + i * 1.2); if (a <= 0) return;
+            const x = 640 + (i % 2) * 560, y = 130 + Math.floor(i / 2) * 140;
+            ctx.save(); ctx.globalAlpha *= a;
+            rect(ctx, x, y, 520, 110, { fill: fl, color: col, w: 4, r: 16 });
+            const ix = x + 60, iy = y + 55;
+            if (i === 0) { ctx.beginPath(); ctx.moveTo(ix, iy - 32); ctx.quadraticCurveTo(ix + 30, iy + 2, ix + 22, iy + 18); ctx.arc(ix, iy + 14, 22, deg(10), deg(170)); ctx.quadraticCurveTo(ix - 30, iy + 2, ix, iy - 32); ctx.fillStyle = '#FFFFFF'; ctx.fill(); ctx.strokeStyle = col; ctx.lineWidth = 4; ctx.stroke(); }
+            else if (i === 3) { [[-16, 8], [10, 12], [-2, -14]].forEach(([dx, dy]) => rect(ctx, ix + dx - 13, iy + dy - 13, 26, 26, { fill: '#FFFFFF', color: col, w: 4, r: 3 })); }
+            else { circle(ctx, ix, iy, 32, { fill: '#FFFFFF', color: col, w: 4 }); txt(ctx, i === 1 ? 'C' : 'N', ix, iy + 2, { size: 40, bold: true, color: col, font: 'math' }); }
+            txt(ctx, nm, x + 120, iy, { size: 38, bold: true, color: col, align: 'left' });
+            if (sub) txt(ctx, sub, x + 500, iy, { size: 28, color: C.sub, align: 'right' });
+            ctx.restore();
+          });
+          // 特殊要求
+          if (t > 14.6) {
+            const a = seg(t, 14.6, 15.4), x = 640, y = 430, w = 1080;
+            card(ctx, x, y, w, 450, { title: '还要满足', alpha: a });
+            ctx.save(); ctx.globalAlpha *= a;
+            txt(ctx, 'pH', x + 40, y + 110, { size: 32, bold: true, align: 'left', font: 'math' });
+            // pH 条（只分酸性、中性、碱性，不标数值）
+            const bx = x + 180, bw = 820, by = y + 92;
+            rect(ctx, bx, by, bw * .45, 36, { fill: C.orangeL, color: C.orange, w: 3, r: 6 });
+            rect(ctx, bx + bw * .45, by, bw * .1, 36, { fill: C.greenL, color: C.green, w: 3, r: 6 });
+            rect(ctx, bx + bw * .55, by, bw * .45, 36, { fill: C.blueL, color: C.blue, w: 3, r: 6 });
+            txt(ctx, '酸性', bx + bw * .22, by + 18, { size: 26, bold: true, color: C.orange });
+            txt(ctx, '中性', bx + bw * .5, by - 22, { size: 26, bold: true, color: C.green });
+            txt(ctx, '碱性', bx + bw * .78, by + 18, { size: 26, bold: true, color: C.blue });
+            if (t > 19.4) {
+              const k1 = seg(t, 19.4, 20.2), k2 = seg(t, 21.4, 22.2);
+              arrow(ctx, bx + bw * .25, by + 120, bx + bw * .25, by + 46, { color: C.orange, w: 4, alpha: k1 });
+              txt(ctx, '霉菌', bx + bw * .25, by + 145, { size: 28, bold: true, color: C.orange, alpha: k1 });
+              ctx.save(); ctx.globalAlpha *= k2;
+              rect(ctx, bx + bw * .45, by + 40, bw * .25, 12, { fill: C.green, color: null, r: 4 });
+              arrow(ctx, bx + bw * .58, by + 120, bx + bw * .58, by + 58, { color: C.green, w: 4 });
+              txt(ctx, '细菌：中性或弱碱性', bx + bw * .58, by + 145, { size: 28, bold: true, color: C.green, align: 'left' });
+              ctx.restore();
+            }
+            txt(ctx, '特殊营养物质：如培养乳酸杆菌要添加维生素', x + 40, y + 310, { size: 30, align: 'left' });
+            txt(ctx, '氧气：培养厌氧微生物要提供无氧条件', x + 40, y + 380, { size: 30, align: 'left' });
+            ctx.restore();
+          }
+          ctx.restore();
+        }
+        if (t > 24.0) {
+          const a = seg(t, 24.2, 25.2);
+          // 液体培养基：锥形瓶
+          ctx.save(); ctx.globalAlpha *= a;
+          const fl = flask(ctx, 520, 640, { w: 300, h: 340, level: .4, liquid: C.goldL, edge: C.gold });
+          // 液体中悬浮的细胞（示意）
+          const r = rng(4420);
+          for (let i = 0; i < 9; i++) pcuMicrobe(ctx, 430 + r() * 180, 590 + r() * 30, { kind: 'yeast', s: .55, rot: r() * 3 });
+          txt(ctx, '液体培养基', 520, 700, { size: 36, bold: true, color: C.gold });
+          ctx.restore();
+          // 固体培养基：培养皿（侧视）+ 俯视
+          ctx.save(); ctx.globalAlpha *= seg(t, 25.4, 26.4);
+          mbcDishSide(ctx, 1300, 600, { w: 380, h: 70, medium: .55, liquid: false });
+          txt(ctx, '固体培养基', 1300, 700, { size: 36, bold: true, color: C.gold });
+          ctx.restore();
+          if (t > 29.0) {
+            const k = seg(t, 29, 29.8);
+            tag(ctx, '+ 琼脂（凝固剂）', 1300, 400, { size: 32, color: C.brown, fill: C.brownL, alpha: k });
+            arrow(ctx, 1300, 430, 1300, 505, { color: C.brown, w: 4, alpha: k });
+          }
+          if (t > 33.6) {
+            const k1 = seg(t, 33.6, 34.4), k2 = seg(t, 35.4, 36.2);
+            tag(ctx, '常用于工业生产', 520, 800, { size: 32, color: C.teal, fill: C.tealL, alpha: k1 });
+            tag(ctx, '用于微生物的分离、鉴定', 1300, 800, { size: 32, color: C.blue, fill: C.blueL, alpha: k2 });
+          }
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '无菌技术：消毒与灭菌', dur: 49.5,
+      caps: [
+        [0.6, 4.8, '获得纯培养物的关键：{防止杂菌污染}'],
+        [5.0, 9.4, '这要靠{无菌技术}，先分清消毒和灭菌'],
+        [9.6, 14.6, '{消毒}：用较为温和的物理、化学或生物方法'],
+        [14.8, 19.4, '杀死物体表面或内部的{一部分}微生物'],
+        [19.6, 24.0, '{灭菌}：用强烈的理化方法'],
+        [24.2, 29.2, '杀死物体内外{所有}微生物，包括芽孢和孢子'],
+        [29.4, 33.8, '看模型：消毒后，芽孢还活着'],
+        [34.0, 38.0, '灭菌后，一个也不剩'],
+        [38.2, 43.2, '接种环用{灼烧灭菌}，培养基用{高压蒸汽灭菌}'],
+        [43.4, 48.4, '双手用酒精消毒，操作在{酒精灯火焰}旁进行'],
+      ],
+      ev: [[1.0, 'pop'], [9.8, 'tick'], [19.8, 'tick'], [29.8, 'zap', .5], [34.2, 'zap', .6], [38.4, 'whoosh', .5]],
+      draw(ctx, u, t) {
+        const A = 1 - seg(t, 37.8, 38.4);
+        if (t < 9.6) {
+          const a = seg(t, .4, 1.2) * (1 - seg(t, 9.0, 9.6));
+          // 杂菌从空气中落向平板（示意）
+          mbcPlate(ctx, 960, 470, 230, { cols: [], alpha: a });
+          const r = rng(4430);
+          for (let i = 0; i < 8; i++) {
+            const x = 760 + r() * 400, y0 = 150 + r() * 60, k = clamp((t - 1 - i * .25) / 3);
+            pcuMicrobe(ctx, x, lerp(y0, 380 + r() * 150, k), { kind: i % 2 ? 'rod' : 'coccus', s: .7, rot: r() * 3, alpha: a });
+          }
+          if (t > 2.4) { const k = seg(t, 2.4, 3.2) * (1 - seg(t, 9, 9.6)); tag(ctx, '杂菌', 1290, 220, { size: 32, color: C.red, fill: C.redL, alpha: k }); }
+          if (t > 5.0) { const k = seg(t, 5.0, 5.8) * (1 - seg(t, 9, 9.6)); title(ctx, '{无菌技术}', 960, 800, { size: 56, hl: C.green, alpha: k }); }
+        }
+        if (t > 9.4 && A > 0) {
+          ctx.save(); ctx.globalAlpha *= A;
+          const P = [{ x: 120, nm: '消毒', col: C.teal, fl: C.tealL, t0: 9.6, kill: 29.6, all: false },
+                     { x: 1020, nm: '灭菌', col: C.red, fl: C.redL, t0: 19.6, kill: 34.2, all: true }];
+          P.forEach(p => {
+            const a = seg(t, p.t0, p.t0 + .8); if (a <= 0) return;
+            ctx.save(); ctx.globalAlpha *= a;
+            const bx = p.x, by = 150, bw = 780, bh = 340;
+            rect(ctx, bx, by, bw, bh, { fill: '#FFFFFF', color: p.col, w: 4, r: 16 });
+            tag(ctx, p.nm, bx + bw / 2, by, { size: 36, color: p.col, fill: p.fl });
+            const k = seg(t, p.kill, p.kill + 1.2);
+            let alive = 0;
+            SWG44_GERM.forEach(c => {
+              const dead = k > .5 && (p.all || !c.surviveD);
+              if (!dead) alive++;
+              pcuMicrobe(ctx, bx + 60 + c.x * (bw - 120), by + 60 + c.y * (bh - 110), { kind: c.kind, rot: c.rot, s: .9, dead });
+            });
+            if (t > p.kill) readout(ctx, '存活', `${alive} / ${SWG44_GERM.length}`, bx + bw - 250, by + bh - 34, { size: 28, minW: 230, vcolor: alive ? C.orange : C.green });
+            // 定义
+            const l1 = p.all ? '强烈的理化方法' : '较为温和的物理、化学或生物方法';
+            const l2 = p.all ? '杀死物体内外所有微生物（含芽孢和孢子）' : '杀死物体表面或内部的一部分微生物';
+            txt(ctx, l1, bx + 10, 550, { size: 30, align: 'left', color: C.ink });
+            if (t > p.t0 + 5.2) txt(ctx, l2, bx + 10, 600, { size: 30, align: 'left', bold: true, color: p.col, alpha: seg(t, p.t0 + 5.2, p.t0 + 6) });
+            const ms = p.all ? ['灼烧灭菌', '干热灭菌', '湿热灭菌'] : ['煮沸消毒', '巴氏消毒', '化学药剂', '紫外线'];
+            let mx = bx + 10;
+            ms.forEach((m, i) => { const aa = stagger(t, p.t0 + 2.4, i, .3, .4); mx += tag(ctx, m, mx, 690, { size: 28, color: p.col, fill: p.fl, align: 'left', alpha: aa }) + 16; });
+            ctx.restore();
+          });
+          // 图例
+          if (t > 24.2) {
+            const a = seg(t, 24.2, 25);
+            pcuMicrobe(ctx, 200, 800, { kind: 'rod', alpha: a }); pcuMicrobe(ctx, 260, 800, { kind: 'coccus', alpha: a });
+            txt(ctx, '营养细胞', 300, 800, { size: 28, align: 'left', alpha: a });
+            pcuMicrobe(ctx, 520, 800, { kind: 'spore', alpha: a }); txt(ctx, '芽孢（抗性强，示意）', 560, 800, { size: 28, align: 'left', alpha: a });
+            pcuMicrobe(ctx, 1000, 800, { kind: 'rod', dead: true, alpha: a }); txt(ctx, '死亡', 1040, 800, { size: 28, align: 'left', alpha: a });
+          }
+          ctx.restore();
+        }
+        if (t > 37.8) {
+          schematic(ctx);
+          const a1 = seg(t, 38.2, 39.0), a2 = seg(t, 39.6, 40.4), a3 = seg(t, 43.4, 44.2);
+          // 接种环：灼烧灭菌
+          const lp = alcoholLamp(ctx, 330, 780, { t, alpha: a1 });
+          pcuLoop(ctx, lp.outer[0], lp.outer[1], { heat: seg(t, 38.6, 40.0), alpha: a1 });
+          txt(ctx, '接种环', 330, 190, { size: 32, bold: true, alpha: a1 });
+          tag(ctx, '灼烧灭菌', 330, 840, { size: 32, color: C.red, fill: C.redL, alpha: a1 });
+          // 培养基：高压蒸汽灭菌
+          mbcAutoclave(ctx, 960, 760, { w: 300, h: 300, on: 1, t, label: '灭菌锅', alpha: a2 });
+          txt(ctx, '培养基、玻璃器皿等', 960, 190, { size: 32, bold: true, alpha: a2 });
+          tag(ctx, '高压蒸汽灭菌', 960, 840, { size: 32, color: C.red, fill: C.redL, alpha: a2 });
+          // 双手消毒；火焰旁操作
+          if (t > 43.4) {
+            ctx.save(); ctx.globalAlpha *= a3;
+            const lp2 = alcoholLamp(ctx, 1560, 780, { t: t + 1 });
+            circle(ctx, lp2.wick[0], lp2.wick[1] - 40, 190, { color: C.green, w: 4, dash: [16, 10] });
+            txt(ctx, '火焰旁（无菌区，示意）', 1560, 190, { size: 32, bold: true, color: C.green });
+            tag(ctx, '双手：酒精擦拭消毒', 1560, 840, { size: 32, color: C.teal, fill: C.tealL });
+            ctx.restore();
+          }
+        }
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '平板划线法：怎么划', dur: 53.5,
+      caps: [
+        [0.6, 4.8, '分离酵母菌，常用{平板划线法}'],
+        [5.0, 9.6, '用接种环在固体培养基表面连续划线'],
+        [9.8, 14.2, '先把接种环在火焰上{灼烧}，直到烧红'],
+        [14.4, 18.6, '在火焰旁冷却后，蘸取一环菌液'],
+        [18.8, 23.4, '皿盖打开一条缝，在 1 区划几条平行线'],
+        [23.6, 28.2, '盖上皿盖，再{灼烧}接种环、冷却'],
+        [28.4, 33.2, '从 1 区划线的{末端}开始，划 2 区'],
+        [33.4, 38.6, '每区划线前都灼烧，依次划完 3、4 区'],
+        [38.8, 43.2, '注意：最后一区不要与 1 区相连'],
+        [43.4, 47.8, '划完后，还要再灼烧一次接种环'],
+        [48.0, 52.6, '把平板{倒置}，放进恒温培养箱'],
+      ],
+      ev: [[1.0, 'pop'], [11.0, 'zap', .5], [17.4, 'bubble', .5], [19.0, 'swish', .5], [24.6, 'zap', .5], [28.6, 'swish', .5], [34.2, 'zap', .4], [38.3, 'zap', .4], [44.4, 'zap', .5], [48.4, 'whoosh', .5]],
+      draw(ctx, u, t) {
+        schematic(ctx);
+        const A = 1 - seg(t, 47.8, 48.4);
+        if (A > 0) {
+          ctx.save(); ctx.globalAlpha *= A * seg(t, .3, 1.2);
+          const lp = alcoholLamp(ctx, 300, 880, { t });
+          testTube(ctx, 660, 330, { len: 300, w: 72, level: .45, liquid: C.goldL, edge: C.gold });
+          txt(ctx, '菌液', 660, 290, { size: 30, bold: true, color: C.gold });
+          const tr = swg44Trace(t), L = swg44Loop(t);
+          const pl = pcuStreakPlate(ctx, SWG44_PL.x, SWG44_PL.y, SWG44_PL.R, SWG44_SIM, { trace: tr, loop: L.tr != null, hlZone: t > 28.4 && t < 33.4 ? 2 : (t > 38.8 && t < 43.4 ? 4 : 0) });
+          if (L.pos) pcuLoop(ctx, L.pos[0], L.pos[1], { heat: L.heat, film: L.film, r: 10, wire: 110, handle: 150 });
+          const nb = SWG44_BURN_T.filter(b => t >= b).length;
+          readout(ctx, '灼烧次数', String(nb), 90, 130, { size: 32, minW: 230, vcolor: C.red });
+          // 1 区末端
+          if (t > 28.4 && t < 33.6) {
+            const p = swg44ZE(0), a = vis(t, 28.4, 33.6);
+            circle(ctx, p[0], p[1], 30, { color: C.orange, w: 5, alpha: a });
+            label(ctx, '1 区末端', p[0] - 40, p[1] - 56, { size: 30, bold: true, color: C.orange, alpha: a, align: 'right' });
+          }
+          // 最后一区与 1 区之间留空
+          if (t > 38.8 && t < 43.6) {
+            const a = vis(t, 38.8, 43.6), p1 = swg44ZE(3), p0 = swg44ZS(0);
+            line(ctx, p1[0], p1[1], p0[0], p0[1], { color: C.red, w: 4, dash: [12, 10], alpha: a });
+            const m = lerp2(p1, p0, .5);
+            swg44Cross(ctx, m[0], m[1], 18, { alpha: a });
+            label(ctx, '不要相连', m[0] - 40, m[1] + 60, { size: 30, bold: true, color: C.red, alpha: a, align: 'right' });
+          }
+          ctx.restore();
+        }
+        if (t > 47.8) {
+          const a = seg(t, 48.0, 48.8), k = seg(t, 48.8, 50.2);
+          ctx.save(); ctx.globalAlpha *= a;
+          ctx.save(); ctx.translate(600, 560); ctx.rotate(Math.PI * k); ctx.translate(-600, -560);
+          mbcDishSide(ctx, 600, 590, { w: 360, h: 66, medium: .5 });
+          ctx.restore();
+          txt(ctx, k < .5 ? '平板' : '倒置的平板', 600, 720, { size: 34, bold: true });
+          if (k > .9) txt(ctx, '（防止皿盖上的水珠落入培养基）', 600, 775, { size: 28, color: C.sub });
+          arrow(ctx, 860, 600, 1080, 600, { color: C.ink, w: 5, alpha: seg(t, 50.2, 51) });
+          mbcIncubator(ctx, 1380, 860, { w: 420, h: 520, temp: '恒温', unit: '', dishes: [2, 2], alpha: seg(t, 50.4, 51.2) });
+          txt(ctx, '恒温培养箱', 1380, 280, { size: 32, bold: true, alpha: seg(t, 50.4, 51.2) });
+          ctx.restore();
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '为什么能得到单菌落', dur: 49.5,
+      caps: [
+        [0.6, 5.0, '为什么要这样划？看环上带着多少菌'],
+        [5.2, 9.8, '1 区：环上的菌最多，越划越少'],
+        [10.0, 14.6, '灼烧后，环上残留的菌全被杀死'],
+        [14.8, 19.8, '2 区的菌，只来自 1 区{末端}那一点'],
+        [20.0, 24.6, '每过一区，菌数大约只剩{十分之一}'],
+        [24.8, 29.2, '培养后：前几区的菌落连成一片'],
+        [29.4, 33.8, '最后一区，菌落一个个分开'],
+        [34.0, 39.0, '分散的微生物繁殖成肉眼可见的群体：{菌落}'],
+        [39.2, 43.8, '一个{单菌落}，通常由一个细胞繁殖而来'],
+        [44.0, 48.6, '挑取一个单菌落，就得到{纯培养物}'],
+      ],
+      ev: [[5.4, 'swish', .4], [10.2, 'zap', .5], [15.0, 'swish', .4], [20.2, 'tick'], [22.6, 'tick'], [25.0, 'whoosh', .4], [29.6, 'ding'], [44.2, 'chime', .6]],
+      draw(ctx, u, t) {
+        note(ctx, '（数字为示意模型）');
+        const tr = swg44Tr5(t), day = 2.2 * seg(t, 24.8, 28.6, x => x);
+        const PX = 560, PY = 480, PR = 330;
+        const drawing = SWG44_S5.some(([a, b]) => t >= a && t <= b);
+        const pl = pcuStreakPlate(ctx, PX, PY, PR, SWG44_SIM, { trace: tr, traceAlpha: 1 - .7 * seg(t, 24.8, 27), day, loop: drawing, alpha: seg(t, .2, 1),
+          hlSingle: t > 29.4 && t < 44, hlZone: t > 14.8 && t < 19.8 ? 2 : (t > 29.4 && t < 34 ? 4 : 0) });
+        // 右侧：每区接收的菌
+        const TA = 1 - seg(t, 24.4, 25.0);
+        if (TA > 0) {
+          ctx.save(); ctx.globalAlpha *= TA;
+          const rows = [['区', '接收的菌（模型）', '与上一区比']];
+          SWG44_RECV.forEach((v, k) => rows.push([String(k + 1), k === 0 ? `${swg44Num(v)}（一环菌液）` : `约 ${swg44Num(v)}`, k === 0 ? '—' : `约 1/${Math.round(SWG44_RECV[k - 1] / v)}`]));
+          const kRow = [0, 5.2, 14.8, 20.0, 22.4].map((t0, i) => i === 0 ? 1 : seg(t, t0, t0 + .6));
+          table(ctx, 1000, 150, rows, { colW: [90, 420, 230], rowH: 66, head: true, size: 30, k: kRow.reduce((s, v) => s + v, 0) / rows.length });
+          const L = swg44LoadAt(SWG44_SIM, tr, t);
+          readout(ctx, '环上的菌（模型）', swg44Num(L), 1000, 560, { size: 32, minW: 520, vcolor: L > 0 ? C.blue : C.red });
+          if (t > 10.0 && t < 14.8) {
+            const a = vis(t, 10.0, 14.8);
+            swg44Flame(ctx, 1040, 700, { t, alpha: a, h: 60, w: 22 });
+            txt(ctx, '灼烧：环上残留的菌全被杀死', 1080, 670, { size: 32, bold: true, color: C.red, align: 'left', alpha: a });
+          }
+          if (t > 14.8 && t < 20.0) {
+            const a = vis(t, 14.8, 20.0);
+            const pe = SWG44_SIM.zones[0].pts[SWG44_SIM.zones[0].pts.length - 1], q = [PX + pe[0] * (PR - 12), PY + pe[1] * (PR - 12)];
+            circle(ctx, q[0], q[1], 30, { color: C.orange, w: 5, alpha: a });
+            txt(ctx, '从 1 区末端「蘸」到少量菌', 1000, 680, { size: 32, bold: true, color: C.orange, align: 'left', alpha: a });
+          }
+          if (t > 20.0) {
+            const a = seg(t, 20, 20.8);
+            txt(ctx, '逐区变稀：每过一区约少到 1/10', 1000, 680, { size: 32, bold: true, color: C.green, align: 'left', alpha: a });
+          }
+          ctx.restore();
+        }
+        if (t > 24.6) {
+          const a = seg(t, 24.8, 25.6);
+          readout(ctx, '培养', `${day.toFixed(1)} 天`, 1000, 170, { size: 32, minW: 260, alpha: a });
+          // 图例：连成一片 vs 单菌落
+          ctx.save(); ctx.globalAlpha *= a;
+          poly(ctx, [[1010, 280], [1110, 260]], { color: C.blue, w: 26 }); poly(ctx, [[1010, 280], [1110, 260]], { color: '#FFFFFF', w: 20 }); poly(ctx, [[1010, 280], [1110, 260]], { color: C.grayL, w: 8 });
+          txt(ctx, '前几区：菌落连成一片', 1140, 270, { size: 32, align: 'left' });
+          ctx.restore();
+          if (t > 29.4) {
+            const b = seg(t, 29.4, 30.2);
+            mbcColony(ctx, 1035, 350, 18, 'smooth', { seed: 3, alpha: b }); mbcColony(ctx, 1085, 350, 18, 'rough', { seed: 4, color: C.orange, alpha: b });
+            circle(ctx, 1035, 350, 26, { color: C.green, w: 3, alpha: b }); circle(ctx, 1085, 350, 26, { color: C.green, w: 3, alpha: b });
+            txt(ctx, `单菌落（绿圈）：${SWG44_SINGLE_N} 个`, 1140, 350, { size: 32, align: 'left', bold: true, color: C.green, alpha: b });
+          }
+          if (t > 34.0) {
+            const b = seg(t, 34.0, 34.8);
+            card(ctx, 1000, 420, 840, 170, { title: '菌落', alpha: b });
+            lines(ctx, ['分散的微生物在适宜的固体培养基表面或', '内部繁殖形成的、肉眼可见的子细胞群体'], 1024, 505, { size: 28, align: 'left', lh: 40, alpha: b });
+          }
+          if (t > 39.2 && t < 44.2) {
+            const b = vis(t, 39.2, 44.2);
+            pcuMicrobe(ctx, 1080, 740, { kind: 'yeast', alpha: b, s: 1.2 });
+            txt(ctx, '一个细胞', 1080, 810, { size: 28, alpha: b });
+            arrow(ctx, 1150, 740, 1330, 740, { color: C.ink, w: 5, alpha: b });
+            txt(ctx, '繁殖', 1240, 710, { size: 28, color: C.sub, alpha: b });
+            mbcColony(ctx, 1430, 740, 60, 'smooth', { seed: 7, alpha: b });
+            txt(ctx, '一个单菌落', 1430, 830, { size: 28, alpha: b });
+          }
+          if (t > 44.0 && SWG44_PICK) {
+            const b = seg(t, 44.0, 44.8), p = [PX + SWG44_PICK.x * (PR - 12), PY + SWG44_PICK.y * (PR - 12)];
+            circle(ctx, p[0], p[1], 22, { color: C.red, w: 5, alpha: b });
+            pcuLoop(ctx, p[0], p[1], { r: 10, wire: 110, handle: 150, alpha: b, film: true });
+            curveArrow(ctx, [p[0] + 30, p[1] - 20], [1000, 640], [1250, 740], { color: C.ink, w: 5, alpha: seg(t, 44.6, 45.4) });
+            const c = seg(t, 45.2, 46.0);
+            mbcPlate(ctx, 1400, 740, 110, { cols: SWG44_PURE, day: 2, alpha: c });
+            tag(ctx, '纯培养物', 1650, 740, { size: 34, color: C.blue, fill: C.blueL, alpha: c });
+          }
+        }
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '算一算', dur: 25,
+      caps: [
+        [0.6, 5.0, '考考你：平板分 {5} 个区划线'],
+        [5.2, 9.4, '接种环一共要灼烧几次？'],
+        [9.6, 14.2, '每区划线前各 1 次，共 5 次'],
+        [14.4, 18.8, '划完最后一区再 1 次，一共 {6} 次'],
+        [19.0, 24.0, '最后一次，防止污染环境和感染操作者'],
+      ],
+      ev: [[1.0, 'pop'], [5.4, 'tick'], [14.6, 'ding'], [19.2, 'tick']],
+      draw(ctx, u, t) {
+        const rowOn = i => i < 5 ? 9.8 + i * .8 : 14.6;
+        const hz = [0, 1, 2, 3, 4].findIndex(i => t >= rowOn(i) && t < (i < 4 ? rowOn(i + 1) : 14.6));
+        pcuStreakPlate(ctx, 520, 480, 320, SWG44_5, { alpha: seg(t, .3, 1.1), hlZone: hz >= 0 ? hz + 1 : 0 });
+        if (t > 5.2) {
+          const a = seg(t, 5.2, 6);
+          txt(ctx, '接种环要灼烧几次？', 1000, 150, { size: 40, bold: true, align: 'left', alpha: a });
+        }
+        for (let i = 0; i < 6; i++) {
+          const a = seg(t, rowOn(i), rowOn(i) + .5); if (a <= 0) continue;
+          const y = 240 + i * 96;
+          swg44Flame(ctx, 1030, y + 24, { t: t + i, alpha: a });
+          const s = i < 5 ? `第 ${i + 1} 次：划第 ${i + 1} 区前` : '第 6 次：划完最后一区后';
+          txt(ctx, s, 1070, y, { size: 32, align: 'left', bold: i === 5, color: i === 5 ? C.red : C.ink, alpha: a });
+        }
+        if (t > 14.6) { const a = seg(t, 14.6, 15.4); fmlCard(ctx, '5+1=\\text{6 次}', 1300, 840, { size: 48, alpha: a }); }
+        if (t > 19.0) {
+          const a = seg(t, 19.0, 19.8);
+          txt(ctx, '杀死环上原有的微生物', 1440, 240, { size: 28, color: C.sub, align: 'left', alpha: a });
+          txt(ctx, '杀死上一区残留的菌', 1440, 336, { size: 28, color: C.sub, align: 'left', alpha: a });
+          txt(ctx, '防止污染环境、感染操作者', 1500, 720, { size: 28, color: C.red, align: 'left', alpha: a });
+        }
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: 34.5,
+      caps: [
+        [0.6, 4.8, '常见错误一：划 2 区前忘了灼烧'],
+        [5.0, 9.8, '环上残留的大量菌，直接带进了 2 区'],
+        [10.0, 14.6, '后面每一区都偏密，单菌落变少'],
+        [14.8, 19.2, '常见错误二：接种环没冷却就蘸菌液'],
+        [19.4, 24.0, '菌种被烫死，可能长不出菌落'],
+        [24.2, 28.8, '常见错误三：培养基只消毒、不灭菌'],
+        [29.0, 33.6, '残存的芽孢和孢子，会长成杂菌菌落'],
+      ],
+      ev: [[1.0, 'pop'], [10.2, 'thud', .5], [15.0, 'pop'], [19.6, 'thud', .5], [24.4, 'pop'], [29.2, 'thud', .5]],
+      draw(ctx, u, t) {
+        note(ctx, '（数字为示意模型）');
+        const a0 = seg(t, .3, 1.1), R = 250;
+        pcuStreakPlate(ctx, 520, 440, R, SWG44_SIM, { day: 2.2, traceAlpha: .3, alpha: a0, hlSingle: t > 10 && t < 14.8 });
+        txt(ctx, '正确操作', 520, 790, { size: 34, bold: true, color: C.green, alpha: a0 });
+        swg44Check(ctx, 520 - txtW(ctx, '正确操作', 34, true) / 2 - 34, 790, 16, { alpha: a0 });
+        const mode = t < 14.8 ? 1 : t < 24.2 ? 2 : 3, ts = [0, 14.8, 24.2][mode - 1], te = [14.8, 24.2, 99][mode - 1];
+        const a = seg(t, ts + .3, ts + 1.1) * (1 - seg(t, te - .6, te));
+        if (mode === 1) {
+          pcuStreakPlate(ctx, 1400, 440, R, SWG44_NB, { day: 2.2, traceAlpha: .3, alpha: a, hlSingle: t > 10, hlZone: 2 });
+          txt(ctx, '划 2 区前没灼烧', 1400, 790, { size: 34, bold: true, color: C.red, alpha: a });
+          if (t > 5.0) {
+            const b = seg(t, 5.0, 5.8);
+            txt(ctx, `2 区接收的菌：约 ${swg44Num(SWG44_RECV[1])}`, 520, 850, { size: 30, alpha: b });
+            txt(ctx, `2 区接收的菌：约 ${swg44Num(SWG44_NB_RECV[1])}`, 1400, 850, { size: 30, bold: true, color: C.red, alpha: b * a });
+          }
+          if (t > 10.0) {
+            const b = seg(t, 10.0, 10.8);
+            label(ctx, `单菌落 ${SWG44_SINGLE_N} 个`, 520, 140, { size: 30, bold: true, color: C.green, alpha: b });
+            label(ctx, `单菌落 ${SWG44_NB_SINGLE} 个`, 1400, 140, { size: 30, bold: true, color: C.red, alpha: b * a });
+          }
+        } else if (mode === 2) {
+          pcuStreakPlate(ctx, 1400, 440, R, SWG44_HOT, { day: 2.2, alpha: a });
+          txt(ctx, '没冷却就蘸菌液', 1400, 790, { size: 34, bold: true, color: C.red, alpha: a });
+          if (t > 19.4) { const b = seg(t, 19.4, 20.2); txt(ctx, '菌种被烫死：没有菌落（示意）', 1400, 850, { size: 30, bold: true, color: C.red, alpha: b * a }); }
+        } else {
+          const pl = pcuStreakPlate(ctx, 1400, 440, R, SWG44_SIM, { day: 2.2, traceAlpha: .3, alpha: a });
+          if (t > 29.0) {
+            const b = seg(t, 29.0, 30.2) * a, inner = R - 12;
+            ctx.save(); ctx.beginPath(); ctx.arc(1400, 440, inner - 2, 0, 6.283); ctx.clip();
+            SWG44_CONTAM.forEach(c => mbcColony(ctx, 1400 + c.x * inner, 440 + c.y * inner, mbcColonyR(c, 1.6) * inner * b, c.kind, { color: c.type === 'mold' ? C.green : C.purple, seed: c.seed }));
+            ctx.restore();
+            txt(ctx, '划线以外也长出杂菌菌落', 1400, 850, { size: 30, bold: true, color: C.purple, alpha: b });
+          }
+          txt(ctx, '培养基只消毒', 1400, 790, { size: 34, bold: true, color: C.red, alpha: a });
+        }
+        const errT = ['划 2 区前没灼烧', '没冷却就蘸菌液', '培养基只消毒'][mode - 1];
+        swg44Cross(ctx, 1400 - txtW(ctx, errT, 34, true) / 2 - 30, 790, 14, { alpha: a });
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: 20,
+      caps: [
+        [0.6, 4.8, '小结：培养基含水、碳源、氮源、无机盐'],
+        [5.0, 9.4, '消毒杀死一部分，灭菌杀死全部微生物'],
+        [9.6, 14.2, '平板划线：每次划线前都要灼烧接种环'],
+        [14.4, 19.2, '从上次末端划起，菌逐区变稀，得到单菌落'],
+      ],
+      ev: [[1.0, 'pop'], [5.2, 'tick'], [9.8, 'tick'], [14.6, 'chime']],
+      draw(ctx, u, t) {
+        const items = [
+          ['培养基', '水、碳源、氮源、无机盐；液体 / 固体（加琼脂）', C.gold, C.goldL],
+          ['消毒', '较温和的方法，杀死一部分微生物', C.teal, C.tealL],
+          ['灭菌', '强烈的理化方法，杀死所有微生物（含芽孢、孢子）', C.red, C.redL],
+          ['平板划线', '每次划线前灼烧接种环，从上次末端开始', C.blue, C.blueL],
+          ['结果', '菌逐区变稀 → 单菌落 → 纯培养物', C.green, C.greenL],
+        ];
+        const ts = [0.6, 5.0, 5.8, 9.6, 14.4];
+        items.forEach(([h, s, col, fl], i) => {
+          const a = seg(t, ts[i], ts[i] + .7); if (a <= 0) return;
+          const y = 140 + i * 145;
+          ctx.save(); ctx.globalAlpha *= a;
+          rect(ctx, 90, y, 1030, 115, { fill: fl, color: col, w: 4, r: 16 });
+          txt(ctx, h, 120, y + 57, { size: 36, bold: true, color: col, align: 'left' });
+          txt(ctx, s, 320, y + 57, { size: 30, align: 'left', maxW: 780 });
+          ctx.restore();
+        });
+        pcuStreakPlate(ctx, 1500, 470, 300, SWG44_SIM, { day: 2.2, traceAlpha: .3, alpha: seg(t, 9.6, 10.6), hlSingle: t > 14.4 });
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: '平板划线法模拟', hint: '选操作方式、区数和菌液浓度，拖动「培养天数」或点「从第 0 天培养」，看哪一区出现单菌落（数字为示意模型）',
+    controls: [
+      { key: 'mode', label: '操作', type: 'select', options: [['ok', '正确操作'], ['noburn', '划 2 区前忘了灼烧'], ['mid', '从 1 区中间起划 2 区'], ['hot', '接种环没冷却就蘸菌液']], value: 'ok' },
+      { key: 'n', label: '划线区数', min: 3, max: 5, step: 1, value: 4 },
+      { key: 'conc', label: '菌液浓度（倍）', min: 0.2, max: 3, step: 0.1, value: 1 },
+      { key: 'day', label: '培养天数', min: 0, max: 3, step: 0.1, value: 2 },
+      { key: 'trace', label: '显示划线轨迹', type: 'toggle', value: true },
+      { key: 'hl', label: '圈出单菌落', type: 'toggle', value: true },
+    ],
+    buttons: [
+      { label: '从第 0 天培养', action(P, S) { P.day = 0; S.play = true; return S; } },
+      { label: '重新抽样', action(P, S) { S.seed += 1; return S; } },
+    ],
+    init(P) { return { seed: 1, play: false }; },
+    update(P, S, dt) { if (S.play) { P.day = Math.min(3, P.day + dt * .8); if (P.day >= 3) S.play = false; } },
+    draw(ctx, P, S) {
+      const sim = swg44SbSim(P, S.seed);
+      pcuStreakPlate(ctx, 520, 480, 360, sim, { day: P.day, traceAlpha: P.trace ? (P.day > 0 ? .35 : 1) : 0, hlSingle: P.hl });
+      txt(ctx, '培养皿（俯视，示意）', 520, 900, { size: 28, color: C.sub });
+      const X = 1000;
+      readout(ctx, '培养', `${P.day.toFixed(1)} 天`, X, 140, { size: 32, minW: 260 });
+      readout(ctx, '灼烧次数', String(sim.burns), X + 290, 140, { size: 32, minW: 250, vcolor: C.red });
+      const recv = swg44Recv(sim);
+      const rows = [['区', '接收的菌', '菌落', '单菌落']];
+      sim.zones.forEach((z, k) => {
+        const vis = sim.cols.filter(c => c.zone === k + 1 && mbcColonyR(c, P.day) > 0).length;
+        const band = sim.bands.some(b => b.zone === k + 1) && P.day > .55;
+        const sg = P.day > .55 ? sim.cols.filter(c => c.zone === k + 1 && c.single && mbcColonyR(c, P.day) > 0).length : 0;
+        rows.push([String(k + 1), swg44Num(recv[k]), band ? (vis ? `连片 + ${vis}` : '连成一片') : String(vis), String(sg)]);
+      });
+      table(ctx, X, 210, rows, { colW: [90, 230, 260, 160], rowH: 62, head: true, size: 30 });
+      const msg = {
+        ok: ['每区前灼烧、从上一区末端起划：菌逐区变稀', C.green],
+        noburn: ['没灼烧：1 区残留的菌全带进 2 区，后面都偏密', C.red],
+        mid: ['从 1 区中间起划：那里菌更多，2 区接收的菌变多', C.red],
+        hot: ['没冷却：菌种被烫死，长不出菌落（示意）', C.red],
+      }[P.mode];
+      txt(ctx, msg[0], X, 640, { size: 30, bold: true, color: msg[1], align: 'left', maxW: 860 });
+      txt(ctx, '区数太多：最后一区可能一个菌落也没有', X, 700, { size: 28, color: C.sub, align: 'left' });
+      txt(ctx, '菌液太浓：单菌落出现得更靠后', X, 750, { size: 28, color: C.sub, align: 'left' });
+      txt(ctx, '模型：环上的菌沿划线按比例留下，灼烧清零；', X, 820, { size: 26, color: C.sub, align: 'left' });
+      txt(ctx, '每个细胞长成一个菌落（固定种子泊松抽样）', X, 860, { size: 26, color: C.sub, align: 'left' });
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>

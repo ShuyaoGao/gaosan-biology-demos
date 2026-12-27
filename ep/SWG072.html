@@ -1,0 +1,656 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>核酸是遗传信息的携带者 · 逐句互动版</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#E9ECF0;font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;color:#1B1F24}
+body{display:flex;flex-direction:column}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px}
+#cv{background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18);touch-action:none}
+#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid #CDD2DA;flex-wrap:wrap}
+#bar button,#bar select{font:inherit;font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;background:#fff;color:#1B1F24;cursor:pointer}
+#bar button.on{background:#0B5FB0;border-color:#0B5FB0;color:#fff}
+#bar #play,#bar #next{border-color:#0B5FB0;color:#0B5FB0;font-weight:bold;min-width:100px}
+#tlw{position:relative;flex:1;min-width:200px}#tl{width:100%}
+#marks{position:absolute;left:0;right:0;top:-6px;height:6px;pointer-events:none}
+.mark{position:absolute;width:3px;height:10px;background:#0B5FB0;pointer-events:auto;cursor:pointer}
+#time,#capno{font-variant-numeric:tabular-nums;font-size:15px;color:#4A5260;min-width:90px}
+#sbPanel{display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#F4F6F8;border-top:1px solid #CDD2DA}
+body.sb #sbPanel{display:flex}body.sb #tlw,body.sb #time,body.sb #play,body.sb #stepMode,body.sb #next,body.sb #prev,body.sb #scenes,body.sb #capno{display:none!important}
+#sbTitle{font-weight:bold;color:#0B5FB0}#sbHint{color:#4A5260;font-size:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:16px}.ctl input[type=range]{width:170px}.ctl b{min-width:70px;font-variant-numeric:tabular-nums}
+.sbb{font:inherit;font-size:15px;padding:5px 12px;border:2px solid #08775A;color:#08775A;border-radius:8px;background:#fff;cursor:pointer}
+body.render{background:#fff}body.render #bar,body.render #sbPanel{display:none}body.render #stage{padding:0;display:block}
+
+#back{font-size:16px;padding:6px 12px;border:2px solid #5C6470;border-radius:8px;color:#1B1F24;text-decoration:none}</style></head>
+<body><div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+<div id="sbPanel"><span id="sbTitle"></span><span id="sbControls" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center"></span><span id="sbHint"></span></div>
+<div id="bar"><a id="back" href="../index.html">← 目录</a>
+ <button id="play">▶ 播放</button><button id="prev" title="上一句（←）">◀ 上一句</button><button id="next" title="下一句（空格 / →）">讲下一句 ▶</button>
+ <button id="stepMode" title="S 键">逐句模式</button><span id="capno"></span>
+ <select id="scenes" title="跳到段落"></select>
+ <div id="tlw"><div id="marks"></div><input id="tl" type="range" min="0" value="0"></div><span id="time"></span>
+ <select id="rate" title="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+ <button id="sfx">音效</button><button id="music">音乐</button><button id="sbBtn">沙盒</button><button id="full" title="F 键">全屏</button>
+</div>
+<script src="../lib/engine.js"></script>
+<script>
+/* SWG072 核酸是遗传信息的携带者（高中生物学 · 必修1 · 第2章第5节）
+ * 结构：问题引入（「说明书」写在哪）→ 核苷酸的组成 → 两类核苷酸（五碳糖、碱基）→ 链数与分布
+ *       → DNA 与 RNA 比较表（5 种碱基、8 种核苷酸）→ 排列顺序储存遗传信息（4ⁿ 真算）
+ *       → 遗传信息储存在 DNA / 部分病毒在 RNA → 生物大分子以碳链为骨架 → 常见错误 → 小结
+ * 部件：核苷酸、单链、双链复用 90-HXG092（nuc 前缀，碱基配色 A 红 T 蓝 G 绿 C 金 U 粉）；
+ *       单糖链 sugChain、肽链 pepChain、碳链 fosChain、植物细胞 plantCell。
+ * 与 HXG092（化学·选必3）分工：本集不讲环状结构式、氢键数，侧重生物学比较、分布与信息储存。 */
+
+/* ---------- 字幕自动排时：每句 ≈ 字数 ÷ 4.5 + 0.6 秒，句间留 0.2 秒 ---------- */
+function sw72Caps(list, t0 = .6) {
+  let t = t0; const caps = [], at = [];
+  list.forEach(it => {
+    const s = Array.isArray(it) ? it[0] : it, pre = Array.isArray(it) ? it[1] : 0;
+    t += pre;
+    const n = s.replace(/[{}]/g, '').length, d = Math.max(2.0, n / 4.5 + .6);
+    caps.push([+t.toFixed(2), +(t + d).toFixed(2), s]); at.push(+t.toFixed(2)); t += d + .2;
+  });
+  return { caps, at, dur: Math.ceil(t + .5) };
+}
+
+/* ---------- 预计算：排列方式数 4ⁿ ---------- */
+const SW72_POW = n => Math.pow(4, n);
+const SW72_LOG100 = 100 * Math.log10(4);                                   // 60.206…
+const SW72_MANT = Math.pow(10, SW72_LOG100 - Math.floor(SW72_LOG100)).toFixed(1); // '1.6'
+const SW72_EXP = Math.floor(SW72_LOG100);                                  // 60
+const SW72_SUP = s => String(s).replace(/[0-9]/g, d => '⁰¹²³⁴⁵⁶⁷⁸⁹'[+d]);
+const SW72_FMT = v => String(v).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+if (SW72_POW(2) !== 16 || SW72_POW(3) !== 64 || SW72_MANT !== '1.6' || SW72_EXP !== 60) throw new Error('SWG072 计数核对失败');
+// 2 个位置的 16 种排法（按 A G C T 顺序枚举）
+const SW72_B4 = ['A', 'G', 'C', 'T'];
+const SW72_PAIRS = []; SW72_B4.forEach(a => SW72_B4.forEach(b => SW72_PAIRS.push(a + b)));
+
+/* ---------- 小部件（本集用） ---------- */
+/** 一排碱基方块（横放），x0 为第一个中心 */
+function sw72Row(ctx, seq, x0, y, o = {}) {
+  const st = o.step || 90, sz = o.box || 64, col = NUC_COL(), al = o.alpha == null ? 1 : o.alpha;
+  for (let i = 0; i < seq.length; i++) {
+    const a = clamp((o.k == null ? seq.length : o.k) - i) * al; if (a <= 0) continue;
+    const x = x0 + i * st;
+    rect(ctx, x - sz / 2, y - sz / 2, sz, sz, { fill: col[seq[i]], color: C.ink, w: 3, r: 8, alpha: a });
+    txt(ctx, seq[i], x, y + 1, { size: o.size || 36, bold: true, color: '#FFFFFF', alpha: a });
+    if (o.hl && o.hl[i]) hlBox(ctx, x - sz / 2 - 8, y - sz / 2 - 8, sz + 16, sz + 16, { color: C.ink, alpha: a });
+  }
+}
+/** 横放的一小段核苷酸链（示意）：五碳糖与磷酸交替连成主链，碱基向下 */
+function sw72NucRow(ctx, x, y, seq, o = {}) {
+  const gap = o.gap || 90, r = o.r || 22, col = NUC_COL(), kind = o.kind || 'd';
+  ctx.save(); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  for (let i = 0; i < seq.length; i++) {
+    const sx = x + i * gap;
+    if (i < seq.length - 1) line(ctx, sx, y, sx + gap, y, { color: C.ink, w: 5 });
+    line(ctx, sx, y, sx, y + 46, { color: C.ink, w: 4 });
+  }
+  for (let i = 0; i < seq.length; i++) {
+    const sx = x + i * gap;
+    rect(ctx, sx - 15, y + 40, 30, 48, { fill: col[seq[i]], color: C.ink, w: 3, r: 5 });
+    nucSugarIcon(ctx, sx, y, r, { kind });
+    if (i < seq.length - 1) nucPhos(ctx, sx + gap / 2, y, { r: 16 });
+  }
+  ctx.restore();
+}
+/** 生物类型小图标（几何示意）：'euk' 真核细胞、'pro' 原核细胞、'phage' 噬菌体、'rod' 杆状 RNA 病毒、'sph' 球形病毒 */
+function sw72Org(ctx, kind, x, y, s = 1, o = {}) {
+  const a = o.alpha == null ? 1 : o.alpha;
+  ctx.save(); ctx.globalAlpha *= a;
+  if (kind === 'euk') {
+    animalCell(ctx, x, y, 260 * s, 210 * s, { labels: false, show: ['membrane', 'cytoplasm', 'nucleus', 'mitochondrion'] });
+  } else if (kind === 'pro') {
+    rect(ctx, x - 150 * s, y - 70 * s, 300 * s, 140 * s, { fill: C.greenL, color: C.green, w: 5, r: 70 * s });
+    const pts = []; for (let i = 0; i <= 60; i++) { const th = i / 60 * Math.PI * 2; const rr = 38 * s + 8 * s * Math.sin(th * 5); pts.push([x + rr * 1.5 * Math.cos(th), y + rr * .8 * Math.sin(th)]); }
+    poly(ctx, pts, { close: true, color: C.blue, w: 4 });
+  } else if (kind === 'phage') {
+    const R = 62 * s, hx = [];
+    for (let i = 0; i < 6; i++) { const th = Math.PI / 6 + i * Math.PI / 3; hx.push([x + R * Math.cos(th), y - 50 * s + R * Math.sin(th)]); }
+    polygon(ctx, hx, { fill: C.purpleL, color: C.purple, w: 5 });
+    const w0 = [];
+    for (let i = 0; i <= 40; i++) { const u = i / 40; w0.push([x - 30 * s + 60 * s * u, y - 50 * s + 22 * s * Math.sin(u * Math.PI * 4)]); }
+    poly(ctx, w0, { color: C.blue, w: 4 });
+    rect(ctx, x - 14 * s, y + 12 * s, 28 * s, 80 * s, { fill: C.purpleL, color: C.purple, w: 4 });
+    [-1, 1].forEach(d => { poly(ctx, [[x + d * 14 * s, y + 92 * s], [x + d * 60 * s, y + 110 * s], [x + d * 72 * s, y + 140 * s]], { color: C.purple, w: 4 }); });
+  } else if (kind === 'rod') {
+    rect(ctx, x - 160 * s, y - 36 * s, 320 * s, 72 * s, { fill: C.orangeL, color: C.orange, w: 5, r: 10 * s });
+    const w0 = [];
+    for (let i = 0; i <= 80; i++) { const u = i / 80; w0.push([x - 140 * s + 280 * s * u, y + 18 * s * Math.sin(u * Math.PI * 10)]); }
+    poly(ctx, w0, { color: C.pink, w: 4, dash: [9, 6] });
+  } else if (kind === 'sph') {
+    const R = 74 * s;
+    for (let i = 0; i < 12; i++) { const th = i / 12 * Math.PI * 2; line(ctx, x + R * Math.cos(th), y + R * Math.sin(th), x + (R + 18 * s) * Math.cos(th), y + (R + 18 * s) * Math.sin(th), { color: C.orange, w: 4 }); circle(ctx, x + (R + 22 * s) * Math.cos(th), y + (R + 22 * s) * Math.sin(th), 6 * s, { fill: C.orange, color: null }); }
+    circle(ctx, x, y, R, { fill: C.orangeL, color: C.orange, w: 5 });
+    [-1, 1].forEach(d => { const w0 = []; for (let i = 0; i <= 30; i++) { const u = i / 30; w0.push([x - 34 * s + 68 * s * u, y + d * 18 * s + 9 * s * Math.sin(u * Math.PI * 4)]); } poly(ctx, w0, { color: C.pink, w: 4, dash: [9, 6] }); });
+  }
+  ctx.restore();
+}
+/** 种子→小树（几何示意） */
+function sw72Tree(ctx, x, y, k, a = 1) {
+  if (a <= 0) return;
+  ctx.save(); ctx.globalAlpha *= a;
+  line(ctx, x - 200, y, x + 200, y, { color: C.brown, w: 5 });
+  if (k < .05) { circle(ctx, x, y - 22, 22, { fill: C.brownL || C.orangeL, color: C.brown, w: 4 }); }
+  else {
+    const h = 300 * k;
+    rect(ctx, x - 14 * k - 4, y - h, 28 * k + 8, h, { fill: C.brownL || C.orangeL, color: C.brown, w: 4 });
+    circle(ctx, x, y - h - 60 * k, 40 + 110 * k, { fill: C.greenL, color: C.green, w: 5 });
+  }
+  ctx.restore();
+}
+
+/* ---------- 字幕 ---------- */
+const SW72_A = sw72Caps([
+  '一粒种子能长成一棵大树',
+  '一个受精卵能发育成一个人',
+  '「怎么长」的{说明书}写在哪里？',
+  '写在细胞里的一类大分子——{核酸}',
+  '核酸是细胞内{携带遗传信息}的物质',
+]);
+const SW72_B = sw72Caps([
+  '核酸分为两大类：{DNA} 和 {RNA}',
+  'DNA 是{脱氧核糖核酸}的简称',
+  'RNA 是{核糖核酸}的简称',
+  '核酸的基本单位是{核苷酸}',
+  '一个核苷酸由一分子{磷酸}',
+  '一分子{五碳糖}',
+  '和一分子{含氮碱基}组成',
+]);
+const SW72_C = sw72Caps([
+  '五碳糖有两种：{脱氧核糖}和{核糖}',
+  'DNA 含脱氧核糖，RNA 含核糖',
+  '含氮碱基共有五种',
+  'DNA 的碱基是 A、G、C 和 {T}',
+  'RNA 的碱基是 A、G、C 和 {U}',
+  'DNA 的基本单位：4 种{脱氧核苷酸}',
+  'RNA 的基本单位：4 种{核糖核苷酸}',
+]);
+const SW72_D = sw72Caps([
+  'DNA 一般由{两条}脱氧核苷酸链构成',
+  'RNA 一般由{一条}核糖核苷酸链构成',
+  '它们在细胞里分布在哪儿？',
+  '真核细胞的 DNA {主要}分布在细胞核中',
+  '线粒体、叶绿体内也含有{少量} DNA',
+  'RNA 主要分布在{细胞质}中',
+]);
+const SW72_E = sw72Caps([
+  '把 DNA 和 RNA 放在一起比一比',
+  '五碳糖：脱氧核糖与核糖',
+  '碱基：A、G、C 共有，T、U 各自特有',
+  '基本单位：各有 {4} 种核苷酸',
+  '链数：DNA 一般双链，RNA 一般单链',
+  '分布：DNA 主要在细胞核，RNA 主要在细胞质',
+  '细胞中共有 {5} 种碱基、{8} 种核苷酸',
+]);
+const SW72_F = sw72Caps([
+  'DNA 的脱氧核苷酸只有 4 种',
+  '怎么能储存海量的遗传信息？',
+  '关键在核苷酸的{排列顺序}',
+  '1 个位置：有 4 种可能',
+  '2 个位置：4×4 = {16} 种',
+  '3 个位置：4×4×4 = {64} 种',
+  'n 个位置：{4ⁿ} 种排列方式',
+  `只要 100 个，就约有 ${SW72_MANT}×10${SW72_SUP(SW72_EXP)} 种`,
+  'DNA 分子通常很长，排列顺序极其多样',
+  '{遗传信息}就储存在这排列顺序之中',
+]);
+const SW72_G = sw72Caps([
+  '绝大多数生物的遗传信息储存在 {DNA} 中',
+  '部分病毒只有 RNA，遗传信息储存在 {RNA} 中',
+  '如人类免疫缺陷病毒（HIV）',
+  '核酸在生物的{遗传}、{变异}中作用极其重要',
+  '在{蛋白质的生物合成}中也作用极其重要',
+]);
+const SW72_H = sw72Caps([
+  '多糖、蛋白质、核酸都是{生物大分子}',
+  '它们都由许多{单体}连接成{多聚体}',
+  '多糖的单体是{单糖}',
+  '蛋白质的单体是{氨基酸}',
+  '核酸的单体是{核苷酸}',
+  '每个单体都以若干相连的碳原子构成的{碳链}为骨架',
+  '所以说：{碳是生命的核心元素}',
+]);
+const SW72_I = sw72Caps([
+  '易错一：细胞中的核苷酸有 5 种？',
+  '碱基 5 种，核苷酸却有 {8} 种',
+  '易错二：DNA 只存在于细胞核中？',
+  '线粒体、叶绿体中也有少量 DNA',
+  '易错三：一种病毒同时含 DNA 和 RNA？',
+  '一种病毒只含{一种}核酸：DNA 或 RNA',
+]);
+const SW72_J = sw72Caps([
+  '核苷酸 = 磷酸 + 五碳糖 + 含氮碱基',
+  'DNA：脱氧核糖、T、一般双链、主要在核',
+  'RNA：核糖、U、一般单链、主要在质',
+  '遗传信息储存在{核苷酸的排列顺序}中',
+  '生物大分子以{碳链}为基本骨架',
+]);
+
+const EPISODE = {
+  id: 'SWG072', title: '核酸是遗传信息的携带者', subtitle: 'DNA 与 RNA 的比较 · 排列顺序储存遗传信息',
+  subject: '生物学', stage: '高中', grade: '高一·必修1',
+  outline: 'SWG-2.5',
+  std: '普通高中生物学课程标准（2017 年版 2025 年修订）必修 1 概念 1.1「细胞由多种多样的分子组成」：概述核酸由核苷酸聚合而成，是储存与传递遗传信息的生物大分子；阐明生物大分子以碳链为骨架（按通行表述摘要，原文措辞待核）',
+  music: { seed: 72 },
+  scenes: [
+    /* 1 ------------------------------------------------------------ */
+    {
+      name: '说明书写在哪里', dur: SW72_A.dur, caps: SW72_A.caps,
+      ev: [[SW72_A.at[0] + .2, 'pop'], [SW72_A.at[2], 'whoosh', .5], [SW72_A.at[3] + .2, 'chime', .6]],
+      draw(ctx, u, t) {
+        const T = SW72_A.at;
+        const kT = seg(t, T[0] + .4, T[1] + .4);
+        sw72Tree(ctx, 380, 720, kT, seg(t, .3, 1.0));
+        if (t > T[1]) {
+          const a = seg(t, T[1], T[1] + .8);
+          person(ctx, 820, 720, { h: 300, pose: 'stand', alpha: a });
+          circle(ctx, 640, 640, 26, { fill: C.pinkL || C.orangeL, color: C.pink, w: 4, alpha: a });
+          arrow(ctx, 680, 640, 760, 640, { color: C.sub, w: 4, alpha: a });
+          txt(ctx, '受精卵', 640, 700, { size: 28, color: C.sub, alpha: a });
+        }
+        txt(ctx, '种子', 300, 760, { size: 28, color: C.sub, alpha: seg(t, .3, 1.0) * (1 - kT) });
+        if (t > T[2]) {
+          const a = seg(t, T[2], T[2] + .8) * (1 - seg(t, T[3], T[3] + .6));
+          card(ctx, 1150, 300, 560, 300, { alpha: a });
+          txt(ctx, '说明书', 1430, 400, { size: 56, bold: true, color: C.ink, alpha: a });
+          txt(ctx, '写在哪里？', 1430, 490, { size: 44, bold: true, color: C.red, alpha: a });
+        }
+        if (t > T[3]) {
+          const a = seg(t, T[3], T[3] + 1);
+          dnaHelix(ctx, 1260, 170, { len: 640, amp: 110, turns: 2, phase: t * .7, alpha: a });
+          title(ctx, '核酸', 1610, 400, { size: 72, color: C.purple, alpha: a });
+          schematic(ctx);
+        }
+        if (t > T[4]) tag(ctx, '携带遗传信息', 1610, 520, { color: C.purple, size: 36, alpha: seg(t, T[4], T[4] + .8) });
+      },
+    },
+    /* 2 ------------------------------------------------------------ */
+    {
+      name: '核苷酸', dur: SW72_B.dur, caps: SW72_B.caps,
+      ev: [[SW72_B.at[0] + .2, 'pop'], [SW72_B.at[3], 'tick'], [SW72_B.at[4] + .2, 'click'], [SW72_B.at[5] + .2, 'click'], [SW72_B.at[6] + .2, 'click']],
+      draw(ctx, u, t) {
+        const T = SW72_B.at;
+        title(ctx, '核酸', 960, 140, { size: 60, color: C.purple, alpha: seg(t, .3, 1) });
+        tag(ctx, 'DNA', 520, 150, { color: C.blue, size: 40, alpha: seg(t, T[0], T[0] + .7) });
+        tag(ctx, 'RNA', 1400, 150, { color: C.orange, size: 40, alpha: seg(t, T[0] + .4, T[0] + 1.1) });
+        if (t > T[1]) txt(ctx, '脱氧核糖核酸', 520, 230, { size: 34, bold: true, color: C.blue, alpha: seg(t, T[1], T[1] + .7) });
+        if (t > T[2]) txt(ctx, '核糖核酸', 1400, 230, { size: 34, bold: true, color: C.orange, alpha: seg(t, T[2], T[2] + .7) });
+        if (t > T[3]) {
+          const a = seg(t, T[3], T[3] + .8);
+          const U = nucUnit(ctx, 900, 600, { s: 2.2, kind: 'd', base: 'A', alpha: a });
+          schematic(ctx);
+          if (t > T[4]) { const b = seg(t, T[4], T[4] + .6); tag(ctx, '磷酸', U.P[0], U.P[1] - 100, { color: C.purple, size: 34, alpha: b }); hlBox(ctx, U.P[0] - 66, U.P[1] - 66, 132, 132, { color: C.purple, alpha: b * (1 - seg(t, T[5], T[5] + .5)) }); }
+          if (t > T[5]) { const b = seg(t, T[5], T[5] + .6); tag(ctx, '五碳糖', 900, 760, { color: C.sub, size: 34, alpha: b }); hlBox(ctx, 790, 486, 220, 210, { color: C.sub, alpha: b * (1 - seg(t, T[6], T[6] + .5)) }); }
+          if (t > T[6]) { const b = seg(t, T[6], T[6] + .6); tag(ctx, '含氮碱基', U.B[0], U.B[1] + 110, { color: C.red, size: 34, alpha: b }); hlBox(ctx, U.B[0] - 136, U.B[1] - 64, 272, 128, { color: C.red, alpha: b }); }
+          if (t > T[6] + 2.2) {
+            const b = seg(t, T[6] + 2.2, T[6] + 3);
+            txt(ctx, '= 1 个核苷酸', 1560, 600, { size: 44, bold: true, color: C.purple, alpha: b });
+          }
+        }
+      },
+    },
+    /* 3 ------------------------------------------------------------ */
+    {
+      name: '两类核苷酸', dur: SW72_C.dur, caps: SW72_C.caps,
+      ev: [[SW72_C.at[0] + .2, 'pop'], [SW72_C.at[2] + .2, 'tick'], [SW72_C.at[3] + .3, 'tick'], [SW72_C.at[4] + .3, 'tick'], [SW72_C.at[5], 'ding', .5]],
+      draw(ctx, u, t) {
+        const T = SW72_C.at, col = NUC_COL();
+        line(ctx, 960, 110, 960, 880, { color: C.grid, w: 3, dash: [10, 10], alpha: seg(t, .3, 1) });
+        const cols = [['DNA', 'd', '脱氧核糖', 'AGCT', C.blue, 500, '4 种脱氧核苷酸', 5], ['RNA', 'r', '核糖', 'AGCU', C.orange, 1420, '4 种核糖核苷酸', 6]];
+        cols.forEach(([nm, kd, sg, bs, cl, cx, cnt, ci], i) => {
+          const a = seg(t, T[0] + i * .5, T[0] + .8 + i * .5);
+          if (a <= 0) return;
+          title(ctx, nm, cx, 140, { size: 48, color: cl, alpha: a });
+          nucUnit(ctx, cx - 50, 320, { s: 1.3, kind: kd, base: bs[3], alpha: a });
+          txt(ctx, sg, cx - 50, 425, { size: 34, bold: true, color: kd === 'r' ? C.orange : C.sub, alpha: a });
+          const ka = seg(t, T[2], T[2] + 1.2, k => k);
+          if (ka > 0) bs.split('').forEach((b, j) => {
+            const bx = cx + (j - 1.5) * 165, by = 545, ab = clamp(ka * 4 - j);
+            if (ab <= 0) return;
+            rect(ctx, bx - 42, by - 36, 84, 72, { fill: col[b], color: C.ink, w: 3, r: 8, alpha: ab });
+            txt(ctx, b, bx, by + 1, { size: 40, bold: true, color: '#FFFFFF', alpha: ab });
+            txt(ctx, NUC_BASE[b].name, bx, by + 68, { size: 28, color: C.ink, alpha: ab });
+            if (j === 3 && t > T[3 + i]) hlBox(ctx, bx - 54, by - 48, 108, 96, { color: C.red, alpha: seg(t, T[3 + i] + .3, T[3 + i] + .9) });
+          });
+          if (t > T[ci]) tag(ctx, cnt, cx, 720, { color: cl, size: 38, alpha: seg(t, T[ci], T[ci] + .8) });
+        });
+        if (t > T[4] + 1.6) txt(ctx, 'A、G、C 两者共有；T 只在 DNA 中，U 只在 RNA 中', 960, 840, { size: 32, bold: true, color: C.sub, alpha: seg(t, T[4] + 1.6, T[4] + 2.4) });
+        if (t > T[0]) schematic(ctx);
+      },
+    },
+    /* 4 ------------------------------------------------------------ */
+    {
+      name: '链数与分布', dur: SW72_D.dur, caps: SW72_D.caps,
+      ev: [[SW72_D.at[0] + .2, 'pop'], [SW72_D.at[1] + .2, 'pop'], [SW72_D.at[2], 'whoosh', .5], [SW72_D.at[3] + .3, 'tick'], [SW72_D.at[4] + .3, 'tick'], [SW72_D.at[5] + .3, 'tick']],
+      draw(ctx, u, t) {
+        const T = SW72_D.at;
+        const aA = seg(t, .3, 1.1) * (1 - seg(t, T[2] - .2, T[2] + .5));
+        if (aA > 0) {
+          title(ctx, 'DNA', 560, 120, { size: 48, color: C.blue, alpha: aA });
+          nucLadder(ctx, 560, 260, { seq: 'GATC', gap: 130, width: 560, r: 30, hbGap: 70, bth: 40, alpha: aA });
+          tag(ctx, '两条链', 560, 820, { color: C.blue, size: 36, alpha: aA });
+          const aR = seg(t, T[1], T[1] + .8) * aA;
+          if (aR > 0) {
+            title(ctx, 'RNA', 1390, 120, { size: 48, color: C.orange, alpha: aR });
+            nucStrand(ctx, 1290, 260, 'GAUC', { gap: 130, r: 30, blen: 200, bth: 40, kind: 'r', phosR: 20, alpha: aR });
+            tag(ctx, '一条链', 1390, 820, { color: C.orange, size: 36, alpha: aR });
+          }
+          schematic(ctx);
+        }
+        const aB = seg(t, T[2] + .3, T[2] + 1.1);
+        if (aB > 0) {
+          const X = 860, Y = 500, Wc = 760, Hc = 540, m = Math.min(Wc, Hc);
+          plantCell(ctx, X, Y, Wc, Hc, { labels: false, alpha: aB });
+          schematic(ctx);
+          txt(ctx, '植物细胞', X, 820, { size: 30, color: C.sub, bold: true, alpha: aB });
+          const nc = [X - .32 * Wc, Y - .2 * Hc], nr = m * .1;
+          if (t > T[3]) {
+            const a = seg(t, T[3], T[3] + .7);
+            circle(ctx, nc[0], nc[1], nr + 16, { color: C.blue, w: 6, alpha: a });
+            tag(ctx, 'DNA 主要在细胞核', 250, 200, { color: C.blue, size: 32, alpha: a });
+            arrow(ctx, 300, 236, nc[0] - nr * .7, nc[1] - nr * .7, { color: C.blue, w: 4, alpha: a });
+          }
+          if (t > T[4]) {
+            const a = seg(t, T[4], T[4] + .7);
+            const ch = [X + .41 * Wc, Y - .12 * Hc], mi = [X + .22 * Wc, Y - .40 * Hc];
+            tag(ctx, '少量 DNA', 1550, 250, { color: C.blue, size: 32, alpha: a });
+            arrow(ctx, 1460, 250, mi[0] + 50, mi[1] + 4, { color: C.blue, w: 4, alpha: a });
+            arrow(ctx, 1460, 270, ch[0] + 26, ch[1] - 10, { color: C.blue, w: 4, alpha: a });
+            txt(ctx, '线粒体', mi[0], mi[1] - 92, { size: 28, bold: true, color: C.ink, alpha: a });
+            txt(ctx, '叶绿体', ch[0] + 90, ch[1] + 40, { size: 28, bold: true, color: C.ink, alpha: a, align: 'left' });
+          }
+          if (t > T[5]) {
+            const a = seg(t, T[5], T[5] + .7), cy = [X - .26 * Wc, Y + .40 * Hc];
+            tag(ctx, 'RNA 主要在细胞质', 250, 860, { color: C.orange, size: 32, alpha: a });
+            arrow(ctx, 330, 822, cy[0] - 6, cy[1] + 10, { color: C.orange, w: 4, alpha: a });
+            const r = rng(72);
+            for (let i = 0; i < 18; i++) {
+              const th = r() * Math.PI * 2, rr = .44 + r() * .03;
+              const px = X + rr * Wc * Math.cos(th) * .98, py = Y + rr * Hc * Math.sin(th) * .92;
+              if (Math.hypot(px - nc[0], py - nc[1]) < nr + 30) continue;
+              poly(ctx, [[px - 12, py], [px - 4, py - 7], [px + 4, py + 7], [px + 12, py]], { color: C.pink, w: 4, alpha: a * pulse(t, T[5], T[5] + 60, .5) });
+            }
+            txt(ctx, '粉色短线：RNA（示意）', 1560, 700, { size: 28, color: C.pink, bold: true, alpha: a });
+          }
+        }
+      },
+    },
+    /* 5 ------------------------------------------------------------ */
+    {
+      name: '比一比', dur: SW72_E.dur, caps: SW72_E.caps,
+      ev: [[SW72_E.at[0] + .2, 'pop'], [SW72_E.at[1], 'tick'], [SW72_E.at[2], 'tick'], [SW72_E.at[3], 'tick'], [SW72_E.at[4], 'tick'], [SW72_E.at[5], 'tick'], [SW72_E.at[6], 'ding', .6]],
+      draw(ctx, u, t) {
+        const T = SW72_E.at;
+        const rows = [
+          ['', 'DNA', 'RNA'],
+          ['五碳糖', '脱氧核糖', '核糖'],
+          ['共有碱基', 'A、G、C', 'A、G、C'],
+          ['特有碱基', 'T（胸腺嘧啶）', 'U（尿嘧啶）'],
+          ['基本单位', '脱氧核苷酸（4 种）', '核糖核苷酸（4 种）'],
+          ['链数（一般）', '两条', '一条'],
+          ['主要分布', '细胞核', '细胞质'],
+        ];
+        const shown = [1, 2, 4, 5, 6, 7, 7];
+        let n = 0; T.forEach((t0, i) => { if (t >= t0) n = Math.max(n, shown[i] - 1 + seg(t, t0, t0 + .6)); });
+        n = Math.max(n, seg(t, .2, .8));
+        const X = 290, Y = 120, CW = [300, 520, 520], RH = 92;
+        table(ctx, X, Y, rows, { colW: CW, rowH: RH, size: 34, k: n / rows.length });
+        // 表头着色
+        if (n > 0) { txt(ctx, 'DNA', X + 300 + 260, Y + RH / 2, { size: 38, bold: true, color: C.blue, alpha: clamp(n) }); txt(ctx, 'RNA', X + 820 + 260, Y + RH / 2, { size: 38, bold: true, color: C.orange, alpha: clamp(n) }); }
+        const hl = [null, [1, 1], [2, 2], [4, 1], [5, 1], [6, 1], null];
+        let cur = -1; T.forEach((t0, i) => { if (t >= t0) cur = i; });
+        if (cur >= 0 && hl[cur]) {
+          const [r0, nr] = hl[cur], a = seg(t, T[cur], T[cur] + .5);
+          hlBox(ctx, X - 8, Y + r0 * RH - 6, 1340 + 16, nr * RH + 12, { color: C.red, alpha: a });
+        }
+        if (t > T[6]) {
+          const a = seg(t, T[6], T[6] + .8);
+          tag(ctx, '细胞中：5 种碱基，4 + 4 = 8 种核苷酸', 960, 850, { color: C.purple, size: 36, alpha: a });
+        }
+      },
+    },
+    /* 6 ------------------------------------------------------------ */
+    {
+      name: '排列顺序储存信息', dur: SW72_F.dur, caps: SW72_F.caps,
+      ev: [[SW72_F.at[0] + .2, 'pop'], [SW72_F.at[3], 'tick'], [SW72_F.at[4], 'tick'], [SW72_F.at[5], 'tick'], [SW72_F.at[6], 'ding', .6], [SW72_F.at[7], 'whoosh', .5]],
+      draw(ctx, u, t) {
+        const T = SW72_F.at;
+        if (t < T[3]) {
+          const a = seg(t, .3, 1.0) * (1 - seg(t, T[3] - .5, T[3]));
+          sw72Row(ctx, 'AGCT', 960 - 1.5 * 150, 360, { step: 150, box: 100, size: 52, alpha: a });
+          txt(ctx, '只有 4 种', 960, 500, { size: 40, bold: true, color: C.sub, alpha: a });
+          if (t > T[1]) txt(ctx, '海量遗传信息？', 960, 640, { size: 48, bold: true, color: C.red, alpha: a * seg(t, T[1], T[1] + .7) });
+          if (t > T[2]) tag(ctx, '排列顺序', 960, 760, { color: C.purple, size: 40, alpha: a * seg(t, T[2], T[2] + .7) });
+          return;
+        }
+        const LX = 150, BX = 470;
+        // 1 个位置
+        const a1 = seg(t, T[3], T[3] + .6);
+        txt(ctx, '1 个位置', LX, 160, { size: 34, bold: true, align: 'left', alpha: a1 });
+        sw72Row(ctx, 'AGCT', BX, 160, { step: 90, box: 60, size: 34, alpha: a1 });
+        txt(ctx, '4 种', 900, 160, { size: 36, bold: true, color: C.purple, align: 'left', alpha: a1 });
+        // 2 个位置：16 种全部列出
+        if (t > T[4]) {
+          const k = 16 * seg(t, T[4] + .2, T[4] + 2.4, k => k);
+          txt(ctx, '2 个位置', LX, 330, { size: 34, bold: true, align: 'left', alpha: seg(t, T[4], T[4] + .5) });
+          SW72_PAIRS.forEach((p, i) => {
+            const a = clamp(k - i); if (a <= 0) return;
+            const cx = BX + (i % 8) * 132, cy = 290 + Math.floor(i / 8) * 80;
+            sw72Row(ctx, p, cx, cy, { step: 54, box: 50, size: 28, alpha: a });
+          });
+          fml(ctx, '4\\times 4=16', 1690, 330, { size: 44, align: 'center', alpha: seg(t, T[4] + 2.0, T[4] + 2.6), color: C.purple });
+        }
+        if (t > T[5]) {
+          const a = seg(t, T[5], T[5] + .6);
+          txt(ctx, '3 个位置', LX, 490, { size: 34, bold: true, align: 'left', alpha: a });
+          for (let j = 0; j < 3; j++) { rect(ctx, BX - 30 + j * 90, 460, 60, 60, { color: C.ink, w: 3, r: 8, dash: [8, 6], alpha: a }); txt(ctx, '?', BX + j * 90, 491, { size: 34, bold: true, color: C.sub, alpha: a }); }
+          fml(ctx, '4\\times 4\\times 4=64', 1000, 490, { size: 44, align: 'center', alpha: a, color: C.purple });
+        }
+        if (t > T[6]) {
+          const a = seg(t, T[6], T[6] + .6);
+          txt(ctx, 'n 个位置', LX, 620, { size: 34, bold: true, align: 'left', alpha: a });
+          fml(ctx, '4\\times 4\\times \\cdots \\times 4=4^{n}', 1000, 620, { size: 48, align: 'center', alpha: a, color: C.purple });
+          txt(ctx, '（n 个 4 相乘）', 1460, 620, { size: 28, color: C.sub, align: 'left', alpha: a });
+        }
+        if (t > T[7]) {
+          const a = seg(t, T[7], T[7] + .6);
+          txt(ctx, 'n = 100', LX, 750, { size: 34, bold: true, align: 'left', alpha: a });
+          fml(ctx, `4^{100}\\approx ${SW72_MANT}\\times 10^{${SW72_EXP}}`, 1000, 750, { size: 48, align: 'center', alpha: a, color: C.red });
+        }
+        if (t > T[9]) tag(ctx, '遗传信息 = 核苷酸的排列顺序', 1440, 850, { color: C.purple, size: 34, alpha: seg(t, T[9], T[9] + .7) });
+        else if (t > T[8]) txt(ctx, '排列顺序极其多样', 1440, 850, { size: 34, bold: true, color: C.sub, alpha: seg(t, T[8], T[8] + .7) });
+      },
+    },
+    /* 7 ------------------------------------------------------------ */
+    {
+      name: '遗传信息在哪种核酸', dur: SW72_G.dur, caps: SW72_G.caps,
+      ev: [[SW72_G.at[0] + .2, 'pop'], [SW72_G.at[1] + .2, 'pop'], [SW72_G.at[3], 'tick'], [SW72_G.at[4], 'ding', .5]],
+      draw(ctx, u, t) {
+        const T = SW72_G.at;
+        const aL = seg(t, T[0], T[0] + .8);
+        card(ctx, 140, 110, 780, 560, { alpha: aL });
+        txt(ctx, '绝大多数生物', 530, 170, { size: 36, bold: true, alpha: aL });
+        sw72Org(ctx, 'euk', 340, 340, .9, { alpha: aL });
+        sw72Org(ctx, 'pro', 720, 340, .8, { alpha: aL });
+        sw72Org(ctx, 'phage', 530, 500, .6, { alpha: aL });
+        txt(ctx, '真核细胞', 340, 455, { size: 28, color: C.sub, alpha: aL });
+        txt(ctx, '原核细胞', 720, 425, { size: 28, color: C.sub, alpha: aL });
+        txt(ctx, 'DNA 病毒', 690, 560, { size: 28, color: C.sub, alpha: aL, align: 'left' });
+        tag(ctx, '遗传信息在 DNA', 530, 620, { color: C.blue, size: 34, alpha: aL });
+        if (t > T[1]) {
+          const a = seg(t, T[1], T[1] + .8);
+          card(ctx, 1000, 110, 780, 560, { alpha: a });
+          txt(ctx, '部分病毒', 1390, 170, { size: 36, bold: true, alpha: a });
+          sw72Org(ctx, 'rod', 1390, 290, .9, { alpha: a });
+          txt(ctx, '烟草花叶病毒', 1390, 370, { size: 28, color: C.sub, alpha: a });
+          tag(ctx, '遗传信息在 RNA', 1390, 620, { color: C.orange, size: 34, alpha: a });
+        }
+        if (t > T[2]) {
+          const a = seg(t, T[2], T[2] + .8);
+          sw72Org(ctx, 'sph', 1390, 485, .7, { alpha: a });
+          txt(ctx, 'HIV', 1530, 485, { size: 30, bold: true, color: C.sub, alpha: a, align: 'left' });
+        }
+        if (t > T[0]) schematic(ctx);
+        if (t > T[3]) {
+          const a = seg(t, T[3], T[3] + .6);
+          txt(ctx, '核酸的作用：', 380, 790, { size: 36, bold: true, alpha: a });
+          tag(ctx, '遗传', 640, 790, { color: C.purple, size: 36, alpha: a });
+          tag(ctx, '变异', 820, 790, { color: C.purple, size: 36, alpha: seg(t, T[3] + .6, T[3] + 1.2) });
+        }
+        if (t > T[4]) tag(ctx, '蛋白质的生物合成', 1120, 790, { color: C.purple, size: 36, alpha: seg(t, T[4], T[4] + .7) });
+      },
+    },
+    /* 8 ------------------------------------------------------------ */
+    {
+      name: '以碳链为骨架', dur: SW72_H.dur, caps: SW72_H.caps,
+      ev: [[SW72_H.at[0] + .2, 'pop'], [SW72_H.at[2], 'click'], [SW72_H.at[3], 'click'], [SW72_H.at[4], 'click'], [SW72_H.at[5] + .2, 'whoosh', .5], [SW72_H.at[6], 'chime', .6]],
+      draw(ctx, u, t) {
+        const T = SW72_H.at;
+        const a0 = seg(t, .3, 1.0), aT = seg(t, T[1], T[1] + .7);
+        const dimK = 1 - .65 * seg(t, T[5], T[5] + .6);
+        txt(ctx, '单体', 600, 130, { size: 36, bold: true, color: C.green, alpha: aT });
+        txt(ctx, '多聚体（生物大分子）', 1240, 130, { size: 36, bold: true, color: C.purple, alpha: aT });
+        const ys = [240, 420, 600];
+        [['多糖', '单糖'], ['蛋白质', '氨基酸'], ['核酸', '核苷酸']].forEach(([poly_, mono], i) => {
+          const y = ys[i], a = seg(t, i === 0 ? .3 : (i === 1 ? .7 : 1.1), (i === 0 ? 1 : (i === 1 ? 1.4 : 1.8))) * dimK;
+          txt(ctx, poly_, 210, y, { size: 40, bold: true, color: C.purple, alpha: a });
+          const am = seg(t, T[2 + i], T[2 + i] + .6) * dimK;
+          if (i === 0) {
+            sugChain(ctx, 900, y, ['glu', 'glu', 'glu', 'glu', 'glu', 'glu'], { r: 36, wave: 10, labels: false, alpha: a });
+            if (am > 0) { sugRing(ctx, 600, y, 'glu', { r: 36, label: '', alpha: am }); txt(ctx, mono, 600, y + 66, { size: 30, bold: true, color: C.green, alpha: am }); }
+          } else if (i === 1) {
+            const pts = []; for (let j = 0; j < 9; j++) pts.push([900 + j * 78, y + (j % 2 ? 14 : -14)]);
+            pepChain(ctx, pts, [0, 3, 8, 1, 12, 5, 2, 16, 4], { r: 24, alpha: a });
+            if (am > 0) { pepBead(ctx, 600, y, 3, { r: 26, alpha: am }); txt(ctx, mono, 600, y + 62, { size: 30, bold: true, color: C.green, alpha: am }); }
+          } else {
+            sw72NucRow(ctx, 900, y - 20, 'GATCAGT', { gap: 104, alpha: a });
+            if (am > 0) { nucUnit(ctx, 575, y + 4, { s: .58, kind: 'd', base: 'G', alpha: am }); txt(ctx, mono, 600, y + 70, { size: 30, bold: true, color: C.green, alpha: am }); }
+          }
+          if (am > 0) arrow(ctx, 700, y, 820, y, { color: C.sub, w: 5, alpha: am });
+        });
+        if (t > .3) schematic(ctx);
+        if (t > T[5]) {
+          const a = seg(t, T[5] + .2, T[5] + 1.0);
+          const fc = fosChain(ctx, 640, 780, 10, { gap: 64, zig: 30, r: 16, k: seg(t, T[5] + .2, T[5] + 2.2), alpha: a });
+          txt(ctx, '碳链（示意）', 400, 780, { size: 34, bold: true, color: C.ink, alpha: a });
+          txt(ctx, '若干个相连的碳原子', 1290, 780, { size: 30, color: C.sub, alpha: a, align: 'left' });
+        }
+        if (t > T[6]) tag(ctx, '碳是生命的核心元素', 960, 870, { color: C.ink, size: 36, alpha: seg(t, T[6], T[6] + .7) });
+      },
+    },
+    /* 9 ------------------------------------------------------------ */
+    {
+      name: '常见错误', dur: SW72_I.dur, caps: SW72_I.caps,
+      ev: [[SW72_I.at[0] + .2, 'thud', .5], [SW72_I.at[1] + .2, 'ding', .5], [SW72_I.at[2] + .2, 'thud', .5], [SW72_I.at[3] + .2, 'ding', .5], [SW72_I.at[4] + .2, 'thud', .5], [SW72_I.at[5] + .2, 'ding', .5]],
+      draw(ctx, u, t) {
+        const T = SW72_I.at;
+        const items = [
+          ['细胞中的核苷酸有 5 种', '碱基 5 种；核苷酸 4 + 4 = 8 种', T[0], T[1]],
+          ['DNA 只存在于细胞核中', '线粒体、叶绿体中也有少量 DNA', T[2], T[3]],
+          ['一种病毒同时含有 DNA 和 RNA', '一种病毒只含一种核酸（DNA 或 RNA）', T[4], T[5]],
+        ];
+        items.forEach(([bad, good, t0, t1], i) => {
+          const y = 230 + i * 240, a = seg(t, t0, t0 + .8);
+          if (a <= 0) return;
+          card(ctx, 180, y - 90, 1560, 190, { alpha: a });
+          hxLabMark(ctx, false, 260, y - 30, 26, { alpha: a });
+          txt(ctx, bad, 320, y - 30, { size: 38, align: 'left', alpha: a, color: C.red });
+          if (t > t1) {
+            const b = seg(t, t1, t1 + .8);
+            hxLabMark(ctx, true, 260, y + 45, 26, { alpha: b });
+            txt(ctx, good, 320, y + 45, { size: 38, align: 'left', bold: true, alpha: b, color: C.green });
+          }
+        });
+      },
+    },
+    /* 10 ------------------------------------------------------------ */
+    {
+      name: '小结', dur: SW72_J.dur, caps: SW72_J.caps,
+      ev: [[SW72_J.at[0] + .2, 'chime']],
+      draw(ctx, u, t) {
+        const T = SW72_J.at;
+        const items = [
+          ['核苷酸 = 磷酸 + 五碳糖 + 含氮碱基', C.purple],
+          ['DNA：脱氧核糖、含 T、一般双链、主要在细胞核', C.blue],
+          ['RNA：核糖、含 U、一般单链、主要在细胞质', C.orange],
+          ['遗传信息储存在核苷酸的排列顺序中', C.green],
+          ['生物大分子以碳链为基本骨架', C.ink],
+        ];
+        title(ctx, '核酸是遗传信息的携带者', 960, 150, { size: 60, color: C.purple, alpha: seg(t, .2, .9) });
+        items.forEach(([s, c], i) => {
+          const a = seg(t, T[i], T[i] + .8); if (a <= 0) return;
+          const y = 290 + i * 120;
+          circle(ctx, 280, y, 28, { fill: c, color: null, alpha: a });
+          txt(ctx, String(i + 1), 280, y + 1, { size: 30, bold: true, color: '#FFFFFF', alpha: a });
+          txt(ctx, s, 340, y, { size: 42, align: 'left', bold: true, alpha: a });
+        });
+      },
+    },
+  ],
+
+  /* ---------------- 沙盒 ---------------- */
+  sandbox: {
+    title: '核酸沙盒', hint: '「谁含哪种核酸」：选生物类型，数碱基和核苷酸；「排列顺序」：调长度，看排列方式有多少种',
+    controls: [
+      { key: 'mode', label: '模式', type: 'select', options: [['org', '谁含哪种核酸'], ['seq', '排列顺序']], value: 'org' },
+      { key: 'org', label: '生物', type: 'select', options: [['euk', '真核细胞（如叶肉细胞）'], ['pro', '原核细胞（如大肠杆菌）'], ['phage', 'DNA 病毒（如 T2 噬菌体）'], ['rod', 'RNA 病毒（如烟草花叶病毒）']], value: 'euk', hidden: P => P.mode !== 'org' },
+      { key: 'acid', label: '核酸', type: 'select', options: [['DNA', 'DNA'], ['RNA', 'RNA']], value: 'DNA', hidden: P => P.mode !== 'seq' },
+      { key: 'n', label: '核苷酸个数 n', min: 1, max: 12, step: 1, value: 6, hidden: P => P.mode !== 'seq' },
+    ],
+    buttons: [
+      { label: '换两条序列', action(P, S) { S.seed = (S.seed || 1) + 1; return S; }, hidden: P => P.mode !== 'seq' },
+    ],
+    init() { return { seed: 1 }; },
+    draw(ctx, P, S) {
+      if (P.mode !== 'seq') {
+        const k = P.org || 'euk';
+        const INFO = {
+          euk: { nm: '真核细胞', acids: 'DNA 和 RNA', sugar: 2, base: '5 种（A G C T U）', nuc: '8 种', gen: 'DNA', note: 'DNA 主要在细胞核，线粒体、叶绿体中也有少量' },
+          pro: { nm: '原核细胞', acids: 'DNA 和 RNA', sugar: 2, base: '5 种（A G C T U）', nuc: '8 种', gen: 'DNA', note: 'DNA 主要在拟核（没有成形的细胞核）' },
+          phage: { nm: 'DNA 病毒', acids: '只有 DNA', sugar: 1, base: '4 种（A G C T）', nuc: '4 种', gen: 'DNA', note: '病毒没有细胞结构，只含一种核酸' },
+          rod: { nm: 'RNA 病毒', acids: '只有 RNA', sugar: 1, base: '4 种（A G C U）', nuc: '4 种', gen: 'RNA', note: '病毒没有细胞结构，只含一种核酸' },
+        }[k];
+        if (k === 'euk') {
+          plantCell(ctx, 480, 470, 600, 430, { labels: false });
+        } else sw72Org(ctx, k, 480, 470, k === 'phage' ? 1.8 : 1.6);
+        txt(ctx, INFO.nm, 480, 790, { size: 40, bold: true });
+        note(ctx, '（示意）');
+        const X = 900;
+        card(ctx, X, 140, 900, 640, { title: '数一数' });
+        const rows = [['核酸种类', INFO.acids], ['五碳糖', INFO.sugar + ' 种'], ['碱基', INFO.base], ['核苷酸', INFO.nuc], ['遗传信息储存在', INFO.gen]];
+        rows.forEach(([a, b], i) => {
+          const y = 250 + i * 90;
+          txt(ctx, a, X + 50, y, { size: 34, align: 'left', color: C.sub, bold: true });
+          txt(ctx, b, X + 380, y, { size: 36, align: 'left', bold: true, color: i === 4 ? (INFO.gen === 'DNA' ? C.blue : C.orange) : C.ink });
+        });
+        txt(ctx, INFO.note, X + 450, 720, { size: 28, color: C.purple, bold: true });
+        return;
+      }
+      const n = Math.round(P.n), rna = P.acid === 'RNA';
+      const B = rna ? ['A', 'G', 'C', 'U'] : ['A', 'G', 'C', 'T'];
+      const r = rng(1000 + (S.seed || 1) * 7);
+      let s1 = '', s2 = '';
+      for (let i = 0; i < n; i++) s1 += B[Math.floor(r() * 4)];
+      for (let i = 0; i < n; i++) s2 += B[Math.floor(r() * 4)];
+      if (s1 === s2) s2 = s2.slice(0, -1) + B[(B.indexOf(s2[n - 1]) + 1) % 4];
+      const diff = s1.split('').map((c, i) => c !== s2[i]);
+      const st = Math.min(130, 1500 / n), box = Math.min(84, st * .78), x0 = 960 - (n - 1) * st / 2;
+      txt(ctx, `两段 ${rna ? 'RNA' : 'DNA'} 片段（各 ${n} 个核苷酸，只画碱基）`, 960, 150, { size: 34, bold: true, color: rna ? C.orange : C.blue });
+      txt(ctx, '片段 1', x0 - box / 2 - 20, 270, { size: 28, bold: true, color: C.sub, align: 'right' });
+      txt(ctx, '片段 2', x0 - box / 2 - 20, 400, { size: 28, bold: true, color: C.sub, align: 'right' });
+      sw72Row(ctx, s1, x0, 270, { step: st, box, size: Math.max(28, box * .5) });
+      sw72Row(ctx, s2, x0, 400, { step: st, box, size: Math.max(28, box * .5), hl: diff });
+      txt(ctx, `黑框：顺序不同的位置（${diff.filter(Boolean).length} 处）`, 960, 490, { size: 28, color: C.sub });
+      const v = SW72_POW(n);
+      fml(ctx, `4^{${n}}=${v}`, 960, 620, { size: 60, align: 'center', color: C.purple });
+      txt(ctx, `长 ${n} 的片段共有 ${SW72_FMT(v)} 种排列方式`, 960, 720, { size: 36, bold: true });
+      txt(ctx, `每多 1 个核苷酸，种数 ×4；100 个时约 ${SW72_MANT}×10${SW72_SUP(SW72_EXP)} 种`, 960, 800, { size: 30, color: C.sub });
+    },
+  },
+};
+
+window.EPISODE = EPISODE;
+</script>
+<script src="../lib/player.js"></script>
+</body></html>
